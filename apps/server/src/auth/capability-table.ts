@@ -287,6 +287,10 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "teams", "agents:hire"],
   ["PATCH", "teams/{id}", "agents:hire"],
   ["DELETE", "teams/{id}", "agents:hire"],
+  /** Plan Task B4: the lines that say how a team works. The same hand as the lessons the agents read. */
+  ["POST", "teams/{id}/instructions", "skills:write"],
+  ["PATCH", "teams/{id}/instructions/{instructionId}", "skills:write"],
+  ["DELETE", "teams/{id}/instructions/{instructionId}", "skills:write"],
   /**
    * P2: picking a solution is `agents:hire`, and it is the sharpest write in the table.
    *

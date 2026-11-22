@@ -3835,8 +3835,10 @@
   "teams": {
     "title": "Team",
     "learnedFromYou": {
-      "title": "Learned from you",
-      "note": "The team follows each rule. Each rule comes from what you wrote.",
+      "title": "Learned from your notes",
+      "note": "Each rule comes from what you wrote.",
+      "readBy": "{role, select, none {Each agent} other {Each {role} agent}} of {fn, select, none {the organization} other {{fnName}}} reads this rule on every run{stage, select, none {} other { in the {stageName} stage}}.",
+      "itsFunction": "the function of the rule",
       "timesSaid": "You said this {count} times",
       "new": "New",
       "edit": "Edit",
@@ -3960,7 +3962,28 @@
     "weekItem": "work product",
     "weekItems": "work products",
     "notStarted": "Not started",
-    "seeAllInProgressCount": "{count, plural, one {# more in progress} other {# more in progress}}"
+    "seeAllInProgressCount": "{count, plural, one {# more in progress} other {# more in progress}}",
+    "instructions": {
+      "title": "Lines you added",
+      "note": "Each line says how this team works.",
+      "readBy": "No agent reads this line yet.",
+      "empty": "No instructions yet",
+      "emptyHint": "Add a line here. A comment of a person that changes how the team works shows here too, with the words of the person.",
+      "loadFailed": "The instructions did not load: {reason}",
+      "quote": "“{quote}”",
+      "saidBy": "{name} said it on {date}",
+      "addedBy": "{name} added it on {date}",
+      "addedOn": "Added on {date}",
+      "edit": "Edit",
+      "editLabel": "Edit the instruction: {line}",
+      "remove": "Remove",
+      "removeLabel": "Remove the instruction: {line}",
+      "lineLabel": "Instruction",
+      "save": "Save",
+      "cancel": "Cancel",
+      "addLabel": "Add an instruction",
+      "add": "Add"
+    }
   },
   "removal": {
     "functionSection": "Delete this function",
@@ -5062,7 +5085,8 @@
       "skills": "Skills",
       "tools": "Tools and delivery",
       "spend": "Spend",
-      "delete": "Delete"
+      "delete": "Delete",
+      "instructions": "Instructions"
     },
     "leadLabel": "Lead",
     "leadHint": "The lead writes the plan and hands out the work. Ask the lead about the whole team.",
@@ -5117,7 +5141,8 @@
       "skills": "Skills · Team settings",
       "tools": "Tools and delivery · Team settings",
       "spend": "Spend · Team settings",
-      "delete": "Delete · Team settings"
+      "delete": "Delete · Team settings",
+      "instructions": "Instructions · Team settings"
     },
     "agentsElsewhere": "Hire, move and retire the team's agents on its Agents page.",
     "openAgents": "Open Agents",

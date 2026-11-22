@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { BookOpen, Clock, Coins, Layers, ListChecks, ScrollText, Settings2, Trash2, Wrench, Workflow } from "lucide-react";
+import { BookOpen, Clock, Coins, Layers, ListChecks, MessageSquareQuote, ScrollText, Settings2, Trash2, Wrench, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SubNav } from "@hindsight-os/ui";
 import type { Agent } from "@hindsight-os/shared";
@@ -18,6 +18,7 @@ import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeleteSection } from "@/components/removal/delete-section";
 import { TeamDelivery } from "@/components/teams/team-delivery";
+import { TeamInstructions } from "@/components/teams/team-instructions";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules, useWaitingRuleCount } from "@/components/teams/team-rules";
@@ -28,6 +29,7 @@ import { TEAM_SETTINGS_PAGES, type TeamSettingsPage } from "@/components/teams/t
 const ICONS: Record<TeamSettingsPage, typeof Settings2> = {
   general: Settings2,
   functions: Layers,
+  instructions: MessageSquareQuote,
   rules: ListChecks,
   plans: ScrollText,
   routines: Clock,
@@ -150,14 +152,17 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
       );
     case "functions":
       return <TeamFunctions functions={team.functions} members={members} leadAgentId={team.team.leadAgentId} />;
-    case "rules":
+    case "instructions":
+      // One page for what the person said about how the team works: the rules learned from the person's notes,
+      // and the team instructions (plan Task B4). The learned rules show nothing until there is one.
       return (
         <div className="flex flex-col gap-8">
-          {/* What the team learned from the person's notes. It shows nothing until there is one. */}
-          <LearnedFromYou teamId={team.team.id} />
-          <TeamRules functions={team.functions} />
+          <LearnedFromYou teamId={team.team.id} functions={team.functions} />
+          <TeamInstructions teamId={team.team.id} />
         </div>
       );
+    case "rules":
+      return <TeamRules functions={team.functions} />;
     case "plans":
       return <TeamPlans functions={team.functions} />;
     case "routines": {

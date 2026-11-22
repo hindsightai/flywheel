@@ -4,7 +4,7 @@ import type { LearnedRule, LearnedRuleList, RepeatRate } from "@hindsight-os/sha
 import { api, company, ids } from "@/test/fixtures";
 import { apiError, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { rule } from "@/components/teams/test-fixtures";
+import { functionIds, rule } from "@/components/teams/test-fixtures";
 import { LearnedFromYou } from "./learned-from-you";
 
 const TEAM = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7b01";
@@ -41,13 +41,19 @@ const render = (body: LearnedRuleList = list(), rate: RepeatRate = { days: 30, n
     { method: "PATCH", path: new RegExp(`^${api(`/companies/${ids.company}/rules`)}/[0-9a-f-]+$`), body: (change: object) => rule({ ...change }) },
     { method: "POST", path: new RegExp(`/rules/[0-9a-f-]+/(restore|drop)$`), status: 200, body: rule() },
   ]);
-  renderWithProviders(<LearnedFromYou teamId={TEAM} />, { company: company() });
+  renderWithProviders(<LearnedFromYou teamId={TEAM} functions={[{ id: functionIds.shorts, name: "Example channel" }]} />, { company: company() });
   return calls;
 };
 
 const rowOf = async (text: string) => (await screen.findByText(text)).closest("li")!;
 
 describe("LearnedFromYou", () => {
+  it("says which agents read each rule: the agents of its function, in its stage", async () => {
+    render();
+    expect(within(await rowOf("Never praise a competitor.")).getByText("Each agent of Example channel reads this rule on every run.")).toBeInTheDocument();
+    expect(within(await rowOf("Use short words.")).getByText("Each agent of Example channel reads this rule on every run in the Draft stage.")).toBeInTheDocument();
+  });
+
   it("lists each rule with its count, its newest quote as a link to its task, and the New mark for 7 days", async () => {
     render();
     const panel = await screen.findByTestId("learned-from-you");

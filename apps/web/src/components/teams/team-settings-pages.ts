@@ -5,6 +5,7 @@
 export const TEAM_SETTINGS_PAGES = [
   "general",
   "functions",
+  "instructions",
   "rules",
   "plans",
   "routines",

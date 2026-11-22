@@ -98,3 +98,4 @@ export * from "./slots";
 export * from "./api/organization-events";
 export * from "./access-token";
 export * from "./api/lessons";
+export * from "./api/team-instructions";
