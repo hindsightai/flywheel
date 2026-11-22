@@ -13,6 +13,11 @@ export interface CodexConfig {
    * `workspace-write` gives a shell with no outbound DNS, so every fetch dies on "Could not resolve host". Two
    * companies stopped on it. The only sandbox that already allowed the network was `danger-full-access`, which
    * also drops every write protection, so reaching one file meant handing over the machine.
+   *
+   * A missing key means true. On 2026-11-21 every shell command on the VM failed with "bwrap: loopback: Failed
+   * RTM_NEWADDR". With the network off, Codex starts each command in a new network namespace. That server forbids
+   * the loopback step, so no command starts. The person decided on 2026-11-21 that the network is on by default.
+   * Only `false`, which a person sets, turns it off.
    */
   networkAccess?: boolean;
   bypassApprovalsAndSandbox?: boolean;
@@ -52,7 +57,8 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
     args.push("-s", sandbox);
     // Verified against codex-cli 0.145.0: without this, `curl https://example.com` answers "Could not resolve
     // host"; with it, 200. It only means anything inside `workspace-write`, which is the sandbox it names.
-    if (config.networkAccess && sandbox === "workspace-write") args.push("-c", "sandbox_workspace_write.network_access=true");
+    // A missing key means true: see `networkAccess` above.
+    if (config.networkAccess !== false && sandbox === "workspace-write") args.push("-c", "sandbox_workspace_write.network_access=true");
     /*
      * The company's shared directory, writable beside this task's own.
      *

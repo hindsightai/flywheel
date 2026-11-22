@@ -83,9 +83,19 @@ describe("buildCodexArgs", () => {
 describe("network access", () => {
   const hasNetwork = (config: Record<string, unknown>) => buildCodexArgs({ config, mcp, cwd: "/w", session: null, forceFreshSession: true }).includes("sandbox_workspace_write.network_access=true");
 
-  it("is off until the operator turns it on", () => {
-    expect(hasNetwork({})).toBe(false);
+  /**
+   * On 2026-11-21 every shell command of a Codex run failed on the VM: "bwrap: loopback: Failed RTM_NEWADDR:
+   * Operation not permitted". With the network off, Codex starts each command in a new network namespace and
+   * brings up its loopback. The VM sets `kernel.apparmor_restrict_unprivileged_userns = 1`, which forbids that step.
+   * The person decided on 2026-11-21 that the network is on by default.
+   */
+  it("is on when the config does not name it", () => {
+    expect(hasNetwork({})).toBe(true);
     expect(hasNetwork({ networkAccess: true })).toBe(true);
+  });
+
+  it("is off when the person turns it off", () => {
+    expect(hasNetwork({ networkAccess: false })).toBe(false);
   });
 
   it("is not written for a sandbox the key does not govern", () => {

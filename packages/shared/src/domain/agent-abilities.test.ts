@@ -25,9 +25,11 @@ describe("agentAbilities", () => {
   });
 
   /** Checked against codex-cli 0.145.0: `curl https://example.com` answers "Could not resolve host" under a plain `workspace-write`, and 200 once the switch is on. */
-  it("gives a Codex agent no way to fetch a file until the operator says so", () => {
-    expect(agentAbilities({ kind: "codex_local", config: {} }).fetchesFiles).toBe(false);
+  it("gives a Codex agent a way to fetch a file unless the person turns the network off", () => {
+    // A config with no `networkAccess` key runs with the network on, as `buildCodexArgs` does.
+    expect(agentAbilities({ kind: "codex_local", config: {} }).fetchesFiles).toBe(true);
     expect(agentAbilities({ kind: "codex_local", config: { networkAccess: true } }).fetchesFiles).toBe(true);
+    expect(agentAbilities({ kind: "codex_local", config: { networkAccess: false } }).fetchesFiles).toBe(false);
     expect(agentAbilities({ kind: "codex_local", config: { sandbox: "danger-full-access" } }).fetchesFiles).toBe(true);
     expect(agentAbilities({ kind: "codex_local", config: { bypassApprovalsAndSandbox: true } }).fetchesFiles).toBe(true);
     // A read-only sandbox has no shell to fetch with, so the switch alone changes nothing.

@@ -49,9 +49,9 @@ export function agentAbilities(harness: AgentHarness | null): AgentAbilities {
     // `read-only` is the one sandbox that cannot write or run; the default is `workspace-write`.
     const sandbox = typeof config.sandbox === "string" ? config.sandbox : "workspace-write";
     const bypassed = config.bypassApprovalsAndSandbox === true;
-    // `workspace-write` has no outbound DNS of its own: every fetch answers "Could not resolve host" unless the
-    // operator turns the switch on. `danger-full-access` and a bypassed sandbox already have it.
-    const networked = bypassed || sandbox === "danger-full-access" || (sandbox === "workspace-write" && config.networkAccess === true);
+    // `buildCodexArgs` turns the network on inside `workspace-write` unless the person set `networkAccess: false`.
+    // A missing key counts as networked. `danger-full-access` and a bypassed sandbox always have the network.
+    const networked = bypassed || sandbox === "danger-full-access" || (sandbox === "workspace-write" && config.networkAccess !== false);
     return { runsCommands: bypassed || sandbox !== "read-only", readsWeb: true, fetchesFiles: networked && (bypassed || sandbox !== "read-only") };
   }
   // An HTTP agent or a harness this build does not know: say nothing rather than promise something.
