@@ -82,6 +82,29 @@ describe("effectivePermission", () => {
     expect((await read("delete_page", {}, [teamA, teamB])).permission).toBe("ask");
   });
 
+  it("works out the setting of each team on its own, so one team's row does not hide another team's default", async () => {
+    const { set, read, teamA, teamB } = await setUp();
+    await set(teamA, "delete_page", "allow");
+    expect(await read("delete_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "person", names: ["delete_page"] });
+    expect((await read("delete_page", {}, [teamA])).permission).toBe("allow");
+  });
+
+  it("takes the strictest setting of each team when one team has a * row and the other has a row for every team", async () => {
+    const { set, read, teamA, teamB } = await setUp();
+    await set(teamA, "*", "allow");
+    await set(null, "update_page", "off");
+    expect((await read("update_page", {}, [teamA, teamB])).permission).toBe("off");
+    expect((await read("update_page", {}, [teamA])).permission).toBe("off");
+  });
+
+  it("gives the same setting for one team as it does when that team's rows are read alone", async () => {
+    const { set, read, teamA } = await setUp();
+    await set(teamA, "*", "ask");
+    await set(null, "update_page", "allow");
+    expect((await read("update_page", {}, [teamA])).permission).toBe("ask");
+    expect((await read("update_page", {}, [])).permission).toBe("allow");
+  });
+
   it("gives the strictest setting over the slugs of a Composio execute call", async () => {
     const { set, read } = await setUp("composio");
     await set(null, "GMAIL_FETCH_EMAILS", "allow");

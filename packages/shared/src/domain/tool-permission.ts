@@ -137,8 +137,9 @@ export function defaultToolPermission(input: DefaultToolPermissionInput): ToolPe
 const ORDER: readonly ToolPermission[] = ["off", "ask", "allow"];
 
 /**
- * The strictest of some settings: Off, then Ask me first, then Allow. An empty list gives Off. A call that names no
- * tool that the server can read is refused.
+ * The strictest of some settings: Off, then Ask me first, then Allow. An empty list gives Off. Only a call that names
+ * no tool gives an empty list, such as a Composio execute call whose slugs the server cannot read. Such a call runs
+ * nothing, so the server refuses it.
  */
 export function strictest(permissions: readonly ToolPermission[]): ToolPermission {
   return ORDER.find((permission) => permissions.includes(permission)) ?? "off";

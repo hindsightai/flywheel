@@ -25,21 +25,20 @@ export interface EffectivePermission {
 }
 
 /**
- * The setting of one name from its rows, or null when no row decides it. An Off row at any level wins. Else the
- * first level that has a row decides: the team's tool row, the team's `*` row, the tool row for every team, then
- * the `*` row for every team. At a team level with more than one team, the strictest row wins.
+ * The setting of one name for one team from its rows, or null when no row decides it. A null team reads only the
+ * rows for every team. An Off row at any level wins. Else the first level that has a row decides: the team's tool
+ * row, the team's `*` row, the tool row for every team, then the `*` row for every team.
  */
-function settingOfRows(name: string, rows: readonly repo.ToolPermissionRow[]): ToolPermission | null {
-  const own = rows.filter((row) => row.toolName === name || row.toolName === "*");
+function settingOfRows(name: string, functionId: string | null, rows: readonly repo.ToolPermissionRow[]): ToolPermission | null {
+  const own = rows.filter((row) => (row.toolName === name || row.toolName === "*") && (row.businessFunctionId === null || row.businessFunctionId === functionId));
   if (own.some((row) => row.permission === "off")) return "off";
-  const levels = [
-    own.filter((row) => row.businessFunctionId !== null && row.toolName === name),
-    own.filter((row) => row.businessFunctionId !== null && row.toolName === "*"),
-    own.filter((row) => row.businessFunctionId === null && row.toolName === name),
-    own.filter((row) => row.businessFunctionId === null && row.toolName === "*"),
-  ];
-  const level = levels.find((found) => found.length > 0);
-  return level ? strictest(level.map((row) => row.permission)) : null;
+  const level = [
+    own.find((row) => row.businessFunctionId !== null && row.toolName === name),
+    own.find((row) => row.businessFunctionId !== null && row.toolName === "*"),
+    own.find((row) => row.businessFunctionId === null && row.toolName === name),
+    own.find((row) => row.businessFunctionId === null && row.toolName === "*"),
+  ].find((row) => row !== undefined);
+  return level ? level.permission : null;
 }
 
 /**
@@ -71,16 +70,20 @@ export async function effectivePermission(
   const toolkits = slugs ? composioToolkits(await snapshotToolkitsOf(db, companyId, tool.connectionId)) : undefined;
   const rows = await repo.listRowsForCall(db, { companyId, connectionId: tool.connectionId, functionIds: input.functionIds, toolNames: names });
   let fromRow = false;
-  const settings = names.map((name) => {
-    const set = settingOfRows(name, rows);
-    if (set !== null) {
-      fromRow = true;
-      return set;
-    }
+  // Each team of the call gets its own setting, and the strictest one wins. So one team's row never hides the
+  // setting of another team. A call of no known team reads only the rows for every team.
+  const teams: Array<string | null> = input.functionIds.length > 0 ? [...input.functionIds] : [null];
+  const settings = names.flatMap((name) => {
     // The stored label and the annotations belong to the meta-tool, not to a slug that it runs.
-    return slugs
+    const byDefault = slugs
       ? defaultToolPermission({ provider, applicationKey: tool.applicationKey, toolName: name, composioSlug: true, toolkits })
       : defaultToolPermission({ provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk });
+    return teams.map((team) => {
+      const set = settingOfRows(name, team, rows);
+      if (set === null) return byDefault;
+      fromRow = true;
+      return set;
+    });
   });
   return { permission: strictest(settings), source: fromRow ? "person" : "default", names };
 }
