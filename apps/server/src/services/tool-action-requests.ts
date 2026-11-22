@@ -425,6 +425,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       });
       if (gate.permission === "off") return { kind: "blocked" };
       if (gate.permission === "ask") return { kind: "tool_setting" };
+      // Task A7: at the start of the server, a call goes ahead only on a person's Allow. A default that changed keeps it waiting.
+      if (read?.personAllowOnly && gate.effective.source !== "person") return { kind: "tool_setting" };
       const hold = await holdsToolCall(tx, {
         companyId,
         scope,

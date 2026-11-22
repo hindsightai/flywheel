@@ -485,6 +485,10 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       for (const tool of tools) {
         const described = describe(connection.applicationKey, tool);
         const row = byToolName.get(tool.name);
+        // A new label can make a policy with a `riskLevel` selector stop matching. The event lets Part C show it.
+        if (row && row.riskLevel !== described.riskLevel) {
+          await insertAuditEvent(db, { id: newId(), companyId, type: "label_changed", outcome: "success", connectionId, toolName: tool.name, details: { catalogEntryId: row.id, from: row.riskLevel, to: described.riskLevel } });
+        }
         if (!row) {
           await catalog.insertEntry(db, {
             id: newId(),

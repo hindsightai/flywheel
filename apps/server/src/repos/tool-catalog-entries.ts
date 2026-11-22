@@ -174,9 +174,9 @@ export async function rederiveEffect(tx: Executor, companyId: string, id: string
  * The connections that a start phase refreshes: each enabled connection with a tool row that has no annotations.
  * A removed tool is left out, because a refresh never writes its row, so it would open the connection on every start.
  */
-export async function listConnectionsWithoutAnnotations(db: Executor): Promise<Array<{ id: string; companyId: string; config: Record<string, unknown> }>> {
+export async function listConnectionsWithoutAnnotations(db: Executor): Promise<Array<{ id: string; companyId: string; name: string; config: Record<string, unknown> }>> {
   return db
-    .selectDistinct({ id: toolConnections.id, companyId: toolConnections.companyId, config: toolConnections.config })
+    .selectDistinct({ id: toolConnections.id, companyId: toolConnections.companyId, name: toolConnections.name, config: toolConnections.config })
     .from(toolConnections)
     .innerJoin(toolCatalogEntries, eq(toolCatalogEntries.connectionId, toolConnections.id))
     .where(and(eq(toolConnections.enabled, true), isNull(toolCatalogEntries.annotations), notInArray(toolCatalogEntries.status, ["removed"])))

@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
-import { agents, taskInteractions, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
-import { aConnection, aGrantedCatalog, createBusinessFunctionWithNoGuardrails, createTeam } from "../test/fixtures";
+import { agents, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
+import { aConnection, aGrantedCatalog, aPolicy, createBusinessFunctionWithNoGuardrails, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { setPermission } from "./tool-permissions";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -120,6 +121,19 @@ describe("a refresh derives the label of each tool", () => {
     expect((await catalogOf(connection.id)).update_page!.riskLevel).toBe("write");
     expect(await ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, company.id))).toHaveLength(0);
   });
+
+  it("writes one audit event with the tool, the old label and the new label when a refresh changes a label", async () => {
+    const { company, connection } = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(connection.id, [{ name: "update_page", description: "", inputSchema: {} }]);
+    await refresh(company.id, connection.id);
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.connectionId, connection.id));
+    await refresh(company.id, connection.id);
+    // A refresh that changes no label writes no event.
+    await refresh(company.id, connection.id);
+    const events = (await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, company.id))).filter((row) => row.type === "label_changed");
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ connectionId: connection.id, toolName: "update_page", outcome: "success", details: { from: "destructive", to: "write" } });
+  });
 });
 
 describe("the start phase of the catalog", () => {
@@ -147,25 +161,52 @@ describe("the start phase of the catalog", () => {
     ]);
   const requestsOf = async (companyId: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => row.kind === "approve");
 
-  it("refreshes a connection whose rows have no annotations, then lets go each waiting call that is now allowed", async () => {
+  /** The person sets the tool to Allow for every team while the call waits. Writing the row lets nothing go. */
+  const personAllows = (companyId: string, connectionId: string, toolName: string) => setPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName, permission: "allow", setBy: { kind: "person", id: null } });
+
+  it("refreshes a connection whose rows have no annotations, and a call held while its tool was destructive keeps waiting", async () => {
     const { company, connection, call } = await anOldCatalog();
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
-    expect(ctx.fakeMcp.calls).toHaveLength(0);
     const opened = ctx.fakeMcp.opened.length;
 
-    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 1 });
-    // One session for the refresh, and one for the call that went ahead.
-    expect(ctx.fakeMcp.opened.length - opened).toBe(2);
+    // The default of update_sheet is Allow now. A default that changed is no yes from the person.
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 0 });
+    expect(ctx.fakeMcp.opened.length - opened).toBe(1);
     const rows = await catalogOf(connection.id);
     expect(rows.update_sheet).toMatchObject({ riskLevel: "write", annotations: { destructiveHint: false } });
     expect(rows.list_rows!.annotations).toEqual({});
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["pending"]);
+  });
+
+  it("lets go a waiting call whose tool the person set to Allow while it waited", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await personAllows(company.id, connection.id, "update_sheet");
+
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 1 });
     expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_sheet"]);
     expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["accepted"]);
   });
 
-  it("a second start refreshes nothing and lets go nothing new", async () => {
-    const { company, call } = await anOldCatalog();
+  it("keeps a call waiting that the person allowed when its rate limit is used up", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    ctx.fakeMcp.answer("list_rows", { ok: true });
+    await aPolicy(ctx, company.id, { name: "One call a day", policyType: "rate_limit", selector: {}, config: { limit: 1, windowKind: "day", scope: "agent" } });
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    // The call of another tool uses up the limit after the first call waits.
+    expect(await (await call("list_rows")).json()).toMatchObject({ status: "ok" });
+    await personAllows(company.id, connection.id, "update_sheet");
+
+    expect(await ctx.services.toolCatalogStart.run()).toMatchObject({ released: 0 });
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["list_rows"]);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["pending"]);
+  });
+
+  it("a second start refreshes nothing and lets go nothing new", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await personAllows(company.id, connection.id, "update_sheet");
     await ctx.services.toolCatalogStart.run();
     const opened = ctx.fakeMcp.opened.length;
     const calls = ctx.fakeMcp.calls.length;

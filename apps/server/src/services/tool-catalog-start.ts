@@ -26,22 +26,24 @@ export interface CatalogStartResult {
  * 1. Refreshes each enabled connection that has a row with no annotations. A refresh writes `{}` for a tool that
  *    has none, so the next start opens no session to that connection. A browser connection is left to the
  *    `browser-catalogs` phase, which refreshes it on each start.
- * 2. Reads each pending held tool call again through `holdNowWithin`, with every check of the call. It lets go
- *    each call that is now allowed. A call that its permission still asks about keeps waiting as it is.
+ * 2. Reads each pending held tool call again through `holdNowWithin`, with every check of the call. It lets go a
+ *    call only when a person's row allows its tool. A call whose default became Allow keeps waiting for the
+ *    person's answer on its card, because a default that changed is no yes.
  *
- * A refresh that fails is logged, and the start goes on. The caller runs it in the background, so it never blocks boot.
+ * A refresh that fails is logged with the connection's name, and the start goes on. A connection that fails is
+ * tried again at the next start only. The caller runs it in the background, so it never blocks boot.
  */
 export function createToolCatalogStart(deps: {
   db: Database;
   log: Logger;
   toolConnections: Pick<ToolConnectionsService, "refreshCatalog">;
-  heldCalls: Pick<RuleService, "releaseCallsOfToolWithin" | "releaseCallsOfToolAfterStart">;
+  heldCalls: Pick<RuleService, "releaseCallsAtStartWithin" | "releaseCallsOfToolAfterStart">;
   isBrowserConnection: (row: { config: Record<string, unknown> }) => boolean;
 }) {
   const { db, log } = deps;
 
   /** One refresh, with a cap. A refresh past the cap counts as failed, and the start does not wait for it. */
-  async function refreshWithCap(companyId: string, connectionId: string): Promise<boolean> {
+  async function refreshWithCap(companyId: string, connectionId: string, connectionName: string): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     const cap = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`The refresh ran past ${REFRESH_CAP_MS / 1000} seconds.`)), REFRESH_CAP_MS);
@@ -51,7 +53,7 @@ export function createToolCatalogStart(deps: {
       await Promise.race([deps.toolConnections.refreshCatalog(companyId, connectionId), cap]);
       return true;
     } catch (error) {
-      log.warn("a start refresh of a tool catalog failed", { companyId, connectionId, message: error instanceof Error ? error.message : String(error) });
+      log.warn(`the start refresh of the tool catalog of ${connectionName} failed`, { companyId, connectionId, connectionName, message: error instanceof Error ? error.message : String(error) });
       return false;
     } finally {
       clearTimeout(timer);
@@ -69,7 +71,7 @@ export function createToolCatalogStart(deps: {
           return result;
         }
         if (deps.isBrowserConnection(row)) continue;
-        if (await refreshWithCap(row.companyId, row.id)) result.refreshed += 1;
+        if (await refreshWithCap(row.companyId, row.id, row.name)) result.refreshed += 1;
         else result.failed += 1;
       }
 
@@ -79,7 +81,7 @@ export function createToolCatalogStart(deps: {
           return result;
         }
         try {
-          const release = await db.transaction((tx) => deps.heldCalls.releaseCallsOfToolWithin(tx, companyId, connectionId));
+          const release = await db.transaction((tx) => deps.heldCalls.releaseCallsAtStartWithin(tx, companyId, connectionId));
           // `releaseAfter` logs and marks each request that it could not let go. The count is of the calls it tried to let go.
           await deps.heldCalls.releaseCallsOfToolAfterStart(companyId, release);
           result.released += release.approve.length;

@@ -186,7 +186,7 @@ export type ToolInvocationDetail = z.infer<typeof ToolInvocationDetail>;
  */
 export const ToolAuditEventType = z.enum([
   "catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied",
-  "approval_requested", "approval_resolved", "trust_rule_created", "allow_rule_created", "permission_set", "trust_rule_revoked", "rate_limited",
+  "approval_requested", "approval_resolved", "trust_rule_created", "allow_rule_created", "permission_set", "trust_rule_revoked", "rate_limited", "label_changed",
   "runtime_started", "runtime_stopped", "connection_changed", "grant_changed",
   "gateway_changed", "gateway_auth_failed", "gateway_session_opened",
   "public_mcp_consent", "public_mcp_auth_failed", "public_mcp_tool_called", "public_mcp_grant_revoked",
