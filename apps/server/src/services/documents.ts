@@ -111,6 +111,11 @@ export interface DocumentWriteOptions {
   taskId?: string | null | undefined;
   /** PRD 4.11: the hypothesis, goal or test the revision names as its reason. It is written with the revision. */
   reason?: ReasonColumns | undefined;
+  /**
+   * The file of the new revision. Only a hand-over with `deliverable: true` gives one. A revision without it copies the
+   * file of the revision before it. A write with a file is a new revision even when the text does not change.
+   */
+  mediaArtifactId?: string | undefined;
 }
 
 /** What `upsertWithin` did: the document as it is now, and whether it wrote a revision. */
@@ -231,6 +236,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
       ...(options.reason ?? {}),
+      ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
     });
     const current = await repo.setCurrentRevision(tx, id, revision.id);
     if (!current) throw new Error("document vanished inside its own transaction");
@@ -253,7 +259,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     if (!doc) throw new Error("document vanished under its own lock");
     assertWithinLimit(doc, input.body);
     const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-    if (current && current.body === input.body) return { row: doc, revised: false };
+    if (current && current.body === input.body && options.mediaArtifactId === undefined) return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),
       companyId,
@@ -266,6 +272,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
       ...(options.reason ?? {}),
+      ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
     });
     if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
     const after = await repo.setCurrentRevision(tx, doc.id, revision.id);

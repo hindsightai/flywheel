@@ -78,6 +78,7 @@ export const workProductDetail = (overrides: Partial<WorkProductDetail> = {}): W
     artifacts: [],
     facts: [],
     deliverable: null,
+    approved: null,
     ...overrides,
   };
 };

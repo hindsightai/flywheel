@@ -424,12 +424,13 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
       ...deliverableRevisions.flatMap((revision) => (revision.authorKind && revision.authorId ? [{ kind: revision.authorKind, id: revision.authorId }] : [])),
     ];
-    const [stages, transitions, names, people, artifactRows] = await Promise.all([
+    const [stages, transitions, names, people, artifactRows, approved] = await Promise.all([
       row.type.pipelineId ? reads.stagesWithOwners(tx, row.type.pipelineId) : Promise.resolve([]),
       row.type.pipelineId ? repo.transitionsOfPipeline(tx, row.type.pipelineId) : Promise.resolve([]),
       reads.stageNames(tx, stageIds),
       reads.actorNames(tx, companyId, actors),
       reads.artifactsOfWorkProduct(tx, companyId, id, taskRows.map((task) => task.id)),
+      reads.approvedVersionOf(tx, companyId, id),
     ]);
     const taskById = new Map(taskRows.map((task) => [task.id, task]));
     const named = (kind: Actor["kind"] | null, actorId: string | null) => (kind && actorId ? { kind, id: actorId, name: people.get(`${kind}:${actorId}`) ?? null } : null);
@@ -482,9 +483,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
                 author: named(revision.authorKind, revision.authorId),
                 taskId: revision.taskId,
                 note: revision.summary,
+                mediaArtifactId: revision.mediaArtifactId,
               })),
             }
           : null,
+      approved,
     };
   }
 

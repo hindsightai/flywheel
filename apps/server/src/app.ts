@@ -217,6 +217,7 @@ import { createPublicMcpService } from "./services/public-mcp";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { createToolRuntimeService, type SlotCaller } from "./services/tool-runtime";
+import { createPublishFileGuard } from "./services/publish-file";
 import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
@@ -512,7 +513,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // A check that finds a saved login signed in answers the asks for its sites. The access requests come later.
   const browserSignedIn: NonNullable<Parameters<typeof createBrowserService>[0]["signedIn"]> = {};
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, signedIn: browserSignedIn });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, signedIn: browserSignedIn, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*

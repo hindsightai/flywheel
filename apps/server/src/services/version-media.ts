@@ -4,9 +4,9 @@ import { findTask } from "../repos/tasks";
 import { versionMediaRefusal } from "../repos/work-product-reads";
 
 /**
- * Refuse to put a work product in front of a person when the newest video is not the file the work product names.
- * The person approves what the review page plays. On 2026-11-22 the Editor asked the person to approve version 10
- * of Short 6, and the page played an older video (MYORGA-801). A work product whose type names no hash passes.
+ * Refuse to put a work product in front of a person when the newest version of its deliverable names no file. The
+ * person approves what the review page plays, and the page plays only the file the version names. On 2026-11-22
+ * the page of Short 6 played a 10 s working clip for approval (MYORGA-818). A type with no `sha256` field passes.
  */
 export async function assertWorkProductMedia(db: Executor, companyId: string, workProductId: string, taskId?: string): Promise<void> {
   const refusal = await versionMediaRefusal(db, companyId, workProductId);

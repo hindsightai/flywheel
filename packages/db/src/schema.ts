@@ -447,6 +447,11 @@ export const documentRevisions = hos.table(
     reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
     reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
     reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
+    /**
+     * The one picture or video of this version of a work product's deliverable. Only the server sets it: a hand-over
+     * with `deliverable: true` writes it, and a later revision copies it from the revision before (MYORGA-818).
+     */
+    mediaArtifactId: uuid("media_artifact_id").references((): AnyPgColumn => artifacts.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4700,6 +4705,8 @@ export const workProducts = hos.table(
     closedAt: tz("closed_at"),
     /** Why it was stopped before its last stage. Null for a work product that was not stopped. */
     stopReason: text("stop_reason"),
+    /** The deliverable revision the person approved last. The publish step uploads the file of this revision only. */
+    approvedRevisionId: uuid("approved_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
     source: text("source").notNull(),
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),

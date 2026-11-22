@@ -1,15 +1,28 @@
-import { createHash } from "node:crypto";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun, liveRunOf } from "./live-run";
 
-// 2026-11-22, Short 6, MYORGA-801: the work product named the hash of a new final, and only the older video was
-// uploaded. The review page played the older video under the new version and said nothing. This flow seeds that
-// state through the person's API, opens the review page, and uploads the named file.
+/*
+ * 2026-11-22, Short 6. MYORGA-801: the work product named a new final, and the page played the older video.
+ * MYORGA-818: the final was attached at 03:23 UTC, and a 10 s working clip at 03:50. The page played the clip, the
+ * newest video, for approval. A version now names its one file, and only a hand-over with `deliverable: true` sets
+ * it. This flow runs the Editor's whole sequence through the agent API and reads the player's source at each step.
+ */
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+// The server reads files from its instance directory, as it does for a real run.
+const instanceDir = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
+const SLEEP_MS = 240_000;
 const stamp = Date.now().toString(36);
 const name = `E2E media ${stamp}`;
 const company = { name, slug: slugify(name) };
-const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+interface Hired {
+  id: string;
+  apiKey: { token: string };
+}
 
 async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(): Promise<unknown>; text(): Promise<string> }>): Promise<T> {
   const res = await promise;
@@ -17,60 +30,90 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   return (await res.json()) as T;
 }
 
-test("the review page names a video that is not the file of the version, and plays the file once it is uploaded", async ({ page, request }) => {
+test("the review page plays the file each version names, through drafts, a later clip, a text change and a re-render", async ({ page, request }) => {
+  test.setTimeout(240_000);
   let companyId: string | null = null;
+  let editor: Hired | null = null;
   const at = (path: string) => `${apiUrl}/api/v1/companies/${companyId}${path}`;
-  /** Upload the bytes as a video on a task of the work product. Answers the URL the player plays. */
-  const uploadVideo = async (req: APIRequestContext, taskId: string, filename: string, bytes: Buffer) => {
-    const asset = await json<{ id: string }>(req.post(at("/assets"), { multipart: { file: { name: filename, mimeType: "video/mp4", buffer: bytes }, as: "deliverable" } }));
-    await json(req.post(at("/artifacts"), { data: { kind: "video", title: filename, assetId: asset.id, documentId: null, body: null, taskId } }));
-    return `/api/v1/assets/${asset.id}/content`;
-  };
   try {
     companyId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies`, { data: company }))).id;
-    const team = await json<{ id: string }>(request.post(at("/teams"), { data: { name: "Video", slug: "video" } }));
+    editor = await json<Hired>(request.post(at("/agents"), { data: { role: "designer", name: "Editor" } }));
+    const hired = editor;
+    await json(request.patch(at(`/agents/${hired.id}`), { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
+    const team = await json<{ id: string }>(request.post(at("/teams"), { data: { name: "Video", slug: "video", leadAgentId: hired.id, agentIds: [hired.id] } }));
     const fn = await json<{ id: string; deliverableTypes: Array<{ id: string }> }>(
       request.post(at("/business-functions"), {
         data: { teamId: team.id, name: "Video", slug: `video-${stamp}`, traits: { reviewableOutput: true }, deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] },
       }),
     );
-    const v2Bytes = Buffer.from(`final from script v2 ${stamp}`);
-    const v3Bytes = Buffer.from(`final from script v3 ${stamp}`);
-    const workProduct = await json<{ id: string }>(request.post(at("/work-products"), { data: { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6", fields: { sha256: sha(v2Bytes) } } }));
-    const task = await json<{ id: string; identifier: string }>(request.post(at("/tasks"), { data: { title: "Review Short 6", workProductId: workProduct.id } }));
+    const workProduct = await json<{ id: string }>(request.post(at("/work-products"), { data: { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6", fields: {} } }));
+    const wake = () => json(request.post(at("/tasks"), { data: { title: "Build Short 6", workProductId: workProduct.id, assignee: { kind: "agent", id: hired.id } } }));
+    const task = await wake();
+    const identifier = (task as { identifier: string }).identifier;
+    const asEditor = async () => ({ Authorization: `Bearer ${hired.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: hired.id, sleepMs: SLEEP_MS, wake }) });
+    const runTask = (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers: await asEditor() }))).taskId;
+    const own = join(instanceDir, "workspaces", companyId, runTask);
+    await mkdir(own, { recursive: true });
 
-    // Version 1 with its video, whose hash the work product names.
-    const doc = await json<{ id: string }>(request.post(at("/documents"), { data: { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Short 6", body: "Final from script v2.", summary: "Final from script v2" } }));
-    const oldUrl = await uploadVideo(request, task.id, "final-v2.mp4", v2Bytes);
-    // Version 2 names a new file, and nobody uploads it.
-    await json(request.patch(at(`/work-products/${workProduct.id}`), { data: { fields: { sha256: sha(v3Bytes) } } }));
-    await json(request.put(at(`/documents/${doc.id}`), { data: { body: "Final from script v3, with the line cut.", summary: "Final from script v3" } }));
+    const write = async (body: string) => json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { workProductId: workProduct.id, body, note: body } }));
+    /** Hand over a file. With `deliverable`, it is the file of a new version. Answers the URL the player plays. */
+    const handOver = async (filename: string, options: { deliverable?: boolean; text?: string } = {}) => {
+      await writeFile(join(own, filename), `${filename} ${stamp}`);
+      const data = { title: filename, path: filename, workProductId: workProduct.id, ...(options.deliverable ? { deliverable: true, note: `Handed over ${filename}` } : {}), ...(options.text ? { text: options.text } : {}) };
+      const made = await json<{ asset: { url: string } | null }>(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers: await asEditor(), data }));
+      return made.asset!.url;
+    };
+    const box = page.getByTestId("deliverable");
+    const review = async () => {
+      await page.goto(`/c/${company.slug}/review/${identifier}`);
+      await expect(box).toBeVisible();
+    };
 
-    await test.step("version 2 shows the older video under a notice with both short hashes", async () => {
-      await page.goto(`/c/${company.slug}/review/${task.identifier}`);
-      const box = page.getByTestId("deliverable");
-      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 2 of 2");
-      await expect(box.getByTestId("deliverable-wrong-file")).toHaveText(`This video is not the file this version names. The version names ${sha(v3Bytes).slice(0, 8)}. The video is ${sha(v2Bytes).slice(0, 8)}.`);
-      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", oldUrl);
+    await test.step("drafts without the flag: the version has no video yet", async () => {
+      await write("Script v1");
+      await handOver("draft-1.mp4");
+      await handOver("draft-2.mp4");
+      await review();
+      await expect(box.getByTestId("deliverable-no-media")).toHaveText("This version has no video yet.");
+      await expect(box.getByTestId("deliverable-video")).toHaveCount(0);
     });
 
-    await test.step("version 1 plays its own video with no notice", async () => {
-      const box = page.getByTestId("deliverable");
+    const final = await handOver("short-6-v4-final.mp4", { deliverable: true });
+    await test.step("the final with the flag: the page plays it", async () => {
+      await review();
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 2 of 2");
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", final);
+    });
+
+    await test.step("a 10 s clip without the flag, after the final: the page still plays the final", async () => {
+      await handOver("loop-seam-sample-d14.mp4");
+      await review();
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", final);
+    });
+
+    await test.step("a change to the text only: the new version plays the final", async () => {
+      await write("Script v1, with a new title");
+      await review();
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 3 of 3");
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", final);
+    });
+
+    const rerender = await handOver("short-6-v5-final.mp4", { deliverable: true, text: "Script v2" });
+    await test.step("a re-render with the flag: the newest version plays it, and older versions keep their file", async () => {
+      await review();
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 4 of 4");
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", rerender);
       await box.getByRole("button", { name: "Older version" }).click();
-      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 1 of 2");
-      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", oldUrl);
-      await expect(box.getByTestId("deliverable-wrong-file")).toHaveCount(0);
-    });
-
-    await test.step("after the named file is uploaded, version 2 plays it with no notice", async () => {
-      const newUrl = await uploadVideo(request, task.id, "final-v3.mp4", v3Bytes);
-      await page.reload();
-      const box = page.getByTestId("deliverable");
-      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 2 of 2");
-      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newUrl);
-      await expect(box.getByTestId("deliverable-wrong-file")).toHaveCount(0);
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 3 of 4");
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", final);
+      await box.getByRole("button", { name: "Older version" }).click();
+      await box.getByRole("button", { name: "Older version" }).click();
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 1 of 4");
+      await expect(box.getByTestId("deliverable-no-media")).toHaveText("This version has no video yet.");
     });
   } finally {
+    if (companyId && editor) await endEveryRun(request, apiUrl, companyId, [editor.id]);
     if (companyId) expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   }
 });
+

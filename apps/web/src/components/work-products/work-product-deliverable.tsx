@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, claimedHash, mediaKindOf, mediaOfVersion, shortHash, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { ApprovePayload, mediaKindOf, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
@@ -65,7 +65,7 @@ export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail
             </Link>
           </p>
         </div>
-        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} /> : null}
+        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} newestRevisionId={item.deliverable?.revisions[0]?.id ?? null} /> : null}
       </div>
       {request.kind === "approve" ? null : <InteractionCard interaction={request} companyId={companyId} />}
     </section>
@@ -75,8 +75,11 @@ export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail
 /**
  * Approve, and Send back with a note. A held tool call or a hire runs as it was sealed, so nobody can change it:
  * the person declines it.
+ *
+ * A request names the version of the deliverable it shows. When a newer version exists, the bar says the video
+ * changed, and Approve names the newest version, the one the page shows (MYORGA-818).
  */
-function ApproveActions({ request, companyId, act }: { request: TaskInteraction; companyId: string; act: string | null }) {
+function ApproveActions({ request, companyId, act, newestRevisionId }: { request: TaskInteraction; companyId: string; act: string | null; newestRevisionId: string | null }) {
   const t = useTranslations("workProduct.decision");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -88,6 +91,8 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
   const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
   const errorMessage = useApiErrorMessage();
   const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
+  const changed = payload?.revisionId !== undefined && newestRevisionId !== null && payload.revisionId !== newestRevisionId;
+  const shown = payload?.revisionId !== undefined && newestRevisionId !== null ? { shownRevision: newestRevisionId } : {};
   const busy = accept.isPending || change.isPending || decline.isPending;
 
   if (note !== null) {
@@ -109,6 +114,11 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
     <div className="flex w-full flex-col gap-3 sm:w-auto sm:max-w-[320px]">
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
+      {changed ? (
+        <p data-testid="decision-changed" role="status" className="text-[13px] text-warning-text">
+          {t("videoChanged")}
+        </p>
+      ) : null}
       {gate.applies && accept.error ? (
         <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(accept.error)}
@@ -125,7 +135,7 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
           </Button>
         )}
         {/* A preview names no act. The merge does the act, so this button only approves. */}
-        <Button disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: request.id, body: gate.accept })}>
+        <Button disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: request.id, body: { ...gate.accept, ...shown } })}>
           {act && !gate.applies ? t("approveAnd", { act }) : t("approve")}
         </Button>
       </div>
@@ -224,11 +234,9 @@ export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail
  * The work product's deliverable document. The switch walks its revisions, newest first. Each version names who
  * wrote it, when, for which task, and its note. The picture or video of the version on screen shows above the text.
  *
- * A version shows the newest file uploaded before the next version was recorded (`mediaOfVersion`). A version with
- * none says so where the player would be. On 2026-11-22 the work product of Short 6 named the hash of a new final,
- * and only the older video was uploaded. The page played the older video and said nothing (MYORGA-801). The page now
- * compares the video's hash with the hash the work product names. A revision stores no field values, so the page
- * compares on the newest version only.
+ * A version plays the one file it names (`mediaArtifactId`), and nothing else. Only the server sets it, from a
+ * hand-over with `deliverable: true`. A version that names none says so where the player would be. On 2026-11-22 the
+ * page of Short 6 played the newest video, a 10 s working clip, for approval (MYORGA-818).
  */
 function DeliverableDocument({ item, deliverable, companyId, slug }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string }) {
   const t = useTranslations("workProduct.deliverable");
@@ -239,13 +247,10 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
   const shown = revisions[at] ?? null;
   // The detail carries the current body. An older version reads its body by its number.
   const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
-  const claimed = claimedHash(item.fields);
-  const mediaKind = mediaKindOf(item.artifacts) ?? (claimed ? "video" : null);
-  const ofVersion = shown ? mediaOfVersion(revisions, item.artifacts, shown.number) : null;
-  const mediaId = ofVersion?.id ?? null;
+  // The kind of file the work product delivers decides only what the notice says when a version names no file.
+  const mediaKind = mediaKindOf(item.artifacts);
+  const mediaId = shown?.mediaArtifactId ?? null;
   const media = useArtifact(companyId, mediaId);
-  // The hash of the video on screen, when it is not the hash the work product names.
-  const wrongFile = at === 0 && claimed && ofVersion?.kind === "video" && ofVersion.sha256 && ofVersion.sha256.toLowerCase() !== claimed ? ofVersion.sha256 : null;
   const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
   const loading = (at > 0 && older.isPending) || (mediaId !== null && media.isPending);
   const task = shown?.taskId ? item.tasks.items.find((candidate) => candidate.id === shown.taskId) : undefined;
@@ -297,12 +302,6 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
-          {wrongFile && claimed ? (
-            <p data-testid="deliverable-wrong-file" role="alert" className="flex items-center gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4 text-[13px] text-foreground">
-              <Film className="size-4 shrink-0" aria-hidden />
-              {t("wrongFile", { named: shortHash(claimed), shown: shortHash(wrongFile) })}
-            </p>
-          ) : null}
           {mediaId !== null && media.data && isMedia(media.data) ? (
             <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} />
           ) : mediaId === null && mediaKind !== null ? (

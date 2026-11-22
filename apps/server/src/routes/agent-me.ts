@@ -117,7 +117,8 @@ const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true
 const ListWorkProductsQuery = z.object({ functionId: Id.optional(), typeId: Id.optional(), typeKey: z.string().trim().min(1).max(64).optional(), open: QueryFlag.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
 const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
-const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional() });
+/** `deliverable`: the file at `path` is the file of the deliverable. `text` and `note` describe the new version. */
+const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional(), deliverable: z.boolean().optional(), text: z.string().max(500000).optional(), note: z.string().trim().max(500).optional() });
 const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000) });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });

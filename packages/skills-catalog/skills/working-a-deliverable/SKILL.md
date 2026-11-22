@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, stop it, add a step, say who outside the organization holds the work, and send it out."
-version: 16
+version: 17
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -38,7 +38,7 @@ The owner of the stage, the team lead, or an agent with an open task of the work
 
 A file is not text. Hand it over with `hand_over` and the path. A text you hand over on a task of a work product becomes a new version of its deliverable.
 
-When a version comes with a new file, hand the file over first. When the type has a `sha256` field, set it to the hash of that file with `update_work_product`. Then write the version. Do this for every draft and for the final. A change to the text only keeps the file and the field as they are. Before a person sees an approval or a send-out, the server compares the hash of the newest file with the `sha256` field. When they differ, or the field is empty, the server refuses, and the refusal names both hashes. Hand over the named file, or correct the field, then ask again.
+Hand over the file the person must approve with `hand_over`, its path and `deliverable: true`. The server stores the file, computes its hash, and writes a new version that names it. When the type has a `sha256` field, the server sets it. Give new text for the version in `text`, or the newest text carries over. Hand over every other file without the flag: a draft, a sample, a test or a check. A file without the flag is a working file, and the person never sees it as the deliverable. Never set `sha256` yourself. A change to the text only keeps the file of the version before it. Before a person sees an approval or a send-out, the server checks that the newest version names a file. When it names none, the server refuses. Hand over the file with the flag, then ask again.
 
 Create one work product per piece. Read what your function already holds with `list_work_products` before you create one. A check that found no change creates nothing. Say so on your own task.
 

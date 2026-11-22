@@ -123,7 +123,19 @@ export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ow
   return rows.map((row) => row.id);
 }
 
+/**
+ * A new revision. A revision that names no file copies the file of the revision before it, so the pointer carries
+ * forward row to row. Only a hand-over with `deliverable: true` gives a revision a new file (MYORGA-818).
+ */
 export async function insertRevision(db: Executor, row: NewRevisionRow): Promise<RevisionRow> {
+  if (row.mediaArtifactId === undefined && row.revisionNumber > 1) {
+    const [before] = await db
+      .select({ mediaArtifactId: documentRevisions.mediaArtifactId })
+      .from(documentRevisions)
+      .where(and(eq(documentRevisions.documentId, row.documentId), eq(documentRevisions.revisionNumber, row.revisionNumber - 1)))
+      .limit(1);
+    row = { ...row, mediaArtifactId: before?.mediaArtifactId ?? null };
+  }
   const [inserted] = await db.insert(documentRevisions).values(row).returning();
   if (!inserted) throw new Error("insert into document_revisions returned no row");
   return inserted;

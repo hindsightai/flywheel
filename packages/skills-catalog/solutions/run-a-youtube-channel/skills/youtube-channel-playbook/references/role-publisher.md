@@ -6,7 +6,7 @@ You upload the approved videos of the channel and publish them at the channel's 
 
 The upload stage gives you a task on the video's work product. The person approved the video before it reached you.
 
-- Use only reviewed material: the final MP4 handed over on the work product (`file`, and its `sha256`), its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Check the file's `sha256` against the field before you upload. Upload no caption file: the captions are burned in (`packaging.md`, Captions).
+- Use only reviewed material: the file of the version the person approved, its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Read `approved` with `get_work_product`. Upload the video with `browser_upload` with `assetId` set to `approved.assetId`, and give no video path. The server puts that file into the page, and refuses any other video. When `approved` is null, the person has not approved a file: upload nothing, and block the task for the Producer. Upload no caption file: the captions are burned in (`packaging.md`, Captions).
 - Switch to the channel in YouTube Studio, and check the handle Studio shows before every upload or edit.
 - Upload as Private. Never schedule a video in Studio. An approved video waits Private in its format's queue (short or long, oldest approval first), and goes Public only at a slot. The slots are the cadence in the `targets` document.
 - In the same run, while the video is Private:

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, claimedHash, mediaKindOf, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -167,43 +167,67 @@ export async function artifactsOfWorkProduct(db: Executor, companyId: string, wo
 /**
  * Why an agent may not yet put this work product in front of a person, or null when it may.
  *
- * A type with a `sha256` field names its file by hash. The newest video of the work product and of its tasks is the
- * file the review page plays. Its hash must be the hash the work product names. On 2026-11-22 the Editor set the hash
- * of a new final on Short 6 and never uploaded the file. The person was asked to approve it and saw the older video
- * (MYORGA-801). A change to the text only keeps the file and the hash, so it needs no new upload.
+ * A type with a `sha256` field delivers a file. Once a video hangs on the work product or its tasks, the newest
+ * version of the deliverable must name its file. Only a hand-over with `deliverable: true` names one, and the review
+ * page plays that file and nothing else. On 2026-11-22 the page of Short 6 played a 10 s working clip for approval
+ * (MYORGA-818). A change to the text only keeps the file, so it needs no new upload.
  */
 export async function versionMediaRefusal(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
   const [row] = await db
-    .select({ typeFields: deliverableTypes.fields, fields: workProducts.fields })
+    .select({ typeFields: deliverableTypes.fields })
     .from(workProducts)
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)))
     .limit(1);
   if (!row || !((row.typeFields ?? []) as Array<{ name?: string }>).some((field) => field.name === "sha256")) return null;
-  const claimed = claimedHash((row.fields ?? {}) as Record<string, unknown>);
-  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
-  const [newest] = await db
-    .select({ sha256: assets.sha256, createdAt: artifacts.createdAt })
-    .from(artifacts)
-    .innerJoin(assets, eq(assets.id, artifacts.assetId))
-    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), eq(artifacts.kind, "video")))
-    .orderBy(desc(artifacts.createdAt), desc(artifacts.id))
+  const [current] = await db
+    .select({ mediaArtifactId: documentRevisions.mediaArtifactId })
+    .from(documents)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
     .limit(1);
-  if (!newest && !claimed) return null;
-  const after = "Then ask again. If another agent made the file, send the work product back to its stage with move_work_product.";
-  if (!newest) return `The work product names the file with sha256 ${claimed}. No video is attached to it. Upload the named file with hand_over and its path, or attach it with attach_file to a task of this work product. ${after}`;
-  const at = newest.createdAt.toISOString();
-  const uploaded = `The newest video was uploaded at ${at.slice(0, 10)} ${at.slice(11, 16)} UTC, and its sha256 is ${newest.sha256}.`;
-  if (!claimed) return `The work product's sha256 field is empty. ${uploaded} Set sha256 to the hash of the file the person must see, with update_work_product. Then ask again.`;
-  if (newest.sha256.toLowerCase() === claimed) return null;
+  if (current?.mediaArtifactId) return null;
+  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
+  const [video] = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), eq(artifacts.kind, "video")))
+    .limit(1);
+  if (!video) return null;
   return [
-    `The work product names the file with sha256 ${claimed}.`,
-    uploaded,
-    "The person would see a file the work product does not name.",
-    "Upload the named file with hand_over and its path, or attach it with attach_file to a task of this work product.",
-    "If the field is wrong, correct it with update_work_product.",
-    after,
+    "The newest version of the deliverable names no video.",
+    "Hand over the final file with hand_over, its path and deliverable: true.",
+    "A file you hand over without the flag is a working file, and the person never sees it as the deliverable.",
+    "Then ask again.",
+    "If another agent made the file, send the work product back to its stage with move_work_product.",
   ].join(" ");
+}
+
+/**
+ * The version of the deliverable the person approved last, with the file it names. Null until a person approves one.
+ * The publish step uploads this asset and no other file.
+ */
+export async function approvedVersionOf(db: Executor, companyId: string, workProductId: string): Promise<{ revisionId: string; number: number; mediaArtifactId: string | null; assetId: string | null; sha256: string | null } | null> {
+  const [row] = await db
+    .select({ revisionId: documentRevisions.id, number: documentRevisions.revisionNumber, mediaArtifactId: documentRevisions.mediaArtifactId, assetId: artifacts.assetId, sha256: assets.sha256 })
+    .from(workProducts)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, workProducts.approvedRevisionId))
+    .leftJoin(artifacts, eq(artifacts.id, documentRevisions.mediaArtifactId))
+    .leftJoin(assets, eq(assets.id, artifacts.assetId))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The newest version of the deliverable of a task's work product. Null for a task outside a work product, or none written. */
+export async function currentDeliverableRevisionOfTask(db: Executor, companyId: string, taskId: string): Promise<{ workProductId: string; revisionId: string } | null> {
+  const [row] = await db
+    .select({ workProductId: tasks.workProductId, revisionId: documents.currentRevisionId })
+    .from(tasks)
+    .innerJoin(documents, and(eq(documents.companyId, tasks.companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, tasks.workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)))
+    .limit(1);
+  return row?.workProductId && row.revisionId ? { workProductId: row.workProductId, revisionId: row.revisionId } : null;
 }
 
 /** How much of a text a card preview carries: enough for a heading and a first paragraph. */
@@ -218,28 +242,21 @@ export interface WorkProductPreviewRow {
 
 /**
  * What a gallery card draws for each work product: the opening of its deliverable document and who wrote its current
- * version, and the picture or video the review page plays for that version.
+ * version, and the picture or video that version names.
  *
  * A work product from before the deliverable document has none. Its newest text or document artifact stands in, so an
- * old card still shows its words. Three queries for any number of work products.
+ * old card still shows its words. Two queries for any number of work products.
  */
 export async function previewsOfWorkProducts(db: Executor, companyId: string, ids: readonly string[]): Promise<Map<string, WorkProductPreviewRow>> {
   const previews = new Map<string, WorkProductPreviewRow>();
   if (ids.length === 0) return previews;
-  const [docs, media, older] = await Promise.all([
+  const [docs, older] = await Promise.all([
     db
-      .select({ ownerId: documents.ownerId, title: documents.title, text: sql<string>`left(${documentRevisions.body}, ${PREVIEW_CHARS})`, by: agents.name })
+      .select({ ownerId: documents.ownerId, title: documents.title, text: sql<string>`left(${documentRevisions.body}, ${PREVIEW_CHARS})`, by: agents.name, mediaArtifactId: documentRevisions.mediaArtifactId })
       .from(documents)
       .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
       .leftJoin(agents, and(eq(documentRevisions.authorKind, "agent"), eq(agents.id, documentRevisions.authorId)))
       .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), inArray(documents.ownerId, [...ids]), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))),
-    db
-      .select({ id: artifacts.id, kind: artifacts.kind, workProductId: sql<string>`coalesce(${artifacts.workProductId}, ${tasks.workProductId})`, by: agents.name })
-      .from(artifacts)
-      .leftJoin(tasks, eq(tasks.id, artifacts.taskId))
-      .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
-      .where(and(eq(artifacts.companyId, companyId), or(inArray(artifacts.workProductId, [...ids]), inArray(tasks.workProductId, [...ids])), inArray(artifacts.kind, ["image", "video"])))
-      .orderBy(desc(artifacts.createdAt), desc(artifacts.id)),
     db
       .select({ workProductId: artifacts.workProductId, title: artifacts.title, text: sql<string | null>`left(coalesce(${artifacts.body}, ${documentRevisions.body}), ${PREVIEW_CHARS})`, by: agents.name })
       .from(artifacts)
@@ -251,20 +268,14 @@ export async function previewsOfWorkProducts(db: Executor, companyId: string, id
   ]);
   for (const id of ids) {
     const doc = docs.find((row) => row.ownerId === id);
-    /*
-     * The card shows the file the review page plays for the newest version: the newest video of the work product and
-     * of its tasks, else its newest picture. The server checks the same file (MYORGA-801).
-     */
-    const files = media.filter((row) => row.workProductId === id);
-    const kind = mediaKindOf(files);
-    const picture = files.find((row) => row.kind === kind);
+    // The card plays the file the newest version names, as the review page does. Nothing else (MYORGA-818).
     const old = doc ? undefined : older.find((row) => row.workProductId === id && row.text);
-    if (!doc && !picture && !old) continue;
+    if (!doc && !old) continue;
     previews.set(id, {
       title: doc?.title ?? old?.title ?? null,
       text: doc?.text ?? old?.text ?? "",
-      by: doc?.by ?? old?.by ?? picture?.by ?? null,
-      mediaArtifactId: picture?.id ?? null,
+      by: doc?.by ?? old?.by ?? null,
+      mediaArtifactId: doc?.mediaArtifactId ?? null,
     });
   }
   return previews;

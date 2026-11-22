@@ -355,8 +355,8 @@ describe("the deliverable document", () => {
       body: "Second.",
       format: "markdown",
       revisions: [
-        { id: expect.any(String), number: 2, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "Second version." },
-        { id: expect.any(String), number: 1, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "First version." },
+        { id: expect.any(String), number: 2, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "Second version.", mediaArtifactId: null },
+        { id: expect.any(String), number: 1, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "First version.", mediaArtifactId: null },
       ],
     });
     const before = await json<WorkProductDetail>("GET", `/work-products/${(await (await createCard((await watcherOnItsRoutine()).key, "Zep")).json() as WorkProductDetail).id}`);

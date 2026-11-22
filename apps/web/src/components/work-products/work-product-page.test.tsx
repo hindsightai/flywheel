@@ -210,6 +210,21 @@ describe("WorkProductPage", () => {
       });
     });
 
+    /** MYORGA-818: the Editor handed over a new version while the request waited. The person approves what they see. */
+    it("says the video changed when a newer version exists, and approves the version on screen", async () => {
+      const item = held();
+      const newest = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a09";
+      const asked = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a08";
+      const revision = (id: string, number: number) => ({ id, number, createdAt: "2026-10-30T09:00:00.000Z", author: null, taskId: null, note: null, mediaArtifactId: null });
+      const withDeliverable = { ...item, deliverable: { documentId: ids.document, title: "Ford", body: "Ford.", format: "markdown" as const, revisions: [revision(newest, 2), revision(asked, 1)] } };
+      const request = sendOutRequest({ payload: { title: "Send out the Ford video", effect: { kind: "send_out", taskId: deliverableTaskId }, revisionId: asked } });
+      const { calls } = render(withDeliverable, [{ path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [request] } }, requestRoutes[1]!]);
+      const bar = await screen.findByTestId("decision-bar");
+      expect(await within(bar).findByTestId("decision-changed")).toHaveTextContent("The video changed after this request. The page shows the newest version. Look at it before you approve.");
+      await userEvent.click(within(bar).getByRole("button", { name: "Approve and publish" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${approvalId}/accept`))?.body).toEqual({ shownRevision: newest }));
+    });
+
     it("sends it back only with a note", async () => {
       const { calls } = render(held(), requestRoutes);
       const bar = await screen.findByTestId("decision-bar");
@@ -241,9 +256,9 @@ describe("WorkProductPage", () => {
         body: "# Agent memory\n\nThe published page says the most.",
         format: "markdown" as const,
         revisions: [
-          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a03", number: 3, createdAt: "2026-10-30T09:00:00.000Z", author: { kind: "agent" as const, id: ids.ceo, name: "Editor" }, taskId: null, note: "Final edit for the page." },
-          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a02", number: 2, createdAt: "2026-10-29T09:00:00.000Z", author: writer, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", note: "Second draft." },
-          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a01", number: 1, createdAt: "2026-10-28T09:00:00.000Z", author: writer, taskId: null, note: "First draft." },
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a03", number: 3, createdAt: "2026-10-30T09:00:00.000Z", author: { kind: "agent" as const, id: ids.ceo, name: "Editor" }, taskId: null, note: "Final edit for the page.", mediaArtifactId: null },
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a02", number: 2, createdAt: "2026-10-29T09:00:00.000Z", author: writer, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", note: "Second draft.", mediaArtifactId: null },
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a01", number: 1, createdAt: "2026-10-28T09:00:00.000Z", author: writer, taskId: null, note: "First draft.", mediaArtifactId: null },
         ],
       };
       const revisionRoute = (n: number, body: string) => ({ path: api(`/companies/${ids.company}/documents/${ids.document}/revisions/${n}`), body: revision({ revisionNumber: n, body }) });
@@ -268,51 +283,41 @@ describe("WorkProductPage", () => {
       });
 
       /**
-       * 2026-11-22, Short 6, MYORGA-801: the work product named the hash of a new final, and only the older video was
-       * uploaded. The page played the older video under the new version and said nothing.
+       * 2026-11-22, Short 6, MYORGA-818: the final was attached at 03:23 UTC. At 03:50 the Editor attached a 10 s
+       * working clip to another task, and the page played the newest video, the clip, for approval. A version now
+       * names its one file, and the page plays that file and nothing else.
        */
       describe("with a video", () => {
-        const named = "b".repeat(64);
-        const uploaded = "a".repeat(64);
         const video = videoArtifact();
-        // Uploaded after version 1 and before version 2.
-        const own = { id: video.id, kind: "video" as const, title: video.title, createdAt: "2026-10-28T12:00:00.000Z", taskId: null, sha256: uploaded };
-        const routes = [{ path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }, revisionRoute(2, "The second draft says more."), revisionRoute(1, "The first draft says less.")];
+        const clipVideo = videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82", title: "loop-seam-sample-d14.mp4", asset: { ...video.asset!, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f83", url: "/api/v1/assets/clip/content" } });
+        const final = { id: video.id, kind: "video" as const, title: video.title, createdAt: "2026-10-30T08:00:00.000Z", taskId: null, sha256: "a".repeat(64) };
+        // Uploaded after the final, on another task of the work product.
+        const clip = { id: clipVideo.id, kind: "video" as const, title: clipVideo.title, createdAt: "2026-10-30T12:00:00.000Z", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", sha256: "b".repeat(64) };
+        const routes = [{ path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }, { path: api(`/companies/${ids.company}/artifacts/${clipVideo.id}`), body: clipVideo }, revisionRoute(2, "The second draft says more."), revisionRoute(1, "The first draft says less.")];
+        /** Versions 3, 2 and 1 name these files. */
+        const naming = (files: Array<string | null>) => ({ ...deliverable, revisions: deliverable.revisions.map((revision, n) => ({ ...revision, mediaArtifactId: files[n] ?? null })) });
 
-        it("says above the player that the video is not the file the version names, with both short hashes", async () => {
-          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: named } }), routes);
+        it("plays the file the version names, not a newer clip", async () => {
+          render(workProductDetail({ deliverable: naming([video.id, null, null]), artifacts: [clip, final] }), routes);
           const box = await screen.findByTestId("deliverable");
           expect(await within(box).findByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
-          expect(within(box).getByTestId("deliverable-wrong-file")).toHaveTextContent("This video is not the file this version names. The version names bbbbbbbb. The video is aaaaaaaa.");
+          expect(within(box).queryByTestId("deliverable-no-media")).toBeNull();
         });
 
-        it("plays the video with no notice when its hash is the one the version names", async () => {
-          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: uploaded } }), routes);
+        it("says this version has no video yet when it names no file, and plays nothing", async () => {
+          render(workProductDetail({ deliverable: naming([null, null, null]), artifacts: [clip, final] }), routes);
           const box = await screen.findByTestId("deliverable");
-          expect(await within(box).findByTestId("deliverable-video")).toBeInTheDocument();
-          expect(within(box).queryByTestId("deliverable-wrong-file")).toBeNull();
+          expect(await within(box).findByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
+          expect(within(box).queryByTestId("deliverable-video")).toBeNull();
         });
 
-        // A revision stores no field values, so the page compares the hash on the newest version only.
-        it("plays the video uploaded before the next version when the person steps back", async () => {
-          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: named } }), routes);
+        it("plays the file each older version names when the person steps back", async () => {
+          render(workProductDetail({ deliverable: naming([clipVideo.id, video.id, null]), artifacts: [clip, final] }), routes);
           const box = await screen.findByTestId("deliverable");
-          await within(box).findByTestId("deliverable-wrong-file");
+          expect(await within(box).findByTestId("deliverable-video")).toHaveAttribute("src", clipVideo.asset!.url);
           await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
           expect(await within(box).findByText(/The second draft says more/)).toBeInTheDocument();
           expect(within(box).getByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
-          expect(within(box).queryByTestId("deliverable-wrong-file")).toBeNull();
-          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
-          expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
-          expect(within(box).getByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
-        });
-
-        it("says a version has no video yet when none was uploaded before the next version", async () => {
-          const later = { ...own, createdAt: "2026-10-29T12:00:00.000Z" };
-          render(workProductDetail({ deliverable, artifacts: [later], fields: { sha256: uploaded } }), routes);
-          const box = await screen.findByTestId("deliverable");
-          await within(box).findByTestId("deliverable-video");
-          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
           await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
           expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
           expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");

@@ -53,7 +53,9 @@ Wait for a render without polling.
 - Review rounds use drafts: `$VIDEO_ENGINE/build.sh <project> --draft`. It renders the frames at half size with DRAFT on every frame, about 2.3 times faster, as `out/<name>-draft.mp4`. Give the Reviewer a draft for every round, with the self-checks run on it.
 - When the Reviewer gives you a "Final render" task, render the full video once: `$VIDEO_ENGINE/build.sh <project>` with no `--draft`. Run the self-checks on the final MP4. Quote the `final:` line the build prints: it says whether the final came from the same script, scenes and narration as the last draft, or names what changed.
 - Only a final MP4 goes to the Producer's sign-off and the Publisher. A `-draft.mp4` never goes out.
-- Hand over each MP4 you build, every draft and the final, with `hand_over` and its path in the shared directory. `hand_over` uploads the file and hangs it on the work product. Then set `sha256` to the hash of that MP4 with `update_work_product`. Do it before you write the version with `write_deliverable`. A change to the packaging only keeps the MP4 and `sha256` as they are. Before the person sees an approval or a send-out, the server compares the hash of the newest video with `sha256`, and refuses when they differ. The review page also says when they differ.
+- Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`. The server stores the file, computes its hash, sets `sha256`, and writes a new version that names the file. The review page plays that file, and the Publisher uploads it.
+- Hand over a draft, a sample or a seam check without the flag. A file without the flag is a working file. The Reviewer can open it, and the person never sees it as the video.
+- Never set `sha256` yourself. A change to the packaging only keeps the file of the version. Before the person sees an approval or a send-out, the server checks that the newest version names a file.
 
 ## Your self-checks
 
@@ -79,8 +81,8 @@ A long final may be encoded on an Intel Arc GPU when the machine has one, else o
 
 When the Reviewer's review task and the Producer's sign-off task wait on the final:
 
-1. Hand over the final MP4 with `hand_over` and its path in the shared directory. It hangs on the work product. Hand over the contact sheets and, for a long video, the chosen thumbnail the same way.
-2. Set the fields with `update_work_product`: `file` (the full path of the final MP4), `sha256` (from `shasum -a 256 <file>`, or `sha256sum`), `resolution` (from `ffprobe`, such as the width and height joined by an x), `duration-seconds` (`length_s` in `build/short-facts.txt`), `look`, `narrator-voice` (the engine and the voice from `build/short-facts.txt`), `music` (the score's mood), `editor-model` (the model you run on, as `me` or your prompt names it), and `thumbnail-style` when there is a thumbnail.
+1. Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`. Hand over the contact sheets and, for a long video, the chosen thumbnail without the flag.
+2. Set the fields with `update_work_product`: `file` (the full path of the final MP4), `resolution` (from `ffprobe`, such as the width and height joined by an x), `duration-seconds` (`length_s` in `build/short-facts.txt`), `look`, `narrator-voice` (the engine and the voice from `build/short-facts.txt`), `music` (the score's mood), `editor-model` (the model you run on, as `me` or your prompt names it), and `thumbnail-style` when there is a thumbnail. The server set `sha256` in step 1.
 3. Write the final packaging into the deliverable with `write_deliverable`, and list the files.
 4. Your done comment is the handoff note (`review-and-checks.md`, The handoff note), drawn from `handoff.md`.
 
@@ -92,7 +94,7 @@ When a build is done, delete its frame dumps (`build/footage/` and other dumps),
 
 ## Revisions
 
-The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new MP4, set `sha256` to its hash, then write the new version. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
+The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new final MP4 with `deliverable: true`, then write the new version. Hand over a draft for a review round without the flag. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
 
 A video you started stays yours to the end.
 

@@ -166,6 +166,15 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const errorMessage = useApiErrorMessage();
   const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
   const { decided, after } = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
+  const td = useTranslations("workProduct.decision");
+  /*
+   * MYORGA-818: the request names the version it shows. When a newer version exists, the bar says the video changed,
+   * and Approve names the newest version: the one this page plays.
+   */
+  const newestRevisionId = workProduct.data?.deliverable?.revisions[0]?.id ?? null;
+  const askedRevisionId = parsedHold.data?.revisionId;
+  const videoChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
+  const shownRevision = askedRevisionId !== undefined && newestRevisionId !== null ? { shownRevision: newestRevisionId } : {};
 
   if (item.isPending || workPending) {
     return (
@@ -348,12 +357,22 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
           approveDisabled={gate.block !== null || loading || missing}
           busy={busy}
-          onApprove={() => approve.mutate({ interactionId: step.id, body: gate.accept }, { onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })) })}
+          onApprove={() => approve.mutate({ interactionId: step.id, body: { ...gate.accept, ...shownRevision } }, { onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })) })}
           onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
         >
           {missing ? (
             <p role="status" className="text-[12px] text-danger-text">
               {t("cannotApproveUnseen")}
+            </p>
+          ) : null}
+          {videoChanged ? (
+            <p data-testid="decision-changed" role="status" className="text-[12px] text-warning-text">
+              {td("videoChanged")}
+            </p>
+          ) : null}
+          {!gate.applies && approve.error ? (
+            <p role="alert" className="text-[12px] text-danger-text">
+              {errorMessage(approve.error)}
             </p>
           ) : null}
         </DecisionBar>

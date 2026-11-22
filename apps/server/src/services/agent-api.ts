@@ -1,4 +1,4 @@
-import { businessFunctions, deliverableTypes, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
@@ -51,7 +51,7 @@ export interface AgentApiServiceDeps {
   trust: TrustService;
   /** Handing over a file: the bytes become an asset, the asset becomes the artifact. */
   attachments: Pick<AttachmentService, "upload" | "attach">;
-  artifacts: Pick<ArtifactService, "create">;
+  artifacts: Pick<ArtifactService, "create" | "get">;
   /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
   config: Pick<Config, "instanceDir">;
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
@@ -86,6 +86,15 @@ export interface HandOverInput {
   taskId?: string | undefined;
   /** Omitted: the work product of the task, when it has one. */
   workProductId?: string | undefined;
+  /**
+   * True: the file at `path` is the file of the deliverable. The server writes a new version that names it. Without
+   * it, a file is a working file, such as a draft, a clip or a sample, and never the deliverable's file (MYORGA-818).
+   */
+  deliverable?: boolean | undefined;
+  /** With `deliverable`: the text of the new version. Omitted: the text of the newest version carries over. */
+  text?: string | undefined;
+  /** With `deliverable`: one line that says what changed in this version. */
+  note?: string | undefined;
 }
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
@@ -328,7 +337,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * A new revision of the work product's deliverable, on the caller's transaction. The first write creates the
    * document, with the title given, else the work product's title.
    */
-  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string }): Promise<{ documentId: string; revised: boolean }> {
+  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string }, mediaArtifactId?: string): Promise<{ documentId: string; revised: boolean }> {
     const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
     const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
     const { row, revised } = await deps.documents.upsertWithin(
@@ -336,9 +345,55 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       p.companyId,
       { ownerKind: "work_product", ownerId: workProduct.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || workProduct.title, body: input.body, summary: input.note.trim() },
       actor,
-      { taskId: p.taskId, ...(stamp ? { sourceTrust: stamp } : {}) },
+      { taskId: p.taskId, ...(stamp ? { sourceTrust: stamp } : {}), ...(mediaArtifactId !== undefined ? { mediaArtifactId } : {}) },
     );
     return { documentId: row.id, revised };
+  }
+
+  /**
+   * `hand_over` with `deliverable: true`: the one way a file becomes the file of the deliverable.
+   *
+   * The server stores the bytes and computes their hash itself. In one transaction it records the artifact, writes a
+   * new version that names it, and sets the work product's `sha256` field to that hash. The text of the newest
+   * version carries over unless the call gives new text. On 2026-11-22 a 10 s working clip, attached after the
+   * final of Short 6, reached the person for approval (MYORGA-818).
+   */
+  async function handOverDeliverableFile(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string | null): Promise<Artifact> {
+    if (!input.path || input.documentId !== undefined || input.body !== undefined) {
+      throw new ValidationError("A hand-over with deliverable: true gives the file in path, and no documentId or body. Give new text for the version in text.", { fields: [{ path: "path", message: "required with deliverable: true" }] });
+    }
+    if (!workProductId) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required with deliverable: true" }] });
+    const workProduct = await findWorkProduct(db, p.companyId, workProductId);
+    if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
+    await assertMay(p, workProduct, "hands over the file of its deliverable");
+    const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
+    if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+    const bytes = await readFile(full).catch(() => null);
+    if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
+    const filename = basename(full);
+    const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
+    const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
+    const kind = artifactKindFor(contentType);
+    if (kind === "file") throw new ValidationError("The file of a deliverable is a video or a picture. Hand over any other file without deliverable: true.", { fields: [{ path: "path", message: "not a video or a picture" }] });
+    const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+    // The hash the server computed from the bytes while it stored them.
+    const [stored] = await db.select({ sha256: assets.sha256 }).from(assets).where(eq(assets.id, asset.id)).limit(1);
+    const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
+    const namesHash = ((type?.fields ?? []) as Array<{ name?: string }>).some((field) => field.name === "sha256");
+    const id = newId();
+    await db.transaction(async (tx) => {
+      await tx.insert(artifacts).values({ id, companyId: p.companyId, kind, title: input.title.trim(), assetId: asset.id, documentId: null, body: null, taskId, workProductId, producedByRunId: p.runId, producedByAgentId: p.agentId });
+      const [current] = await tx
+        .select({ body: documentRevisions.body })
+        .from(documents)
+        .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+        .where(and(eq(documents.companyId, p.companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
+        .limit(1);
+      const body = input.text ?? current?.body ?? "";
+      await writeDeliverableWithin(tx, p, workProduct, { body, note: input.note?.trim() || `Handed over the file ${filename}` }, id);
+      if (namesHash) await tx.update(workProducts).set({ fields: { ...workProduct.fields, sha256: stored?.sha256 ?? null } }).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, workProductId)));
+    });
+    return deps.artifacts.get(p.companyId, id);
   }
 
   return {
@@ -539,6 +594,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * company's shared one, and nothing else.
      */
     async handOver(p: BoundAgent, input: HandOverInput): Promise<Artifact> {
+      if (input.deliverable === true) {
+        const taskId = input.taskId ?? p.taskId ?? null;
+        if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
+        const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
+        return handOverDeliverableFile(p, input, taskId, workProductId);
+      }
       const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
       if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       const taskId = input.taskId ?? p.taskId ?? null;
@@ -601,7 +662,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       /*
        * A video or a picture on a task of a work product is a version of what the work product makes. On 2026-11-21 the
        * Editor attached drafts 4 to 8 of Short 4 to its build task, and the review page played draft 3, the last file
-       * handed over (MYORGA-658). The file now also hangs on the work product, so every page shows the newest one.
+       * handed over (MYORGA-658). The file also hangs on the work product, where a person finds it. It stays a working
+       * file: only a hand-over with deliverable: true makes a file the deliverable's file (MYORGA-818).
        */
       const kind = artifactKindFor(contentType);
       const workProductId = kind === "file" ? null : ((await findTask(db, p.companyId, taskId))?.workProductId ?? null);
@@ -702,6 +764,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
         const identity = type ? await identityFieldOf(db, p.companyId, type) : undefined;
         if (identity && identity in input.fields && input.fields[identity] !== workProduct.fields[identity]) throw new ValidationError("The identity field of a work product does not change.", { field: `fields.${identity}` });
+        // The server computes the hash of the deliverable's file from its bytes (MYORGA-818).
+        if ("sha256" in input.fields && input.fields.sha256 !== workProduct.fields.sha256) throw new ValidationError("The server sets sha256 from the file you hand over with hand_over and deliverable: true. Do not set it.", { field: "fields.sha256" });
         fields = { ...workProduct.fields, ...input.fields };
       }
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };

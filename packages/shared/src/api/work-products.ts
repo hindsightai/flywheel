@@ -153,9 +153,13 @@ export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
 /** The key of the one document a work product owns: its deliverable. */
 export const WORK_PRODUCT_DELIVERABLE_KEY = "deliverable";
 
-/** One version of the deliverable. `note` says what changed. The body comes from the document revision route. */
+/**
+ * One version of the deliverable. `note` says what changed. The body comes from the document revision route.
+ * `mediaArtifactId` is the one picture or video of the version. Only the server sets it, from a hand-over with
+ * `deliverable: true`. A later version copies it. Null for a version with no file.
+ */
 export const WorkProductDeliverableRevision = z
-  .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable() })
+  .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable(), mediaArtifactId: Id.nullable() })
   .meta({ id: "WorkProductDeliverableRevision" });
 export type WorkProductDeliverableRevision = z.infer<typeof WorkProductDeliverableRevision>;
 
@@ -183,6 +187,11 @@ export const WorkProductDetail = WorkProductListItem.extend({
   facts: z.array(WorkProductFact),
   /** The deliverable document, revisions newest first. Null when nobody has written it yet. */
   deliverable: WorkProductDeliverable.nullable(),
+  /**
+   * The version the person approved last, with its file. The publish step uploads this asset and no other file.
+   * Null until a person approves a version.
+   */
+  approved: z.object({ revisionId: Id, number: z.number().int().min(1), mediaArtifactId: Id.nullable(), assetId: Id.nullable(), sha256: z.string().nullable() }).nullable(),
 }).meta({ id: "WorkProductDetail" });
 export type WorkProductDetail = z.infer<typeof WorkProductDetail>;
 

@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
 import type {
   AnswerOutcome,
   Actor,
@@ -23,6 +24,7 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
+import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
@@ -178,6 +180,7 @@ export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | 
 /** Part C3: what a decision reads while a person's yes to a merge or a close is being carried out. */
 const ACTING_NOW = "A person's yes to this request is being carried out on GitHub now. Read the request again in a minute.";
 const HEAD_CHANGED = "The pull request has a newer commit than the one you saw. Open the request again, then approve.";
+const DELIVERABLE_CHANGED = "The video changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
 const { actingNow, withoutActing } = repo;
 
 /** The word for a decision on an `approve` request, in a memory. */
@@ -354,6 +357,17 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   }
 
   /**
+   * A request that finishes or sends out a work product names the version of the deliverable it shows: the newest one.
+   * A yes then approves that version and no other (MYORGA-818).
+   */
+  async function withShownRevision(tx: Executor, companyId: string, payload: ApproveRequestInput): Promise<ApproveRequestInput> {
+    const effect = payload.effect;
+    if (effect?.kind !== "complete_task" && effect?.kind !== "send_out") return payload;
+    const current = await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId);
+    return current ? { ...payload, revisionId: current.revisionId } : payload;
+  }
+
+  /**
    * Part 3, Task 3.14: open an `approve` request on a task, on the caller's transaction.
    *
    * The server makes every one: a rule hold, an agent's own request, a held tool call, a held hire. The payload
@@ -361,6 +375,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    */
   async function requestApprovalWithin(tx: Executor, companyId: string, taskId: string, input: ApproveRequestInput, requestedBy: Actor | null, runId: string | null = null): Promise<TaskInteraction> {
     if (!(await findTask(tx, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
+    input = await withShownRevision(tx, companyId, input);
     const row = await repo.insertInteraction(tx, {
       id: newId(),
       companyId,
@@ -390,6 +405,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const row = await repo.lockInteraction(tx, companyId, id);
     if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (row.status !== "change_requested") return repo.toTaskInteraction(row);
+    const shown = await withShownRevision(tx, companyId, (changes.payload ?? row.payload) as unknown as ApprovePayload);
+    changes = { ...changes, payload: shown as ApprovePayload };
     const updated = (await repo.updateInteraction(tx, id, {
       status: "pending",
       pendingSince: new Date(),
@@ -426,7 +443,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
     const row = await repo.lockInteraction(tx, companyId, id);
     // A request whose yes is being carried out keeps what the person approved.
-    if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> }, "pending");
+    if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { title: payload.title, payload: (await withShownRevision(tx, companyId, payload)) as unknown as Record<string, unknown> }, "pending");
   }
 
   async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
@@ -498,10 +515,28 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined; shownRevision?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
+    /*
+     * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the card
+     * is open. Then the request names the newest version, and the person looks again. Nothing approves a version the
+     * person did not see.
+     */
+    const asked = found.payload as unknown as ApprovePayload;
+    if (next === "approved" && !options.releasedByRule && asked.revisionId && (asked.effect?.kind === "complete_task" || asked.effect?.kind === "send_out")) {
+      const taskOf = asked.effect.taskId;
+      const current = await currentDeliverableRevisionOfTask(db, companyId, taskOf);
+      const seen = options.shownRevision ?? asked.revisionId;
+      if (current && current.revisionId !== seen) {
+        await db.transaction(async (tx) => {
+          const row = await repo.lockInteraction(tx, companyId, id);
+          if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { payload: { ...row.payload, revisionId: current.revisionId } }, "pending");
+        });
+        throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: current.revisionId });
+      }
+    }
     const held = (found.payload as unknown as ApprovePayload).effect;
     if ((options.allowTool === true || options.allowConnection === true) && held?.kind !== "run_tool_call") throw new ValidationError(ONLY_A_HELD_CALL_ALLOWS);
     // GitHub holds the truth about the page. A slow call holds no lock here, and the check against the request comes under the lock below.
@@ -584,6 +619,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}), prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
+      // The version the person saw is the version the publish step uploads (MYORGA-818).
+      if (next === "approved" && settled.effectState === "done" && payload.revisionId && (payload.effect?.kind === "complete_task" || payload.effect?.kind === "send_out")) {
+        const current = await currentDeliverableRevisionOfTask(tx, companyId, payload.effect.taskId);
+        const seen = options.releasedByRule ? payload.revisionId : (options.shownRevision ?? payload.revisionId);
+        if (current && current.revisionId === seen) await tx.update(workProducts).set({ approvedRevisionId: seen }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, current.workProductId)));
+      }
       afterAct = settled.after ?? null;
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
@@ -843,7 +884,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownCommit: input.previewCommit, shownHead: input.shownHead }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownCommit: input.previewCommit, shownHead: input.shownHead, shownRevision: input.shownRevision }))!;
       return resolve(
         companyId,
         id,

@@ -4709,6 +4709,7 @@
     },
     "decision": {
       "label": "Waiting on you",
+      "videoChanged": "The video changed after this request. The page shows the newest version. Look at it before you approve.",
       "asks": "{name} asks",
       "asksNobody": "An agent asks",
       "waiting": "Waiting",
@@ -4732,8 +4733,7 @@
       "notYet": "{name} has not handed over a version yet.",
       "notYetNobody": "No one has handed over a version yet.",
       "noVideo": "This version has no video yet.",
-      "noPicture": "This version has no picture yet.",
-      "wrongFile": "This video is not the file this version names. The version names {named}. The video is {shown}."
+      "noPicture": "This version has no picture yet."
     },
     "tasks": "Tasks",
     "tasksDone": "{done} of {total} done",

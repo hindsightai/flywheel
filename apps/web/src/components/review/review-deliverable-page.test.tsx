@@ -127,8 +127,8 @@ describe("ReviewDeliverablePage", () => {
         body: article,
         format: "markdown" as const,
         revisions: [
-          { id: ids.revision2, number: 2, createdAt: "2026-11-04T10:00:00.000Z", author: null, taskId: draftTask, note: "Second draft." },
-          { id: ids.revision1, number: 1, createdAt: "2026-11-03T10:00:00.000Z", author: null, taskId: draftTask, note: null },
+          { id: ids.revision2, number: 2, createdAt: "2026-11-04T10:00:00.000Z", author: null, taskId: draftTask, note: "Second draft.", mediaArtifactId: null },
+          { id: ids.revision1, number: 1, createdAt: "2026-11-03T10:00:00.000Z", author: null, taskId: draftTask, note: null, mediaArtifactId: null },
         ],
       };
       mockFetch(routes({ artifacts: [], workProductDetails: [workProductOf([], { deliverable: own })] }, reviewTask));
