@@ -118,8 +118,10 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog/refresh`, { data: {} }));
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}`, { data: { enabled: true, status: "active" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { data: { kind: "agent", agentId: writer.id } }));
-    // A tool setting lets the sandbox's calls run. Only the delete rule asks.
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-policies`, { data: { name: "The sandbox runs", policyType: "allow", selector: { connectionId: connection.id } } }));
+    // Task A5: a policy can no longer allow one connection. A profile that allows every tool lets the Writer reach the
+    // sandbox, and the tool's permission decides each call.
+    const profile = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles`, { data: { key: `sandbox-${stamp}`, name: "The sandbox runs", defaultAction: "allow" } }));
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, { data: { targetType: "company", targetId: null } }));
     // The lead hires for the organization. Its hires read the hire rule.
     lead = await json<Hired>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents`, { data: { role: "ceo", name: "Lead" } }));
   });
@@ -154,14 +156,14 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
     await shot(page, "waiting-offer-tool");
 
-    // The person allows the tool. The offer says the rule it adds before it adds it.
+    // The person allows the tool. The offer says what it sets before it sets it. Task A5: it sets the tool to Allow and adds no rule.
     await offer.getByRole("button", { name: "Allow this tool" }).click();
-    const ask = offer.getByRole("group", { name: /^Add this rule\? ".+" Calls of this tool no longer wait for your approval\.$/u });
+    const ask = offer.getByRole("group", { name: /^Set this tool to Allow for this team\? ".+" Calls of this tool no longer wait for your approval\. You can change it on the Tools page\.$/u });
     await expect(ask).toBeVisible();
     await shot(page, "waiting-offer-allow-confirm");
-    const created = page.waitForResponse((res) => res.url().endsWith(`/companies/${companyId}/rules`) && res.request().method() === "POST");
-    await ask.getByRole("button", { name: "Add the rule" }).click();
-    expect((await created).status()).toBe(201);
+    const set = page.waitForResponse((res) => res.url().endsWith("/allow-tool") && res.request().method() === "POST");
+    await ask.getByRole("button", { name: "Set it to Allow" }).click();
+    expect((await set).status()).toBe(200);
     // The allow is taken. The hold still offers to stop asking.
     await expect(offer.getByRole("button", { name: "Allow this tool" })).toHaveCount(0);
     await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
@@ -171,10 +173,10 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
     expect(queue.groups.flatMap((group) => group.questions)).toEqual([]);
 
-    // The rules screen shows the allow rule, and the hold row counts the approvals.
+    // The rules screen shows no allow rule, and the hold row counts the approvals.
     await page.goto(`/c/${company.slug}/teams/${team.slug}/settings/rules`);
     await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT }).getByTestId("rule-clean-count")).toHaveText(`Approved ${CLEAN_BEFORE_THE_OFFER} in a row with no change.`);
-    await expect(page.getByTestId("rule").filter({ hasText: "Hindsight OS lets it run without asking" })).toHaveCount(1);
+    await expect(page.getByTestId("allowed-tool")).toHaveCount(0);
     await shot(page, "rules-after-allow");
   });
 

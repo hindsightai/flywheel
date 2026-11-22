@@ -27,8 +27,9 @@ const RuleReasonText = z.string().trim().max(1000);
 /**
  * Part E2: what the product offers to change on a rule that a person trusts.
  *
- * `stop` drops the rule. `sample` changes the rule to the setting it names. `allow_tool` writes an allow rule with this
- * text for the tool of the last approval. The person accepts each one. Nothing changes a rule on its own.
+ * `stop` drops the rule. `sample` changes the rule to the setting it names. `allow_tool` sets the tool of the last
+ * approval to Allow, for the rule's function, or for every team on a rule for every team. It writes no rule. The text
+ * says what the person allows. The person accepts each one. Nothing changes a rule on its own.
  */
 export const RuleOffer = z
   .discriminatedUnion("kind", [
@@ -146,10 +147,17 @@ const ruleFields = {
   tool: RuleTool.nullable().optional(),
 };
 
-/** Whether the effect fits the other fields. An allow rule names one tool and holds no act. A hold rule names no tool. */
+/**
+ * Whether the effect fits the other fields. An allow rule names one tool and holds no act. A hold rule names no tool.
+ *
+ * Task A5: only an agent's proposal can still be an allow rule. The person's yes sets the tool to Allow and drops the
+ * proposal. A person never writes an allow rule with a tool. See `RULE_CANNOT_ALLOW_A_TOOL`.
+ */
 export const effectFits = (v: { effect: RuleEffect; act?: ActKind | null | undefined; tool?: RuleTool | null | undefined; setting?: RuleSetting | null | undefined }) =>
   v.effect === "allow" ? !!v.tool && !v.act && !v.setting : !v.tool;
 export const EFFECT_MESSAGE = "An allow rule names one tool and holds no act. A hold rule names no tool.";
+/** The 400 for a rule that a person writes to allow a tool. The tool's permission says whether a call of it asks. */
+export const RULE_CANNOT_ALLOW_A_TOOL = "A rule cannot let the team use a tool without asking. Set the tool to Allow on the Tools page.";
 
 /** Whether the setting fits the act. A preview waits for a person, so a rule never approves one when time runs out. */
 export const settingFits = (v: { act?: ActKind | null | undefined; setting?: RuleSetting | null | undefined }) => !(v.act === "approve_preview" && v.setting?.publishAfterHours !== undefined);

@@ -29,7 +29,7 @@ export interface EffectivePermission {
  * rows for every team. An Off row at any level wins. Else the first level that has a row decides: the team's tool
  * row, the team's `*` row, the tool row for every team, then the `*` row for every team.
  */
-function settingOfRows(name: string, functionId: string | null, rows: readonly repo.ToolPermissionRow[]): ToolPermission | null {
+export function settingOfRows(name: string, functionId: string | null, rows: readonly repo.ToolPermissionRow[]): ToolPermission | null {
   const own = rows.filter((row) => (row.toolName === name || row.toolName === "*") && (row.businessFunctionId === null || row.businessFunctionId === functionId));
   if (own.some((row) => row.permission === "off")) return "off";
   const level = [

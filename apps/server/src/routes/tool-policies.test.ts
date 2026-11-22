@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { toolInvocations } from "@hindsight-os/db";
 import { aCatalog, aPolicy } from "../test/fixtures";
+import { ONE_TOOL_IS_A_PERMISSION } from "../services/tool-policies";
+import { setPermission } from "../services/tool-permissions";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -68,5 +70,49 @@ describe("tool policies", () => {
     const { company } = await aCatalog(ctx, ["search_pages"]);
     const p = await aPolicy(ctx, company.id, { name: "A", policyType: "allow" });
     expect((await ctx.request("DELETE", `/api/v1/companies/${company.id}/tool-policies/${p.id}`)).status).toBe(204);
+  });
+});
+
+/**
+ * Task A5: a policy that allows, blocks or asks about one tool or one connection is the tool's permission. So the
+ * policy routes refuse it and point to the Tools page. A policy that names an agent or a risk level stays a limit.
+ */
+describe("a policy of one tool", () => {
+  const create = (companyId: string, body: Record<string, unknown>) => ctx.request("POST", `/api/v1/companies/${companyId}/tool-policies`, body);
+
+  it("refuses an allow, a block or an ask that names only one tool or one connection, and says to set the tool's permission", async () => {
+    const { company, connection, entries } = await aCatalog(ctx, ["create_page"]);
+    const selectors = [{ connectionId: connection.id, toolName: "create_page" }, { catalogEntryId: entries.create_page!.id }, { connectionId: connection.id }, { applicationKey: "notion", connectionId: connection.id }];
+    for (const policyType of ["allow", "block", "require_approval"]) {
+      for (const selector of selectors) {
+        const res = await create(company.id, { name: `${policyType} ${JSON.stringify(selector)}`, policyType, selector });
+        expect(res.status, `${policyType} ${JSON.stringify(selector)}`).toBe(400);
+        expect((await res.json()).error.message).toBe(ONE_TOOL_IS_A_PERMISSION);
+      }
+    }
+    expect(await listPolicies(company.id)).toEqual([]);
+  });
+
+  it("takes a policy that names an agent or a risk level, and a rate limit of one tool", async () => {
+    const { company, agent, connection } = await aCatalog(ctx, ["create_page"]);
+    expect((await create(company.id, { name: "The CTO may write pages", policyType: "allow", selector: { agentId: agent.id, connectionId: connection.id, toolName: "create_page" } })).status).toBe(201);
+    expect((await create(company.id, { name: "Ask before a delete", policyType: "require_approval", selector: { connectionId: connection.id, riskLevel: "destructive" } })).status).toBe(201);
+    expect((await create(company.id, { name: "Three pages an hour", policyType: "rate_limit", selector: { connectionId: connection.id, toolName: "create_page" }, config: { limit: 3, windowKind: "hour", scope: "agent" } })).status).toBe(201);
+  });
+
+  it("refuses a change that makes a policy name only one tool", async () => {
+    const { company, agent, connection } = await aCatalog(ctx, ["create_page"]);
+    const policy = await aPolicy(ctx, company.id, { name: "The CTO may write pages", policyType: "allow", selector: { agentId: agent.id, connectionId: connection.id } });
+    const res = await ctx.request("PATCH", `/api/v1/companies/${company.id}/tool-policies/${policy.id}`, { selector: { connectionId: connection.id } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(ONE_TOOL_IS_A_PERMISSION);
+  });
+
+  it("the test endpoint gives the tool's permission and where it came from, next to the decision", async () => {
+    const { company, agent, connection, entries } = await aCatalog(ctx, ["create_page"]);
+    const test = async () => (await ctx.request("POST", `/api/v1/companies/${company.id}/tool-policies/test`, { agentId: agent.id, catalogEntryId: entries.create_page!.id })).json();
+    expect(await test()).toMatchObject({ decision: "deny", reason: "no_profile", permission: { permission: "allow", source: "default" } });
+    await setPermission(ctx.db, { companyId: company.id, businessFunctionId: null, connectionId: connection.id, toolName: "create_page", permission: "ask", setBy: { kind: "person", id: null } });
+    expect(await test()).toMatchObject({ permission: { permission: "ask", source: "person" } });
   });
 });

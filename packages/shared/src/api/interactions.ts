@@ -445,9 +445,9 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  * `note` is the person's own words beside a yes. A setup confirmation keeps them as its answer.
  *
  * `rememberForThisTool` is read only on a held tool call: the person stops being asked about this one tool.
- * `allowTool` is read only on a held tool call: the server writes a person's allow rule for the tool.
- * `allowConnection` is read only on a held tool call whose tools the server cannot read: the rule is for every tool of
- * the connection.
+ * `allowTool` is read only on a held tool call: the server sets the tool to Allow for the call's team.
+ * `allowConnection` is read only on a held tool call whose tools the server cannot read: the Allow is for every tool
+ * of the connection.
  */
 /**
  * `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit.

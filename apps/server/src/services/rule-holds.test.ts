@@ -1,13 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
-import { PACING_DEFAULTS, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
+import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions, toolPermissions } from "@hindsight-os/db";
+import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
+import { aConnection, aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
+import type { ToolPermissionRow } from "../repos/tool-permissions";
 import { listOverdueRuleRequests } from "../repos/interactions";
 import { RULE_CHANGED, RULE_REMOVED } from "./rules";
-import { NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf } from "./rule-holds";
+import { NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf, recordDecisionWithin } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -258,25 +259,39 @@ describe("the offer to hold a sample", () => {
     expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool: null }, CLEAN)).toEqual([STOP]);
   });
 
-  /** Part E3: a person who already allows the tool is not asked to allow it again. */
-  it("drops the offer to allow a tool that an active allow rule in the scope of the hold already passes", () => {
+  /** Part E3 and Task A5: a person who already set the tool to Allow is not asked to allow it again. */
+  it("drops the offer to allow a tool that the person's Allow row in the scope of the hold already allows", () => {
     const tool = { applicationKey: "notion", connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f05", toolName: "delete_page" };
     const hold: Rule = { ...record({ act: "delete_outside" }), offers: [{ kind: "allow_tool", tool, text: "The team may use Delete page in Notion without asking." }, { kind: "stop" }], offer: null };
-    const allow = (over: Partial<rulesRepo.RuleRecord>) => record({ act: null, effect: "allow", source: "person", tool, ...over });
+    const row = (over: Partial<ToolPermissionRow>): ToolPermissionRow => ({
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f10",
+      companyId: hold.companyId,
+      businessFunctionId: hold.businessFunctionId,
+      connectionId: tool.connectionId,
+      toolName: tool.toolName,
+      permission: "allow",
+      setByKind: "person",
+      setById: null,
+      createdAt: new Date(at),
+      updatedAt: new Date(at),
+      ...over,
+    });
     expect(dropTakenAllows(hold, []).offers).toEqual(hold.offers);
-    expect(dropTakenAllows(hold, [allow({})]).offers).toEqual([STOP]);
-    // A rule for every team and a rule for every tool of the connection pass the tool too.
-    expect(dropTakenAllows(hold, [allow({ businessFunctionId: null })]).offers).toEqual([STOP]);
-    expect(dropTakenAllows(hold, [allow({ tool: { ...tool, toolName: null } })]).offers).toEqual([STOP]);
-    // A rule of another function, another tool, a proposal or a hold does not pass it.
-    expect(dropTakenAllows(hold, [allow({ businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f09" })]).offers).toEqual(hold.offers);
-    expect(dropTakenAllows(hold, [allow({ tool: { ...tool, toolName: "create_page" } })]).offers).toEqual(hold.offers);
-    expect(dropTakenAllows(hold, [allow({ status: "proposed" })]).offers).toEqual(hold.offers);
-    expect(dropTakenAllows(hold, [record({ act: "delete_outside", tool })]).offers).toEqual(hold.offers);
-    // A Composio slug matches in any case.
-    const composio = { applicationKey: "composio", connectionId: tool.connectionId, toolName: "GMAIL_SEND_EMAIL" };
-    const held: Rule = { ...hold, offers: [{ kind: "allow_tool", tool: composio, text: "x" }, { kind: "stop" }] };
-    expect(dropTakenAllows(held, [allow({ tool: { ...composio, toolName: "gmail_send_email" } })]).offers).toEqual([STOP]);
+    expect(dropTakenAllows(hold, [row({})]).offers).toEqual([STOP]);
+    // A row for every team and a row for every tool of the connection allow the tool too.
+    expect(dropTakenAllows(hold, [row({ businessFunctionId: null })]).offers).toEqual([STOP]);
+    expect(dropTakenAllows(hold, [row({ toolName: "*" })]).offers).toEqual([STOP]);
+    // A row of another function, another tool, another connection, or a row that asks does not allow it.
+    expect(dropTakenAllows(hold, [row({ businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f09" })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [row({ toolName: "create_page" })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [row({ connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f11" })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [row({ permission: "ask" })]).offers).toEqual(hold.offers);
+    // An Off row for every team wins over the team's Allow row, so the tool is not allowed.
+    expect(dropTakenAllows(hold, [row({}), row({ businessFunctionId: null, permission: "off" })]).offers).toEqual(hold.offers);
+    // An organization rule reads only the rows for every team.
+    const everyTeam: Rule = { ...hold, businessFunctionId: null };
+    expect(dropTakenAllows(everyTeam, [row({})]).offers).toEqual(everyTeam.offers);
+    expect(dropTakenAllows(everyTeam, [row({ businessFunctionId: null })]).offers).toEqual([STOP]);
   });
 
   it("offers nothing on a rule the server does not hold, an allow rule, or a rule that is not active", () => {
@@ -447,6 +462,62 @@ describe("answering the offer", () => {
     const refused = await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`);
     expect(refused.status).toBe(409);
     expect((await refused.json()).error.code).toBe("no_offer");
+  });
+});
+
+/**
+ * Task A5: the offer to allow the tool of the last approval writes the tool's permission. It writes no allow rule.
+ * A rule of one function writes the row for that function. A rule for every team offers the tool for every team, so
+ * its row is for every team.
+ */
+describe("accepting the offer to allow a tool", () => {
+  const rowsOf = () => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
+
+  /** A hold of a new kind of act that the person approved, with no change, as often as an offer needs. */
+  async function earnedTheAllow(functionId: string | null) {
+    const { connection } = await aConnection(ctx, { companyId });
+    const tool = { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" };
+    const text = "The team may use Delete page in Notion (team) without asking.";
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before the team does a new kind of act.", act: "new_kind_of_act", setting: null }, person());
+    for (let i = 0; i < CLEAN; i += 1) await recordDecisionWithin(ctx.db, silentLog, companyId, rule.id, "clean", { tool, text });
+    return { rule, tool, connectionId: connection.id };
+  }
+  const accept = (ruleId: string, headers?: Record<string, string>) => ctx.request("POST", `${base()}/rules/${ruleId}/allow-tool`, undefined, headers);
+
+  it("sets the tool to Allow for the rule's function, writes no allow rule, and offers the allow no more", async () => {
+    const { functionId } = await theChannel();
+    const { rule, connectionId } = await earnedTheAllow(functionId);
+    const res = await accept(rule.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: rule.id, offers: [{ kind: "stop" }] });
+    expect(await rowsOf()).toMatchObject([{ businessFunctionId: functionId, connectionId, toolName: "delete_page", permission: "allow", setByKind: "person", setById: operatorId }]);
+    expect((await ctx.services.rules.list(companyId, functionId)).filter((one) => one.effect === "allow")).toEqual([]);
+    // The rule is the same row. Its count stays.
+    expect((await ctx.services.rules.list(companyId, functionId)).find((one) => one.id === rule.id)).toMatchObject({ cleanInARow: CLEAN, offers: [{ kind: "stop" }] });
+  });
+
+  it("sets the tool to Allow for every team on a rule for every team", async () => {
+    await theChannel();
+    const { rule, connectionId } = await earnedTheAllow(null);
+    const res = await accept(rule.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await rowsOf()).toMatchObject([{ businessFunctionId: null, connectionId, toolName: "delete_page", permission: "allow" }]);
+  });
+
+  it("refuses an agent, and writes nothing", async () => {
+    const { functionId } = await theChannel();
+    const { rule } = await earnedTheAllow(functionId);
+    expect((await accept(rule.id, await aPublisher())).status).toBe(403);
+    expect(await rowsOf()).toEqual([]);
+  });
+
+  it("refuses a rule that offers no allow, and writes nothing", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const res = await accept(rule.id);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("no_offer");
+    expect(await rowsOf()).toEqual([]);
   });
 });
 
@@ -987,14 +1058,16 @@ describe("a rule change releases what the rule held", () => {
     expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: RULE_CHANGED } });
   });
 
-  it("a change to allow releases the request", async () => {
+  /** Task A5: a rule never allows a tool. The tool's permission does. So the change is refused and the request waits. */
+  it("refuses a change to allow a tool, and the request keeps waiting", async () => {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId);
     const { requestId } = await held(typeId, await aPublisher());
     const change = { effect: "allow", act: null, text: "The team may use create_page without asking.", tool: { applicationKey: "notion", connectionId: newId(), toolName: "create_page" } };
     const res = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, change);
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: RULE_CHANGED } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(RULE_CANNOT_ALLOW_A_TOOL);
+    expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
   });
 
   it("a looser sample releases a request that the new sample does not hold, and counts nothing", async () => {

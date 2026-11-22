@@ -286,6 +286,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/rules/repeat-rate",
       "/api/v1/companies/{companyId}/rules/{id}",
       "/api/v1/companies/{companyId}/rules/{id}/accept",
+      "/api/v1/companies/{companyId}/rules/{id}/allow-tool",
       "/api/v1/companies/{companyId}/rules/{id}/decline-offer",
       "/api/v1/companies/{companyId}/rules/{id}/drop",
       "/api/v1/companies/{companyId}/rules/{id}/history",

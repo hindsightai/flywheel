@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Rule, RuleHolding, RuleOffer } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
-import { useCreateRule, useDeclineRuleOffer, useRuleHolding, useStopHolding, useTakeRuleOffer } from "@/lib/api/rules";
+import { useAllowRuleTool, useDeclineRuleOffer, useRuleHolding, useStopHolding, useTakeRuleOffer } from "@/lib/api/rules";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCompany } from "@/components/company-context";
 import { AskOnce } from "@/components/teams/ask-once";
@@ -64,7 +64,7 @@ export function useApprovedInARow(): (count: number) => string {
  * Each offer leads to one act, and each act asks once before it changes the rule:
  * - `stop` drops the rule, through the stop confirm, which counts what goes ahead now.
  * - `sample` changes the rule to the setting the server offers.
- * - `allow_tool` writes the allow rule the server names, for the function of the hold.
+ * - `allow_tool` sets the tool to Allow, for the function of the rule, or for every team on a rule for every team.
  * "Not now" declines every offer of the rule. The server offers again after 30 days.
  *
  * `requestId` is the request the person reads, so the stop confirm counts it apart. `hideAllow` is for the card of a
@@ -75,7 +75,7 @@ export function TrustOffer({ rule, requestId, hideAllow = false, onStopped, clas
   const t = useTranslations("rules");
   const approvedInARow = useApprovedInARow();
   const take = useTakeRuleOffer(company.id);
-  const allow = useCreateRule(company.id);
+  const allow = useAllowRuleTool(company.id);
   const decline = useDeclineRuleOffer(company.id);
   const errorMessage = useApiErrorMessage();
   const [asking, setAsking] = useState<RuleOffer["kind"] | null>(null);
@@ -122,11 +122,11 @@ export function TrustOffer({ rule, requestId, hideAllow = false, onStopped, clas
         />
       ) : asking === "allow_tool" && allowTool?.kind === "allow_tool" ? (
         <AskOnce
-          question={t("offer.askAllow", { rule: allowTool.text })}
+          question={t(rule.businessFunctionId === null ? "offer.askAllowEveryTeam" : "offer.askAllow", { rule: allowTool.text })}
           act={t("offer.allowAct")}
           keep={t("offer.keepAsIs")}
           pending={allow.isPending}
-          onAct={() => allow.mutate({ businessFunctionId: rule.businessFunctionId, text: allowTool.text, act: null, setting: null, effect: "allow", tool: allowTool.tool }, { onSettled: () => setAsking(null) })}
+          onAct={() => allow.mutate(rule.id, { onSettled: () => setAsking(null) })}
           onKeep={keep}
         />
       ) : (

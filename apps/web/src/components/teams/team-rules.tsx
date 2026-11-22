@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleCreateInput, type RuleSetting, type RuleTool, type ToolConnection } from "@hindsight-os/shared";
+import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleCreateInput, type RuleSetting, type RuleTool } from "@hindsight-os/shared";
 import { Badge, Button, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useRemoveRule, useRuleHistory } from "@/lib/api/rules";
 import { useSolution } from "@/lib/api/solutions";
 import { fetchToolCatalog, useComposioToolkits, useToolApplications, useToolConnections } from "@/lib/api/tool-access";
 import { queryKeys } from "@/lib/api/keys";
-import { COMPOSIO, composioLabel, isComposioMeta, runsOtherTools, slugOf } from "@/components/teams/rule-tools";
+import { COMPOSIO, composioLabel, isComposioMeta, runsOtherTools } from "@/components/teams/rule-tools";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
@@ -225,8 +225,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   const actorLabel = useActorLabel(company.id);
   const approvedInARow = useApprovedInARow();
   const solution = useSolution(rule.source === "entry" ? (fn?.solutionKey ?? null) : null);
-  // The change form opens as the rule is, or with allow chosen when the person takes the fix for a permission saved as a hold.
-  const [changing, setChanging] = useState<"as-is" | "allow" | null>(null);
+  const [changing, setChanging] = useState(false);
   const effect = effectOf(rule);
   // A rule the server holds that reads as a permission asks the person before an act the sentence lets the team do.
   const permissionAsHold = effect === "holds" && readsAsPermission(rule.text);
@@ -265,7 +264,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   const changeOpener = useRef<HTMLButtonElement>(null);
   // The change form gives focus back to the row's Change link when it closes.
   const closeChange = () => {
-    setChanging(null);
+    setChanging(false);
     requestAnimationFrame(() => changeOpener.current?.focus());
   };
   const keep = () => {
@@ -284,7 +283,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
           </Badge>
         ) : null}
         {changing ? (
-          <ChangeRuleForm rule={rule} startAllow={changing === "allow"} onDone={closeChange} />
+          <ChangeRuleForm rule={rule} onDone={closeChange} />
         ) : (
           <>
             <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
@@ -297,15 +296,11 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
                 {approvedInARow(rule.cleanInARow)}
               </p>
             ) : null}
-            {effect === "allows" && rule.tool ? <AllowedTool tool={rule.tool} /> : null}
+            {effect === "allows" && rule.tool ? <AllowedTool tool={rule.tool} proposal={isProposal} /> : null}
             {permissionAsHold ? (
-              <div data-testid="permission-as-hold" className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2">
+              <div data-testid="permission-as-hold" className="mt-2 flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/10 px-3 py-2">
                 <p className="text-[12px] text-warning-text">{t("permissionAsHold")}</p>
-                {isProposal ? null : (
-                  <Button size="sm" variant="outline" onClick={() => setChanging("allow")}>
-                    {t("changeToAllow")}
-                  </Button>
-                )}
+                <ToolsPageLink />
               </div>
             ) : null}
           </>
@@ -324,7 +319,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
           </div>
         ) : (
           <>
-            <Badge variant={effect === "holds" ? "default" : effect === "allows" ? "success" : "neutral"}>{t(EFFECT_WORDS[effect])}</Badge>
+            <Badge variant={effect === "holds" ? "default" : "neutral"}>{t(EFFECT_WORDS[effect])}</Badge>
             {asking ? null : (
               <div className="flex gap-3 text-[12px]">
                 {effect === "holds" && !changing ? (
@@ -333,7 +328,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
                   </button>
                 ) : null}
                 {changing ? null : (
-                  <button ref={changeOpener} type="button" className="text-primary hover:underline" onClick={() => setChanging("as-is")} aria-label={t("changeLabel", { rule: rule.text })}>
+                  <button ref={changeOpener} type="button" className="text-primary hover:underline" onClick={() => setChanging(true)} aria-label={t("changeLabel", { rule: rule.text })}>
                     {t("change")}
                   </button>
                 )}
@@ -369,12 +364,12 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
 }
 
 /**
- * The tool an allow rule lets through: the application, the tool and the connection. The tool has the name the picker
- * gives it: its catalog title, or a Composio slug as the card names it. The server cannot read what a call does, so
- * the row says that the agents obey the rest of the sentence. A rule that names a Composio tool that runs other tools
- * matches no call, so the row warns.
+ * The tool an allow rule names: the application, the tool and the connection. The tool has its catalog title, or a
+ * Composio slug as the card names it. Task A5: an allow rule lets no call through now. The tool's permission
+ * decides. So an agent's proposal says that a yes sets the tool to Allow. An older allow rule says that it lets
+ * nothing through, and links to the Tools page.
  */
-function AllowedTool({ tool }: { tool: RuleTool }) {
+function AllowedTool({ tool, proposal }: { tool: RuleTool; proposal: boolean }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const applications = useToolApplications(company.id);
@@ -397,7 +392,8 @@ function AllowedTool({ tool }: { tool: RuleTool }) {
         {tool.connectionId === null ? t("toolOnEvery", { application, tool: toolName }) : t("toolOn", { application, tool: toolName, connection: connection ?? t("oneConnection") })}
       </p>
       {composio && tool.toolName !== null && runsOtherTools(tool.toolName) ? <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning-text">{t("runsOtherTools")}</p> : null}
-      <p className="text-muted-foreground">{t("cannotReadCode")}</p>
+      {proposal ? <p className="text-muted-foreground">{t("acceptSetsAllow")}</p> : <p className="text-warning-text">{t("allowRuleLetsNothing")}</p>}
+      {proposal ? null : <ToolsPageLink />}
     </div>
   );
 }
@@ -456,40 +452,25 @@ const fieldClass = "w-full rounded-md border border-border bg-background px-2 py
 /**
  * What the person chooses a rule does. `agents` is guidance: a hold the server does not stop. A new guidance rule has
  * no act. A rule the server wrote may keep an act the agents check, and the change form keeps that act.
+ *
+ * Task A5: a rule never lets the team use a tool without asking. The tool's permission does that, on the Tools page.
+ * So the form offers no such choice, and it links to the Tools page.
  */
-type EffectChoice = "hold" | "allow" | "agents";
-const EFFECT_CHOICES: readonly EffectChoice[] = ["hold", "allow", "agents"];
-/** The tool select's value for every tool of the connection. A tool name is never "*". */
-const EVERY_TOOL = "*";
-/** The tool select's value that opens the slug field of a Composio connection. A tool name never starts with "+". */
-const WRITE_SLUG = "+slug";
-/** The connection select's value for an allow rule that the server wrote for every connection of the application. */
-const EVERY_CONNECTION = "*";
+type EffectChoice = "hold" | "agents";
+const EFFECT_CHOICES: readonly EffectChoice[] = ["hold", "agents"];
 
 /** What the effect fields hold while the person writes. An empty string is a select with nothing chosen. */
 interface EffectDraft {
   choice: EffectChoice | null;
   act: ActKind | "";
-  connectionId: string;
-  toolName: string;
-  /** The Composio tool slug the person writes, when the tool select says to write one. */
-  slug: string;
 }
 
-const EMPTY_DRAFT: EffectDraft = { choice: null, act: "", connectionId: "", toolName: "", slug: "" };
+const EMPTY_DRAFT: EffectDraft = { choice: null, act: "" };
 
-/** The draft a rule starts its change form with. `startAllow` opens it with allow chosen and no tool yet. */
-function draftOf(rule: Rule, startAllow: boolean): EffectDraft {
-  if (startAllow && rule.effect !== "allow") return { ...EMPTY_DRAFT, choice: "allow" };
-  if (rule.effect === "allow") return { ...EMPTY_DRAFT, choice: "allow", connectionId: rule.tool?.connectionId ?? EVERY_CONNECTION, toolName: rule.tool?.toolName ?? EVERY_TOOL };
-  return { ...EMPTY_DRAFT, choice: effectOf(rule) === "holds" ? "hold" : "agents", act: rule.act ?? "" };
-}
-
-/** The tool name the draft names: a tool, every tool (null), or undefined while it names none. */
-function toolNameOf(draft: EffectDraft): string | null | undefined {
-  if (draft.toolName === EVERY_TOOL) return null;
-  if (draft.toolName === WRITE_SLUG) return slugOf(draft.slug) ?? undefined;
-  return draft.toolName === "" ? undefined : draft.toolName;
+/** The draft a rule starts its change form with. A rule that allows a tool starts with no choice, so the person picks one. */
+function draftOf(rule: Rule): EffectDraft {
+  if (rule.effect === "allow") return EMPTY_DRAFT;
+  return { choice: effectOf(rule) === "holds" ? "hold" : "agents", act: rule.act ?? "" };
 }
 
 /**
@@ -499,23 +480,15 @@ function toolNameOf(draft: EffectDraft): string | null | undefined {
 function missingOf(draft: EffectDraft, text: string): MissingKey | null {
   if (draft.choice === null) return "missing.choice";
   if (draft.choice === "hold" && draft.act === "") return "missing.act";
-  if (draft.choice === "allow") {
-    if (draft.connectionId === "") return "missing.connection";
-    if (draft.toolName === "") return "missing.tool";
-    if (toolNameOf(draft) === undefined) return "missing.slug";
-  }
   if (text.trim() === "") return "missing.text";
   return null;
 }
-type MissingKey = "missing.text" | "missing.choice" | "missing.act" | "missing.connection" | "missing.tool" | "missing.slug";
+type MissingKey = "missing.text" | "missing.choice" | "missing.act";
 
 /** The field each missing part names, after the form's id base. Save moves focus there. */
 const FIELD_OF: Record<MissingKey, string> = {
   "missing.choice": "effect-hold",
   "missing.act": "act",
-  "missing.connection": "connection",
-  "missing.tool": "tool",
-  "missing.slug": "slug",
   "missing.text": "text",
 };
 
@@ -524,44 +497,35 @@ function focusMissing(idBase: string, missing: MissingKey) {
   document.getElementById(`${idBase}-${FIELD_OF[missing]}`)?.focus();
 }
 
-/** The fields a draft sends, or null when the draft is not complete. A rule for the agents is a hold the server does not stop. */
-function effectBody(draft: EffectDraft, connections: readonly ToolConnection[], keep: RuleTool | null): Pick<RuleCreateInput, "effect" | "act" | "tool"> | null {
+/**
+ * The fields a draft sends, or null when the draft is not complete. A rule for the agents is a hold the server does
+ * not stop. The change form sends no tool, so a rule that allowed a tool becomes a hold with no tool.
+ */
+function effectBody(draft: EffectDraft): Pick<RuleCreateInput, "effect" | "act"> | null {
   if (missingOf(draft, "-") !== null) return null;
-  if (draft.choice === "hold" || draft.choice === "agents") return { effect: "hold", act: draft.act === "" ? null : draft.act };
-  const connectionId = draft.connectionId === EVERY_CONNECTION ? null : draft.connectionId;
-  const applicationKey = connectionId === null ? keep?.applicationKey : connections.find((candidate) => candidate.id === connectionId)?.applicationKey;
-  const toolName = toolNameOf(draft);
-  if (!applicationKey || toolName === undefined) return null;
-  return { effect: "allow", act: null, tool: { applicationKey, connectionId, toolName } };
+  return { effect: "hold", act: draft.act === "" ? null : draft.act };
+}
+
+/** "Set the tool to Allow on the Tools page", with the link. The form, the row and the hint all point there. */
+function ToolsPageLink({ className }: { className?: string }) {
+  const company = useCompany();
+  const t = useTranslations("rules");
+  return (
+    <p data-testid="tools-page-link" className={cn("text-[12px] text-muted-foreground", className)}>
+      {t("allowOnTools")}{" "}
+      <Link href={`/c/${company.slug}/settings/tools`} className="text-primary hover:underline">
+        {t("openTools")}
+      </Link>
+    </p>
+  );
 }
 
 /**
- * What the rule does, as three cards: ask the person first, let one tool run without asking, or guidance the agents
- * follow. Each card says in one line what Hindsight OS does. Each choice then shows only the fields it needs. "Ask me
- * first" lists only the acts Hindsight OS stops. Guidance needs no field: the sentence is the whole rule.
+ * What the rule does, as two cards: ask the person first, or guidance the agents follow. Each card says in one line
+ * what Hindsight OS does. "Ask me first" then shows the acts Hindsight OS stops. Guidance needs no field: the
+ * sentence is the whole rule. Below the cards, a line links to the Tools page, where a tool is set to Allow.
  */
-function EffectFields({
-  idBase,
-  draft,
-  onChange,
-  connections,
-  connectionsRead,
-  keep,
-  applicationName,
-  focusOnOpen = false,
-}: {
-  idBase: string;
-  draft: EffectDraft;
-  onChange: (draft: EffectDraft) => void;
-  connections: readonly ToolConnection[];
-  /** True once the list of connections is read, so "no tool is connected" never shows while it loads. */
-  connectionsRead: boolean;
-  keep: RuleTool | null;
-  /** The name of the rule's own application, for a rule the server wrote for every connection. */
-  applicationName: string | null;
-  /** The change form moves focus to the chosen answer when it opens, so a keyboard user starts inside the form. */
-  focusOnOpen?: boolean;
-}) {
+function EffectFields({ idBase, draft, onChange, focusOnOpen = false }: { idBase: string; draft: EffectDraft; onChange: (draft: EffectDraft) => void; focusOnOpen?: boolean }) {
   const t = useTranslations("rules");
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -570,7 +534,6 @@ function EffectFields({
     const checked = group.current?.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='true']");
     (checked ?? radios?.[0])?.focus();
   }, [focusOnOpen]);
-  const connection = connections.find((candidate) => candidate.id === draft.connectionId) ?? null;
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -578,7 +541,7 @@ function EffectFields({
         <RadioGroup
           ref={group}
           aria-labelledby={`${idBase}-effect`}
-          className="gap-2 sm:grid-cols-3"
+          className="gap-2 sm:grid-cols-2"
           value={draft.choice ?? ""}
           onValueChange={(value) => onChange({ ...draft, choice: EFFECT_CHOICES.find((choice) => choice === value) ?? null, act: "" })}
         >
@@ -604,6 +567,7 @@ function EffectFields({
             );
           })}
         </RadioGroup>
+        <ToolsPageLink />
       </div>
 
       {draft.choice === "hold" ? (
@@ -621,82 +585,23 @@ function EffectFields({
           </select>
         </div>
       ) : null}
-
-      {draft.choice === "allow" ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${idBase}-connection`}>{t("connectionLabel")}</Label>
-            <select id={`${idBase}-connection`} className={cn(fieldClass, "w-fit max-w-full")} value={draft.connectionId} onChange={(event) => onChange({ ...draft, connectionId: event.target.value, toolName: "", slug: "" })}>
-              <option value="" disabled>
-                {t("chooseConnection")}
-              </option>
-              {keep && keep.connectionId === null ? <option value={EVERY_CONNECTION}>{t("everyConnection")}</option> : null}
-              {connections.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
-            {connectionsRead && connections.length === 0 ? <p className="text-[12px] text-muted-foreground">{t("noConnections")}</p> : null}
-          </div>
-          {draft.connectionId === EVERY_CONNECTION ? (
-            <ToolSelect idBase={idBase} options={keep?.toolName ? [{ value: keep.toolName, label: keep.toolName }] : []} draft={draft} onChange={onChange} canWriteSlug={false} />
-          ) : connection ? (
-            <ConnectionToolSelect idBase={idBase} connection={connection} draft={draft} onChange={onChange} />
-          ) : null}
-          {draft.toolName === EVERY_TOOL ? (
-            <p className="text-[12px] text-warning-text">
-              {connection ? t("everyToolWarning", { connection: connection.name }) : t("everyToolEveryConnectionWarning", { application: applicationName ?? keep?.applicationKey ?? "" })}
-            </p>
-          ) : null}
-          <p className="text-[12px] text-muted-foreground">{t("cannotReadCode")}</p>
-        </div>
-      ) : null}
     </>
   );
-}
-
-/**
- * The tool options of one connection, read from its catalog, with the name the picker gives each. A Composio
- * connection lists no meta-tool. The rule's own tool stays in the list when the catalog no longer lists it.
- */
-function useToolOptions(connection: ToolConnection | null, current: string) {
-  const company = useCompany();
-  const catalog = useToolCatalogOf(company.id, connection?.id ?? null);
-  const composio = connection?.applicationKey === COMPOSIO;
-  const toolkits = useComposioToolkits(company.id, composio && connection ? connection.id : null);
-  const entries = (catalog.data ?? []).filter((entry) => entry.status === "active" && !(composio && isComposioMeta(entry.toolName)));
-  const known = toolkits.data ?? [];
-  const options = entries.map((entry) => ({ value: entry.toolName, label: composio ? (composioLabel(entry.toolName, known) ?? entry.toolName) : (entry.title ?? entry.toolName) }));
-  if (current !== "" && current !== EVERY_TOOL && current !== WRITE_SLUG && !options.some((option) => option.value === current)) {
-    options.unshift({ value: current, label: composio ? (composioLabel(current, known) ?? current) : current });
-  }
-  return { options, known, composio };
 }
 
 /** The first letter in lower case, so a label such as "A merge of a pull request" reads inside a sentence. */
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
-/**
- * The sentence the add form writes from the person's choice: from the act for "Ask me first", from the tool and the
- * connection for "Let the team do it". Guidance gets no sentence. The sentence is empty while a field is not chosen.
- */
-function useWrittenText(draft: EffectDraft, connections: readonly ToolConnection[]): string {
+/** The sentence the add form writes from the act for "Ask me first". Guidance gets no sentence. */
+function useWrittenText(draft: EffectDraft): string {
   const t = useTranslations("rules");
-  const connection = draft.choice === "allow" ? (connections.find((candidate) => candidate.id === draft.connectionId) ?? null) : null;
-  const tools = useToolOptions(connection, draft.toolName);
   if (draft.choice === "hold") return draft.act === "" ? "" : t("written.hold", { act: lowerFirst(t(`act.${draft.act}`)) });
-  if (connection === null) return "";
-  if (draft.toolName === EVERY_TOOL) return t("written.allowEvery", { connection: connection.name });
-  const toolName = toolNameOf(draft);
-  if (!toolName) return "";
-  const label = draft.toolName === WRITE_SLUG ? (composioLabel(toolName, tools.known) ?? toolName) : (tools.options.find((option) => option.value === toolName)?.label ?? toolName);
-  return t("written.allow", { tool: label, connection: connection.name });
+  return "";
 }
 
 /**
  * The rule's sentence. `written` is true while the sentence is the one Hindsight OS wrote, so the field says so. A
- * sentence that gives permission under "Ask me first" gets a hint.
+ * sentence that gives permission under "Ask me first" gets a hint that points to the Tools page.
  */
 function RuleSentence({ id, text, onChange, choice, written }: { id: string; text: string; onChange: (text: string) => void; choice: EffectChoice | null; written: boolean }) {
   const t = useTranslations("rules");
@@ -714,59 +619,6 @@ function RuleSentence({ id, text, onChange, choice, written }: { id: string; tex
     </div>
   );
 }
-
-/**
- * The tools of one connection, read from its catalog. A Composio connection lists no meta-tool. The server matches a
- * run of Composio tools by the tools it runs, so the person names those tools, or writes the slug of one.
- */
-function ConnectionToolSelect({ idBase, connection, draft, onChange }: { idBase: string; connection: ToolConnection; draft: EffectDraft; onChange: (draft: EffectDraft) => void }) {
-  const t = useTranslations("rules");
-  const { options, known, composio } = useToolOptions(connection, draft.toolName);
-  const slug = slugOf(draft.slug);
-  const slugLabel = slug ? composioLabel(slug, known) : null;
-  const connected = known.filter((toolkit) => toolkit.connected).map((toolkit) => toolkit.name);
-  return (
-    <>
-      <ToolSelect idBase={idBase} options={options} draft={draft} onChange={onChange} canWriteSlug={composio} />
-      {composio && draft.toolName === WRITE_SLUG ? (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${idBase}-slug`}>{t("slugLabel")}</Label>
-          <input id={`${idBase}-slug`} className={cn(fieldClass, "w-full max-w-sm font-mono")} value={draft.slug} onChange={(event) => onChange({ ...draft, slug: event.target.value })} />
-          <p className="text-[12px] text-muted-foreground">
-            {t("slugHint")} {connected.length > 0 ? t("slugToolkits", { toolkits: new Intl.ListFormat("en", { type: "conjunction" }).format(connected) }) : t("slugNoToolkits")}
-          </p>
-          {slug && slugLabel ? <p className="text-[12px] text-foreground">{t("slugReadsAs", { label: slugLabel })}</p> : null}
-          {slug && !slugLabel ? <p className="text-[12px] text-warning-text">{t("slugNoToolkit")}</p> : null}
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-/** The tool select. "Every tool of this connection" comes last, because it is the widest choice. */
-function ToolSelect({ idBase, options, draft, onChange, canWriteSlug }: { idBase: string; options: readonly { value: string; label: string }[]; draft: EffectDraft; onChange: (draft: EffectDraft) => void; canWriteSlug: boolean }) {
-  const t = useTranslations("rules");
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={`${idBase}-tool`}>{t("toolLabel")}</Label>
-      <select id={`${idBase}-tool`} className={cn(fieldClass, "w-fit max-w-full")} value={draft.toolName} onChange={(event) => onChange({ ...draft, toolName: event.target.value })}>
-        <option value="" disabled>
-          {t("chooseTool")}
-        </option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-        {canWriteSlug ? <option value={WRITE_SLUG}>{t("writeSlug")}</option> : null}
-        <option value={EVERY_TOOL}>{t("everyToolOf")}</option>
-      </select>
-    </div>
-  );
-}
-
-/** True when two tools name the same application, connection and tool. */
-const sameTool = (a: RuleTool | null, b: RuleTool | null) => (a === null || b === null ? a === b : a.applicationKey === b.applicationKey && a.connectionId === b.connectionId && a.toolName === b.toolName);
 
 /**
  * Why Save did not save, in words, linked to the button. It shows only after the person tries to save, and it goes
@@ -806,29 +658,26 @@ function FormButtons({ reasonId, shown, pending, onCancel }: { reasonId: string;
 /**
  * The person changes what the rule does and the sentence, and may say why. The sentence is the person's own, so the
  * form never writes over it. The server refuses a change that changes nothing. A change of what the rule does sends
- * the effect, the act and the tool together, so the row stays whole.
+ * the effect, the act and no tool together, so the row stays whole.
  */
-function ChangeRuleForm({ rule, startAllow, onDone }: { rule: Rule; startAllow: boolean; onDone: () => void }) {
+function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const change = useChangeRule(company.id);
-  const connections = useToolConnections(company.id);
-  const applications = useToolApplications(company.id);
   const errorMessage = useApiErrorMessage();
   const [text, setText] = useState(rule.text);
   const [reason, setReason] = useState("");
-  const [draft, setDraft] = useState<EffectDraft>(() => draftOf(rule, startAllow));
+  const [draft, setDraft] = useState<EffectDraft>(() => draftOf(rule));
   const [tried, setTried] = useState(false);
   const idBase = `rule-${rule.id}`;
   const reasonId = `${idBase}-reason`;
   const reasonOffId = `${idBase}-save-reason`;
-  const effect = effectBody(draft, connections.data ?? [], rule.tool);
-  const missing = missingOf(draft, text) ?? (effect === null ? "missing.tool" : null);
-  // Only a new effect, act or tool goes in the change. The server keeps every field left out.
-  const effectChanged = effect !== null && (effect.effect !== rule.effect || (effect.act ?? null) !== rule.act || !sameTool(effect.tool ?? null, rule.tool));
+  const effect = effectBody(draft);
+  const missing = missingOf(draft, text);
+  // Only a new effect or act goes in the change. The server keeps every field left out.
+  const effectChanged = effect !== null && (effect.effect !== rule.effect || (effect.act ?? null) !== rule.act);
   // A setting tunes how one act is held. A new act starts with no setting.
   const actChanged = effect !== null && (effect.act ?? null) !== rule.act;
-  const applicationName = rule.tool ? (applications.data?.find((candidate) => candidate.key === rule.tool?.applicationKey)?.name ?? null) : null;
   return (
     <form
       className="flex flex-col gap-4"
@@ -843,13 +692,13 @@ function ChangeRuleForm({ rule, startAllow, onDone }: { rule: Rule; startAllow: 
         change.mutate(
           {
             ruleId: rule.id,
-            change: { text, reason: reason.trim() === "" ? null : reason, ...(effectChanged ? { ...effect, tool: effect.tool ?? null, ...(actChanged ? { setting: null } : {}) } : {}) },
+            change: { text, reason: reason.trim() === "" ? null : reason, ...(effectChanged ? { ...effect, tool: null, ...(actChanged ? { setting: null } : {}) } : {}) },
           },
           { onSuccess: onDone },
         );
       }}
     >
-      <EffectFields idBase={idBase} draft={draft} onChange={setDraft} connections={connections.data ?? []} connectionsRead={connections.isSuccess} keep={rule.tool} applicationName={applicationName} focusOnOpen />
+      <EffectFields idBase={idBase} draft={draft} onChange={setDraft} focusOnOpen />
       <RuleSentence id={`${idBase}-text`} text={text} onChange={setText} choice={draft.choice} written={false} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={reasonId}>{t("why")}</Label>
@@ -867,15 +716,13 @@ function ChangeRuleForm({ rule, startAllow, onDone }: { rule: Rule; startAllow: 
 
 /**
  * The person adds a rule. The person first chooses what the rule does, then the fields that choice needs, then the
- * sentence. For "Ask me first" and "Let the team do it", Hindsight OS writes the sentence from the fields until the
- * person types in it. After that, the sentence is the person's and the form never writes over it. No choice is made
+ * sentence. For "Ask me first", Hindsight OS writes the sentence from the act until the person types in it. After that, the sentence is the person's and the form never writes over it. No choice is made
  * for the person. A team with one business function names it. Only two or more need a select.
  */
 function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFunction[]; onDone: () => void }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const create = useCreateRule(company.id);
-  const connections = useToolConnections(company.id);
   const errorMessage = useApiErrorMessage();
   const idBase = "new-rule";
   // Null while the person has not typed in the sentence. Then the form shows the sentence it writes.
@@ -883,10 +730,10 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
   const [scope, setScope] = useState<string>(functions[0]?.id ?? EVERY_TEAM);
   const [draft, setDraft] = useState<EffectDraft>(EMPTY_DRAFT);
   const [tried, setTried] = useState(false);
-  const written = useWrittenText(draft, connections.data ?? []);
+  const written = useWrittenText(draft);
   const text = typed ?? written;
-  const effect = effectBody(draft, connections.data ?? [], null);
-  const missing = missingOf(draft, text) ?? (effect === null ? "missing.tool" : null);
+  const effect = effectBody(draft);
+  const missing = missingOf(draft, text);
   return (
     <form
       data-testid="add-rule"
@@ -902,7 +749,7 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
         create.mutate({ text, businessFunctionId: scope === EVERY_TEAM ? null : scope, ...effect }, { onSuccess: onDone });
       }}
     >
-      <EffectFields idBase={idBase} draft={draft} onChange={setDraft} connections={connections.data ?? []} connectionsRead={connections.isSuccess} keep={null} applicationName={null} />
+      <EffectFields idBase={idBase} draft={draft} onChange={setDraft} />
       {draft.choice === null ? null : <RuleSentence id={`${idBase}-text`} text={text} onChange={setTyped} choice={draft.choice} written={typed === null && written !== ""} />}
       <div className="flex flex-col gap-1.5">
         {functions.length > 1 ? (

@@ -66,7 +66,7 @@ describe("the rules page", () => {
     mockFetch([
       { path: `${base}/tool-policies`, body: { items: [toolPolicy({ id: ids.toolPolicy, name: "No deletes", policyType: "block", selector: { riskLevel: "destructive" } })] } },
       { path: `${base}/tool-profiles/effective/agents/${cto.id}`, body: { items: [toolCatalogEntry({ name: "notion__create_page" })] } },
-      { method: "POST", path: `${base}/tool-policies/test`, status: 200, body: { decision: "deny", reason: "policy_block", policyIds: [ids.toolPolicy], profileIds: [] } },
+      { method: "POST", path: `${base}/tool-policies/test`, status: 200, body: { decision: "deny", reason: "policy_block", policyIds: [ids.toolPolicy], profileIds: [], permission: { permission: "allow", source: "default" } } },
       ...rest(),
     ]);
     open();

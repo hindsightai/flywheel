@@ -192,14 +192,23 @@ describe("TeamRules", () => {
       tool: { applicationKey: "composio", connectionId: composio.id, toolName: "run code" },
     });
 
-    it("says that Hindsight OS lets an allowed tool run, and names the tool and the connection", async () => {
+    /** Task A5: the tool's permission decides now. An older allow rule names its tool and says it lets nothing through. */
+    it("says that an older allow rule lets no call through, names its tool, and links to the Tools page", async () => {
       renderRules([mergeAllowed, codeAllowed], [businessFunction()], toolRoutes);
       const merge = await rowOf("The Editor may merge the pull request of an approved article.");
-      expect(within(merge).getByText("Hindsight OS lets it run without asking")).toBeInTheDocument();
+      expect(within(merge).getByText("Hindsight OS no longer reads this rule")).toBeInTheDocument();
       expect(await within(merge).findByText("Tool: GitHub, merge_pr, on every connection")).toBeInTheDocument();
+      expect(within(merge).getByText("This rule lets no call through. The tool's permission decides now.")).toBeInTheDocument();
+      expect(within(merge).getByRole("link", { name: "Open Tools" })).toHaveAttribute("href", expect.stringContaining("/settings/tools"));
       const code = await rowOf("The team may run code in Composio that is read-only.");
       expect(await within(code).findByText("Tool: Composio, run code, on Composio (writer)")).toBeInTheDocument();
-      expect(within(code).getByText("Hindsight OS cannot read code. The agents obey the rest of the sentence.")).toBeInTheDocument();
+    });
+
+    it("says that accepting an agent's allow proposal sets the tool to Allow", async () => {
+      const proposed = rule({ ...mergeAllowed, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b25", source: "proposed", status: "proposed", reason: "The person said so.", createdBy: { kind: "agent", id: ids.cmo } });
+      renderRules([proposed], [businessFunction()], toolRoutes);
+      const row = await rowOf("The Editor may merge the pull request of an approved article.");
+      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
     });
 
     it("names an allow rule for every tool of an application", async () => {
@@ -214,15 +223,17 @@ describe("TeamRules", () => {
     });
 
     /** The run of 2026-11-16: an agent saved a permission as a hold on deletes, so each call waited on the person. */
-    it("warns when a held rule reads as a permission, and offers to change it to allow", async () => {
+    it("warns when a held rule reads as a permission, and links to the Tools page", async () => {
       const permissionAsHold = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b24", text: "The team may run code in Composio without asking first when the code only reads data.", act: "delete_outside" });
       renderRules([permissionAsHold, fromPerson], [businessFunction()], toolRoutes);
       const row = await rowOf("The team may run code in Composio without asking first when the code only reads data.");
-      expect(within(row).getByText("This rule reads as a permission, but it is saved as a hold. Hindsight OS asks you before this act.")).toBeInTheDocument();
-      fireEvent.click(within(row).getByRole("button", { name: "Change it to allow" }));
-      expect(within(row).getByLabelText("The rule")).toBeInTheDocument();
+      const warning = within(row).getByTestId("permission-as-hold");
+      expect(warning).toHaveTextContent("This rule reads as a permission, but it is saved as a hold. Hindsight OS asks you before this act.");
+      expect(warning).toHaveTextContent("To let the team use a tool without asking, set the tool to Allow on the Tools page.");
+      expect(within(warning).getByRole("link", { name: "Open Tools" })).toHaveAttribute("href", expect.stringContaining("/settings/tools"));
+      expect(within(row).queryByRole("button", { name: "Change it to allow" })).toBeNull();
       // A rule with no act holds nothing, so it shows no warning.
-      expect(within(await rowOf("Never name a competing memory product in a post.")).queryByRole("button", { name: "Change it to allow" })).toBeNull();
+      expect(within(await rowOf("Never name a competing memory product in a post.")).queryByTestId("permission-as-hold")).toBeNull();
     });
 
     it("shows no warning on a rule with no act that reads as a permission", async () => {
@@ -233,11 +244,11 @@ describe("TeamRules", () => {
     });
   });
 
-  it("says which rule wins, and that the person can remove any rule", async () => {
+  it("says that a rule does not allow a tool, which permission wins, and that the person can remove any rule", async () => {
     renderRules([fromPerson]);
     const block = await screen.findByTestId("team-rules");
-    expect(block).toHaveTextContent("A rule that allows a tool wins over a rule that asks about a kind of act.");
-    expect(block).toHaveTextContent("A tool setting that blocks or asks first wins over every rule.");
+    expect(block).toHaveTextContent("A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that.");
+    expect(block).toHaveTextContent("A permission that is Off or Ask me first wins over every rule.");
     expect(block).toHaveTextContent("You can remove any rule, including a standard guardrail.");
   });
 
@@ -266,27 +277,16 @@ describe("TeamRules", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
       return calls;
     };
-    const saveButton = () => screen.getByRole("button", { name: "Save" });
 
     const sentence = () => screen.getByRole("textbox", { name: "The rule" }) as HTMLTextAreaElement;
-    const pickTool = async (toolName: string) => {
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
-      const connection = await screen.findByLabelText("The connection");
-      await within(connection).findByRole("option", { name: "GitHub (team)" });
-      fireEvent.change(connection, { target: { value: github.id } });
-      const tool = screen.getByLabelText("The tool");
-      await within(tool).findByRole("option", { name: "Merge a pull request" });
-      fireEvent.change(tool, { target: { value: toolName } });
-      return tool;
-    };
 
-    it("asks first what the rule does, as three cards with no choice made, and shows no other field yet", async () => {
+    /** Task A5: a rule never lets the team use a tool without asking. The form links to the Tools page instead. */
+    it("asks first what the rule does, as two cards with no choice made, links to the Tools page, and shows no other field yet", async () => {
       await openAdd();
       const group = screen.getByRole("radiogroup", { name: "What the rule does" });
-      expect(within(group).getAllByRole("radio")).toHaveLength(3);
+      expect(within(group).getAllByRole("radio")).toHaveLength(2);
       const lines = {
         "Ask me first": "The team stops and asks you before it does this.",
-        "Let the team do it": "A tool runs without asking you.",
         Guidance: "The agents read it and follow it. Nothing stops them.",
       };
       for (const [name, line] of Object.entries(lines)) {
@@ -294,6 +294,10 @@ describe("TeamRules", () => {
         expect(radio).toHaveAttribute("aria-checked", "false");
         expect(radio).toHaveAccessibleDescription(line);
       }
+      expect(screen.queryByRole("radio", { name: "Let the team do it" })).toBeNull();
+      const form = screen.getByTestId("add-rule");
+      expect(within(form).getByTestId("tools-page-link")).toHaveTextContent("To let the team use a tool without asking, set the tool to Allow on the Tools page.");
+      expect(within(form).getByRole("link", { name: "Open Tools" })).toHaveAttribute("href", expect.stringContaining("/settings/tools"));
       // The person makes the choice first. The sentence and the fields come after it.
       expect(screen.queryByRole("textbox", { name: "The rule" })).toBeNull();
       expect(screen.queryByText("Write the rule.")).toBeNull();
@@ -303,23 +307,17 @@ describe("TeamRules", () => {
 
     it("selects a card with the keyboard", async () => {
       await openAdd();
-      act(() => screen.getByRole("radio", { name: "Let the team do it" }).focus());
+      act(() => screen.getByRole("radio", { name: "Guidance" }).focus());
       await userEvent.keyboard(" ");
-      expect(screen.getByRole("radio", { name: "Let the team do it" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("radio", { name: "Guidance" })).toHaveAttribute("aria-checked", "true");
     });
 
-    it("shows the act for Ask me first, the connection for Let the team do it, and no field for Guidance", async () => {
+    it("shows the act for Ask me first, and no field for Guidance", async () => {
       await openAdd();
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       expect(screen.getByLabelText("The act it holds")).toBeInTheDocument();
-      expect(screen.queryByLabelText("The connection")).toBeNull();
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
-      expect(screen.queryByLabelText("The act it holds")).toBeNull();
-      expect(await screen.findByLabelText("The connection")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(screen.queryByLabelText("The act it holds")).toBeNull();
-      expect(screen.queryByLabelText("The connection")).toBeNull();
-      expect(screen.queryByLabelText("The tool")).toBeNull();
       expect(screen.queryByRole("combobox")).toBeNull();
     });
 
@@ -335,14 +333,6 @@ describe("TeamRules", () => {
       // Guidance is the sentence alone, so it starts empty.
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(sentence()).toHaveValue("");
-    });
-
-    it("writes the sentence from the tool and the connection", async () => {
-      await openAdd();
-      const tool = await pickTool("merge_pr");
-      expect(sentence()).toHaveValue("The team may use Merge a pull request on GitHub (team) without asking.");
-      fireEvent.change(tool, { target: { value: "*" } });
-      expect(sentence()).toHaveValue("The team may use every tool of GitHub (team) without asking.");
     });
 
     it("never writes over a sentence the person typed, even an empty one", async () => {
@@ -368,74 +358,25 @@ describe("TeamRules", () => {
       expect(within(row).getByRole("radiogroup", { name: "What the rule does" }).compareDocumentPosition(within(row).getByRole("textbox", { name: "The rule" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it("allows one tool of a connection, and Save sends the tool", async () => {
-      const calls = await openAdd();
-      const tool = await pickTool("merge_pr");
-      const names = within(tool).getAllByRole("option").map((option) => option.textContent);
-      expect(names.at(-1)).toBe("Every tool of this connection");
-      expect(names).toContain("Delete a branch");
-      fireEvent.change(sentence(), { target: { value: "The Editor may merge the pull request of an approved article." } });
-      fireEvent.click(saveButton());
-      await waitFor(() =>
-        expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({
-          text: "The Editor may merge the pull request of an approved article.",
-          businessFunctionId: functionIds.shorts,
-          effect: "allow",
-          act: null,
-          tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" },
-        }),
-      );
-    });
-
-    it("says how wide a rule for every tool of a connection is", async () => {
-      const calls = await openAdd();
-      await pickTool("*");
-      expect(screen.getByText("This lets every tool of GitHub (team) run without asking, including tools that delete.")).toBeInTheDocument();
-      fireEvent.click(saveButton());
-      await waitFor(() =>
-        expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({
-          text: "The team may use every tool of GitHub (team) without asking.",
-          businessFunctionId: functionIds.shorts,
-          effect: "allow",
-          act: null,
-          tool: { applicationKey: "github", connectionId: github.id, toolName: null },
-        }),
-      );
-    });
-
-    it("says to choose allow when the sentence gives permission and Ask me first is chosen", async () => {
+    it("says that a rule cannot give permission when the sentence gives it and Ask me first is chosen", async () => {
       await openAdd();
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       fireEvent.change(sentence(), { target: { value: "The team may run code in Composio that is read-only." } });
-      expect(screen.getByText('This sentence gives permission. Choose "Let the team do it".')).toBeInTheDocument();
+      expect(screen.getByText("This sentence gives permission. A rule cannot give it. Set the tool to Allow on the Tools page.")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(screen.queryByText(/This sentence gives permission/)).toBeNull();
     });
 
-    it("opens the change form with allow chosen from Change it to allow, and Save turns the hold into an allow", async () => {
-      const permissionAsHold = rule({ text: "The team may merge its own pull requests.", act: "merge_pull_request", setting: null });
-      const calls = renderRules([permissionAsHold], [businessFunction()], toolRoutes);
+    it("opens an older allow rule's change form with no choice made, and Save turns it into a hold with no tool", async () => {
+      const allowed = rule({ text: "The team may merge its own pull requests.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" } });
+      const calls = renderRules([allowed], [businessFunction()], toolRoutes);
       const row = await rowOf("The team may merge its own pull requests.");
-      fireEvent.click(within(row).getByRole("button", { name: "Change it to allow" }));
-      expect(within(row).getByRole("radio", { name: "Let the team do it" })).toHaveAttribute("aria-checked", "true");
-      const connection = await within(row).findByLabelText("The connection");
-      await within(connection).findByRole("option", { name: "GitHub (team)" });
-      fireEvent.change(connection, { target: { value: github.id } });
-      const tool = within(row).getByLabelText("The tool");
-      await within(tool).findByRole("option", { name: "Merge a pull request" });
-      fireEvent.change(tool, { target: { value: "merge_pr" } });
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      expect(within(row).getByRole("radio", { name: "Ask me first" })).toHaveAttribute("aria-checked", "false");
+      expect(within(row).getByRole("radio", { name: "Guidance" })).toHaveAttribute("aria-checked", "false");
+      await userEvent.click(within(row).getByRole("radio", { name: "Guidance" }));
       fireEvent.click(within(row).getByRole("button", { name: "Save" }));
-      await waitFor(() =>
-        expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
-          text: "The team may merge its own pull requests.",
-          reason: null,
-          effect: "allow",
-          act: null,
-          setting: null,
-          tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" },
-        }),
-      );
-      expect(within(await rowOf("The team may merge its own pull requests.")).getByText("Hindsight OS lets it run without asking")).toBeInTheDocument();
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ text: "The team may merge its own pull requests.", reason: null, effect: "hold", act: null, tool: null }));
     });
 
     it("opens the change form with the rule's own choice, and turns a held act into a rule for the agents", async () => {
@@ -450,49 +391,7 @@ describe("TeamRules", () => {
     });
   });
 
-  describe("a Composio connection", () => {
-    const pickComposio = async () => {
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
-      const connection = await screen.findByLabelText("The connection");
-      await within(connection).findByRole("option", { name: "Composio (writer)" });
-      fireEvent.change(connection, { target: { value: composio.id } });
-      const tool = screen.getByLabelText("The tool");
-      await within(tool).findByRole("option", { name: "Gmail: send email" });
-      return tool;
-    };
-
-    /** An allow rule that names a meta-tool never matches a run of Composio tools. The server matches the tools a run names. */
-    it("offers no meta-tool, and names each Composio tool as the card does", async () => {
-      renderRules([fromPerson], [businessFunction()], toolRoutes);
-      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-      const tool = await pickComposio();
-      const names = within(tool).getAllByRole("option").map((option) => option.textContent ?? "");
-      expect(names.some((name) => /COMPOSIO|Composio tool/i.test(name))).toBe(false);
-      expect(names.at(-2)).toBe("Write the slug of a tool");
-      expect(names.at(-1)).toBe("Every tool of this connection");
-    });
-
-    it("takes a tool slug, names it, and refuses a meta-tool slug", async () => {
-      const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
-      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-      const tool = await pickComposio();
-      fireEvent.change(tool, { target: { value: "+slug" } });
-      expect(screen.getByText("This connection reaches Gmail and Google Search Console.", { exact: false })).toBeInTheDocument();
-      const slug = screen.getByLabelText("The tool slug");
-      fireEvent.change(slug, { target: { value: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      expect(calls.some((call) => call.method === "POST" && call.url === rulesUrl)).toBe(false);
-      // The field's hint says how to write a slug, and the reason Save did not save does not say it again.
-      expect(screen.getAllByText(/Write the slug of one tool, with its toolkit first\./u)).toHaveLength(1);
-      expect(screen.getByText("Write the slug of the tool.")).toBeInTheDocument();
-      fireEvent.change(slug, { target: { value: "gmail_delete_message" } });
-      expect(screen.getByText("Hindsight OS reads this as Gmail: delete message.")).toBeInTheDocument();
-      expect(screen.getByRole("textbox", { name: "The rule" })).toHaveValue("The team may use Gmail: delete message on Composio (writer) without asking.");
-      fireEvent.change(screen.getByRole("textbox", { name: "The rule" }), { target: { value: "The team may delete spam in Gmail." } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await waitFor(() => expect((calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body as { tool: unknown }).tool).toEqual({ applicationKey: "composio", connectionId: composio.id, toolName: "GMAIL_DELETE_MESSAGE" }));
-    });
-
+  describe("a Composio tool on the row", () => {
     it("names a Composio tool on the row as the card does", async () => {
       const gmail = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b31", text: "The team may send mail.", act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: composio.id, toolName: "GMAIL_SEND_EMAIL" } });
       renderRules([gmail], [businessFunction()], toolRoutes);
@@ -545,18 +444,10 @@ describe("TeamRules", () => {
   });
 
   describe("tool names on the row", () => {
-    it("names a tool by its catalog title, as the picker does", async () => {
+    it("names a tool by its catalog title", async () => {
       const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b33", text: "The team may merge.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" } });
       renderRules([merge], [businessFunction()], toolRoutes);
       expect(await within(await rowOf("The team may merge.")).findByText("Tool: GitHub, Merge a pull request, on GitHub (team)")).toBeInTheDocument();
-    });
-
-    it("says how wide a rule for every tool on every connection is", async () => {
-      const wide = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b34", text: "The team may use GitHub.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: null, toolName: null } });
-      renderRules([wide], [businessFunction()], toolRoutes);
-      const row = await rowOf("The team may use GitHub.");
-      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
-      expect(await within(row).findByText("This lets every tool of GitHub on every connection run without asking, including tools that delete.")).toBeInTheDocument();
     });
   });
 
@@ -575,8 +466,6 @@ describe("TeamRules", () => {
       expect(save).toHaveAccessibleDescription("Choose the act.");
       await userEvent.click(save);
       expect(screen.getByLabelText("The act it holds")).toHaveFocus();
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
-      expect(save).toHaveAccessibleDescription("Choose the connection.");
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(save).toHaveAccessibleDescription("Write the rule.");
       await userEvent.click(save);
@@ -824,17 +713,26 @@ describe("TeamRules", () => {
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 
-  it("allows the tool of the last approval from the offer, with the rule the server names", async () => {
+  /** Task A5: the offer sets the tool to Allow through its own route. It writes no rule. */
+  it("sets the tool of the last approval to Allow from the offer, for the rule's team", async () => {
     const tool = { applicationKey: "github", connectionId: github.id, toolName: "delete_branch" };
     const hold = rule({ text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside", source: "guardrail", cleanInARow: 5, offers: [{ kind: "allow_tool", tool, text: "The team may use Delete a branch in GitHub without asking." }, { kind: "stop" }] });
-    const calls = renderRules([hold], [businessFunction()], toolRoutes);
+    const calls = renderRules([hold], [businessFunction()], [...toolRoutes, { method: "POST", path: ruleUrl(hold.id, "/allow-tool"), status: 200, body: { ...hold, offers: [{ kind: "stop" }] } }]);
     const offer = await screen.findByTestId("rule-offer");
     fireEvent.click(within(offer).getByRole("button", { name: "Allow this tool" }));
-    const ask = screen.getByRole("group", { name: 'Add this rule? "The team may use Delete a branch in GitHub without asking." Calls of this tool no longer wait for your approval.' });
-    fireEvent.click(within(ask).getByRole("button", { name: "Add the rule" }));
-    await waitFor(() =>
-      expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ businessFunctionId: functionIds.shorts, text: "The team may use Delete a branch in GitHub without asking.", act: null, setting: null, effect: "allow", tool }),
-    );
+    const ask = screen.getByRole("group", { name: 'Set this tool to Allow for this team? "The team may use Delete a branch in GitHub without asking." Calls of this tool no longer wait for your approval. You can change it on the Tools page.' });
+    fireEvent.click(within(ask).getByRole("button", { name: "Set it to Allow" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(hold.id, "/allow-tool"))).toBe(true));
+    expect(calls.some((call) => call.method === "POST" && call.url === rulesUrl)).toBe(false);
+  });
+
+  it("says that the offer of a rule for every team sets the tool to Allow for every team", async () => {
+    const tool = { applicationKey: "github", connectionId: github.id, toolName: "delete_branch" };
+    const hold = rule({ businessFunctionId: null, text: "Ask me before a new kind of act.", act: "new_kind_of_act", source: "guardrail", cleanInARow: 5, offers: [{ kind: "allow_tool", tool, text: "The team may use Delete a branch in GitHub without asking." }, { kind: "stop" }] });
+    mockFetch(ruleRoutes([hold], toolRoutes));
+    renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
+    fireEvent.click(within(await screen.findByTestId("rule-offer")).getByRole("button", { name: "Allow this tool" }));
+    expect(screen.getByRole("group", { name: /^Set this tool to Allow for every team\?/ })).toBeInTheDocument();
   });
 
   it("stops asking from the offer with the same confirm as the row", async () => {

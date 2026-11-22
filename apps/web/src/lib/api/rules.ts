@@ -90,6 +90,14 @@ export function useTakeRuleOffer(companyId: string) {
   return useRuleWrite(companyId, ({ ruleId, setting }: { ruleId: string; setting: RuleSetting }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: { setting }, schema: Rule }), { toast: true });
 }
 
+/**
+ * Task A5: the person takes the offer to allow a tool. The server sets the tool to Allow for the rule's team, or for
+ * every team on a rule for every team. It writes no rule.
+ */
+export function useAllowRuleTool(companyId: string) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/allow-tool`, { method: "POST", schema: Rule }), { toast: true });
+}
+
 export function useDeclineRuleOffer(companyId: string) {
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/decline-offer`, { method: "POST", schema: Rule }), { toast: true });
 }

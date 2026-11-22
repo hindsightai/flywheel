@@ -1,14 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify, type WaitingQueue } from "@hindsight-os/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
-// Task D5: a person lets a team use a tool without asking. The first flow writes the rule on the team's rules
-// screen. The second flow approves a held call from its card and stops the asking there. The connector is the
+// Task D5, changed by Task A5 of the tool permissions plan: the tool's permission lets a team use a tool without
+// asking. The first flow shows that the team's rules screen links to the Tools page for that. The second flow
+// approves a held call, sets its tool to Allow, and the next call runs. The connector is the
 // in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool runs code and reads as destructive, so the delete rule
-// holds every call of it. The function starts with the standard guardrails, so guardrail 3 is that delete rule. The
-// tool setting allows the sandbox, so guardrail 6 does not hold the first call.
+// holds every call of it. The function starts with the standard guardrails, so guardrail 3 is that delete rule.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E allow ${stamp}`;
@@ -57,6 +57,14 @@ async function runCode(request: APIRequestContext, ctx: { token: string; runId: 
   return (await res.json()) as { status: string };
 }
 
+/** The pending request to approve, as Waiting on you lists it. Exactly one waits at each step. */
+async function onlyRequest(request: APIRequestContext, companyId: string): Promise<{ id: string }> {
+  const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
+  const asked = queue.groups.flatMap((group) => group.questions).filter((question) => question.kind === "approve");
+  if (asked.length !== 1) throw new Error(`expected 1 request to approve, found ${asked.length}`);
+  return asked[0]!;
+}
+
 /** The guardrail row of a function that holds this act. A function made by hand starts with the standard guardrails. */
 async function guardrailOf(request: APIRequestContext, companyId: string, functionId: string, act: string): Promise<{ id: string; text: string }> {
   const rules = await json<{ items: { id: string; text: string; act: string | null; source: string; businessFunctionId: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/rules?businessFunctionId=${functionId}`));
@@ -70,7 +78,6 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   let functionId = "";
   let writer: Hired;
   let wakes = 0;
-  let holdRuleId = "";
   // The task wakes the Writer. A later run gets a task of its own.
   const writerRun = (request: APIRequestContext) =>
     liveRunOf({ request, apiUrl, companyId, agentId: writer.id, sleepMs: SLEEP_MS, wake: () => json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: (wakes += 1) === 1 ? "Count the rows of the sheet" : `Count the rows of the sheet, part ${wakes}`, assignee: { kind: "agent", id: writer.id } } })) });
@@ -87,7 +94,6 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The function starts with the standard guardrails. Guardrail 3 holds every call of a tool that can delete or overwrite data.
     const hold = await guardrailOf(request, companyId, functionId, "delete_outside");
     expect(hold.text).toBe(HOLD_TEXT);
-    holdRuleId = hold.id;
     // The sandbox: a connection on the stub, its catalog read, turned on, and given to the Writer.
     const application = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-applications`, { data: { key: "sandbox", name: "Sandbox", type: "mcp_http" } }));
     const connection = await json<{ id: string }>(
@@ -96,8 +102,10 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog/refresh`, { data: {} }));
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}`, { data: { enabled: true, status: "active" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { data: { kind: "agent", agentId: writer.id } }));
-    // A tool setting lets the sandbox's calls run. Only the delete rule asks, so a yes can allow the tool.
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-policies`, { data: { name: "The sandbox runs", policyType: "allow", selector: { connectionId: connection.id } } }));
+    // Task A5: a policy can no longer allow one connection. A profile that allows every tool lets the Writer reach the
+    // sandbox, and the tool's permission decides each call.
+    const profile = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles`, { data: { key: `sandbox-${stamp}`, name: "The sandbox runs", defaultAction: "allow" } }));
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, { data: { targetType: "company", targetId: null } }));
   });
 
   test.afterAll(async ({ request }) => {
@@ -106,68 +114,36 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("the person adds an allow rule for one tool on the team's rules screen, then removes it", async ({ page }) => {
+  test("the team's rules screen offers no rule that allows a tool, and links to the Tools page", async ({ page }) => {
     await page.goto(rulesScreen());
     const block = page.getByTestId("team-rules");
     await expect(block.getByText(HOLD_TEXT)).toBeVisible();
     await block.getByRole("button", { name: "Add rule" }).click();
     const form = page.getByTestId("add-rule");
-    // The person chooses what the rule does first. The form writes the sentence from the tool and the connection.
-    await form.getByRole("radio", { name: "Let the team do it" }).click();
-    await form.getByRole("combobox", { name: "The connection" }).selectOption({ label: "Sandbox" });
-    await form.getByRole("combobox", { name: "The tool" }).selectOption("run_code");
-    const sentence = form.getByRole("textbox", { name: "The rule" });
-    await expect(sentence).toHaveValue(/^The team may use .+ on Sandbox without asking\.$/u);
-    await shot(page, "rules-allow-form");
-    await sentence.fill("The team may run code in the sandbox.");
-    await form.getByRole("button", { name: "Save" }).click();
-    await expect(form).toHaveCount(0);
-
-    const row = block.getByTestId("rule").filter({ hasText: "The team may run code in the sandbox." });
-    await expect(row.getByText("Hindsight OS lets it run without asking")).toBeVisible();
-    await expect(row.getByTestId("allowed-tool")).toContainText("Tool: Sandbox, run_code, on Sandbox");
-    await shot(page, "rules-allow-added");
-
-    // The second flow needs the hold, so the person removes the allow rule here. The row asks once.
-    await row.getByRole("button", { name: "Remove the rule: The team may run code in the sandbox." }).click();
-    await expect(row.getByText("Remove this rule? Calls of this tool can wait for your approval again.")).toBeVisible();
-    await row.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(block.getByTestId("rule").filter({ hasText: "The team may run code in the sandbox." })).toHaveCount(0);
+    // Task A5: the tool's permission lets the team use a tool without asking. A rule cannot, so the form has two choices.
+    const choices = form.getByRole("radiogroup", { name: "What the rule does" });
+    await expect(choices.getByRole("radio")).toHaveCount(2);
+    await expect(form.getByRole("radio", { name: "Let the team do it" })).toHaveCount(0);
+    await expect(form.getByTestId("tools-page-link")).toContainText("To let the team use a tool without asking, set the tool to Allow on the Tools page.");
+    await shot(page, "rules-form-tools-link");
+    await form.getByRole("link", { name: "Open Tools" }).click();
+    await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/settings/tools$`, "u"));
   });
 
-  test("the person approves a held call and stops the asking for that tool, from the card", async ({ page, request }) => {
+  test("the person approves a held call and allows its tool; the rules screen shows no allow rule, and the next call runs", async ({ page, request }) => {
+    // The stub's code runner reads as destructive, so its permission asks first by its default.
     const held = await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 12)');
     expect(held.status).toBe("awaiting_approval");
+    // The card of a permission hold is Part B of the plan. The answer goes through the same route the card uses.
+    const asked = await onlyRequest(request, companyId);
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${asked.id}/accept`, { data: { allowTool: true } }));
 
-    await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
-    // The card names the kind of rule, quotes it, and links to it on the team's rules screen.
-    // A standard guardrail holds the call, so the card says "A rule", where a rule the person wrote says "Your rule".
-    await expect(card.getByTestId("held-rule-words")).toHaveText(`A rule holds every call of a tool that can delete or overwrite data. It says: "${HOLD_TEXT}"`);
-    await expect(card.getByRole("link", { name: "See the rule" })).toHaveAttribute("href", new RegExp(`/teams/${team.slug}/settings/rules#rule-${holdRuleId}$`, "u"));
-    await expect(card.getByTestId("held-allow")).toContainText("Hindsight OS adds a rule that lets the team run code in Sandbox without asking. You can remove it in the team's rules.");
-    await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
-    await shot(page, "card-held-call");
-
-    // The link opens the team's rules screen at the rule, and the row is marked.
-    const cardUrl = page.url();
-    await card.getByRole("link", { name: "See the rule" }).click();
-    await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT })).toHaveAttribute("data-linked", "true");
-    await shot(page, "rules-linked-row");
-    await page.goto(cardUrl);
-
-    const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
-    await card.getByRole("button", { name: "Approve and stop asking for this tool" }).click();
-    const answer = await accepted;
-    expect(answer.ok()).toBe(true);
-    expect(answer.request().postDataJSON()).toEqual({ allowTool: true });
-
+    // The yes set the tool to Allow. It wrote no rule, so the rules screen lists none that allows a tool.
     await page.goto(rulesScreen());
-    const row = page.getByTestId("rule").filter({ hasText: "The team may run code in Sandbox without asking." });
-    await expect(row.getByText("Hindsight OS lets it run without asking")).toBeVisible();
-    await expect(row.getByTestId("allowed-tool")).toContainText("Tool: Sandbox, run_code, on Sandbox");
-    await shot(page, "rules-allow-from-card");
+    const block = page.getByTestId("team-rules");
+    await expect(block.getByText(HOLD_TEXT)).toBeVisible();
+    await expect(block.getByTestId("allowed-tool")).toHaveCount(0);
+    await shot(page, "rules-after-allow");
 
     // The next call of the same tool runs, and nothing waits on the person.
     expect((await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 13)')).status).toBe("ok");

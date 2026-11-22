@@ -761,7 +761,8 @@ describe("rules in the run prompt", () => {
   it("a run marks an allow rule with its tool", async () => {
     await theTeam();
     const tool = { applicationKey: "composio", connectionId: null, toolName: "run_code" };
-    await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "The team may run code that only reads data.", effect: "allow", tool }, person());
+    // Task A5: a person can no longer save an allow rule with a tool. An older one stays in the store.
+    await ctx.db.insert(ruleRows).values({ id: newId(), companyId, businessFunctionId: null, text: "The team may run code that only reads data.", reason: null, act: null, effect: "allow", tool, setting: null, source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
     await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;

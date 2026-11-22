@@ -110,6 +110,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "rules/{id}/accept", "approvals:decide"],
   ["POST", "rules/{id}/decline-offer", "approvals:decide"],
   ["POST", "rules/{id}/stop-holding", "approvals:decide"],
+  // Task A5: the offer to allow a tool sets the tool's permission. It is the same hand as the Tools page.
+  ["POST", "rules/{id}/allow-tool", "tools:configure"],
   // Plan Part C, Task C4: a restore brings a removed rule back. It is the same hand as a drop.
   ["POST", "rules/{key}/restore", "approvals:decide"],
   // Plan Part L, Task L4: a replay turns the person's old notes into rules. It is the same hand as a new rule.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
+import { TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { SecretKey } from "./secrets";
 
 export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api", "plugin"]);
@@ -122,9 +123,23 @@ export const ToolPolicyPatch = z.object({ name: Name.optional(), description: De
 export type ToolPolicyPatch = z.infer<typeof ToolPolicyPatch>;
 export const ToolPolicyReorder = z.object({ policyIds: z.array(Id).min(1).max(200) }).meta({ id: "ToolPolicyReorder" });
 /** "What would happen if this agent called this tool?" — the policies page answers without making the call. */
-export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id }).meta({ id: "ToolPolicyTest" });
+/** `arguments` are read only for the tools a Composio execute call names. Left out, such a call names no tool. */
+export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id, arguments: z.record(z.string(), z.unknown()).optional() }).meta({ id: "ToolPolicyTest" });
 export type ToolPolicyTest = z.infer<typeof ToolPolicyTest>;
-export const ToolPolicyTestResult = z.object({ decision: z.enum(TOOL_POLICY_DECISIONS), reason: z.enum(TOOL_DECISION_REASONS), policyIds: z.array(Id), profileIds: z.array(Id) }).meta({ id: "ToolPolicyTestResult" });
+/**
+ * The decision of the policies, and next to it the tool's permission for the agent's team. `source` is `person` when
+ * a row of the person, or an allow policy that names the agent, decided it. A require_approval policy that matches
+ * makes an Allow into Ask me first. `permission` is null when the server cannot read which tools the call runs.
+ */
+export const ToolPolicyTestResult = z
+  .object({
+    decision: z.enum(TOOL_POLICY_DECISIONS),
+    reason: z.enum(TOOL_DECISION_REASONS),
+    policyIds: z.array(Id),
+    profileIds: z.array(Id),
+    permission: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(["person", "default"]) }).nullable(),
+  })
+  .meta({ id: "ToolPolicyTestResult" });
 export type ToolPolicyTestResult = z.infer<typeof ToolPolicyTestResult>;
 
 export const ConnectionGrant = z.object({ id: Id, companyId: Id, connectionId: Id, kind: z.enum(["organization", "agent"]), agentId: Id.nullable(), status: z.enum(["active", "revoked"]), lastUsedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ConnectionGrant" });
@@ -184,9 +199,9 @@ export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId:
 export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
 export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
 /**
- * `rememberForThisTool` writes a trust policy for one agent. `allowTool` writes a person's allow rule for the team.
- * When both are set, the server writes the allow rule and no trust policy. `allowConnection` writes one allow rule for
- * every tool of the connection. Only a call whose tools the server cannot read takes it.
+ * `allowTool` sets each tool of the call to Allow for the call's team. `rememberForThisTool` writes the same Allow
+ * rows. Neither writes a rule or a trust policy. `allowConnection` sets every tool of the connection to Allow for the
+ * team. Only a call whose tools the server cannot read takes it.
  */
 export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), allowTool: z.boolean().default(false), allowConnection: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
 export type ToolActionApprove = z.infer<typeof ToolActionApprove>;

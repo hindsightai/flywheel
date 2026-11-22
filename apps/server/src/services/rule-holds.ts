@@ -1,5 +1,5 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { artifacts, businessFunctions, deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -15,6 +15,10 @@ import type { InteractionService } from "./interactions";
 import type { WorkProductService } from "./work-products";
 import { assertChangedFile, assertSignOffMediaWithin } from "./version-media";
 import { deliverableMediaOf } from "../repos/work-product-reads";
+import { listRows as listPermissionRows, type ToolPermissionRow } from "../repos/tool-permissions";
+import { findConnection } from "../repos/tool-connections";
+import { insertAuditEvent } from "../repos/tool-audit-events";
+import { setPermission, settingOfRows } from "./tool-permissions";
 
 export interface RuleHoldServiceDeps {
   db: Database;
@@ -57,7 +61,7 @@ type OfferInput = Pick<repo.RuleRecord, "act" | "effect" | "status" | "retiredAt
  * That is the `cleanApprovalsBeforeOffer` setting of the rule's function, or of the organization for a rule with no
  * function. The product has to be out of the quiet period that a decline starts. Then every hold offers to stop asking. An
  * act that comes in a sequence also offers the same setting with a sample of one in 5, while it holds no sample. A
- * tool-call hold also offers to allow the tool of the last approval, when that yes could write one allow rule.
+ * tool-call hold also offers to allow the tool of the last approval, when that yes could write one Allow row.
  *
  * This answers what to offer. It never writes anything. A person accepts an offer, and nothing else changes the rule.
  */
@@ -73,37 +77,35 @@ export function offerFor(rule: OfferInput, cleanApprovals: number, now: Date = n
 }
 
 /**
- * True when this allow rule lets the tool through in the scope of the hold. The match is the one `listAllowingRules`
- * reads: the same application, a connection and a tool name that are null or equal. A Composio slug matches in any case.
- * A rule for every team passes in every function. A rule of one function passes only in that function.
+ * Task A5: true when the person's rows already set the offered tool to Allow in the scope of the hold. A rule of one
+ * function reads the rows of that function and the rows for every team. A rule for every team reads only the rows for
+ * every team. The rows decide as on a call: an Off row at any level wins, else the first level that has a row.
  */
-function allowPasses(allow: repo.RuleRecord, hold: Pick<Rule, "businessFunctionId">, tool: Extract<RuleOffer, { kind: "allow_tool" }>["tool"]): boolean {
-  if (allow.effect !== "allow" || allow.status !== "active" || allow.retiredAt !== null || allow.tool === null) return false;
-  if (allow.businessFunctionId !== null && allow.businessFunctionId !== hold.businessFunctionId) return false;
-  if (allow.tool.applicationKey !== tool.applicationKey) return false;
-  if (allow.tool.connectionId !== null && allow.tool.connectionId !== tool.connectionId) return false;
-  if (allow.tool.toolName === null) return true;
-  if (tool.toolName === null) return false;
-  return tool.applicationKey === "composio" ? allow.tool.toolName.toUpperCase() === tool.toolName.toUpperCase() : allow.tool.toolName === tool.toolName;
+function allowedByRows(tool: Extract<RuleOffer, { kind: "allow_tool" }>["tool"], hold: Pick<Rule, "businessFunctionId">, rows: readonly ToolPermissionRow[]): boolean {
+  if (tool.connectionId === null || tool.toolName === null) return false;
+  const name = tool.applicationKey === "composio" ? tool.toolName.toUpperCase() : tool.toolName;
+  const own = rows.filter((row) => row.connectionId === tool.connectionId);
+  return settingOfRows(name, hold.businessFunctionId, own) === "allow";
 }
 
 /**
- * Part E3: the rule without an offer to allow a tool that an allow rule already passes. The person took that offer, or
- * wrote the allow rule on the rules screen. The other offers stay. `allows` are the current rules of the organization.
+ * Part E3 and Task A5: the rule without an offer to allow a tool that the person already set to Allow. The person took
+ * that offer, or set the tool on the Tools page. The other offers stay. `rows` are the person's permission rows of
+ * the organization.
  */
-export function dropTakenAllows(rule: Rule, allows: readonly repo.RuleRecord[]): Rule {
-  const offers = rule.offers.filter((offer) => offer.kind !== "allow_tool" || !allows.some((allow) => allowPasses(allow, rule, offer.tool)));
+export function dropTakenAllows(rule: Rule, rows: readonly ToolPermissionRow[]): Rule {
+  const offers = rule.offers.filter((offer) => offer.kind !== "allow_tool" || !allowedByRows(offer.tool, rule, rows));
   return offers.length === rule.offers.length ? rule : { ...rule, offers };
 }
 
 /**
- * Part E3: the rules with no offer to allow a tool that an allow rule already passes. The allow rules are read only
- * when a rule offers an allow. Every route that answers a rule calls it, so the read routes and the write routes agree.
+ * Part E3: the rules with no offer to allow a tool that the person already set to Allow. The rows are read only when
+ * a rule offers an allow. Every route that answers a rule calls it, so the read routes and the write routes agree.
  */
 export async function withLiveOffers(db: Executor, companyId: string, list: Rule[]): Promise<Rule[]> {
   if (!list.some((rule) => rule.offers.some((offer) => offer.kind === "allow_tool"))) return list;
-  const allows = (await repo.listCurrentRules(db, companyId)).filter((row) => row.effect === "allow").map(repo.toRule);
-  return list.map((rule) => dropTakenAllows(rule, allows));
+  const rows = await listPermissionRows(db, companyId);
+  return list.map((rule) => dropTakenAllows(rule, rows));
 }
 
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
@@ -751,6 +753,32 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   }
 
   /**
+   * Task A5: a person accepts the offer to allow the tool of the last approval. It sets the tool to Allow for the
+   * rule's function. A rule for every team holds the act in every team and counts the yeses of every team, so its
+   * offer is for every team, and the row is for every team. It writes no rule, and the rule and its count stay.
+   *
+   * An offer the product is not making now gets 409, as a decline does.
+   */
+  async function acceptAllowTool(companyId: string, ruleId: string, by: Actor): Promise<Rule> {
+    const { rule, scope } = await db.transaction(async (tx) => {
+      const row = await repo.findRule(tx, companyId, ruleId);
+      if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
+      if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
+      const [live] = await withLiveOffers(tx, companyId, [withOffer(row, await offerCountsOf(tx, companyId))]);
+      const offer = live!.offers.find((one) => one.kind === "allow_tool");
+      if (offer?.kind !== "allow_tool" || offer.tool.connectionId === null || offer.tool.toolName === null) throw new ConflictError("This rule has no offer to allow a tool.", { code: "no_offer", ruleId });
+      if (!(await findConnection(tx, companyId, offer.tool.connectionId))) throw new ConflictError("The connection of this tool is gone, so the tool cannot be allowed.", { ruleId, connectionId: offer.tool.connectionId });
+      const toolName = offer.tool.applicationKey === "composio" ? offer.tool.toolName.toUpperCase() : offer.tool.toolName;
+      const scope = { companyId, businessFunctionId: row.businessFunctionId, connectionId: offer.tool.connectionId, toolName };
+      await setPermission(tx, { ...scope, permission: "allow", setBy: { kind: "person", id: by.id } });
+      await insertAuditEvent(tx, { id: newId(), companyId, type: "permission_set", outcome: "success", actorKind: by.kind, actorId: by.id, connectionId: scope.connectionId, toolName, details: { permission: "allow", businessFunctionId: scope.businessFunctionId, toolName, ruleId } });
+      return { rule: live!, scope };
+    });
+    log.info("a person set a tool to Allow from the offer of a rule", { companyId, ruleId, businessFunctionId: scope.businessFunctionId, connectionId: scope.connectionId, toolName: scope.toolName });
+    return (await withLiveOffers(db, companyId, [rule]))[0]!;
+  }
+
+  /**
    * Send out every deliverable whose approval waited longer than its rule allows.
    *
    * The rule's `publishAfterHours` sets the wait. The rule as it is now decides, so a person who changes the hours
@@ -797,6 +825,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     recordDecisionWithin: recordWithin,
     guardTaskWithin,
     declineOffer,
+    acceptAllowTool,
     sendOutOverdue,
 
     /** The same answer as `checkWithin`, on its own read. */

@@ -12,8 +12,10 @@ import {
   type ToolPolicy,
   type ToolPolicyCreate,
   type ToolPolicyTest,
+  type ToolPolicyTestResult,
   type ToolPolicyType,
   type ToolRateWindowKind,
+  type ToolRiskLevel,
   type ToolSelector,
 } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -24,7 +26,9 @@ import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import * as policies from "../repos/tool-policies";
 import { consumeCounter, rateWindow, readCounts } from "../repos/tool-rate-limits";
+import { scopeOfCall } from "../repos/function-of-task";
 import { refusalOfCall, type ReachRefusal } from "./connection-reach";
+import { permissionOfCall, permissionPolicies } from "./tool-permissions";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { TrustService } from "./trust";
 
@@ -80,6 +84,26 @@ export interface ToolDecisionContext {
   reachable: boolean;
   /** Why the tool is out of reach, or null. */
   refusal: ReachRefusal | null;
+}
+
+/**
+ * Task A5: the 400 for a policy that allows, blocks or asks about one tool or one connection, and nothing else. That
+ * is the tool's permission, and the Tools page sets it.
+ */
+export const ONE_TOOL_IS_A_PERMISSION = "A policy cannot allow, block or ask about one tool or one connection. Set the tool's permission on the Tools page.";
+
+/** The policy types that a permission replaces for one tool. A rate limit stays a limit. */
+const PERMISSION_TYPES: readonly string[] = ["allow", "block", "require_approval"];
+
+/**
+ * True when this policy is the permission of one tool or one connection: an allow, a block or an ask whose selector
+ * names one catalog entry, or one connection with or without one tool name, and no agent and no risk level. The
+ * migration of Task A6 reads the same three shapes.
+ */
+export function isOneToolPermission(policyType: string, selector: ToolSelector): boolean {
+  if (!PERMISSION_TYPES.includes(policyType)) return false;
+  if (selector.agentId !== undefined || selector.riskLevel !== undefined) return false;
+  return selector.catalogEntryId !== undefined || selector.connectionId !== undefined;
 }
 
 /** `ToolPolicy.name` is 120 characters, and a duplicate appends at most `" (copy 9)"`. */
@@ -198,6 +222,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     async create(companyId: string, input: ToolPolicyCreate): Promise<ToolPolicy> {
       await requireCompany(companyId);
       assertConfig(input.policyType, input.config);
+      if (isOneToolPermission(input.policyType, input.selector)) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
       const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
       if (names.includes(input.name)) throw new ConflictError("This company already has a rule with that name", { name: input.name });
       const row = await policies.insertPolicy(db, {
@@ -218,6 +243,9 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     async patch(companyId: string, id: string, patch: ToolPolicyPatchInput): Promise<ToolPolicy> {
       const current = await requirePolicy(companyId, id);
       if (patch.config !== undefined) assertConfig(current.policyType, patch.config);
+      // A new selector, or a policy turned on again, may make the policy the permission of one tool.
+      const changesWhatItDoes = patch.selector !== undefined || patch.enabled === true;
+      if (changesWhatItDoes && isOneToolPermission(current.policyType, patch.selector ?? (current.selector as ToolSelector))) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
       if (patch.name !== undefined && patch.name !== current.name) {
         if (await policies.findPolicyByName(db, companyId, patch.name)) throw new ConflictError("This company already has a rule with that name", { name: patch.name });
       }
@@ -253,6 +281,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
      */
     async duplicate(companyId: string, id: string): Promise<ToolPolicy> {
       const source = await requirePolicy(companyId, id);
+      if (isOneToolPermission(source.policyType, source.selector as ToolSelector)) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
       const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
       const taken = new Set(names);
       const stem = source.name.slice(0, NAME_MAX - " (copy 9)".length);
@@ -293,60 +322,6 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       });
       deps.log.info("tool policies reordered", { companyId, count: policyIds.length });
       return (await policies.listPolicies(db, companyId)).map(view);
-    },
-
-    /**
-     * "Allow this without asking next time", and the only place a `trust_rule` is ever written — the create route
-     * refuses the type on purpose, because a remembered permission is a record of an answer the operator gave and
-     * not a rule they wrote.
-     *
-     * It goes in at the front of the rulebook (rank 0, or the next free one), because it is the most specific rule
-     * there is: one agent, one connection, one tool name. Behind the generic "ask me before anything that writes"
-     * it would never be reached and the operator would be asked again anyway. A `block` still wins — the decision
-     * checks for one inside the `trust_rule` branch, whatever the order — so remembering can never open a fence.
-     *
-     * Remembering the same tuple twice updates the pin rather than adding a second rule: after the tool changed
-     * shape and the operator said yes again, there is still exactly one remembered permission for that call.
-     */
-    async remember(
-      companyId: string,
-      input: { name: string; selector: ToolSelector; versionHash: string; sourceActionRequestId: string; by: Actor | null },
-    ): Promise<ToolPolicy> {
-      const existing = (await policies.listPolicies(db, companyId, { policyType: "trust_rule" })).find(
-        (row) =>
-          (row.selector as ToolSelector).agentId === input.selector.agentId
-          && (row.selector as ToolSelector).connectionId === input.selector.connectionId
-          && (row.selector as ToolSelector).toolName === input.selector.toolName,
-      );
-      if (existing) {
-        const updated = await policies.updatePolicy(db, companyId, existing.id, {
-          enabled: true,
-          config: { versionHash: input.versionHash },
-          sourceActionRequestId: input.sourceActionRequestId,
-        });
-        deps.log.info("tool trust rule refreshed", { companyId, policyId: existing.id });
-        return view(updated ?? existing);
-      }
-      const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
-      const taken = new Set(names);
-      const stem = input.name.slice(0, NAME_MAX - " (9)".length);
-      let name = stem;
-      for (let n = 2; taken.has(name); n += 1) name = `${stem} (${n})`;
-      const row = await policies.insertPolicy(db, {
-        id: newId(),
-        companyId,
-        name,
-        description: "",
-        policyType: "trust_rule",
-        priority: freeRank(0, priorities),
-        enabled: true,
-        selector: { ...input.selector },
-        config: { versionHash: input.versionHash },
-        sourceActionRequestId: input.sourceActionRequestId,
-        ...(input.by ? { createdByKind: input.by.kind, createdBy: input.by.id } : {}),
-      });
-      deps.log.info("tool trust rule remembered", { companyId, policyId: row.id, selector: input.selector });
-      return view(row);
     },
 
     /** Taking back a remembered permission: the next call asks again. Only a trust rule can be revoked. */
@@ -396,9 +371,21 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
      * event is recorded: a question is not a call. A rate limit therefore reads as "there is room", which is what
      * an empty `counters` map means to the decision.
      */
-    async test(companyId: string, input: ToolPolicyTest): Promise<ToolAccessDecision> {
-      const { decision } = await service.decide(companyId, input);
-      return decision;
+    async test(companyId: string, input: ToolPolicyTest): Promise<ToolPolicyTestResult> {
+      const context = await service.decide(companyId, input);
+      const found = await findEntryWithApplication(db, companyId, input.catalogEntryId);
+      // Task A5: the tool's permission for the agent's team, read as the call reads it. No task, so the agent's team decides.
+      const scope = await scopeOfCall(db, companyId, { agentId: input.agentId, taskId: null });
+      const { entry } = context.snapshot;
+      const target = { entry: { id: entry.id, connectionId: entry.connectionId, applicationKey: entry.applicationKey, toolName: entry.toolName, riskLevel: entry.riskLevel }, agent: { id: input.agentId } };
+      const gate = await permissionOfCall(db, {
+        companyId,
+        functionIds: scope.functionIds,
+        tool: { connectionId: entry.connectionId, applicationKey: entry.applicationKey, toolName: entry.toolName, storedRisk: entry.riskLevel as ToolRiskLevel, annotations: found?.row.annotations ?? null },
+        args: input.arguments ?? {},
+        policies: permissionPolicies(context.snapshot.policies, target),
+      });
+      return { ...context.decision, permission: gate.unreadable ? null : { permission: gate.permission, source: gate.effective.source } };
     },
 
     // ---- The counters ----

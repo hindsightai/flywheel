@@ -12,7 +12,7 @@ import { errorResponse } from "./responses";
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
   rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore">;
-  ruleHolds: Pick<RuleHoldService, "declineOffer">;
+  ruleHolds: Pick<RuleHoldService, "declineOffer" | "acceptAllowTool">;
   personRules: Pick<PersonRules, "learned" | "repeatRate">;
   replayNotes: Pick<ReplayNotes, "count" | "replay">;
 }
@@ -180,6 +180,19 @@ const declineOfferRoute = createRoute({
 });
 
 /**
+ * Task A5: a person accepts the offer to allow the tool of the last approval. The server sets the tool to Allow for
+ * the rule's function, or for every team on a rule for every team. It writes no rule.
+ */
+const allowToolRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{id}/allow-tool",
+  tags,
+  summary: "A person accepts the offer to allow a tool; the server sets the tool to Allow for the rule's team",
+  request: { params: RuleParam },
+  responses: { 200: json("The rule, with the offer gone", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The product is not offering to allow a tool on this rule, or a later change replaced it") },
+});
+
+/**
  * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds an act, from the card it holds. A
  * request that no rule holds now is released, as on a drop. It returns the dropped rule, so the card can undo with a
  * new rule.
@@ -283,6 +296,11 @@ export function ruleRoutes(deps: RuleRouteDeps) {
     await person(c);
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.ruleHolds.declineOffer(companyId, id), 200);
+  });
+  app.openapi(allowToolRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.ruleHolds.acceptAllowTool(companyId, id, actor), 200);
   });
   app.openapi(stopHoldingRoute, async (c) => {
     const actor = await person(c);

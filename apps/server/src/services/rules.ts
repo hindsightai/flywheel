@@ -1,5 +1,6 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { newId, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -10,6 +11,8 @@ import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
+import { insertAuditEvent } from "../repos/tool-audit-events";
+import { setPermission } from "./tool-permissions";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -139,6 +142,12 @@ function sameTool(a: RuleTool | null, b: RuleTool | null): boolean {
   if (!a || !b) return !a && !b;
   return a.applicationKey === b.applicationKey && a.connectionId === b.connectionId && a.toolName === b.toolName;
 }
+
+/** Task A5: the reason on an allow proposal that the person accepted. The yes set the tool to Allow, so no rule is kept. */
+export const TOOL_SET_TO_ALLOW = "The person accepted this. The tool is set to Allow on the Tools page.";
+
+/** Task A5: the 409 for an allow proposal of an application that has no connection. A permission names a connection. */
+const NO_CONNECTION_TO_ALLOW = "This organization has no connection of that application, so the tool cannot be set to Allow.";
 
 /** The 400 an agent gets when its sentence lets the team act without asking, but the proposal holds the act. */
 export const PERMISSION_AS_HOLD =
@@ -276,6 +285,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       }
       // The schema checks a new rule. A change sends only some fields, so the service checks the merged row.
       if (!effectFits({ effect, act, tool, setting })) throw new ValidationError(EFFECT_MESSAGE, { field: "effect" });
+      // Task A5: the tool's permission says whether a call of it asks. A rule the person writes never allows a tool.
+      if (effect === "allow" && tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { field: "effect" });
       if (!settingFits({ act, setting })) throw new ValidationError(PREVIEW_HAS_NO_TIME_LIMIT, { field: "setting" });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
       return { text, reason: reasonOf(change.reason), act, setting, effect, tool, source: "person", status: "active", stageKey, roleKey, checkQuestion };
@@ -290,6 +301,7 @@ export function createRuleService(deps: RuleServiceDeps) {
   async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<{ rule: Rule; droppedKey: string | null }> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
     if (current.source !== "person" || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person can be restored.", { ruleId: id, status: current.status, source: current.source });
+    if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     const rule = await replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
     if (!rule.supersedesRuleKey) return { rule, droppedKey: null };
     const older = (await historyWithin(tx, companyId, rule.supersedesRuleKey).catch(() => [])).at(-1);
@@ -305,7 +317,37 @@ export function createRuleService(deps: RuleServiceDeps) {
   async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.status !== "proposed" || old.retiredAt) throw new ConflictError("This rule is not a proposal, so there is nothing to accept.", { ruleId: id, status: old.status });
+    if (old.effect === "allow" && old.tool) {
+      await allowProposedTool(tx, companyId, old, actor);
+      return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, reason: TOOL_SET_TO_ALLOW, act: row.act, setting: row.setting, effect: row.effect, tool: row.tool, source: row.source, status: "dropped" }), "reset");
+    }
     return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, reason: reasonOf(reason), act: row.act, setting: row.setting, effect: row.effect, tool: row.tool, source: row.source, status: "active" }));
+  }
+
+  /**
+   * Task A5: the person's yes to an agent's allow proposal sets the tool to Allow, for the proposal's function, or for
+   * every team on a proposal for every team. A proposal with no connection names every connection of its
+   * application. A proposal with no tool name names every tool of the connection. Each row gets one audit row.
+   */
+  async function allowProposedTool(tx: Executor, companyId: string, rule: repo.RuleRow, actor: Actor): Promise<void> {
+    const tool = rule.tool!;
+    const connectionIds = tool.connectionId
+      ? (await tx.select({ id: toolConnections.id }).from(toolConnections).where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, tool.connectionId)))).map((row) => row.id)
+      : (
+          await tx
+            .select({ id: toolConnections.id })
+            .from(toolConnections)
+            .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+            .where(and(eq(toolConnections.companyId, companyId), eq(toolApplications.key, tool.applicationKey)))
+        ).map((row) => row.id);
+    if (connectionIds.length === 0) throw new ConflictError(NO_CONNECTION_TO_ALLOW, { ruleId: rule.id, applicationKey: tool.applicationKey });
+    const toolName = tool.toolName === null ? "*" : tool.applicationKey === "composio" ? tool.toolName.toUpperCase() : tool.toolName;
+    const setById = actor.kind === "system" ? null : actor.id;
+    for (const connectionId of connectionIds) {
+      await setPermission(tx, { companyId, businessFunctionId: rule.businessFunctionId, connectionId, toolName, permission: "allow", setBy: { kind: "person", id: setById } });
+      await insertAuditEvent(tx, { id: newId(), companyId, type: "permission_set", outcome: "success", actorKind: actor.kind, actorId: setById, connectionId, toolName, details: { permission: "allow", businessFunctionId: rule.businessFunctionId, toolName, ruleId: rule.id } });
+    }
+    log.info("a person set a tool to Allow from an agent's proposal", { companyId, ruleId: rule.id, connections: connectionIds.length, toolName });
   }
 
   /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
@@ -531,6 +573,8 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** A person writes a rule. It is active at once. */
     async create(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
+      // Task A5: the tool's permission says whether a call of it asks. A rule the person writes never allows a tool.
+      if (body.effect === "allow" && body.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { field: "effect" });
       const made = await db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });

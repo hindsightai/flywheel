@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
 import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
-import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
+import { RULE_CANNOT_ALLOW_A_TOOL, STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_ARE_NAMED, TOOLS_NOT_READABLE, offerableToolName } from "../services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../services/rules";
@@ -475,12 +475,13 @@ describe("a rule holds an outside act", () => {
     expect(queue.groups.flatMap((group) => group.rules).find((rule) => rule.id === hold.id)).toBeUndefined();
   });
 
-  /** Part E3 wrote an allow rule from the offer. Task A5 makes that writer set the permission. Until then, the rule passes nothing. */
-  it("an allow rule that the person writes on the rules screen does not let a destructive call through, and the permission still asks", async () => {
+  /** Task A5: the rules screen writes no allow rule for a tool. It points to the tool's permission, and the permission still asks. */
+  it("the rules screen refuses an allow rule for a destructive tool, and the permission still asks", async () => {
     const { company, key, ruleOf, connection } = await aTeamWithGuardrails();
     const hold = ruleOf("delete_outside");
     const taken = await ctx.request("POST", `/api/v1/companies/${company.id}/rules`, { businessFunctionId: hold.businessFunctionId, text: "The team may use Delete page in Notion (team) without asking.", act: null, setting: null, effect: "allow", tool: { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" } });
-    expect(taken.status, await taken.clone().text()).toBe(201);
+    expect(taken.status).toBe(400);
+    expect((await taken.json()).error.message).toBe(RULE_CANNOT_ALLOW_A_TOOL);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await tool(key, "delete_page", { id: "page-6" })).json()).toMatchObject({ status: "awaiting_approval" });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
