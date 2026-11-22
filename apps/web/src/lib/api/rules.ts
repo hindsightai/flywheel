@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
+import { LearnedRuleList, Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -101,4 +101,18 @@ export function useDeclineRuleOffer(companyId: string) {
  */
 export function useStopHolding(companyId: string) {
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true });
+}
+
+/** Plan Part C, Task C4: the rules one team learned from the person, and the ones the person removed in the last 30 days. */
+export function useLearnedRules(companyId: string, teamId: string) {
+  return useQuery({
+    queryKey: queryKeys.learnedRules(companyId, teamId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/rules/learned?teamId=${teamId}`, { schema: LearnedRuleList, signal }),
+    enabled: companyId !== "" && teamId !== "",
+  });
+}
+
+/** Plan Part C, Task C4: the person restores a removed rule. The server writes a new active row under the same key. */
+export function useRestoreRule(companyId: string) {
+  return useRuleWrite(companyId, (key: string) => apiFetch(`/companies/${companyId}/rules/${key}/restore`, { method: "POST", body: {}, schema: Rule }), { toast: true });
 }

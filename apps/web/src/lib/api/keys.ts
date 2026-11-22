@@ -213,6 +213,8 @@ export const queryKeys = {
    */
   rulesRoot: (companyId: string) => ["company", companyId, "rules"] as const,
   rules: (companyId: string, functionId: string | null) => ["company", companyId, "rules", "list", functionId ?? "all"] as const,
+  /** Plan Part C, Task C4: what one team learned from the person. */
+  learnedRules: (companyId: string, teamId: string) => ["company", companyId, "rules", "learned", teamId] as const,
   ruleHistory: (companyId: string, ruleId: string) => ["company", companyId, "rules", "history", ruleId] as const,
   ruleHolding: (companyId: string, ruleId: string, requestId: string | null) => ["company", companyId, "rules", "holding", ruleId, requestId ?? "none"] as const,
   /** P7.3: today's clock slots of one function. Under the function. */

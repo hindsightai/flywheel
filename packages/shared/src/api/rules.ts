@@ -175,6 +175,12 @@ export const RuleChange = z
     setting: RuleSetting.nullable().optional(),
     effect: RuleEffect.optional(),
     tool: RuleTool.nullable().optional(),
+    /** Part C: the stage of a person rule. Null means every stage. */
+    stageKey: z.string().trim().min(1).max(100).nullable().optional(),
+    /** Part C: the role of a person rule. Null means every role. */
+    roleKey: z.string().trim().min(1).max(100).nullable().optional(),
+    /** Part C: the yes or no question a review answers. Null means no check. */
+    checkQuestion: z.string().trim().min(1).max(500).nullable().optional(),
   })
   .meta({ id: "RuleChange" });
 export type RuleChange = z.infer<typeof RuleChange>;
@@ -209,3 +215,40 @@ export type RuleProposal = z.infer<typeof RuleProposal>;
 export const HOLD_DECISIONS = ["allow", "sample_allow", "wait"] as const;
 export const HoldDecision = z.enum(HOLD_DECISIONS);
 export type HoldDecision = z.infer<typeof HoldDecision>;
+
+/** Part C, Task C4: the newest words of the person for one rule, with the task they were said on. */
+export const LearnedQuote = z
+  .object({
+    quote: z.string(),
+    taskId: Id.nullable(),
+    /** The identifier of the task, for the link. Null when the task is gone. */
+    taskIdentifier: z.string().nullable(),
+    at: z.iso.datetime(),
+  })
+  .meta({ id: "LearnedQuote" });
+export type LearnedQuote = z.infer<typeof LearnedQuote>;
+
+/** Part C, Task C4: one person rule, by its key. `createdAt` is when the first row of the chain was written. */
+export const LearnedRule = z
+  .object({
+    key: Id,
+    createdAt: z.iso.datetime(),
+    rule: Rule,
+    newestQuote: LearnedQuote.nullable(),
+  })
+  .meta({ id: "LearnedRule" });
+export type LearnedRule = z.infer<typeof LearnedRule>;
+
+/**
+ * Part C, Task C4: what the team learned from the person. `items` holds the active person rules. `removed` holds
+ * the person rules that the person removed in the last 30 days. `stages` and `roles` are what an edit can choose.
+ */
+export const LearnedRuleList = z
+  .object({
+    items: z.array(LearnedRule),
+    removed: z.array(LearnedRule),
+    stages: z.array(z.object({ key: z.string(), name: z.string() })),
+    roles: z.array(z.object({ key: z.string() })),
+  })
+  .meta({ id: "LearnedRuleList" });
+export type LearnedRuleList = z.infer<typeof LearnedRuleList>;

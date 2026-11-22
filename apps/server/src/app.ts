@@ -144,7 +144,7 @@ import { createDecisionService } from "./services/decisions";
 import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
-import { createRuleService } from "./services/rules";
+import { createRuleService, type PersonRuleHooks } from "./services/rules";
 import { createPersonRules, type NoteSeam } from "./services/person-rules";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
@@ -613,8 +613,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A rule change reads each request the rule held again, and approves what nothing holds now. The tool layer reads a
   // held call again, and it is built below.
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
-  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
+  // Plan Part C, Task C4: an edit, a remove and a restore of a person rule reach Hindsight through the person rules, built below.
+  const personRuleHooksRef: { current: PersonRuleHooks | null } = { current: null };
+  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory });
+  personRuleHooksRef.current = personRules;
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
   banks.bankCreated = (companyId, teamId) => {
     void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
@@ -1010,7 +1013,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", experimentRoutes({ experiments, principal }));
   app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, teamPages, principal, currentActor }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
-  app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
+  app.route("/", ruleRoutes({ rules, ruleHolds, principal, personRules: services.personRules }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));

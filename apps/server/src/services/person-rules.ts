@@ -1,19 +1,22 @@
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
-import type { Actor, RuleQuote } from "@hindsight-os/shared";
+import type { Actor, LearnedRule, LearnedRuleList, RuleQuote } from "@hindsight-os/shared";
 import { alias } from "drizzle-orm/pg-core";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
+import { NotFoundError } from "../errors";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
 import { findInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
 import { findTask } from "../repos/tasks";
+import { findTeam } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { distill, type DistillAnswer, type DistillInput } from "./distill";
 import { answerInWords } from "./interactions";
 import type { MemoryService } from "./memory";
+import { withOffers } from "./rule-holds";
 import type { RuleService } from "./rules";
 import { speakerOf } from "./speaker";
 import { createTeamBanks } from "./team-banks";
@@ -73,6 +76,9 @@ export const PERSON_OUTRANKS: Omit<Directive, "id"> = {
   isActive: true,
   tags: [],
 };
+
+/** The Removed section lists a rule the person removed for this long. */
+export const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60_000;
 
 /** The name of the directive of the rule with this key. */
 export const directiveName = (ruleKey: string) => `rule:${ruleKey}`;
@@ -400,6 +406,87 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return row ? keyOf(db, companyId, row) : null;
   }
 
+  /** The current row of a person rule is retained as `rule:<key>:v<n>`, with the person as the speaker. This never throws. */
+  async function retainCurrent(companyId: string, key: string, personId: string): Promise<void> {
+    try {
+      const found = await currentOf(db, companyId, key);
+      if (!found || found.row.source !== "person") return;
+      const { row, version } = found;
+      await deps.memory.retainRule(companyId, { key, version, text: row.text, checkQuestion: row.checkQuestion, stageKey: row.stageKey, businessFunctionId: row.businessFunctionId, personId, status: row.status });
+    } catch (err) {
+      log.warn("a person rule was not retained", { companyId, ruleKey: key, error: errorOf(err) });
+    }
+  }
+
+  /**
+   * The bank of the rule's team deletes every `rule:<key>:v<n>` document. It deletes each version of the chain by
+   * name, and each document the bank lists under the tag `rule:<key>`. This never throws.
+   */
+  async function forgetRule(companyId: string, key: string): Promise<void> {
+    try {
+      const company = await findCompanyById(db, companyId);
+      const found = company ? await currentOf(db, companyId, key) : null;
+      const fn = found?.row.businessFunctionId ? await findFunction(db, companyId, found.row.businessFunctionId) : null;
+      const target = company && fn ? await teamBanks.existing(company, fn.teamId) : null;
+      if (!found || !target) return;
+      const prefix = `rule:${key}:v`;
+      const listed = await target.hindsight.listDocumentIds(target.bankId, [`rule:${key}`]);
+      const ids = new Set([...Array.from({ length: found.version }, (_, n) => `${prefix}${n + 1}`), ...listed.filter((id) => id.startsWith(prefix))]);
+      for (const id of ids) await target.hindsight.deleteDocument(target.bankId, id);
+    } catch (err) {
+      log.warn("the retained versions of a removed rule were not deleted", { companyId, ruleKey: key, error: errorOf(err) });
+    }
+  }
+
+  /**
+   * The seam for Part D. Part D adds skill amendments, and this marks every amendment of the rule `removed`. No
+   * table of skill amendments exists yet, so it does nothing.
+   */
+  async function removeSkillAmendments(_companyId: string, _key: string): Promise<void> {}
+
+  /**
+   * What the team learned from the person: each active person rule that quotes a note, and each one the person
+   * removed in the last 30 days. A rule that a later note replaced is not in Removed. The rules of the team's
+   * functions and the organization rules count. Newest first.
+   */
+  async function learned(companyId: string, teamId: string, now = new Date()): Promise<LearnedRuleList> {
+    if (!(await findTeam(db, companyId, teamId))) throw new NotFoundError("This organization has no team with that id", { teamId });
+    const fns = await db.select({ id: businessFunctions.id, pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
+    const fnIds = fns.map((fn) => fn.id);
+    const ofTeam = fnIds.length > 0 ? or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, fnIds)) : isNull(rules.businessFunctionId);
+    const rows = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.companyId, companyId), eq(rules.source, "person"), isNull(rules.retiredAt), inArray(rules.status, ["active", "dropped"]), ofTeam))
+      .orderBy(asc(rules.createdAt), asc(rules.id));
+    const since = now.getTime() - REMOVED_SHOWN_MS;
+    const shown = rows.filter((row) => row.quotes.length > 0 && (row.status === "active" || (row.createdAt.getTime() >= since && row.reason !== REPLACED_BY_NOTE)));
+    const apiRows = await withOffers(db, companyId, shown);
+    const entries: LearnedRule[] = [];
+    for (const [index, row] of shown.entries()) {
+      const key = await keyOf(db, companyId, row);
+      const first = key === row.id ? row : await repo.findRule(db, companyId, key);
+      const newest = row.quotes.at(-1)!;
+      const task = newest.taskId ? await findTask(db, companyId, newest.taskId) : null;
+      entries.push({ key, createdAt: (first ?? row).createdAt.toISOString(), rule: apiRows[index]!, newestQuote: { quote: newest.quote, taskId: newest.taskId, taskIdentifier: task?.identifier ?? null, at: newest.at } });
+    }
+    const newestFirst = (a: LearnedRule, b: LearnedRule) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    // The stages and the roles an edit can choose, as the distiller reads them.
+    const stages = new Map<string, string>();
+    const roles = new Set<string>();
+    for (const fn of fns) {
+      const context = await contextOf(companyId, fn.id, fn.pipelineId, teamId);
+      for (const stage of context.stages) if (!stages.has(stage.key)) stages.set(stage.key, (await stageNameOf(db, companyId, fn.id, stage.key)) ?? stage.key);
+      for (const role of context.roles) roles.add(role.key);
+    }
+    return {
+      items: entries.filter((entry) => entry.rule.status === "active").sort(newestFirst),
+      removed: entries.filter((entry) => entry.rule.status === "dropped").sort(newestFirst),
+      stages: [...stages].map(([key, name]) => ({ key, name })),
+      roles: [...roles].map((key) => ({ key })),
+    };
+  }
+
   /** After the commit: each changed rule is retained as `rule:<key>:v<n>`, and its directive is synced. */
   async function afterChange(note: ReadNote, keys: readonly string[]): Promise<void> {
     for (const key of keys) {
@@ -582,7 +669,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return distilled;
   }
 
-  return { fromNote, apply, readNote, sweep, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf };
+  return { fromNote, apply, readNote, sweep, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, learned };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

@@ -110,6 +110,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "rules/{id}/accept", "approvals:decide"],
   ["POST", "rules/{id}/decline-offer", "approvals:decide"],
   ["POST", "rules/{id}/stop-holding", "approvals:decide"],
+  // Plan Part C, Task C4: a restore brings a removed rule back. It is the same hand as a drop.
+  ["POST", "rules/{key}/restore", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],

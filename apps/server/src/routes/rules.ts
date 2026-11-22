@@ -1,16 +1,18 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
+import { LearnedRuleList, Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { PersonRules } from "../services/person-rules";
 import type { RuleHoldService } from "../services/rule-holds";
 import type { RuleService } from "../services/rules";
 import { errorResponse } from "./responses";
 
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
-  rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding">;
+  rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore">;
   ruleHolds: Pick<RuleHoldService, "declineOffer">;
+  personRules: Pick<PersonRules, "learned">;
 }
 
 const tags = ["Rules"];
@@ -24,6 +26,7 @@ const personOnly = errorResponse("An agent cannot change a rule");
 
 const CompanyParam = z.object({ companyId: z.uuid() });
 const RuleParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+const KeyParam = z.object({ companyId: z.uuid(), key: z.uuid() });
 
 /**
  * The current rules that are active or proposed.
@@ -37,6 +40,32 @@ const listRoute = createRoute({
   summary: "The current rules, active or proposed; with a function, its rules and the rules for every team",
   request: { params: CompanyParam, query: z.object({ businessFunctionId: z.uuid().optional() }) },
   responses: { 200: json("Rules", RuleList), 400: errorResponse("Malformed id") },
+});
+
+/**
+ * Plan Part C, Task C4: what the team learned from the person. The active person rules that quote a note, and the
+ * ones the person removed in the last 30 days, with the stages and the roles an edit can choose.
+ */
+const learnedRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/rules/learned",
+  tags,
+  summary: "The rules the team learned from the person, and the ones the person removed in the last 30 days",
+  request: { params: CompanyParam, query: z.object({ teamId: z.uuid() }) },
+  responses: { 200: json("What the team learned from the person", LearnedRuleList), 400: errorResponse("Malformed id"), 404: errorResponse("Organization or team not found") },
+});
+
+/**
+ * Plan Part C, Task C4: a person restores a removed person rule. The server writes a new active row under the same
+ * key. Any row of the chain names the rule.
+ */
+const restoreRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{key}/restore",
+  tags,
+  summary: "A person restores a removed rule from the person; the server writes a new active row under the same key",
+  request: { params: KeyParam },
+  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the person") },
 });
 
 /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
@@ -151,6 +180,15 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   app.openapi(listRoute, async (c) => {
     const { companyId } = c.req.valid("param");
     return c.json({ items: await deps.rules.list(companyId, c.req.valid("query").businessFunctionId) }, 200);
+  });
+  app.openapi(learnedRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
+    return c.json(await deps.personRules.learned(companyId, c.req.valid("query").teamId), 200);
+  });
+  app.openapi(restoreRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, key } = c.req.valid("param");
+    return c.json(await deps.rules.restore(companyId, key, actor), 200);
   });
   app.openapi(historyRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

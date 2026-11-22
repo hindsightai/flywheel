@@ -12,9 +12,12 @@ import {
   measureIds,
   oneOfEach,
   routine,
+  rule as teamRule,
+  ruleIds,
   sreFunction,
   stagedFunction,
   team,
+  teamIds,
   teamRoutes,
   videoArtifact,
   waitingGroup,
@@ -112,6 +115,16 @@ describe("TeamDashboard", () => {
     expect(empty).toHaveTextContent("The team works on. It asks you when it reaches something only you can answer.");
     expect(screen.queryByTestId("next-action")).toBeNull();
     expect(screen.getAllByText("Nothing waits on you")).toHaveLength(1);
+  });
+
+  /** Plan Part C, Task C4: the rules the team learned from the person show under the first block. */
+  it("shows Learned from you under Nothing waits on you", async () => {
+    const learned = { key: ruleIds.person, createdAt: new Date().toISOString(), rule: teamRule({ act: null, text: "Never praise a competitor." }), newestQuote: null };
+    render({ groups: [], learnedRules: { [teamIds.video]: { items: [learned], removed: [], stages: [], roles: [] } } });
+    const empty = await screen.findByTestId("nothing-waits");
+    const panel = await screen.findByTestId("learned-from-you");
+    expect(empty.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(panel).getByText("Never praise a competitor.")).toBeInTheDocument();
   });
 
   /** PRD 4.4: the person can tell a quiet team from a stalled one. */

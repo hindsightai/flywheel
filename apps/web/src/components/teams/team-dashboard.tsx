@@ -23,6 +23,7 @@ import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
 import { TeamOutcome } from "@/components/teams/team-outcome";
 import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
+import { LearnedFromYou } from "@/components/teams/learned-from-you";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -45,7 +46,8 @@ const WIDE_COLUMN = "mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-8";
  *
  * The owner approved this layout on 2026-11-07. Each number shows once.
  *
- * 1. Next for you: the request that waited longest, or the cause when something stops the team.
+ * 1. Next for you: the request that waited longest, or the cause when something stops the team. Under it, Learned
+ *    from you: the rules the team learned from the person's notes (Plan Part C, Task C4).
  * 2. The north star, the goals and the hypotheses of each function (PRD 5.2). Then Is this team getting better: one tab per measure, the main measure pressed, and the chart of the pressed one.
  * 3. This week: per business function, a sentence on the weekly promise and one card per promised work product.
  * 4. All activity: one link to the audit log.
@@ -200,6 +202,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             <p className="mt-0.5 text-[12px] text-muted-foreground">{t("nothingWaitingDetail")}</p>
           </div>
         )}
+
+        {/* Plan Part C, Task C4: the rules the team learned from the person. It shows nothing until there is one. */}
+        <LearnedFromYou teamId={team.team.id} />
 
         {showsMedia ? (
           <>
