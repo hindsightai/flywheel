@@ -1,7 +1,7 @@
 ---
 name: review-protocol
 description: "How to ask for a review, how to do one, how to decide on a work product in your review stage, and what a verdict has to contain."
-version: 6
+version: 7
 tags: [doctrine, review]
 requires: [operating-principles]
 ---
@@ -29,6 +29,8 @@ A verdict is one of: approved, changes requested. "Looks mostly fine" is not a v
 A work product reaches you when it enters your review stage. The stage opens a task for you, and you are woken at once. Read the work product with `get_work_product`, then the resolution of the task before yours, then the work.
 
 The work is the deliverable document. Read it with `read_deliverable`. Review the current version. Read the notes of the versions to learn what changed since the last review. Do not copy the text into a task document or a comment to review it.
+
+Before you decide, answer every check in the Rules section that applies to this stage. Use record_review. A check you cannot answer is a failed check. Say why in its note.
 
 Decide in the same run. Each decision carries a note.
 

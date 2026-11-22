@@ -53,6 +53,7 @@ import { validateActor } from "./actors";
 import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
+import { assertChecksPassed, isReviewer } from "./reviews";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
@@ -528,21 +529,13 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * Part 5: an agent other than the one that filed the deliverable reviews it. The filer is the agent that created
-   * the task. A task an install or a person made has no filer, so nothing on it is a review.
-   */
-  function isReviewer(task: repo.TaskRow, actor: RequestActor): boolean {
-    return actor.kind === "agent" && task.createdByKind === "agent" && task.createdById !== null && task.createdById !== actor.id;
-  }
-
-  /**
    * After the commit: a review of a deliverable. The reviewer is the speaker.
    *
    * A pass is `review:<task id>:r<round>`, in the filer's scope. Plan Part B, Task B2: a fail is
    * `review:<task id>:r<round>:fail`, in the scope of the agent that reworks it, else the filer's. A fail names
    * the work product, its version and the note. Its tags add `review:fail`, and its one scope is `fn:<slug>`.
    */
-  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; workProductId?: string | undefined; reworkerId?: string | null | undefined }): void {
+  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; workProductId?: string | undefined; reworkerId?: string | null | undefined; checks?: readonly string[] | undefined }): void {
     if (!deps.memory) return;
     const memory = deps.memory;
     const note = review.note.trim();
@@ -576,7 +569,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         content: `Sent back ${what}${note ? `: ${note}` : "."}`,
         context: `failed agent review of ${task.identifier}, round ${review.round}`,
         speaker,
-        tags: ["review:fail"],
+        // Plan Part F, Task F1: each failed check of the person's rules is a tag.
+        tags: ["review:fail", ...(review.checks ?? []).map((key) => `check:${key}`)],
         ...(fn ? { scopes: [[`fn:${fn.slug}`]] } : {}),
       });
     };
@@ -1177,6 +1171,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
+        // Plan Part F, Task F1: a reviewer's done needs an answer that passed for each check of the person's rules.
+        const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertChecksPassed(tx, companyId, asked, actor) : false;
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };
@@ -1214,7 +1210,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           const goesOut = patch.status === "done" && deps.workProducts !== undefined && (await deps.workProducts.wouldSendOut(tx, current));
           if (goesOut) sentOut = true;
           if (goesOut) data.sentOut = true;
-          if ((goesOut || held) && isReviewer(current, actor)) data.review = "pass";
+          if ((goesOut || held || checksPassed) && isReviewer(current, actor)) data.review = "pass";
           events.push({ kind: "status_changed", data });
         }
         if (patch.priority !== undefined && patch.priority !== current.priority) {
@@ -1455,10 +1451,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      * Plan Part B, Task B2: an agent sent a work product back from its own task, after the move committed. Memory
      * keeps it as a failed review. `round` counts the send-backs of that task. This never throws.
      */
-    async rememberFailedReview(companyId: string, taskId: string, reviewer: RequestActor, input: { workProductId: string; round: number; note: string; reworkerId: string | null }): Promise<void> {
+    async rememberFailedReview(companyId: string, taskId: string, reviewer: RequestActor, input: { workProductId: string; round: number; note: string; reworkerId: string | null; checks?: readonly string[] | undefined }): Promise<void> {
       try {
         const task = await repo.findTask(db, companyId, taskId);
-        if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId });
+        if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId, checks: input.checks });
       } catch (err) {
         log.warn("the review was not retained", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
       }

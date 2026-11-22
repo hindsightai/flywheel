@@ -58,7 +58,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("Write your stage's result with `write_deliverable`. Send the whole text");
     expect(body).toContain("Do not write the result into a task document and copy it later.");
     const review = shippedSkills().find((skill) => skill.slug === "review-protocol")!;
-    expect(String(review.frontmatter.version)).toBe("6");
+    expect(String(review.frontmatter.version)).toBe("7");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
@@ -152,7 +152,7 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
-    expect(String(skill.frontmatter.version)).toBe("6");
+    expect(String(skill.frontmatter.version)).toBe("7");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -189,6 +189,13 @@ describe("the shipped skills", () => {
     expect(body).toContain("To send it back, move it with `move_work_product` to the earlier stage that must change it.");
     expect(body).toContain("Send it back before you mark your task done.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
+  });
+
+  /** Plan Part F, Task F1: a review answers each check of the person's rules before it decides. */
+  it("teach the reviewer to answer each check with record_review before it decides", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!.files[0]!.body;
+    expect(body).toContain("Before you decide, answer every check in the Rules section that applies to this stage. Use record_review.");
+    expect(body).toContain("A check you cannot answer is a failed check. Say why in its note.");
   });
 
   /** Run seven, fault N4: the refreshed card stayed in Published while its children did the work. A new version starts again. */

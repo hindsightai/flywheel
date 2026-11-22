@@ -71,6 +71,7 @@ import { learnedRoutes } from "./routes/learned";
 import { lookbackRoutes } from "./routes/lookbacks";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentRecallRoutes } from "./routes/agent-recall";
+import { agentReviewRoutes } from "./routes/agent-reviews";
 import { experimentRoutes } from "./routes/experiments";
 import { outcomeRoutes } from "./routes/outcome";
 import { kpiRoutes } from "./routes/kpis";
@@ -146,6 +147,7 @@ import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService, type PersonRuleHooks } from "./services/rules";
 import { createPersonRules, type NoteSeam } from "./services/person-rules";
+import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
@@ -432,6 +434,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
+  // Plan Part F: a review answers each check of the person's rules.
+  const reviews = createReviewService({ db: deps.db, log: deps.log });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions });
   outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
@@ -919,7 +923,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1007,6 +1011,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", agentRecallRoutes({ memory, principal }));
+  app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));

@@ -2642,6 +2642,10 @@
         "done": "{agent} moved a work product to another stage",
         "tried": "{agent} tried to move a work product to another stage"
       },
+      "recordReview": {
+        "done": "{agent} answered the checks of a review",
+        "tried": "{agent} tried to answer the checks of a review"
+      },
       "stopWorkProduct": {
         "done": "{agent} stopped a work product",
         "tried": "{agent} tried to stop a work product"

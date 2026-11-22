@@ -457,6 +457,8 @@ interface PromptRule {
   timesSaid?: number | undefined;
   /** A yes or no question a review answers to see if work follows the rule. */
   checkQuestion?: string | null | undefined;
+  /** Plan Part F, Task F1: the key of a person rule with a check. `record_review` names the check by it. */
+  ruleKey?: string | null | undefined;
 }
 
 /**
@@ -469,7 +471,8 @@ function ruleLine(rule: PromptRule, text: string): string {
   if (rule.source !== "person") return line;
   const times = rule.timesSaid && rule.timesSaid > 1 ? ` (The person said this ${rule.timesSaid} times.)` : "";
   const check = rule.checkQuestion ? oneLineRule(rule.checkQuestion) : "";
-  return `${line}${times}${check ? ` Check: ${check}` : ""}`;
+  const key = check && rule.ruleKey ? ` (Rule key for record_review: ${rule.ruleKey}.)` : "";
+  return `${line}${times}${check ? ` Check: ${check}${key}` : ""}`;
 }
 
 /** One rule as one line: all whitespace becomes one space, and a leading heading mark goes. */

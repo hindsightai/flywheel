@@ -76,6 +76,17 @@ export async function findCurrentOfKey(db: Executor, companyId: string, key: str
   return { row, version };
 }
 
+/** The key of the chain that a row belongs to: the id of the first row of the chain. */
+export async function keyOfRule(db: Executor, companyId: string, row: RuleRow): Promise<string> {
+  let first = row;
+  while (first.replacesRuleId) {
+    const earlier = await findRule(db, companyId, first.replacesRuleId);
+    if (!earlier) break;
+    first = earlier;
+  }
+  return first.id;
+}
+
 /**
  * The current rows that are active or proposed.
  *

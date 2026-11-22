@@ -147,6 +147,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       throw err;
     }
   } }),
+  /**
+   * Plan Part F, Task F1: the Rules section of the run shows a check for some rules of the person. A review answers
+   * each check of its stage for the current version. A done and a send-back of a review need the answers.
+   */
+  define({ name: "record_review", title: "Record a review", description: "Answer the checks of the person's rules for the current version of a work product, from your own open task of it. The Rules section of your run shows each check and its rule key. Give each check its rule key and passed true or false. A check you cannot answer is a failed check. Say why in its note. A new answer to a check replaces your old answer. Mark your review done only when each check of your stage passed. Send the work back when a check failed.", input: { workProductId: Id, checks: z.array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).min(1).max(50) }, claims: [], sideEffect: "write", call: async (a, api) => {
+    const { workProductId, checks } = setOnly(a);
+    try {
+      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/review`, { checks });
+    } catch (err) {
+      const sentence = refusalSentence(err);
+      if (sentence) throw new Error(sentence);
+      throw err;
+    }
+  } }),
   define({ name: "stop_work_product", title: "Stop a work product", description: "Stop a work product before its last stage, when the work must not go on. Give the reason: it stays in the work product's history, and the person reads it. Its open tasks are cancelled, so mark nothing done on it after this. It does not go out. Only the owner of its stage or the team lead stops it. Do not stop it to send it back: move it with move_work_product instead.", input: { workProductId: Id, reason: z.string().min(1).max(5000) }, claims: [], sideEffect: "write", call: async (a, api) => {
     const { workProductId, reason } = setOnly(a);
     return api("POST", `/api/v1/agents/me/work-products/${workProductId}/stop`, { reason });

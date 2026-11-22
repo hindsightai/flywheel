@@ -28,6 +28,7 @@ import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments
 import type { BlockerService } from "./blockers";
 import type { DocumentService, DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
+import { assertSendBackAnswered, writeCheckFailedHits } from "./reviews";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
@@ -700,19 +701,23 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertMayMove(p, workProduct);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
-      const { moved, round } = await db.transaction(async (tx) => {
+      const { moved, round, failed } = await db.transaction(async (tx) => {
         const outcome = await deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId });
         // Plan Part B, Task B2: a send-back from the agent's own task is a failed review. The move holds the lock on
         // the work product, so the count of the task's send-backs on it, this one included, is the round.
-        if (!outcome.sentBack || !taskId) return { moved: outcome, round: null };
+        if (!outcome.sentBack || !taskId) return { moved: outcome, round: null, failed: [] };
+        // Plan Part F, Task F1: a reviewer's send-back needs an answer for each check. A throw here undoes the move.
+        const task = await findTask(tx, p.companyId, taskId);
+        const failed = task ? await assertSendBackAnswered(tx, p.companyId, task, actor, input.note ?? null) : [];
+        await writeCheckFailedHits(tx, p.companyId, workProduct.businessFunctionId, failed);
         const round = (await listWorkProductActivity(tx, id)).filter((row) => row.kind === "sent_back" && row.taskId === taskId).length;
-        return { moved: outcome, round };
+        return { moved: outcome, round, failed };
       });
       deps.workProducts.afterMove(p.companyId, id, moved.workProduct.sentOutAt, taskId);
       if (taskId && round !== null) {
         // The agent that reworks it learns from it: the assignee of the task the send-back opened. With no such task, the filer.
         const reworker = moved.openedTask?.assignee?.kind === "agent" ? moved.openedTask.assignee.id : null;
-        void deps.tasks.rememberFailedReview(p.companyId, taskId, actor, { workProductId: id, round, note: input.note ?? "", reworkerId: reworker });
+        void deps.tasks.rememberFailedReview(p.companyId, taskId, actor, { workProductId: id, round, note: input.note ?? "", reworkerId: reworker, checks: failed.map((answer) => answer.ruleKey) });
       }
       return deps.workProducts.get(p.companyId, id);
     },

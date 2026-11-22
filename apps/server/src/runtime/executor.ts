@@ -13,7 +13,7 @@ import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, workProductOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
-import { listActiveRules, stageKeyOf } from "../repos/rules";
+import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listPastDeadline, listRecentRunsForTask, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -509,7 +509,18 @@ export function createExecutor(deps: ExecutorDeps) {
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
-    const rules = (await listActiveRules(db, run.companyId, scope.functionIds, runScope)).map((rule) => ({ text: rule.text, effect: rule.effect, tool: rule.tool, source: rule.source, timesSaid: rule.timesSaid, checkQuestion: rule.checkQuestion }));
+    // Plan Part F, Task F1: a person rule with a check shows its key, so a review names the check in record_review.
+    const rules = await Promise.all(
+      (await listActiveRules(db, run.companyId, scope.functionIds, runScope)).map(async (rule) => ({
+        text: rule.text,
+        effect: rule.effect,
+        tool: rule.tool,
+        source: rule.source,
+        timesSaid: rule.timesSaid,
+        checkQuestion: rule.checkQuestion,
+        ruleKey: rule.source === "person" && rule.checkQuestion ? await keyOfRule(db, run.companyId, rule) : null,
+      })),
+    );
     // A check-in has no task. When the scope is one function, the run still reads that function's plan.
     // An agent with no function, on a team that runs two or more functions, gets no plan on a check-in,
     // because the server cannot choose one.

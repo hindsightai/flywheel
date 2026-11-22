@@ -793,12 +793,13 @@ describe("rules in the run prompt", () => {
       const rule = async (text: string, over: { stageKey?: string; roleKey?: string; timesSaid?: number; checkQuestion?: string }) => {
         const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: fn.id, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: over.stageKey ?? null, roleKey: over.roleKey ?? null, checkQuestion: over.checkQuestion ?? null, quotes: [], supersedesRuleKey: null }, person());
         if (over.timesSaid) await ctx.db.update(ruleRows).set({ timesSaid: over.timesSaid }).where(eq(ruleRows.id, made.id));
+        return made.id;
       };
-      await rule("Name the source of each claim.", { timesSaid: 3, checkQuestion: "Does each claim name its source?" });
+      const checkKey = await rule("Name the source of each claim.", { timesSaid: 3, checkQuestion: "Does each claim name its source?" });
       await rule("Keep the draft under one page.", { stageKey: "draft" });
       await rule("Read the draft aloud.", { stageKey: "review" });
       await rule("Write the summary first.", { roleKey: "writer" });
-      return { stageId };
+      return { stageId, checkKey };
     }
     const taskAt = async (stageId: string) => {
       const task = await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
@@ -807,12 +808,12 @@ describe("rules in the run prompt", () => {
     };
 
     it("shows the count and the check, the rules of the task's stage, and the rules of the agent's role", async () => {
-      const { stageId } = await aScopedTeam();
+      const { stageId, checkKey } = await aScopedTeam();
       await ctx.db.update(agents).set({ solutionRoleKey: "writer" }).where(eq(agents.id, agentId));
       await taskAt(stageId("draft"));
       await run();
       const rules = rulesOf(ctx.fakeAdapter.calls.at(-1)!.prompt)!;
-      expect(rules).toContain("- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source?");
+      expect(rules).toContain(`- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source? (Rule key for record_review: ${checkKey}.)`);
       expect(rules).toContain("- Keep the draft under one page.");
       expect(rules).toContain("- Write the summary first.");
       expect(rules).not.toContain("- Read the draft aloud.");
@@ -830,12 +831,12 @@ describe("rules in the run prompt", () => {
     });
 
     it("leaves out every rule with a stage on a check-in with no task", async () => {
-      await aScopedTeam();
+      const { checkKey } = await aScopedTeam();
       const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, {});
       expect(res.status).toBeLessThan(300);
       await run();
       const rules = rulesOf(ctx.fakeAdapter.calls.at(-1)!.prompt)!;
-      expect(rules).toContain("- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source?");
+      expect(rules).toContain(`- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source? (Rule key for record_review: ${checkKey}.)`);
       expect(rules).not.toContain("- Keep the draft under one page.");
       expect(rules).not.toContain("- Read the draft aloud.");
     });

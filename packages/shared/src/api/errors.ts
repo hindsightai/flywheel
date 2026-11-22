@@ -95,6 +95,8 @@ export const ApiErrorCode = z.enum([
   "dismissed_recently",
   /** 409: suggest_connection, when the organization already has a tool of the kind connected. */
   "already_connected",
+  /** 422: a reviewer's done or send-back, while a check of the person's rules has no answer, or a done after a failed check. */
+  "checks_unanswered",
 ]);
 
 export const ApiError = z
