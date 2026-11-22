@@ -181,9 +181,8 @@ describe("a skill amendment", () => {
     const id = await anAmendment(key);
     ctx.hindsight.setReflectAnswer("hos-acme-media-network", (query) => query.includes('"Never praise a rival."') && query.includes("The skill:"), { text: "", structured: { conflicts: [{ quote: OLD_LINE, replacement: NEW_LINE }] }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
     expect((await ctx.request("PATCH", `${rulesBase()}/${key}`, { text: "Never praise a rival." })).status).toBe(200);
+    await ctx.services.personRules.idle();
     expect(await statusOf(id)).toBe("stale");
-    const deadline = Date.now() + 5000;
-    while (!(await promptOf(writer.id)).includes(amended("Never praise a rival.")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(await promptOf(writer.id)).toContain(amended("Never praise a rival."));
   });
 
@@ -290,14 +289,15 @@ describe("an edit of an amended skill", () => {
     expect(count(await promptOf(writer.id), amended(RULE))).toBe(1);
   });
 
-  it("applies the older of two overlapping amendments, and the save marks the later one stale", async () => {
+  it("applies the older of two overlapping amendments, and the save settles only the one the agent's read applied", async () => {
     const first = await anAmendment(await aPersonRule("Ask first."), { quote: "Open with the", replacement: "Begin by asking the" });
     const second = await anAmendment(await aPersonRule("Use a number."), { quote: "with the question", replacement: "with a number" });
     expect(await getSkill(writer.id)).toContain("Begin by asking the (Amended");
     await agentSavesWhatItRead();
     expect(await statusOf(first)).toBe("applied");
-    expect(await statusOf(second)).toBe("stale");
-    expect(await checkTasks()).toHaveLength(1);
+    // The agent's read did not apply the second, so the agent's save does not settle it.
+    expect(await statusOf(second)).toBe("active");
+    expect(await checkTasks()).toHaveLength(0);
   });
 
   it("keeps the person's own text that looks like a note when the person saves it", async () => {
@@ -403,11 +403,12 @@ describe("the markers", () => {
     const id = await anAmendment(key);
     const raw = (await ctx.services.skills.readForAgent(companyId, writer.id, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
     expect((await ctx.request("PATCH", `${rulesBase()}/${key}`, { text: "Never praise a rival." })).status).toBe(200);
+    await ctx.services.personRules.idle();
     await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files: [{ path: "SKILL.md", body: raw }], reason: "The agent kept the change." });
     expect(await storedBody()).not.toContain("hos-amendment");
     expect(await storedBody()).not.toContain("Amended to follow");
-    // The edit of the text made the amendment stale. A save does not change a stale amendment.
-    expect(await statusOf(id)).toBe("stale");
+    // The sweep after the edit got no answer, so the amendment stayed live, and the save applied it.
+    expect(await statusOf(id)).toBe("applied");
   });
 });
 

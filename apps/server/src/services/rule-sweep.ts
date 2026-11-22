@@ -1,5 +1,5 @@
-import { and, eq, isNull, ne, notInArray, or } from "drizzle-orm";
-import { agentSkills, agents, businessFunctions, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
+import { agentSkills, agents, businessFunctions, newId, ruleHits, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -8,9 +8,10 @@ import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companie
 import * as documentRepo from "../repos/documents";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findCurrentOfKey, type RuleRow } from "../repos/rules";
+import { updateTask } from "../repos/tasks";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import type { MemoryService } from "./memory";
-import { createAmendmentWithin, staleForRule } from "./skill-amendments";
+import { createAmendmentWithin, functionsOfAgents, markWithin, occurrences, scopesOverlap } from "./skill-amendments";
 import { createTeamBanks } from "./team-banks";
 
 /**
@@ -18,7 +19,8 @@ import { createTeamBanks } from "./team-banks";
  *
  * The sweep runs after the rule commits, never inside the rule's transaction, because each reflect can take seconds.
  * A failed reflect is logged and left. The rule still stands, its directive tells every agent to follow it, and the
- * next edit of the rule sweeps again.
+ * next edit of the rule sweeps again. After an edit, the old amendments of a skill stay live until the new reflect on
+ * that skill answers. Then one transaction marks them `stale` and makes the new ones.
  */
 
 /** The title of the task that asks the lead to change the plan. */
@@ -63,8 +65,6 @@ export function readConflicts(structured: unknown): Conflict[] {
   });
 }
 
-const occurrences = (text: string, part: string): number => (part.length === 0 ? 0 : text.split(part).length - 1);
-
 /** The conflicts whose quote occurs exactly once in the body, each quote once. */
 export function keepOnce(body: string, list: readonly Conflict[]): Conflict[] {
   const seen = new Set<string>();
@@ -74,6 +74,17 @@ export function keepOnce(body: string, list: readonly Conflict[]): Conflict[] {
     return true;
   });
 }
+
+/** The span of a part that occurs exactly once in the body. Null when it occurs zero times or more than once. */
+function spanOf(body: string, part: string): { start: number; end: number } | null {
+  if (occurrences(body, part) !== 1) return null;
+  const start = body.indexOf(part);
+  return { start, end: start + part.length };
+}
+const overlap = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;
+
+/** The resolution of a plan task that an edit of the rule closes, because no line of the plan conflicts now. */
+export const PLAN_FITS_NOW = "The person changed the rule. No line of the plan conflicts with it now.";
 
 /** What the task to change the plan says. */
 export function planTaskDescription(functionName: string, ruleText: string, lines: readonly Conflict[]): string {
@@ -89,8 +100,11 @@ export interface RuleSweepDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task> };
-  memory: Pick<MemoryService, "refreshModelsOf">;
+  tasks: {
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
+    cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution?: string | null): Promise<boolean>;
+  };
+  memory: Pick<MemoryService, "refreshModelsOfFunction">;
 }
 
 /** What one sweep did. `failed` counts the reflects that gave no answer. */
@@ -101,6 +115,18 @@ export interface SweepResult {
 }
 
 type FunctionRow = typeof businessFunctions.$inferSelect;
+type AmendmentRow = typeof skillAmendments.$inferSelect;
+
+/** One sweep of one rule. An edit marks the rule's old amendments `stale` where the new reflect answers. */
+interface Pass {
+  company: CompanyRow;
+  key: string;
+  rule: RuleRow;
+  edit: boolean;
+  swept: Set<string>;
+  changed: Set<string>;
+  result: SweepResult;
+}
 
 export function createRuleSweep(deps: RuleSweepDeps) {
   const { db, log } = deps;
@@ -130,48 +156,59 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   }
 
   /**
-   * The enabled skills given to an agent in the rule's scope: an agent of the function or of its team, in the rule's
-   * role when the rule has one. A skill of another team is left out.
+   * The enabled skills given to an agent that works for the function, in the rule's role when the rule has one. The
+   * scope is the one an agent's read uses. A skill of another team is left out.
    */
   async function skillsInScope(companyId: string, fn: FunctionRow, roleKey: string | null): Promise<string[]> {
-    const where = [eq(agents.companyId, companyId), ne(agents.status, "retired"), or(eq(agents.teamId, fn.teamId), eq(agents.businessFunctionId, fn.id))];
+    const where = [eq(agents.companyId, companyId), ne(agents.status, "retired")];
     if (roleKey) where.push(eq(agents.solutionRoleKey, roleKey));
+    const candidates = await db.select({ id: agents.id }).from(agents).where(and(...where));
+    const scopes = await functionsOfAgents(db, companyId, candidates.map((row) => row.id));
+    const agentIds = candidates.map((row) => row.id).filter((id) => scopes.get(id)?.has(fn.id));
+    if (agentIds.length === 0) return [];
     const rows = await db
       .selectDistinct({ id: skills.id })
       .from(agentSkills)
-      .innerJoin(agents, eq(agents.id, agentSkills.agentId))
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
-      .where(and(...where, eq(skills.companyId, companyId), eq(skills.enabled, true), or(eq(skills.teamId, fn.teamId), isNull(skills.teamId))));
+      .where(and(inArray(agentSkills.agentId, agentIds), eq(skills.companyId, companyId), eq(skills.enabled, true), or(eq(skills.teamId, fn.teamId), isNull(skills.teamId))));
     return rows.map((row) => row.id);
   }
 
   /**
-   * One amendment for each conflict. It reads the saved body again under the company lock, so a quote must still occur
-   * once. A quote that has an active amendment of the same rule is skipped, so a second sweep makes no second one. A
-   * quote or a replacement that `createAmendmentWithin` refuses is skipped. Answers how many it made.
+   * The new amendments of one skill, on one transaction under the company lock. It reads the saved body again, so a
+   * quote must still occur once. It skips a quote that overlaps the quote of an active amendment of the skill from any
+   * rule whose scope overlaps, or that overlaps an applied replacement of the same rule. It skips a quote or a
+   * replacement that `createAmendmentWithin` refuses. On an edit, the rule's old active amendments of the skill become
+   * `stale` in the same transaction. Answers how many it made and how many it marked stale.
    */
-  async function amendSkill(companyId: string, key: string, skillId: string, found: readonly Conflict[]): Promise<number> {
+  async function amendSkill(pass: Pass, skillId: string, scope: string | null, found: readonly Conflict[]): Promise<{ made: number; staled: number }> {
+    const { company, key, edit } = pass;
+    const companyId = company.id;
     return db.transaction(async (tx) => {
-      if (!(await lockCompany(tx, companyId))) return 0;
+      if (!(await lockCompany(tx, companyId))) return { made: 0, staled: 0 };
       const body = await savedBody(tx, skillId);
-      if (body === null) return 0;
-      const held = await tx
-        .select({ quote: skillAmendments.quote })
-        .from(skillAmendments)
-        .where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), eq(skillAmendments.ruleKey, key), eq(skillAmendments.status, "active")));
-      const heldQuotes = new Set(held.map((row) => row.quote));
+      if (body === null) return { made: 0, staled: 0 };
+      const rows: AmendmentRow[] = await tx.select().from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), inArray(skillAmendments.status, ["active", "applied"])));
+      const old = edit ? rows.filter((row) => row.ruleKey === key && row.status === "active") : [];
+      const taken = [
+        ...rows.filter((row) => row.status === "active" && !old.includes(row) && scopesOverlap(row.businessFunctionId, scope)).map((row) => spanOf(body, row.quote)),
+        ...rows.filter((row) => row.status === "applied" && row.ruleKey === key).map((row) => spanOf(body, row.replacement)),
+      ].filter((span): span is { start: number; end: number } => span !== null);
       let made = 0;
       for (const item of keepOnce(body, found)) {
-        if (heldQuotes.has(item.quote)) continue;
+        const span = spanOf(body, item.quote)!;
+        if (taken.some((other) => overlap(span, other))) continue;
         try {
-          await createAmendmentWithin(tx, { companyId, skillId, ruleKey: key, quote: item.quote, replacement: item.replacement });
+          await createAmendmentWithin(tx, { companyId, skillId, ruleKey: key, businessFunctionId: scope, quote: item.quote, replacement: item.replacement });
+          taken.push(span);
           made += 1;
         } catch (err) {
           if (!(err instanceof ValidationError)) throw err;
           log.info("a conflict of a skill was skipped", { companyId, ruleKey: key, skillId, reason: err.message });
         }
       }
-      return made;
+      await markWithin(tx, old.map((row) => row.id), "stale");
+      return { made, staled: old.length };
     });
   }
 
@@ -183,31 +220,48 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return revision?.body ?? null;
   }
 
+  /** The open task that asks the lead to change the plan of the function for the rule. A `plan_task` hit names it. */
+  async function openPlanTask(exec: Executor, companyId: string, key: string, fn: FunctionRow): Promise<{ id: string; description: string } | null> {
+    const hits = await exec.select({ sourceId: ruleHits.sourceId }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), eq(ruleHits.businessFunctionId, fn.id), eq(ruleHits.kind, "plan_task")));
+    const ids = hits.map((hit) => hit.sourceId.slice("task:".length));
+    if (ids.length === 0) return null;
+    const [open] = await exec.select({ id: tasks.id, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, ids), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+    return open ?? null;
+  }
+
   /**
-   * One task for the lead that lists the conflicts. An open task for the lead with the same title and description
-   * means an earlier sweep opened it, and no second task is opened. Answers 1 when it opened a task.
+   * The rule has one open task for the lead of the function, at most. With lines that conflict, an open task gets the
+   * new description in place, and else a new task opens. With no line, an edit closes the open task. Answers 1 when it
+   * opened or changed a task.
    */
-  async function askLead(companyId: string, fn: FunctionRow, rule: RuleRow, found: readonly Conflict[]): Promise<number> {
+  async function askLead(pass: Pass, fn: FunctionRow, found: readonly Conflict[]): Promise<number> {
+    const { company, key, rule, edit } = pass;
+    const companyId = company.id;
     return db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) return 0;
-      const lead = await leadOfFunction(tx, companyId, fn.id);
       const body = await planBody(tx, companyId, fn);
       const lines = body === null ? [] : keepOnce(body, found);
-      if (!lead || lines.length === 0) return 0;
+      const open = await openPlanTask(tx, companyId, key, fn);
+      if (lines.length === 0) {
+        if (edit && open) await deps.tasks.cancelWithin(tx, companyId, open.id, SYSTEM_ACTOR, PLAN_FITS_NOW);
+        return 0;
+      }
       const description = planTaskDescription(fn.planName ?? fn.name, rule.text, lines);
-      const open = await tx
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, lead), eq(tasks.businessFunctionId, fn.id), eq(tasks.title, CHANGE_THE_PLAN), eq(tasks.description, description), notInArray(tasks.status, ["done", "cancelled"])))
-        .limit(1);
-      if (open.length > 0) return 0;
-      await deps.tasks.createWithin(
+      if (open) {
+        if (open.description === description) return 0;
+        await updateTask(tx, companyId, open.id, { description });
+        return 1;
+      }
+      const lead = await leadOfFunction(tx, companyId, fn.id);
+      if (!lead) return 0;
+      const task = await deps.tasks.createWithin(
         tx,
         companyId,
         { title: CHANGE_THE_PLAN, description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: fn.id },
         null,
         { createdBy: SYSTEM_ACTOR },
       );
+      await tx.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: fn.id, ruleKey: key, sourceId: `task:${task.id}`, kind: "plan_task" });
       return 1;
     });
   }
@@ -219,12 +273,53 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return db.select().from(businessFunctions).where(and(...where));
   }
 
+  /** Each skill in the function's scope, then the function's plan, each checked by reflect on the bank of the function's team. */
+  async function sweepFunction(pass: Pass, fn: FunctionRow): Promise<void> {
+    const { company, key, rule, result } = pass;
+    const companyId = company.id;
+    const target = await teamBanks.existing(company, fn.teamId);
+    if (!target) return;
+    for (const skillId of await skillsInScope(companyId, fn, rule.roleKey)) {
+      if (pass.swept.has(skillId)) continue;
+      pass.swept.add(skillId);
+      const body = await savedBody(db, skillId);
+      if (body === null) continue;
+      const found = await conflictsIn(target, rule, "skill", body, { companyId, ruleKey: key, skillId });
+      if (found === null) {
+        result.failed += 1;
+        continue;
+      }
+      if (found.length === 0 && !pass.edit) continue;
+      const { made, staled } = await amendSkill(pass, skillId, rule.businessFunctionId, found);
+      result.amendments += made;
+      if (made + staled > 0) pass.changed.add(fn.id);
+    }
+    const plan = await planBody(db, companyId, fn);
+    if (plan === null) return;
+    const found = await conflictsIn(target, rule, "plan", plan, { companyId, ruleKey: key, businessFunctionId: fn.id });
+    if (found === null) {
+      result.failed += 1;
+      return;
+    }
+    const asked = await askLead(pass, fn, found);
+    result.planTasks += asked;
+    if (asked > 0) pass.changed.add(fn.id);
+  }
+
+  /** After an edit: an active amendment of the rule on a skill that is out of the rule's scope now becomes `stale`. */
+  async function staleOutOfScope(pass: Pass): Promise<void> {
+    const rows = await db.select({ id: skillAmendments.id, skillId: skillAmendments.skillId }).from(skillAmendments).where(and(eq(skillAmendments.companyId, pass.company.id), eq(skillAmendments.ruleKey, pass.key), eq(skillAmendments.status, "active")));
+    const out = rows.filter((row) => !pass.swept.has(row.skillId)).map((row) => row.id);
+    await markWithin(db, out, "stale");
+  }
+
   /**
-   * Checks each skill in the rule's scope and the plan of each of its functions against the rule. Then the team's
-   * mental models are refreshed from the task named, or from the task of the rule's newest quote. Only an active person
-   * rule that holds no act and names no tool is swept. This never throws.
+   * Checks each skill in the rule's scope and the plan of each of its functions against the rule. With `edit`, the
+   * rule's old amendments of a skill become `stale` when the new reflect on that skill answers, and an open plan task
+   * gets the new lines. Then the models of each function the sweep changed are refreshed. Only an active person rule
+   * that holds no act and names no tool is swept. This never throws.
    */
-  async function sweepRule(companyId: string, key: string, taskId: string | null): Promise<SweepResult> {
+  async function sweepRule(companyId: string, key: string, options: { edit?: boolean } = {}): Promise<SweepResult> {
     const result: SweepResult = { amendments: 0, planTasks: 0, failed: 0 };
     try {
       const company = await findCompanyById(db, companyId);
@@ -233,10 +328,10 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       const rule = found.row;
       // A rule that holds an act or names a tool is a permission. It changes no line of a skill.
       if (rule.source !== "person" || rule.status !== "active" || rule.retiredAt !== null || rule.act !== null || rule.tool !== null) return result;
-      const swept = new Set<string>();
-      for (const fn of await functionsOf(companyId, rule)) await sweepFunction(company, key, rule, fn, swept, result);
-      const fromTask = taskId ?? rule.quotes.at(-1)?.taskId ?? null;
-      if (fromTask) await deps.memory.refreshModelsOf(companyId, fromTask);
+      const pass: Pass = { company, key, rule, edit: options.edit === true, swept: new Set(), changed: new Set(), result };
+      for (const fn of await functionsOf(companyId, rule)) await sweepFunction(pass, fn);
+      if (pass.edit) await staleOutOfScope(pass);
+      for (const functionId of pass.changed) await deps.memory.refreshModelsOfFunction(companyId, functionId);
       log.info("a person rule was checked against the skills and the plan", { companyId, ruleKey: key, ...result });
     } catch (err) {
       log.warn("a person rule was not checked against the skills and the plan", { companyId, ruleKey: key, error: errorOf(err) });
@@ -244,39 +339,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return result;
   }
 
-  async function sweepFunction(company: CompanyRow, key: string, rule: RuleRow, fn: FunctionRow, swept: Set<string>, result: SweepResult): Promise<void> {
-    const companyId = company.id;
-    const target = await teamBanks.existing(company, fn.teamId);
-    if (!target) return;
-    for (const skillId of await skillsInScope(companyId, fn, rule.roleKey)) {
-      if (swept.has(skillId)) continue;
-      swept.add(skillId);
-      const body = await savedBody(db, skillId);
-      if (body === null) continue;
-      const found = await conflictsIn(target, rule, "skill", body, { companyId, ruleKey: key, skillId });
-      if (found === null) result.failed += 1;
-      else if (found.length > 0) result.amendments += await amendSkill(companyId, key, skillId, found);
-    }
-    const plan = await planBody(db, companyId, fn);
-    if (plan === null) return;
-    const found = await conflictsIn(target, rule, "plan", plan, { companyId, ruleKey: key, businessFunctionId: fn.id });
-    if (found === null) result.failed += 1;
-    else if (found.length > 0) result.planTasks += await askLead(companyId, fn, rule, found);
-  }
-
-  /**
-   * After a person edits the text or the role of a rule: each old amendment of the rule becomes `stale`, because it
-   * followed the old text. The caller then sweeps the rule again. This never throws.
-   */
-  async function staleRule(companyId: string, key: string): Promise<void> {
-    try {
-      await staleForRule(db, companyId, key);
-    } catch (err) {
-      log.warn("the old amendments of an edited rule were not marked stale", { companyId, ruleKey: key, error: errorOf(err) });
-    }
-  }
-
-  return { sweepRule, staleRule };
+  return { sweepRule };
 }
 
 export type RuleSweep = ReturnType<typeof createRuleSweep>;

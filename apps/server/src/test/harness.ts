@@ -381,6 +381,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     },
     async reset() {
       await settle();
+      // A sweep after a rule edit runs in the background. It must end before the tables go.
+      await services.personRules.idle();
       fakeAdapter.behave({});
       repositoryRemotes.clear();
       // The record of what agents saw belongs to the test that drove them. It accumulated across a whole file

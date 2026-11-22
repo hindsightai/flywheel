@@ -39,7 +39,7 @@ export interface PersonRuleHooks {
   removeSkillAmendments(companyId: string, key: string): Promise<void>;
   /** Every `removed` skill amendment of the rule whose quote is still in the skill is marked `active` again. */
   restoreSkillAmendments(companyId: string, key: string): Promise<void>;
-  /** Plan Part D, Task D2: the old amendments of the rule become `stale`. Then the sweep checks the rule again, and the caller does not wait for it. */
+  /** Plan Part D, Task D2: the sweep checks the rule again, and the caller does not wait for it. The old amendments stay live until the new reflect answers. */
   resweepRule(companyId: string, key: string): Promise<void>;
 }
 
@@ -417,7 +417,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /**
    * After the commit: a person rule that changed or came back is retained again, and its directive is synced. When
-   * `resweep` is true, the old amendments of the rule become stale, and the sweep checks the skills and the plan again.
+   * `resweep` is true, the sweep checks the skills and the plan again in the background.
    */
   async function afterPersonEdit(companyId: string, rule: Rule, actor: Actor, resweep = false): Promise<void> {
     const hooks = deps.personRules?.current;

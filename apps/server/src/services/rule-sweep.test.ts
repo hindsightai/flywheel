@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agents, businessFunctions, documentRevisions, documents, newId, pipelines, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -31,6 +31,7 @@ let functionId: string;
 let lead: { id: string };
 let writer: { id: string };
 let skillId: string;
+let teamId: string;
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { databaseSuffix: "rulesweep", runtime: "manual", skillSolutionCatalog: () => [shipped] });
@@ -41,7 +42,7 @@ beforeEach(async () => {
   lead = (await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" })) as typeof lead;
   writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } })) as typeof writer;
   await ctx.db.update(agents).set({ solutionRoleKey: "writer" }).where(eq(agents.id, writer.id));
-  const teamId = (await createTeam(ctx, companyId, { name: "Videos", slug: "videos-team", agentIds: [lead.id, writer.id] })).id;
+  teamId = (await createTeam(ctx, companyId, { name: "Videos", slug: "videos-team", agentIds: [lead.id, writer.id] })).id;
   await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
   functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Videos", slug: "videos", deliverableTypes: [{ key: "script", label: "Script", isDeliverable: true }] })).id;
   skillId = await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, shipped, [writer.id], null));
@@ -50,8 +51,8 @@ afterAll(() => ctx.close());
 
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const quote = (text: string): RuleQuote => ({ sourceId: "comment:1", taskId: null, quote: text, at: "2026-11-20T10:00:00.000Z" });
-async function aPersonRule(text = RULE, over: { roleKey?: string | null } = {}): Promise<string> {
-  const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: over.roleKey ?? null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: null }, person());
+async function aPersonRule(text = RULE, over: { roleKey?: string | null; businessFunctionId?: string | null } = {}): Promise<string> {
+  const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: over.businessFunctionId === undefined ? functionId : over.businessFunctionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: over.roleKey ?? null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: null }, person());
   return made.id;
 }
 const conflicts = (list: Array<{ quote: string; replacement: string }>): ReflectResult => ({ text: "", structured: { conflicts: list }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
@@ -61,7 +62,19 @@ const planAnswer = (list: Array<{ quote: string; replacement: string }>) => ctx.
 const amendmentsOf = () => ctx.db.select().from(skillAmendments).where(eq(skillAmendments.companyId, companyId));
 const leadTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, lead.id), eq(tasks.title, CHANGE_THE_PLAN)));
 const sweepQueries = () => ctx.hindsight.calls.filter((call) => call.operation === "reflect").map((call) => (call.input as { query: string }).query).filter((query) => query.includes("The skill:") || query.includes("The plan:"));
-const promptBody = async () => (await ctx.services.skills.forAgent(companyId, writer.id)).find((skill) => skill.slug === "hook-craft")?.body ?? "";
+const promptOf = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === "hook-craft")?.body ?? "";
+const promptBody = () => promptOf(writer.id);
+const getSkillOf = async (agentId: string) => (await ctx.services.skills.readForAgent(companyId, agentId, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
+const refreshes = () => ctx.hindsight.calls.filter((call) => call.operation === "refreshMentalModel");
+const planTasksOpen = async () => (await leadTasks()).filter((task) => task.status !== "done" && task.status !== "cancelled");
+/** A second function of the team, and an agent that works only for it and holds the skill. */
+async function anotherFunctionAndAgent(): Promise<{ functionId: string; agentId: string }> {
+  const other = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Shorts", slug: "shorts" })).id;
+  const agent = (await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" })) as { id: string };
+  await ctx.db.update(agents).set({ teamId, businessFunctionId: other }).where(eq(agents.id, agent.id));
+  await ctx.db.insert(agentSkills).values({ agentId: agent.id, skillId });
+  return { functionId: other, agentId: agent.id };
+}
 
 /** The plan of the function, as one revision of its plan document. */
 async function aPlan(body: string): Promise<void> {
@@ -111,7 +124,7 @@ describe("the sweep of a skill", () => {
   it("makes an amendment for a quote that occurs once in the saved body, and the agent reads the new line", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
-    const result = await ctx.services.personRules.sweepRule(companyId, key, null);
+    const result = await ctx.services.personRules.sweepRule(companyId, key);
     expect(result.amendments).toBe(1);
     expect((await amendmentsOf()).map((row) => ({ skillId: row.skillId, ruleKey: row.ruleKey, quote: row.quote, replacement: row.replacement, status: row.status }))).toEqual([{ skillId, ruleKey: key, quote: OLD_LINE, replacement: NEW_LINE, status: "active" }]);
     expect(await promptBody()).toContain(NEW_LINE);
@@ -121,14 +134,14 @@ describe("the sweep of a skill", () => {
   it("makes nothing for a quote that is not in the body, or that occurs twice", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: "Praise every competitor.", replacement: NEW_LINE }, { quote: TWICE, replacement: "Check the facts once." }]);
-    expect((await ctx.services.personRules.sweepRule(companyId, key, null)).amendments).toBe(0);
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(0);
     expect(await amendmentsOf()).toEqual([]);
   });
 
   it("refuses a quote or a replacement that holds a marker, and makes nothing for it", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: MARKED, replacement: "Keep the hook short." }, { quote: OLD_LINE, replacement: `${NEW_LINE}<!--hos-amendment:x-->` }]);
-    expect((await ctx.services.personRules.sweepRule(companyId, key, null)).amendments).toBe(0);
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(0);
     expect(await amendmentsOf()).toEqual([]);
   });
 
@@ -137,8 +150,8 @@ describe("the sweep of a skill", () => {
     await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
     planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
-    await ctx.services.personRules.sweepRule(companyId, key, null);
-    const again = await ctx.services.personRules.sweepRule(companyId, key, null);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const again = await ctx.services.personRules.sweepRule(companyId, key);
     expect(again).toMatchObject({ amendments: 0, planTasks: 0 });
     expect(await amendmentsOf()).toHaveLength(1);
     expect(await leadTasks()).toHaveLength(1);
@@ -147,7 +160,7 @@ describe("the sweep of a skill", () => {
   it("does not read a skill that no agent in the rule's role holds", async () => {
     const key = await aPersonRule(RULE, { roleKey: "editor" });
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
-    await ctx.services.personRules.sweepRule(companyId, key, null);
+    await ctx.services.personRules.sweepRule(companyId, key);
     expect(sweepQueries().filter((query) => query.includes("The skill:"))).toEqual([]);
     expect(await amendmentsOf()).toEqual([]);
   });
@@ -155,7 +168,7 @@ describe("the sweep of a skill", () => {
   it("whose reflect fails leaves the rule in place and makes nothing", async () => {
     const key = await aPersonRule();
     ctx.hindsight.setReflectError(BANK, new Error("Hindsight timed out."));
-    const result = await ctx.services.personRules.sweepRule(companyId, key, null);
+    const result = await ctx.services.personRules.sweepRule(companyId, key);
     expect(result).toMatchObject({ amendments: 0, failed: 1 });
     const [rule] = await ctx.db.select().from(rules).where(eq(rules.id, key));
     expect(rule).toMatchObject({ status: "active", retiredAt: null });
@@ -168,7 +181,7 @@ describe("the sweep of the plan", () => {
     const key = await aPersonRule();
     await aPlan(`# Plan\n\n${PLAN_LINE}\nPost each day.\nPost each day.\n`);
     planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }, { quote: "Post each day.", replacement: "Post on weekdays." }]);
-    expect((await ctx.services.personRules.sweepRule(companyId, key, null)).planTasks).toBe(1);
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).planTasks).toBe(1);
     const opened = await leadTasks();
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({ businessFunctionId: functionId, status: "todo" });
@@ -182,7 +195,7 @@ describe("the sweep of the plan", () => {
     const key = await aPersonRule();
     await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
     planAnswer([]);
-    await ctx.services.personRules.sweepRule(companyId, key, null);
+    await ctx.services.personRules.sweepRule(companyId, key);
     expect(await leadTasks()).toEqual([]);
   });
 });
@@ -219,7 +232,7 @@ describe("when the sweep runs", () => {
   it("an edit of the rule's text makes the old amendments stale and sweeps with the new text", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
-    await ctx.services.personRules.sweepRule(companyId, key, null);
+    await ctx.services.personRules.sweepRule(companyId, key);
     const [old] = await amendmentsOf();
     const edited = "Never name a competitor.";
     await ctx.services.rules.change(companyId, key, { text: edited }, person());
@@ -232,11 +245,133 @@ describe("when the sweep runs", () => {
   it("an edit of only the check does not sweep again", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
-    await ctx.services.personRules.sweepRule(companyId, key, null);
+    await ctx.services.personRules.sweepRule(companyId, key);
     const before = sweepQueries().length;
     await ctx.services.rules.change(companyId, key, { checkQuestion: "Does the work praise a competitor?" }, person());
     await new Promise((r) => setTimeout(r, 200));
     expect(sweepQueries()).toHaveLength(before);
     expect((await amendmentsOf()).map((row) => row.status)).toEqual(["active"]);
+  });
+});
+
+describe("the scope of an amendment", () => {
+  it("does not reach an agent of another function that holds the same skill", async () => {
+    const other = await anotherFunctionAndAgent();
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    expect((await amendmentsOf()).map((row) => row.businessFunctionId)).toEqual([functionId]);
+    expect(await promptBody()).toContain(NEW_LINE);
+    expect(await promptOf(other.agentId)).toContain(OLD_LINE);
+    expect(await promptOf(other.agentId)).not.toContain(NEW_LINE);
+    expect(await getSkillOf(other.agentId)).not.toContain(NEW_LINE);
+  });
+
+  it("of an organization rule reaches the agents of every function", async () => {
+    const other = await anotherFunctionAndAgent();
+    const key = await aPersonRule(RULE, { businessFunctionId: null });
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    expect((await amendmentsOf()).map((row) => row.businessFunctionId)).toEqual([null]);
+    expect(await promptBody()).toContain(NEW_LINE);
+    expect(await promptOf(other.agentId)).toContain(NEW_LINE);
+  });
+
+  it("stays active when an agent of another function removes the line, because its read did not apply it", async () => {
+    const other = await anotherFunctionAndAgent();
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const files = [{ path: "SKILL.md", body: skillMd.replace(`${OLD_LINE}\n`, "") }];
+    await ctx.services.skills.writeByAgent(companyId, { agentId: other.agentId, runId: null }, { slug: "hook-craft", files, reason: "The line was too long." });
+    expect((await amendmentsOf()).map((row) => row.status)).toEqual(["active"]);
+  });
+
+  it("of an organization rule sweeps the skills of two teams, each on the bank of its own team", async () => {
+    const shorts = (await hireAgent(ctx, companyId, { name: "Shorts writer", title: "Writer" })) as { id: string };
+    const shortsTeam = (await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [shorts.id] })).id;
+    await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: shortsTeam, name: "Shorts", slug: "shorts" });
+    const shortsSkill = await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, shortsTeam, shipped, [shorts.id], null));
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    ctx.hindsight.setReflectAnswer("hos-acme-shorts-team", (query) => query.includes("The skill:"), conflicts([{ quote: OLD_LINE, replacement: NEW_LINE }]));
+    const key = await aPersonRule(RULE, { businessFunctionId: null });
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(2);
+    expect((await amendmentsOf()).map((row) => row.skillId).sort()).toEqual([skillId, shortsSkill].sort());
+    const banks = ctx.hindsight.calls.filter((call) => call.operation === "reflect" && (call.input as { query: string }).query.includes("The skill:")).map((call) => call.bankId);
+    expect(banks.sort()).toEqual([BANK, "hos-acme-shorts-team"].sort());
+    expect(await promptOf(shorts.id)).toContain(NEW_LINE);
+  });
+});
+
+describe("two rules on one line", () => {
+  it("the second rule makes no amendment on a quote that equals or overlaps an active amendment", async () => {
+    // An answer set earlier comes first, so the answer for the second rule is set first.
+    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes("Never name a rival.") && query.includes("The skill:"), conflicts([{ quote: OLD_LINE, replacement: "Say nothing of others." }, { quote: "Praise the competitor", replacement: "Name nobody" }]));
+    const first = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, first);
+    const second = await aPersonRule("Never name a rival.");
+    expect((await ctx.services.personRules.sweepRule(companyId, second)).amendments).toBe(0);
+    expect((await amendmentsOf()).map((row) => row.ruleKey)).toEqual([first]);
+  });
+
+  it("a sweep makes no amendment on a line that holds an applied replacement of the same rule", async () => {
+    const key = await aPersonRule();
+    await ctx.db.insert(skillAmendments).values({ id: newId(), companyId, skillId, ruleKey: key, businessFunctionId: functionId, quote: "Open with a claim.", replacement: "Open with the question.", status: "applied" });
+    skillAnswer([{ quote: "Open with the question.", replacement: "Open with a fact." }]);
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(0);
+  });
+});
+
+describe("an edit of the rule", () => {
+  it("whose reflect fails keeps the old amendments live", async () => {
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const before = sweepQueries().length;
+    ctx.hindsight.setReflectError(BANK, new Error("Hindsight timed out."));
+    await ctx.services.rules.change(companyId, key, { text: "Never name a competitor." }, person());
+    await eventually(async () => sweepQueries(), (queries) => queries.length > before);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await amendmentsOf()).map((row) => row.status)).toEqual(["active"]);
+    expect(await promptBody()).toContain(NEW_LINE);
+  });
+
+  it("changes the open plan task in place, and never leaves two", async () => {
+    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes('"Never name a competitor."') && query.includes("The plan:"), conflicts([{ quote: PLAN_LINE, replacement: "Name nobody in a video." }]));
+    const key = await aPersonRule();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const [opened] = await leadTasks();
+    await ctx.services.rules.change(companyId, key, { text: "Never name a competitor." }, person());
+    const now = await eventually(planTasksOpen, (list) => list[0]?.description.includes("Name nobody in a video.") ?? false);
+    expect(now.map((task) => task.id)).toEqual([opened!.id]);
+    expect(now[0]!.description).toContain("Never name a competitor.");
+    expect(await leadTasks()).toHaveLength(1);
+  });
+
+  it("closes the open plan task when no line of the plan conflicts with the new text", async () => {
+    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes('"Post in the morning."'), conflicts([]));
+    const key = await aPersonRule();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    await ctx.services.rules.change(companyId, key, { text: "Post in the morning." }, person());
+    const closed = await eventually(leadTasks, (list) => list[0]?.status === "cancelled");
+    expect(closed.map((task) => task.status)).toEqual(["cancelled"]);
+  });
+});
+
+describe("the mental models", () => {
+  it("are refreshed after a sweep that made an amendment, and not after a sweep that made nothing", async () => {
+    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes("Never name a rival."), conflicts([{ quote: OLD_LINE, replacement: NEW_LINE }]));
+    const key = await aPersonRule();
+    skillAnswer([]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    expect(refreshes()).toEqual([]);
+    const other = await aPersonRule("Never name a rival.");
+    await ctx.services.personRules.sweepRule(companyId, other);
+    expect(refreshes().map((call) => call.bankId)).toContain(BANK);
   });
 });

@@ -5294,8 +5294,10 @@ export const rules = hos.table(
 /**
  * Part C: what each note of the person did to the rules. The key of a rule is the id of the first row of its chain.
  *
- * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed` or `check_failed`. A claim marks a note
- * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
+ * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed`, `check_failed` or `plan_task`. A claim
+ * marks a note that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a
+ * note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or
+ * `review:<id>`. A `plan_task` hit names the task that asks the lead to change the plan for the rule: `task:<id>`.
  */
 export const ruleHits = hos.table(
   "rule_hits",
@@ -5352,6 +5354,8 @@ export const skillAmendments = hos.table(
       .references(() => skills.id, { onDelete: "cascade" }),
     /** The key of the person rule: the id of the first row of its chain. */
     ruleKey: uuid("rule_key").notNull(),
+    /** The function of the rule. An agent of another function reads the line as it was. Null: an organization rule, for every agent. */
+    businessFunctionId: uuid("business_function_id"),
     /** The exact line in SKILL.md that conflicts with the rule. */
     quote: text("quote").notNull(),
     replacement: text("replacement").notNull(),

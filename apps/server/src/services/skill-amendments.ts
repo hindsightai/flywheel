@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { newId, skillAmendments, skillFiles, skills, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { agents, businessFunctions, newId, skillAmendments, skillFiles, skills, type Executor } from "@hindsight-os/db";
 import type { SkillFile } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { findCurrentOfKey, findReplacement, findRule } from "../repos/rules";
@@ -17,7 +17,35 @@ export interface LiveAmendment {
   quote: string;
   replacement: string;
   ruleText: string;
+  /** The function of the rule. Null: an organization rule. */
+  businessFunctionId: string | null;
 }
+
+/**
+ * The functions each agent works for. An agent of a function works for that function. An agent with no function
+ * works for each function of its team, and for each function it leads. The sweep and the reads use this one scope.
+ */
+export async function functionsOfAgents(exec: Executor, companyId: string, agentIds: readonly string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (agentIds.length === 0) return out;
+  const rows = await exec.select({ id: agents.id, teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, [...new Set(agentIds)])));
+  const teamIds = [...new Set(rows.map((row) => row.teamId).filter((id): id is string => !!id))];
+  const fns = await exec
+    .select({ id: businessFunctions.id, teamId: businessFunctions.teamId, leadAgentId: businessFunctions.leadAgentId })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), teamIds.length > 0 ? or(inArray(businessFunctions.teamId, teamIds), inArray(businessFunctions.leadAgentId, rows.map((row) => row.id))) : inArray(businessFunctions.leadAgentId, rows.map((row) => row.id))));
+  for (const row of rows) {
+    const own = row.businessFunctionId ? [row.businessFunctionId] : fns.filter((fn) => fn.teamId === row.teamId || fn.leadAgentId === row.id).map((fn) => fn.id);
+    out.set(row.id, new Set(own));
+  }
+  return out;
+}
+
+/** True when an agent that works for these functions reads the amendment: an organization rule, or a rule of one of them. */
+export const reaches = (amendment: { businessFunctionId: string | null }, functionIds: ReadonlySet<string>): boolean => amendment.businessFunctionId === null || functionIds.has(amendment.businessFunctionId);
+
+/** True when two scopes share an agent: one is an organization rule, or both name the same function. */
+export const scopesOverlap = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;
 
 /**
  * The markers around each note. They are HTML comments, so a rendered SKILL.md shows only the note. An agent reads
@@ -73,27 +101,22 @@ const MARKER_PARTS = ["<!--", "-->", "hos-amendment"];
  * The one way to make an amendment. It refuses a quote or a replacement that holds a marker or a part of one, so a
  * model's answer cannot add or close a marker. Answers the new id.
  */
-export async function createAmendmentWithin(exec: Executor, input: { companyId: string; skillId: string; ruleKey: string; quote: string; replacement: string }): Promise<string> {
+export async function createAmendmentWithin(exec: Executor, input: { companyId: string; skillId: string; ruleKey: string; quote: string; replacement: string; businessFunctionId?: string | null }): Promise<string> {
   for (const field of ["quote", "replacement"] as const) {
     if (input[field].trim().length === 0) throw new ValidationError(`The ${field} of an amendment must not be empty.`, { field });
     const part = MARKER_PARTS.find((marker) => input[field].includes(marker));
     if (part) throw new ValidationError(`The ${field} of an amendment must not hold "${part}".`, { field });
   }
   const id = newId();
-  await exec.insert(skillAmendments).values({ id, companyId: input.companyId, skillId: input.skillId, ruleKey: input.ruleKey, quote: input.quote, replacement: input.replacement });
+  await exec.insert(skillAmendments).values({ id, companyId: input.companyId, skillId: input.skillId, ruleKey: input.ruleKey, businessFunctionId: input.businessFunctionId ?? null, quote: input.quote, replacement: input.replacement });
   return id;
 }
 
-const occurrences = (text: string, part: string): number => (part.length === 0 ? 0 : text.split(part).length - 1);
+export const occurrences = (text: string, part: string): number => (part.length === 0 ? 0 : text.split(part).length - 1);
 
-/**
- * The body as an agent reads it. Each quote is found in the saved body, before any amendment applies. An amendment
- * counts only when its quote occurs exactly once there, the body does not hold its replacement yet, and its match does
- * not overlap the match of an older amendment. The kept replacements go in, each with its note, in one pass. So a
- * note is never matched.
- */
-export function withAmendments(body: string, amendments: readonly LiveAmendment[]): string {
-  const kept: { start: number; end: number; amendment: LiveAmendment }[] = [];
+/** The amendments that `withAmendments` puts in the body, with the span of each match, in the order of the body. */
+export function keptIn<T extends { quote: string; replacement: string }>(body: string, amendments: readonly T[]): { start: number; end: number; amendment: T }[] {
+  const kept: { start: number; end: number; amendment: T }[] = [];
   for (const amendment of amendments) {
     if (occurrences(body, amendment.quote) !== 1 || body.includes(amendment.replacement)) continue;
     const start = body.indexOf(amendment.quote);
@@ -101,7 +124,17 @@ export function withAmendments(body: string, amendments: readonly LiveAmendment[
     if (kept.some((match) => start < match.end && match.start < end)) continue;
     kept.push({ start, end, amendment });
   }
-  kept.sort((x, y) => x.start - y.start);
+  return kept.sort((x, y) => x.start - y.start);
+}
+
+/**
+ * The body as an agent reads it. Each quote is found in the saved body, before any amendment applies. An amendment
+ * counts only when its quote occurs exactly once there, the body does not hold its replacement yet, and its match does
+ * not overlap the match of an older amendment. The kept replacements go in, each with its note, in one pass. So a
+ * note is never matched.
+ */
+export function withAmendments(body: string, amendments: readonly Omit<LiveAmendment, "businessFunctionId">[]): string {
+  const kept = keptIn(body, amendments);
   let out = "";
   let at = 0;
   for (const { start, end, amendment } of kept) {
@@ -112,7 +145,7 @@ export function withAmendments(body: string, amendments: readonly LiveAmendment[
 }
 
 /** The files with the amendments in SKILL.md. The other files stay as they are. */
-export function amendFiles(files: SkillFile[], amendments: readonly LiveAmendment[]): SkillFile[] {
+export function amendFiles(files: SkillFile[], amendments: readonly Omit<LiveAmendment, "businessFunctionId">[]): SkillFile[] {
   if (amendments.length === 0) return files;
   return files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withAmendments(file.body, amendments) } : file));
 }
@@ -137,7 +170,7 @@ export async function liveAmendmentsOf(exec: Executor, companyId: string, skillI
     }
     const text = ruleText.get(row.ruleKey);
     if (!text) continue;
-    out.set(row.skillId, [...(out.get(row.skillId) ?? []), { id: row.id, quote: row.quote, replacement: row.replacement, ruleText: text }]);
+    out.set(row.skillId, [...(out.get(row.skillId) ?? []), { id: row.id, quote: row.quote, replacement: row.replacement, ruleText: text, businessFunctionId: row.businessFunctionId }]);
   }
   return out;
 }
@@ -148,10 +181,11 @@ export async function liveAmendmentsOf(exec: Executor, companyId: string, skillI
  * - an active amendment whose quote and replacement are both gone is `gone`: the line changed under the rule;
  * - an applied amendment becomes `active` again when the body holds its quote once and not its replacement, as after
  *   a reset to the catalog body.
- * Every other amendment keeps its status. Nothing is written here.
+ * Every other amendment keeps its status. Nothing is written here. With `only`, an amendment that `only` refuses keeps
+ * its status, as for an agent's save, which settles only the amendments that the agent's read applied.
  */
-export async function settlePlanOf(exec: Executor, companyId: string, skillId: string, saved: string): Promise<{ applied: string[]; gone: AmendmentRow[]; back: string[] }> {
-  const rows = await exec.select().from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), inArray(skillAmendments.status, ["active", "applied"])));
+export async function settlePlanOf(exec: Executor, companyId: string, skillId: string, saved: string, only: (row: AmendmentRow) => boolean = () => true): Promise<{ applied: string[]; gone: AmendmentRow[]; back: string[] }> {
+  const rows = (await exec.select().from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), inArray(skillAmendments.status, ["active", "applied"])))).filter(only);
   const active = rows.filter((row) => row.status === "active");
   return {
     applied: active.filter((row) => saved.includes(row.replacement)).map((row) => row.id),
@@ -214,17 +248,4 @@ export async function restoreForRule(exec: Executor, companyId: string, ruleKey:
   if (back.length === 0) return 0;
   await exec.update(skillAmendments).set({ status: "active" }).where(inArray(skillAmendments.id, back));
   return back.length;
-}
-
-/**
- * A person edited the text or the role of the rule: each active or applied amendment of the rule becomes `stale`,
- * because it followed the old rule. A restore does not bring a stale amendment back. Answers how many changed.
- */
-export async function staleForRule(exec: Executor, companyId: string, ruleKey: string): Promise<number> {
-  const changed = await exec
-    .update(skillAmendments)
-    .set({ status: "stale" })
-    .where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.ruleKey, ruleKey), inArray(skillAmendments.status, ["active", "applied"])))
-    .returning({ id: skillAmendments.id });
-  return changed.length;
 }

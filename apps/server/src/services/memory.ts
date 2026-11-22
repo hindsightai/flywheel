@@ -516,6 +516,30 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
+  /**
+   * Plan Part D, Task D2: the models of one function, refreshed now: "What works" and the model of the person who
+   * decides for the function. A model the bank does not hold yet is skipped. This never throws.
+   */
+  async function refreshModelsOfFunction(companyId: string, functionId: string): Promise<void> {
+    try {
+      const company = await findCompanyById(db, companyId);
+      const teamId = company ? await teamOfFunction(companyId, functionId) : null;
+      const target = company && teamId ? await teamBanks.existing(company, teamId) : null;
+      if (!target) return;
+      const person = await deciderOf(companyId, functionId);
+      const ids = [whatWorksModelId(functionId), ...(person ? [personModelId(person)] : [])];
+      for (const id of ids) {
+        try {
+          await target.hindsight.refreshMentalModel(target.bankId, id);
+        } catch (err) {
+          if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId, businessFunctionId: functionId, modelId: id, error: errorOf(err) });
+        }
+      }
+    } catch (err) {
+      log.warn("the models of a function were not refreshed", { companyId, businessFunctionId: functionId, error: errorOf(err) });
+    }
+  }
+
   /** Part E1: the `routine:<routine id>` tags of the tasks of a piece: the task that created it and the tasks of its stages. */
   async function routineTagsOfWork(companyId: string, work: WorkProductRow): Promise<string[]> {
     const ofPiece = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, work.id)));
@@ -845,6 +869,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     refreshModelsOf,
+    refreshModelsOfFunction,
 
     /**
      * Part A: the recall reads the bank of the task's team, else the bank of the agent's team. With no team, it reads nothing.

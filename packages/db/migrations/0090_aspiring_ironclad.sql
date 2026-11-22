@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."skill_amendments" ADD COLUMN "business_function_id" uuid;

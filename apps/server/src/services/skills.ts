@@ -63,7 +63,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey } from "../repos/rules";
-import { amendFiles, liveAmendmentsOf, markWithin, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -315,7 +315,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
       .where(eq(skills.id, skillId));
     // Part D: every save after the first settles the amendments: an update, an agent's edit and the person's edit.
-    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, files, summary, actor);
+    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, previous.versionId, files, summary, actor);
     return { versionId, versionNumber };
   }
 
@@ -325,9 +325,15 @@ export function createSkillService(deps: SkillServiceDeps) {
     return rows.sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
   }
 
-  /** Part D: the files of a skill's current version, with the amendments in SKILL.md. */
-  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[]): Promise<SkillFile[]> {
-    return amendFiles(files, (await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []);
+  /** The functions the agent works for. An amendment of another function does not reach the agent. */
+  async function functionsOfAgent(exec: Executor, companyId: string, agentId: string): Promise<Set<string>> {
+    return (await functionsOfAgents(exec, companyId, [agentId])).get(agentId) ?? new Set();
+  }
+
+  /** Part D: the files of a skill's current version, with the amendments that reach the agent in SKILL.md. */
+  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[], agentId: string): Promise<SkillFile[]> {
+    const functionIds = await functionsOfAgent(db, companyId, agentId);
+    return amendFiles(files, ((await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reaches(amendment, functionIds)));
   }
 
   async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
@@ -393,9 +399,9 @@ export function createSkillService(deps: SkillServiceDeps) {
    * lead, or when the task fails to open, the amendment stays `active`: with no quote it changes nothing, and the next
    * save tries again. The save itself always goes on.
    */
-  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null): Promise<void> {
+  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null): Promise<void> {
     const saved = files.find((file) => file.path === "SKILL.md")?.body ?? "";
-    const plan = await settlePlanOf(tx, companyId, skillId, saved);
+    const plan = await settlePlanOf(tx, companyId, skillId, saved, actor?.kind === "agent" ? await readByAgentWithin(tx, companyId, skillId, previousVersionId, actor.id) : undefined);
     await markWithin(tx, plan.applied, "applied");
     await markWithin(tx, plan.back, "active");
     if (plan.gone.length === 0) return;
@@ -414,6 +420,18 @@ export function createSkillService(deps: SkillServiceDeps) {
     } catch (err) {
       log.warn("the task to check a stale skill amendment did not open", { companyId, skillId, error: err instanceof Error ? err.message : String(err) });
     }
+  }
+
+  /**
+   * The amendments an agent's save settles: each active amendment that the agent's read of the previous version
+   * applied, and each applied amendment that reaches the agent. An amendment of another function stays as it is.
+   */
+  async function readByAgentWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, agentId: string): Promise<(row: AmendmentRow) => boolean> {
+    const functionIds = await functionsOfAgent(tx, companyId, agentId);
+    const [previous] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, previousVersionId), eq(skillFiles.path, "SKILL.md"))).limit(1);
+    const live = ((await liveAmendmentsOf(tx, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reaches(amendment, functionIds));
+    const read = new Set(keptIn(previous?.body ?? "", live).map((match) => match.amendment.id));
+    return (row) => (row.status === "active" ? read.has(row.id) : reaches(row, functionIds));
   }
 
   /** What made the save: an update from the catalog or a source, an agent, or the person. */
@@ -595,8 +613,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         : false;
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
       const bySlug = bySlugFor(all);
-      // Part D: the lines that the person's rules changed for this organization.
-      const amendments = await liveAmendmentsOf(db, companyId, all.map((row) => row.id));
+      // Part D: the lines that the person's rules changed. An amendment of another function does not reach this agent.
+      const functionIds = await functionsOfAgent(db, companyId, agentId);
+      const amendments = new Map([...(await liveAmendmentsOf(db, companyId, all.map((row) => row.id)))].map(([id, list]) => [id, list.filter((amendment) => reaches(amendment, functionIds))]));
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
       const bodies = new Map<string, { body: string; requires: string[] }>();
@@ -651,7 +670,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
       // Part D: the current version has the amended lines. An earlier version is as it was written.
-      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files), versionNumber: detail.currentVersion };
+      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files, agentId), versionNumber: detail.currentVersion };
       return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
     },
 
@@ -691,7 +710,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
         const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
         // The agent's edit starts from the amended SKILL.md, so the diff starts from it too.
-        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId))) : null;
+        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId), author.agentId)) : null;
         const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
         const open = waiting;
         let request: TaskInteraction;

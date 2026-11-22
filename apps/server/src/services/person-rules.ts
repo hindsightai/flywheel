@@ -53,7 +53,7 @@ export interface PersonRuleDeps {
   rules: Pick<RuleService, "createWithin" | "replaceWithin" | "dropWithin">;
   memory: Pick<MemoryService, "retainRule">;
   /** Plan Part D, Task D2: checks the skills and the plan against a new rule, after the commit. */
-  sweep?: Pick<RuleSweep, "sweepRule" | "staleRule"> | undefined;
+  sweep?: Pick<RuleSweep, "sweepRule"> | undefined;
 }
 
 /** A sweep reads a note only when it is this old. The call after the commit had its chance. */
@@ -575,7 +575,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     await afterChange(note, changed);
     // Plan Part D, Task D2: a new rule, or a rule that replaces one, is checked against the skills and the plan. A
     // repeat keeps the text, so it is not checked again. The sweep never throws.
-    if (made) await deps.sweep?.sweepRule(note.companyId, made, note.taskId);
+    if (made) await deps.sweep?.sweepRule(note.companyId, made);
     return changed;
   }
 
@@ -696,22 +696,30 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
-   * Plan Part D, Task D2: after an edit of the text or the role, the old amendments of the rule become `stale` before
-   * this returns. Then the sweep checks the rule again. The caller does not wait for the sweep, because its reflects
-   * take seconds. This never throws.
+   * Plan Part D, Task D2: after an edit of the text or the role, the sweep checks the rule again. The old amendments
+   * stay live until the new reflect on their skill answers. The caller does not wait for the sweep, because its
+   * reflects take seconds. This never throws.
    */
   async function resweepRule(companyId: string, key: string): Promise<void> {
     if (!deps.sweep) return;
-    await deps.sweep.staleRule(companyId, key);
-    void deps.sweep.sweepRule(companyId, key, null);
+    const running = deps.sweep.sweepRule(companyId, key, { edit: true });
+    background.add(running);
+    void running.finally(() => background.delete(running));
+  }
+
+  /** The sweeps that run in the background now. */
+  const background = new Set<Promise<unknown>>();
+  /** Waits for each sweep that runs in the background, so a test does not reset the tables under one. */
+  async function idle(): Promise<void> {
+    while (background.size > 0) await Promise.allSettled([...background]);
   }
 
   /** Plan Part D, Task D2: checks one rule against the skills and the plan. This never throws. */
-  async function sweepRule(companyId: string, key: string, taskId: string | null) {
-    return deps.sweep ? deps.sweep.sweepRule(companyId, key, taskId) : { amendments: 0, planTasks: 0, failed: 0 };
+  async function sweepRule(companyId: string, key: string, options: { edit?: boolean } = {}) {
+    return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
+  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;
