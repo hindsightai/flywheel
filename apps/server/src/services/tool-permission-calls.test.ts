@@ -97,6 +97,28 @@ describe("a call reads the permission of its tool", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(0);
   });
 
+  /**
+   * A require_approval policy for one tool, as an old version wrote it. 0098 wrote its choice as the tool's Ask me
+   * first row, so the row decides. The person can set the tool to Allow, and the policy does not raise it back.
+   */
+  it("skips a require_approval policy for one tool: the tool's row decides, and Allow runs the call", async () => {
+    const { company, connection, set, call } = await aTeam(["create_page"]);
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    await ctx.db.insert(toolPolicies).values({ id: crypto.randomUUID(), companyId: company.id, name: "Ask before Create page", policyType: "require_approval", selector: { connectionId: connection.id, toolName: "create_page" } });
+    await set("create_page", "ask", null);
+    expect(await (await call("create_page")).json()).toMatchObject({ status: "awaiting_approval" });
+    await set("create_page", "allow");
+    expect(await (await call("create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("holds a call that a require_approval policy for one agent matches, though the permission is Allow", async () => {
+    const { company, agent, set, call } = await aTeam(["create_page"]);
+    await set("create_page", "allow");
+    await aPolicy(ctx, company.id, { name: "Ask about this agent", policyType: "require_approval", selector: { agentId: agent.id } });
+    expect(await (await call("create_page")).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
   it("lets an allow policy that names one agent run a tool whose default asks, and a person's tool row Ask still holds it", async () => {
     const { company, agent, set, call } = await aTeam(["delete_page"]);
     await aPolicy(ctx, company.id, { name: "The CTO may delete", policyType: "allow", selector: { agentId: agent.id, toolName: "delete_page" } });

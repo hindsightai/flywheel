@@ -28,7 +28,7 @@ import * as policies from "../repos/tool-policies";
 import { consumeCounter, rateWindow, readCounts } from "../repos/tool-rate-limits";
 import { scopeOfCall } from "../repos/function-of-task";
 import { refusalOfCall, type ReachRefusal } from "./connection-reach";
-import { permissionOfCall, permissionPolicies } from "./tool-permissions";
+import { isOneToolPermission, permissionOfCall, permissionPolicies } from "./tool-permissions";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { TrustService } from "./trust";
 
@@ -92,19 +92,8 @@ export interface ToolDecisionContext {
  */
 export const ONE_TOOL_IS_A_PERMISSION = "A policy cannot allow, block or ask about one tool or one connection. Set the tool's permission on the Tools page.";
 
-/** The policy types that a permission replaces for one tool. A rate limit stays a limit. */
-const PERMISSION_TYPES: readonly string[] = ["allow", "block", "require_approval"];
-
-/**
- * True when this policy is the permission of one tool or one connection: an allow, a block or an ask whose selector
- * names one catalog entry, or one connection with or without one tool name, and no agent and no risk level. The
- * migration of Task A6 reads the same three shapes.
- */
-export function isOneToolPermission(policyType: string, selector: ToolSelector): boolean {
-  if (!PERMISSION_TYPES.includes(policyType)) return false;
-  if (selector.agentId !== undefined || selector.riskLevel !== undefined) return false;
-  return selector.catalogEntryId !== undefined || selector.connectionId !== undefined;
-}
+/** `isOneToolPermission` lives beside the permission, because the call path reads it too. */
+export { isOneToolPermission };
 
 /** `ToolPolicy.name` is 120 characters, and a duplicate appends at most `" (copy 9)"`. */
 const NAME_MAX = 120;

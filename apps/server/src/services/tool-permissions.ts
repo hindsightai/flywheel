@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { toolConnections, type Executor } from "@hindsight-os/db";
-import { defaultToolPermission, matchesSelector, strictest, type ToolCallTarget, type ToolEffectAnnotations, type ToolPermission, type ToolPolicyInput, type ToolRiskLevel } from "@hindsight-os/shared";
+import { defaultToolPermission, matchesSelector, strictest, type ToolCallTarget, type ToolEffectAnnotations, type ToolPermission, type ToolPolicyInput, type ToolRiskLevel, type ToolSelector } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import * as repo from "../repos/tool-permissions";
 import { providerOf } from "./browsers";
@@ -102,6 +102,20 @@ export async function effectivePermission(
   return { permission: strictest(settings), source: fromRow ? "person" : "default", names };
 }
 
+/** The policy types that a permission replaces for one tool. A rate limit stays a limit. */
+const PERMISSION_TYPES: readonly string[] = ["allow", "block", "require_approval"];
+
+/**
+ * True when this policy is the permission of one tool or one connection: an allow, a block or an ask whose selector
+ * names one catalog entry, or one connection with or without one tool name, and no agent and no risk level. The
+ * migration 0098 reads the same three shapes.
+ */
+export function isOneToolPermission(policyType: string, selector: ToolSelector): boolean {
+  if (!PERMISSION_TYPES.includes(policyType)) return false;
+  if (selector.agentId !== undefined || selector.riskLevel !== undefined) return false;
+  return selector.catalogEntryId !== undefined || selector.connectionId !== undefined;
+}
+
 /** The policies that still change a permission, by their ids. Task A5 turns the other policies into rows or limits. */
 export interface PermissionPolicies {
   /** Each require_approval policy that matches the call. One makes the setting at least Ask me first. */
@@ -110,11 +124,18 @@ export interface PermissionPolicies {
   agentAllows: string[];
 }
 
-/** Which enabled policies change the permission of this call. A block and a rate limit are read by the decision. */
+/**
+ * Which enabled policies change the permission of this call. A block and a rate limit are read by the decision.
+ *
+ * A require_approval policy for one tool is skipped. Migration 0098 wrote its choice as the tool's Ask me first row,
+ * and the row decides. So the person can set the tool to Allow, and the old policy does not raise it back to Ask.
+ * The policy still gives reach, because `decideToolAccess` reads it. A require_approval policy that names a risk
+ * level or an agent still makes an Allow into Ask me first.
+ */
 export function permissionPolicies(policies: readonly ToolPolicyInput[], target: ToolCallTarget): PermissionPolicies {
   const matching = policies.filter((policy) => policy.enabled && matchesSelector(policy.selector, target));
   return {
-    asks: matching.filter((policy) => policy.type === "require_approval").map((policy) => policy.id),
+    asks: matching.filter((policy) => policy.type === "require_approval" && !isOneToolPermission(policy.type, policy.selector)).map((policy) => policy.id),
     agentAllows: matching.filter((policy) => policy.type === "allow" && policy.selector.agentId !== undefined).map((policy) => policy.id),
   };
 }

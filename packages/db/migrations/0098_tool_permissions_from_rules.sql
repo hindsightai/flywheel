@@ -27,10 +27,10 @@
 --
 -- A policy also gives reach. `decideToolAccess` reads the allow, require_approval and trust_rule policies before the
 -- profiles, so an agent with no profile for the tool reaches it through such a policy. The call path ignores an allow
--- policy that names no agent, and a trust rule, when it reads the permission. So each of those stays enabled. A
--- converted require_approval policy becomes an allow policy: it keeps the reach, and the Ask me first row asks. Else
--- the policy would ask on every call, and the person could not change the tool to Allow. A converted block policy
--- gets enabled = false, because it gives no reach and its Off row refuses the call.
+-- policy that names no agent, a require_approval policy for one tool, and a trust rule, when it reads the
+-- permission. So each of those stays enabled and keeps its type. The tool's row holds the choice, so the person can
+-- set the tool to Allow, and the old policy does not raise it back to Ask. A converted block policy gets
+-- enabled = false, because it gives no reach and its Off row refuses the call.
 --
 -- A second run converts the same policies and trust rules again. It gives the same rows, and ON CONFLICT DO NOTHING
 -- writes nothing new.
@@ -166,11 +166,9 @@ FROM "old";
 --> statement-breakpoint
 -- A policy on the Composio execute meta-tool wrote no row, so it stays as it is.
 UPDATE "hindsight_os"."tool_policies"
-SET "enabled" = CASE WHEN "policy_type" = 'block' THEN false ELSE "enabled" END,
-  "policy_type" = CASE WHEN "policy_type" = 'require_approval' THEN 'allow'::"hindsight_os"."tool_policy_type" ELSE "policy_type" END,
-  "updated_at" = now()
+SET "enabled" = false, "updated_at" = now()
 WHERE "enabled"
-  AND "policy_type" IN ('block', 'require_approval')
+  AND "policy_type" = 'block'
   AND ("selector"->>'catalogEntryId' IS NOT NULL OR "selector"->>'connectionId' IS NOT NULL)
   AND "selector"->>'agentId' IS NULL AND "selector"->>'riskLevel' IS NULL
   AND ("selector" - 'applicationKey' - 'connectionId' - 'catalogEntryId' - 'toolName') = '{}'::jsonb

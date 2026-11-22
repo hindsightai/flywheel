@@ -52,13 +52,15 @@ describe("0098 keeps the reach that a policy gave", () => {
     expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id)))[0]).toMatchObject({ policyType: "allow", enabled: true });
   });
 
-  it("a require_approval policy for one tool keeps its reach, asks by its row, and the person can set the tool to Allow", async () => {
+  it("a require_approval policy for one tool stays as it is and keeps its reach, its row asks, and the person can set the tool to Allow", async () => {
     const { company, connection, functionId, call } = await anAgentWithNoProfileReach();
     await anOldPolicy(company.id, "require_approval", { connectionId: connection.id, toolName: "create_page" });
     ctx.fakeMcp.answer("create_page", { ok: true });
     await runMigration();
     expect((await call("create_page")).status).toBe("awaiting_approval");
     expect(await ctx.db.select({ toolName: toolPermissions.toolName, permission: toolPermissions.permission }).from(toolPermissions).where(eq(toolPermissions.companyId, company.id))).toEqual([{ toolName: "create_page", permission: "ask" }]);
+    // The person wrote a policy that asks. It keeps its type, so the policies page and the audit show what the person wrote.
+    expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id)))[0]).toMatchObject({ policyType: "require_approval", enabled: true });
     await setPermission(ctx.db, { companyId: company.id, businessFunctionId: functionId, connectionId: connection.id, toolName: "create_page", permission: "allow", setBy: { kind: "person", id: ctx.operator.id } });
     expect((await call("create_page")).status).toBe("ok");
   });

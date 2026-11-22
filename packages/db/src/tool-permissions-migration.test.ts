@@ -193,11 +193,11 @@ describe("0098 old rules and policies become permissions", () => {
         expect(replacementOf(ruleId), ruleId).toEqual([]);
       }
 
-      // An allow policy, a converted ask and a trust rule stay on, because they give reach. The ask becomes an allow
-      // policy, so its row asks and the person can change it. Only a converted block is turned off.
+      // An allow policy, a converted ask and a trust rule stay on and keep their type, because they give reach. The call
+      // path reads the row of the tool, so the person can change it. Only a converted block is turned off.
       const state = Object.fromEntries(first.policies.map((p) => [p.id, `${p.policy_type}:${p.enabled ? "on" : "off"}`]));
       expect(state).toEqual({
-        [policy.askTool]: "allow:on",
+        [policy.askTool]: "require_approval:on",
         [policy.allowEntry]: "allow:on",
         [policy.blockConnection]: "block:off",
         [policy.allowConnection]: "allow:on",
