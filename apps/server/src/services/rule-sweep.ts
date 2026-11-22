@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
-import { agentSkills, agents, businessFunctions, rules, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, newId, rulePlanTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -87,12 +87,12 @@ const overlap = (a: { start: number; end: number }, b: { start: number; end: num
 export const PLAN_FITS_NOW = "The person changed the rule. No line of the plan conflicts with it now.";
 
 /** What the task to change the plan says. */
-export function planTaskDescription(functionName: string, ruleText: string, lines: readonly Conflict[]): string {
+export function planTaskDescription(ruleText: string, plans: ReadonlyArray<{ name: string; lines: readonly Conflict[] }>): string {
   return [
-    `The person gave a rule. Some lines of the plan of ${functionName} conflict with it. Only you write the plan.`,
+    `The person gave a rule. Some lines of the plan of ${plans.map((plan) => plan.name).join(" and of ")} conflict with it. Only you write the plan.`,
     `The rule: ${ruleText}`,
     "Change each line below with write_plan. Give the rule as the reason.",
-    ...lines.map((line) => [`The line: ${line.quote}`, `A line that follows the rule: ${line.replacement}`].join("\n")),
+    ...plans.flatMap((plan) => plan.lines.map((line) => [`The plan of ${plan.name}. The line: ${line.quote}`, `A line that follows the rule: ${line.replacement}`].join("\n"))),
   ].join("\n\n");
 }
 
@@ -220,49 +220,83 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return revision?.body ?? null;
   }
 
-  /** The open task that asks the lead to change the plan for the rule. The first row of the rule names it. */
-  async function openPlanTask(exec: Executor, companyId: string, key: string): Promise<{ id: string; description: string } | null> {
-    const [first] = await exec.select({ planTaskId: rules.planTaskId }).from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, key))).limit(1);
-    if (!first?.planTaskId) return null;
-    const [open] = await exec.select({ id: tasks.id, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, first.planTaskId), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+  /** The open task that asks the team's lead to change the plan for the rule. A row of `rule_plan_tasks` names it. */
+  async function openPlanTask(exec: Executor, companyId: string, key: string, teamId: string): Promise<{ id: string; description: string } | null> {
+    const [open] = await exec
+      .select({ id: tasks.id, description: tasks.description })
+      .from(rulePlanTasks)
+      .innerJoin(tasks, eq(tasks.id, rulePlanTasks.taskId))
+      .where(and(eq(rulePlanTasks.companyId, companyId), eq(rulePlanTasks.ruleKey, key), eq(rulePlanTasks.teamId, teamId), notInArray(tasks.status, ["done", "cancelled"])))
+      .limit(1);
     return open ?? null;
   }
 
   /**
-   * The rule has one open task for the lead of its function, at most. `rules.plan_task_id` names it. With lines that conflict, an open task gets the
-   * new description in place, and else a new task opens. With no line, an edit closes the open task. Answers 1 when it
-   * opened or changed a task.
+   * The rule has one open task for the lead of each team, at most. With lines that conflict in the team's plans, an
+   * open task gets the new description in place, and else a new task opens. With no line, an edit cancels the open
+   * task. Answers 1 when it opened or changed a task.
    */
-  async function askLead(pass: Pass, fn: FunctionRow, found: readonly Conflict[]): Promise<number> {
+  async function askLead(pass: Pass, teamId: string, found: ReadonlyArray<{ fn: FunctionRow; conflicts: readonly Conflict[] }>): Promise<number> {
     const { company, key, rule, edit } = pass;
     const companyId = company.id;
     return db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) return 0;
-      const body = await planBody(tx, companyId, fn);
-      const lines = body === null ? [] : keepOnce(body, found);
-      const open = await openPlanTask(tx, companyId, key);
-      if (lines.length === 0) {
+      const plans: { fn: FunctionRow; name: string; lines: Conflict[] }[] = [];
+      for (const { fn, conflicts } of found) {
+        const body = await planBody(tx, companyId, fn);
+        const lines = body === null ? [] : keepOnce(body, conflicts);
+        if (lines.length > 0) plans.push({ fn, name: fn.planName ?? fn.name, lines });
+      }
+      const open = await openPlanTask(tx, companyId, key, teamId);
+      if (plans.length === 0) {
         if (edit && open) await deps.tasks.cancelWithin(tx, companyId, open.id, SYSTEM_ACTOR, PLAN_FITS_NOW);
         return 0;
       }
-      const description = planTaskDescription(fn.planName ?? fn.name, rule.text, lines);
+      const description = planTaskDescription(rule.text, plans);
       if (open) {
         if (open.description === description) return 0;
         await updateTask(tx, companyId, open.id, { description });
         return 1;
       }
-      const lead = await leadOfFunction(tx, companyId, fn.id);
+      const lead = await leadOfFunction(tx, companyId, plans[0]!.fn.id);
       if (!lead) return 0;
       const task = await deps.tasks.createWithin(
         tx,
         companyId,
-        { title: CHANGE_THE_PLAN, description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: fn.id },
+        { title: CHANGE_THE_PLAN, description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: plans.length === 1 ? plans[0]!.fn.id : null },
         null,
         { createdBy: SYSTEM_ACTOR },
       );
-      await tx.update(rules).set({ planTaskId: task.id }).where(and(eq(rules.companyId, companyId), eq(rules.id, key)));
+      await tx
+        .insert(rulePlanTasks)
+        .values({ id: newId(), companyId, ruleKey: key, teamId, taskId: task.id })
+        .onConflictDoUpdate({ target: [rulePlanTasks.ruleKey, rulePlanTasks.teamId], set: { taskId: task.id } });
       return 1;
     });
+  }
+
+  /**
+   * The plans of the team's functions in the rule's scope, each checked by reflect on the team's bank. When one reflect
+   * fails, the team's task stays as it is.
+   */
+  async function sweepTeamPlans(pass: Pass, teamId: string, fns: readonly FunctionRow[]): Promise<void> {
+    const { company, key, rule, result } = pass;
+    const target = await teamBanks.existing(company, teamId);
+    if (!target) return;
+    const found: { fn: FunctionRow; conflicts: Conflict[] }[] = [];
+    for (const fn of fns) {
+      const plan = await planBody(db, company.id, fn);
+      if (plan === null) continue;
+      const conflicts = await conflictsIn(target, rule, "plan", plan, { companyId: company.id, ruleKey: key, businessFunctionId: fn.id });
+      if (conflicts === null) {
+        result.failed += 1;
+        return;
+      }
+      found.push({ fn, conflicts });
+    }
+    const asked = await askLead(pass, teamId, found);
+    result.planTasks += asked;
+    if (asked > 0) for (const { fn, conflicts } of found) if (conflicts.length > 0) pass.changed.add(fn.id);
   }
 
   /** The functions the rule applies to: its own, or every function for an organization rule. */
@@ -272,7 +306,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return db.select().from(businessFunctions).where(and(...where));
   }
 
-  /** Each skill in the function's scope, then the function's plan, each checked by reflect on the bank of the function's team. */
+  /** Each skill in the function's scope, checked by reflect on the bank of the function's team. */
   async function sweepFunction(pass: Pass, fn: FunctionRow): Promise<void> {
     const { company, key, rule, result } = pass;
     const companyId = company.id;
@@ -293,18 +327,6 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       result.amendments += made;
       if (made + staled > 0) pass.changed.add(fn.id);
     }
-    // The rule holds one plan task. An organization rule would need one for each function, so it checks no plan.
-    if (rule.businessFunctionId === null) return;
-    const plan = await planBody(db, companyId, fn);
-    if (plan === null) return;
-    const found = await conflictsIn(target, rule, "plan", plan, { companyId, ruleKey: key, businessFunctionId: fn.id });
-    if (found === null) {
-      result.failed += 1;
-      return;
-    }
-    const asked = await askLead(pass, fn, found);
-    result.planTasks += asked;
-    if (asked > 0) pass.changed.add(fn.id);
   }
 
   /** After an edit: an active amendment of the rule on a skill that is out of the rule's scope now becomes `stale`. */
@@ -315,7 +337,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   }
 
   /**
-   * Checks each skill in the rule's scope, and the plan of a function rule, against the rule. With `edit`, the
+   * Checks each skill in the rule's scope, and the plans of each team in its scope, against the rule. With `edit`, the
    * rule's old amendments of a skill become `stale` when the new reflect on that skill answers, and an open plan task
    * gets the new lines. Then the models of each function the sweep changed are refreshed. Only an active person rule
    * that holds no act and names no tool is swept. This never throws.
@@ -330,7 +352,10 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       // A rule that holds an act or names a tool is a permission. It changes no line of a skill.
       if (rule.source !== "person" || rule.status !== "active" || rule.retiredAt !== null || rule.act !== null || rule.tool !== null) return result;
       const pass: Pass = { company, key, rule, edit: options.edit === true, swept: new Set(), changed: new Set(), result };
-      for (const fn of await functionsOf(companyId, rule)) await sweepFunction(pass, fn);
+      const fns = await functionsOf(companyId, rule);
+      for (const fn of fns) await sweepFunction(pass, fn);
+      // Each team has its own plans and its own lead. An organization rule covers every team.
+      for (const teamId of new Set(fns.map((fn) => fn.teamId))) await sweepTeamPlans(pass, teamId, fns.filter((fn) => fn.teamId === teamId));
       if (pass.edit) await staleOutOfScope(pass);
       for (const functionId of pass.changed) await deps.memory.refreshModelsOfFunction(companyId, functionId);
       log.info("a person rule was checked against the skills and the plan", { companyId, ruleKey: key, ...result });

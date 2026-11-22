@@ -5275,8 +5275,6 @@ export const rules = hos.table(
     quotes: jsonb("quotes").$type<RuleQuote[]>().notNull().default([]),
     /** The key of the rule a later note replaced with this chain. The first row gets it, and each later row copies it. */
     supersedesRuleKey: uuid("supersedes_rule_key"),
-    /** Plan Part D: on the first row of a function rule, the task that asks the lead to change the plan for the rule. */
-    planTaskId: uuid("plan_task_id"),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
     /** When a later row replaced this row. Null on the current row. */
@@ -5299,6 +5297,28 @@ export const rules = hos.table(
  * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed` or `check_failed`. A claim marks a note
  * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
  */
+/**
+ * Plan Part D, Task D2: the task that asks a team's lead to change the plan for a person rule. One task for each rule
+ * and team. An organization rule has one for each team.
+ */
+export const rulePlanTasks = hos.table(
+  "rule_plan_tasks",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    /** The key of the person rule: the id of the first row of its chain. */
+    ruleKey: uuid("rule_key").notNull(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("rule_plan_tasks_rule_team_uq").on(t.ruleKey, t.teamId), index("rule_plan_tasks_company_idx").on(t.companyId)],
+);
+
 export const ruleHits = hos.table(
   "rule_hits",
   {

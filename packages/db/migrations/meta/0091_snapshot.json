@@ -1,5 +1,5 @@
 {
-  "id": "295d04eb-0ab9-49ba-b17b-6628391a6e21",
+  "id": "c6501011-2060-41e7-b2b8-6807b98499f7",
   "prevId": "de0163a2-e3f0-4179-82c4-4d1c9a770515",
   "version": "7",
   "dialect": "postgresql",
@@ -17149,6 +17149,136 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "hindsight_os.rule_plan_tasks": {
+      "name": "rule_plan_tasks",
+      "schema": "hindsight_os",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rule_key": {
+          "name": "rule_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "rule_plan_tasks_rule_team_uq": {
+          "name": "rule_plan_tasks_rule_team_uq",
+          "columns": [
+            {
+              "expression": "rule_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "team_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "rule_plan_tasks_company_idx": {
+          "name": "rule_plan_tasks_company_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "rule_plan_tasks_company_id_companies_id_fk": {
+          "name": "rule_plan_tasks_company_id_companies_id_fk",
+          "tableFrom": "rule_plan_tasks",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "rule_plan_tasks_team_id_teams_id_fk": {
+          "name": "rule_plan_tasks_team_id_teams_id_fk",
+          "tableFrom": "rule_plan_tasks",
+          "tableTo": "teams",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "rule_plan_tasks_task_id_tasks_id_fk": {
+          "name": "rule_plan_tasks_task_id_tasks_id_fk",
+          "tableFrom": "rule_plan_tasks",
+          "tableTo": "tasks",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "hindsight_os.rules": {
       "name": "rules",
       "schema": "hindsight_os",
@@ -17284,12 +17414,6 @@
         },
         "supersedes_rule_key": {
           "name": "supersedes_rule_key",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "plan_task_id": {
-          "name": "plan_task_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

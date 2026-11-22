@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleHits, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rulePlanTasks, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -78,12 +78,13 @@ async function anotherFunctionAndAgent(): Promise<{ functionId: string; agentId:
 }
 
 /** The plan of the function, as one revision of its plan document. */
-async function aPlan(body: string): Promise<void> {
+async function aPlan(body: string, functionId_ = functionId): Promise<void> {
+  const functionId = functionId_;
   // A function made by hand has no pipeline. An install gives one, and the plan document belongs to it.
   const [had] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
   if (!had?.pipelineId) {
     const pipelineId = newId();
-    await ctx.db.insert(pipelines).values({ id: pipelineId, companyId, key: "videos", name: "Videos", businessFunctionId: functionId });
+    await ctx.db.insert(pipelines).values({ id: pipelineId, companyId, key: `plan-${functionId}`, name: "Plan", businessFunctionId: functionId });
     await ctx.db.update(businessFunctions).set({ pipelineId }).where(eq(businessFunctions.id, functionId));
   }
   const [fn] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
@@ -433,14 +434,59 @@ describe("the functions of an agent", () => {
 });
 
 describe("the link to the plan task", () => {
-  it("is on the first row of the rule, and no hit holds it", async () => {
+  it("names the rule, the team and the task", async () => {
     const key = await aPersonRule();
     await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
     planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
     await ctx.services.personRules.sweepRule(companyId, key);
     const [opened] = await leadTasks();
-    const [row] = await ctx.db.select().from(rules).where(eq(rules.id, key));
-    expect(row!.planTaskId).toBe(opened!.id);
-    expect(await ctx.db.select().from(ruleHits).where(eq(ruleHits.kind, "plan_task"))).toEqual([]);
+    const links = await ctx.db.select().from(rulePlanTasks).where(eq(rulePlanTasks.companyId, companyId));
+    expect(links.map((link) => ({ ruleKey: link.ruleKey, teamId: link.teamId, taskId: link.taskId }))).toEqual([{ ruleKey: key, teamId, taskId: opened!.id }]);
+  });
+
+  /** A second team with its own lead, function and plan. */
+  async function aSecondTeamWithAPlan(): Promise<{ leadId: string }> {
+    const shortsLead = (await hireAgent(ctx, companyId, { name: "Shorts lead", title: "Lead" })) as { id: string };
+    const shortsTeam = (await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [shortsLead.id] })).id;
+    await ctx.db.update(teams).set({ leadAgentId: shortsLead.id }).where(eq(teams.id, shortsTeam));
+    const shortsFn = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: shortsTeam, name: "Shorts", slug: "shorts" })).id;
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`, shortsFn);
+    return { leadId: shortsLead.id };
+  }
+  const tasksOf = (agentId: string) => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), eq(tasks.title, CHANGE_THE_PLAN)));
+  const SHORTS_BANK = "hos-acme-shorts-team";
+  const planAnswerIn = (bank: string, words: string, list: Array<{ quote: string; replacement: string }>) => ctx.hindsight.setReflectAnswer(bank, (query) => query.includes(words) && query.includes("The plan:"), conflicts(list));
+
+  it("of an organization rule opens one task in each team whose plan conflicts", async () => {
+    const shorts = await aSecondTeamWithAPlan();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    planAnswerIn(BANK, RULE, [{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    planAnswerIn(SHORTS_BANK, RULE, [{ quote: PLAN_LINE, replacement: "Name no competitor in a short." }]);
+    const key = await aPersonRule(RULE, { businessFunctionId: null });
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).planTasks).toBe(2);
+    expect(await leadTasks()).toHaveLength(1);
+    const theirs = await tasksOf(shorts.leadId);
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0]!.description).toContain("Name no competitor in a short.");
+  });
+
+  it("after an edit that removes the conflict in one team, cancels only that team's task", async () => {
+    const shorts = await aSecondTeamWithAPlan();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    const edited = "Never name a competitor.";
+    // An answer set earlier comes first, so the answers for the edited text are set first.
+    planAnswerIn(BANK, `"${edited}"`, [{ quote: PLAN_LINE, replacement: "Name nobody in a video." }]);
+    planAnswerIn(SHORTS_BANK, `"${edited}"`, []);
+    planAnswerIn(BANK, RULE, [{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    planAnswerIn(SHORTS_BANK, RULE, [{ quote: PLAN_LINE, replacement: "Name no competitor in a short." }]);
+    const key = await aPersonRule(RULE, { businessFunctionId: null });
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const [ours] = await leadTasks();
+    await ctx.services.rules.change(companyId, key, { text: edited }, person());
+    await ctx.services.personRules.idle();
+    const now = await leadTasks();
+    expect(now.map((task) => ({ id: task.id, status: task.status }))).toEqual([{ id: ours!.id, status: "todo" }]);
+    expect(now[0]!.description).toContain("Name nobody in a video.");
+    expect((await tasksOf(shorts.leadId)).map((task) => task.status)).toEqual(["cancelled"]);
   });
 });
