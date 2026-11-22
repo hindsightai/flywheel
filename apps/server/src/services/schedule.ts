@@ -12,6 +12,7 @@ import { lockTask, type TaskRow } from "../repos/tasks";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
 import { instantOf } from "./routine-schedule";
+import { offsetWords, readOffsetsOf } from "./result-maths";
 import { isOnTeam } from "./team-lead";
 
 /**
@@ -211,18 +212,6 @@ export async function backlogWorkOfClosedGoalsWithin(tx: Executor, companyId: st
 export const resultCheckTitle = (workProductTitle: string, offsetHours: number | null = null): string =>
   (offsetHours === null ? `Read the result of ${workProductTitle}` : `Read the result of ${workProductTitle} at ${offsetWords(offsetHours)}`).slice(0, 500);
 
-/** An offset in words: `day 7` for a whole day, else `30 hours`. */
-export const offsetWords = (hours: number): string => (hours % 24 === 0 ? `day ${hours / 24}` : `${hours} hours`);
-
-/**
- * Task G1: the offsets at which a type's result is read, in hours after one goes out, smallest first. A type with no
- * offsets reads once, at `resultAfterHours`. A type with neither reads never.
- */
-export function readOffsetsOf(type: { resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null }): number[] {
-  const offsets = type.resultReadsAtHours && type.resultReadsAtHours.length > 0 ? type.resultReadsAtHours : type.resultAfterHours === null ? [] : [type.resultAfterHours];
-  return [...new Set(offsets)].sort((a, b) => a - b);
-}
-
 /** What the reader of a result check does: the numbers to record on the work product, and when to look back. */
 export function resultCheckDescription(workProduct: { id: string; title: string }, measures: ReadonlyArray<{ key: string; name: string }>, offsetHours: number | null = null): string {
   const numbers = measures.length > 0 ? measures.map((measure) => `- ${measure.key}: ${measure.name}`) : ["- The function declares no number yet. Record the numbers its plan names."];
@@ -233,7 +222,7 @@ export function resultCheckDescription(workProduct: { id: string; title: string 
     "Read each number of the function that applies to this work product. Record each one with record_reading. Give workProductId " + workProduct.id + " and readAt, the time the number was true.",
     "The numbers of the function:",
     ...numbers,
-    "Compare each number with the team's median for that number. When a number is far above or far below the median, record a look-back with record_lookback and workProductId " + workProduct.id + ".",
+    "The server compares each reading with the readings of the type's other work products at the same offset. The memory of the reading gives the verdict. When a reading is above or below the middle half, record a look-back with record_lookback and workProductId " + workProduct.id + ".",
   ].join("\n");
 }
 

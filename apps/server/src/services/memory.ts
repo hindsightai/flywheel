@@ -21,6 +21,7 @@ import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
+import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 
@@ -1564,10 +1565,22 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      */
     async retainReading(input: { companyId: string; fact: { id: string; taskId: string | null; workProductId: string | null; value: number | string; readAt: string; dimensions: Record<string, string> }; measure: { key: string; name: string; unit: string | null }; agentId: string | null }): Promise<void> {
       try {
-        const unit = input.measure.unit ? ` ${input.measure.unit}` : "";
+        const unit = unitSuffix(input.measure.unit);
         const choices = Object.entries(input.fact.dimensions).map(([name, value]) => `${name}: ${value}`);
-        const contentOf = (subject: string) =>
-          [`${input.measure.name} for ${subject}: ${input.fact.value}${unit}, read at ${input.fact.readAt}.`, ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : [])].join("\n");
+        // Task G2: the server compares a reading of a work product with the type's other deliverables at the same offset.
+        const compared = async (workProductId: string | null) => {
+          if (!workProductId) return null;
+          const [row] = await db.select({ measureId: facts.measureId }).from(facts).where(and(eq(facts.companyId, input.companyId), eq(facts.id, input.fact.id)));
+          const value = Number(input.fact.value);
+          if (!row || !Number.isFinite(value)) return null;
+          return compareReading(db, input.companyId, { measureId: row.measureId, workProductId, value, readAt: new Date(input.fact.readAt) });
+        };
+        const contentOf = (subject: string, comparison: Awaited<ReturnType<typeof compared>>) =>
+          [
+            // Task G2: one line. The read time is the item's timestamp.
+            [`${input.measure.name} for ${subject}${comparison ? ` at ${offsetWords(comparison.offsetHours)}` : ""}: ${input.fact.value}${unit}.`, ...(comparison ? [comparisonText(comparison.comparison, input.measure.unit)] : [])].join(" "),
+            ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : []),
+          ].join("\n");
         // PRD 4.15.1: a reading carries the tag of its measure. "What works" links the choices to the number.
         const choiceTags = Object.entries(input.fact.dimensions).map(([name, value]) => choiceTag(name, value));
         if (input.fact.taskId) {
@@ -1579,7 +1592,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           const subject = `${task.identifier} (${task.title})`;
           const workProductId = input.fact.workProductId ?? task.workProductId;
           const tags = [measureTag(input.measure.key), ...(await teamTagOf(db, input.companyId, task.businessFunctionId)), ...(workProductId ? [`wp:${workProductId}`] : []), ...choiceTags];
-          await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(subject), context: `reading of ${input.measure.key} for ${task.identifier}`, speaker: await speakerOfAgent(input.companyId, input.agentId), timestamp: input.fact.readAt, tags });
+          await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(subject, await compared(workProductId)), context: `reading of ${input.measure.key} for ${task.identifier}`, speaker: await speakerOfAgent(input.companyId, input.agentId), timestamp: input.fact.readAt, tags });
           return;
         }
         if (!input.fact.workProductId) return;
@@ -1596,7 +1609,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const identity = await identityOfWork(input.companyId, workProduct);
         const entities = identity ? [identity.tag] : [];
         const tags = [...new Set([measureTag(input.measure.key), fnTag(fn.slug), `wp:${workProduct.id}`, ...choiceTags, ...entities])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(workProduct.title), context: `reading of ${input.measure.key} for ${workProduct.title}`, speaker: SYSTEM_SPEAKER, tags, scopes: [[fnTag(fn.slug)]], entities, timestamp: input.fact.readAt });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(workProduct.title, await compared(workProduct.id)), context: `reading of ${input.measure.key} for ${workProduct.title}`, speaker: SYSTEM_SPEAKER, tags, scopes: [[fnTag(fn.slug)]], entities, timestamp: input.fact.readAt });
       } catch (err) {
         log.warn("retain reading skipped", { companyId: input.companyId, factId: input.fact.id, error: errorOf(err) });
       }

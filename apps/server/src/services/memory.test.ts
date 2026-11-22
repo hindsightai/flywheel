@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, businessFunctions as businessFunctionsTable, memoryPages, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
+import { agents as agentsTable, businessFunctions as businessFunctionsTable, deliverableTypes as deliverableTypesTable, memoryPages, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -629,7 +629,57 @@ describe("events of a deliverable", () => {
     expect(item).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", `task:${card.identifier}`, "kind:result"]), entities: ["competitor:mem0"], timestamp: readAt });
     expect(item?.content).toContain("Win rate");
     expect(item?.content).toContain("42");
-    expect(item?.content).toContain(readAt);
+    // Task G2: the read time is the item's timestamp, and the line does not repeat it.
+    expect(item?.content).not.toContain(readAt);
+  });
+
+  /** Task G2: the server compares a reading with the readings of the type's other deliverables at the same offset. */
+  describe("a reading compared with the baseline", () => {
+    const HOUR = 3_600_000;
+    const minute = (at: number) => new Date(Math.floor(at / 60_000) * 60_000);
+    beforeEach(async () => {
+      await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "win-rate", name: "Win rate", source: "agent", from: "The CRM", unit: "percent", readAtClock: "07:00" }));
+      await ctx.db.update(deliverableTypesTable).set({ resultReadsAtHours: [24, 72, 168] }).where(eq(deliverableTypesTable.id, cardTypeId));
+    });
+    /** A piece that went out `hoursAgo` hours ago and was read one hour ago, with this value. */
+    const aReadPiece = async (title: string, value: number, hoursAgo: number, readHoursAgo = 1) => {
+      const piece = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title, fields: { competitor: title } })).workProduct as { id: string };
+      await ctx.db.update(workProductsTable).set({ sentOutAt: minute(Date.now() - hoursAgo * HOUR) }).where(eq(workProductsTable.id, piece.id));
+      const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "win-rate", value, workProductId: piece.id, readAt: minute(Date.now() - readHoursAgo * HOUR).toISOString() }, asAgent(agentKey));
+      expect(res.status).toBe(201);
+      return { piece, fact: (await res.json()) as { id: string } };
+    };
+
+    it("a reading at day 3 below the middle half of 5 peers at day 3 says Below, and a peer at day 7 does not count", async () => {
+      for (const [index, value] of [30, 35, 40, 45, 50].entries()) await aReadPiece(`Peer ${index}`, value, 73);
+      await aReadPiece("Late peer", 99, 169);
+      const { fact } = await aReadPiece("Mem0", 20, 71);
+      const item = await retainedAs(`reading:${fact.id}`);
+      expect(item?.content.split("\n")).toContain("Win rate for Mem0 at day 3: 20%. Baseline 40% (n=5, middle half 35.0 to 45.0). Below.");
+    });
+
+    it("a peer read after this reading does not count", async () => {
+      for (const [index, value] of [30, 35, 40, 45, 50].entries()) await aReadPiece(`Peer ${index}`, value, 73);
+      // Mem0 went out 74 hours ago and was read 2 hours ago: day 3, before each peer's reading.
+      const { fact } = await aReadPiece("Mem0", 20, 74, 2);
+      expect((await retainedAs(`reading:${fact.id}`))?.content).toContain("Win rate for Mem0 at day 3: 20%. Too few earlier deliverables to compare (n=0).");
+    });
+
+    it("a reading with too few peers says so", async () => {
+      await aReadPiece("Peer", 30, 73);
+      const { fact } = await aReadPiece("Mem0", 20, 73);
+      expect((await retainedAs(`reading:${fact.id}`))?.content).toContain("Too few earlier deliverables to compare (n=1).");
+    });
+
+    it("a reading of a work product that has not gone out gets no comparison", async () => {
+      const piece = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Draft", fields: { competitor: "Draft" } })).workProduct as { id: string };
+      const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "win-rate", value: 10, workProductId: piece.id, readAt: minute(Date.now() - HOUR).toISOString() }, asAgent(agentKey));
+      const fact = (await res.json()) as { id: string };
+      const content = (await retainedAs(`reading:${fact.id}`))?.content ?? "";
+      expect(content.split("\n")).toContain("Win rate for Draft: 10%.");
+      expect(content).not.toContain("Baseline");
+      expect(content).not.toContain("Too few");
+    });
   });
 
   /** Part E1: a look-back on the result of one piece of work. The server compares the piece with the team's median. */

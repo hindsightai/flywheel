@@ -562,8 +562,8 @@ describe("the shipped skills", () => {
   });
 
   /**
-   * Part E3: the loop on results. The skill teaches the method. It sets no count of pieces, because the agent judges
-   * whether a finding is real. It names no domain and holds no sample an agent could copy.
+   * Part E3: the loop on results. The skill teaches the method. The agent judges whether a finding is real. Task G2
+   * sets the one count: 5 deliverables on each side. It names no domain and holds no sample an agent could copy.
    */
   describe("learning-from-results", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "learning-from-results")!;
@@ -592,12 +592,15 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("3");
+      expect(String(skill().frontmatter.version)).toBe("4");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
-    it("sets no count of pieces", () => {
-      expect(body()).not.toMatch(/\b(at least|minimum of|no fewer than)\b|\b\d+\s+(pieces|deliverables|readings)\b|\b(two|three|four|five|six|seven|eight|nine|ten)\s+(pieces|deliverables|readings)\b/i);
+    /** Task G2: one count holds. A finding from readings stays a hypothesis under 5 deliverables on each side. */
+    it("sets one count of pieces: 5 deliverables on each side before a finding is more than a hypothesis", () => {
+      const threshold = "A finding from readings is a hypothesis until it has 5 deliverables on each side.";
+      expect(body()).toContain(threshold);
+      expect(body().replace(threshold, "")).not.toMatch(/\b(at least|minimum of|no fewer than)\b|\b\d+\s+(pieces|deliverables|readings)\b|\b(two|three|four|five|six|seven|eight|nine|ten)\s+(pieces|deliverables|readings)\b/i);
     });
 
     it("supplies no answer an agent can copy, and names no domain", () => {
