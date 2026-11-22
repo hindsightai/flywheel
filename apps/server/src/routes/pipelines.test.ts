@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { newId, tasks, workProducts } from "@hindsight-os/db";
+import { newId, pipelines, skills, tasks, workProducts } from "@hindsight-os/db";
 import type { Pipeline, PipelineHealth, Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -156,5 +156,65 @@ describe("how a function's stages are doing", () => {
     expect(triage).toMatchObject({ openCount: 2, overdueCount: 1, blockedCount: 1 });
     expect(triage?.oldestEnteredAt).not.toBeNull();
     expect(health.stages.find((entry) => entry.stageName === "Done")).toMatchObject({ openCount: 0, overdueCount: 0, blockedCount: 0, oldestEnteredAt: null });
+  });
+});
+
+/** Spec §6.7: a stage names the skill its tasks use. Its team is the team of its pipeline's function. */
+describe("the skill of a stage", () => {
+  /** A skill row. A null team is a skill of the organization. */
+  async function aSkill(slug: string, teamId: string | null, inCompany = companyId): Promise<string> {
+    const id = newId();
+    await ctx.db.insert(skills).values({ id, companyId: inCompany, teamId, slug, name: slug });
+    return id;
+  }
+  const patchSkill = (pipelineId: string, stageId: string, skillId: string | null) => ctx.request("PATCH", `${base()}/pipelines/${pipelineId}/stages/${stageId}`, { skillId });
+  const skillOf = (made: Pipeline, key: string) => made.stages.find((entry) => entry.key === key)?.skillId;
+
+  /** A pipeline of a team's function, and a second team. */
+  async function aTeamPipeline() {
+    const team = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Answer tickets", slug: "answer-tickets" });
+    const made = await pipeline({ key: "skill-stages" });
+    await ctx.db.update(pipelines).set({ businessFunctionId: fn.id }).where(eq(pipelines.id, made.pipeline.id));
+    const other = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    return { ...made, teamId: team.id as string, otherTeamId: other.id as string };
+  }
+
+  it("saves a skill of its team and a skill of the organization, and null takes the skill off", async () => {
+    const { pipeline: made, stage, teamId } = await aTeamPipeline();
+    const teamSkill = await aSkill("answering", teamId);
+    const orgSkill = await aSkill("writing", null);
+    const first = await patchSkill(made.id, stage("triage").id, teamSkill);
+    expect(first.status).toBe(200);
+    expect(skillOf((await first.json()) as Pipeline, "triage")).toBe(teamSkill);
+    expect(skillOf((await (await patchSkill(made.id, stage("triage").id, orgSkill)).json()) as Pipeline, "triage")).toBe(orgSkill);
+    expect(skillOf((await (await patchSkill(made.id, stage("triage").id, null)).json()) as Pipeline, "triage")).toBeNull();
+  });
+
+  it("refuses a skill of another team with 400, and keeps the stage as it was", async () => {
+    const { pipeline: made, stage, otherTeamId } = await aTeamPipeline();
+    const foreign = await aSkill("selling", otherTeamId);
+    expect((await patchSkill(made.id, stage("triage").id, foreign)).status).toBe(400);
+    expect(skillOf(await json<Pipeline>("GET", `/pipelines/${made.id}`), "triage")).toBeNull();
+  });
+
+  it("on a pipeline with no function, accepts a skill of the organization and refuses a skill of a team", async () => {
+    const { pipeline: made, stage } = await pipeline({ key: "skill-stages" });
+    const team = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
+    expect((await patchSkill(made.id, stage("triage").id, await aSkill("answering", team.id))).status).toBe(400);
+    expect((await patchSkill(made.id, stage("triage").id, await aSkill("writing", null))).status).toBe(200);
+  });
+
+  it("reads the team of a function that names the pipeline, as a function made by hand does", async () => {
+    const made = await pipeline({ key: "skill-stages" });
+    const team = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
+    await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Answer tickets", slug: "answer-tickets", pipelineId: made.pipeline.id });
+    expect((await patchSkill(made.pipeline.id, made.stage("triage").id, await aSkill("answering", team.id))).status).toBe(200);
+  });
+
+  it("refuses a skill of another organization", async () => {
+    const { pipeline: made, stage } = await pipeline({ key: "skill-stages" });
+    const other = (await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" })).id;
+    expect((await patchSkill(made.id, stage("triage").id, await aSkill("elsewhere", null, other))).status).toBe(400);
   });
 });

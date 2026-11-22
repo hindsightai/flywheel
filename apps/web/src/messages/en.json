@@ -3266,6 +3266,8 @@
     "stageName": "Stage name",
     "owner": "Worked by",
     "nobody": "Nobody",
+    "skill": "Skill",
+    "noSkill": "None",
     "terminal": "Tasks can finish here",
     "sla": "Expected within (minutes)",
     "removeStage": "Remove stage",

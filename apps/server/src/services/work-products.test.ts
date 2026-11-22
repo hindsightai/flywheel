@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -117,6 +117,20 @@ describe("rule 3: entering a stage opens a task", () => {
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, task!.id), eq(agentWakeupRequests.agentId, writer.id)));
     expect(wakes).toHaveLength(1);
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
+  });
+
+  it("copies the stage's skill to the task it opens", async () => {
+    const stages = await articleStages();
+    const skillId = newId();
+    await ctx.db.insert(skillsTable).values({ id: skillId, companyId, slug: "drafting", name: "Drafting" });
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
+    const { workProduct } = await anArticle();
+    const [task] = await tasksOf(workProduct.id);
+    expect(task?.skillId).toBe(skillId);
+    // The next stage names no skill, so its task names none.
+    await moveTo(workProduct.id, "review");
+    const review = (await tasksOf(workProduct.id)).find((row) => row.workProductStageId === stages.get("review"));
+    expect(review?.skillId).toBeNull();
   });
 
   it("opens no task in a stage with no owner", async () => {

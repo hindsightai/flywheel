@@ -8,6 +8,7 @@ import { Badge, Button, Card, CardContent, Checkbox, Input, Label, Select, Selec
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useAddStage, useDeletePipeline, usePatchStage, usePipeline, usePipelineHealth, usePutTransitions, useRemoveStage } from "@/lib/api/pipelines";
+import { useSkills } from "@/lib/api/skills";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { functionHref } from "@/components/nav-items";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -18,6 +19,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
 
 const NOBODY = "nobody";
+const NO_SKILL = "none";
 
 const slugOf = (name: string) =>
   name
@@ -88,16 +90,21 @@ export function PipelineSettingsPage({ pipelineId }: { pipelineId: string }) {
         </CardContent>
       </Card>
 
-      <Stages pipeline={current} />
+      <Stages pipeline={current} teamId={owner?.teamId ?? null} />
       <Transitions pipeline={current} />
     </PageContainer>
   );
 }
 
-function Stages({ pipeline }: { pipeline: Pipeline }) {
+/** `teamId` is the team of the pipeline's function. A stage can name a skill of that team or of the organization. */
+function Stages({ pipeline, teamId }: { pipeline: Pipeline; teamId: string | null }) {
   const company = useCompany();
   const t = useTranslations("pipelines");
   const agents = useAgents(company.id);
+  // The server refuses any other skill. The organization's skills come first, then the team's, each by name.
+  const skills = (useSkills(company.id).data?.items ?? [])
+    .filter((skill) => skill.teamId === null || skill.teamId === teamId)
+    .sort((a, b) => Number(a.teamId !== null) - Number(b.teamId !== null) || a.name.localeCompare(b.name));
   const add = useAddStage(company.id);
   const patch = usePatchStage(company.id);
   const remove = useRemoveStage(company.id);
@@ -134,6 +141,25 @@ function Stages({ pipeline }: { pipeline: Pipeline }) {
                       {(agents.data ?? []).filter((agent) => agent.status !== "retired").map((agent) => (
                         <SelectItem key={agent.id} value={agent.id}>
                           {agent.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex min-w-[170px] flex-col gap-1.5">
+                  <Label htmlFor={`skill-${stage.id}`}>{t("skill")}</Label>
+                  <Select
+                    value={stage.skillId ?? NO_SKILL}
+                    onValueChange={(value) => patch.mutate({ pipelineId: pipeline.id, stageId: stage.id, patch: { skillId: value === NO_SKILL ? null : value } })}
+                  >
+                    <SelectTrigger id={`skill-${stage.id}`} aria-label={t("skill")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_SKILL}>{t("noSkill")}</SelectItem>
+                      {skills.map((skill) => (
+                        <SelectItem key={skill.id} value={skill.id}>
+                          {skill.name}
                         </SelectItem>
                       ))}
                     </SelectContent>

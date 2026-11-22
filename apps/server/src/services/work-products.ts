@@ -252,7 +252,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         businessFunctionId: workProduct.businessFunctionId,
       },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}), ...(repositoryId ? { repositoryId } : {}) },
+      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}), ...(repositoryId ? { repositoryId } : {}), ...(stage.skillId ? { skillId: stage.skillId } : {}) },
     );
     return task;
   }

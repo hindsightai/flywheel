@@ -32,6 +32,8 @@ export const PipelineStage = z
     ownerAgentName: z.string().nullable(),
     isTerminal: z.boolean(),
     slaMinutes: z.number().int().positive().nullable(),
+    /** The skill the tasks of this stage use: a skill of the pipeline's team or of the organization. Null: none. */
+    skillId: Id.nullable(),
     /** How many open tasks are in this stage. */
     openCount: z.number().int().nonnegative(),
   })
@@ -59,6 +61,8 @@ export const PipelineStagePatch = z
     ownerAgentId: Id.nullable().optional(),
     isTerminal: z.boolean().optional(),
     slaMinutes: z.number().int().positive().max(525_600).nullable().optional(),
+    /** A skill of the pipeline's team or of the organization. Null takes the skill off. Any other skill is refused. */
+    skillId: Id.nullable().optional(),
   })
   .meta({ id: "PipelineStagePatch" });
 export type PipelineStagePatch = z.infer<typeof PipelineStagePatch>;

@@ -1,5 +1,5 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { agents, newId, pipelineStages, pipelineTransitions, pipelines, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { agents, businessFunctions, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   IntakeField,
@@ -68,6 +68,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         ownerAgentName: row.ownerAgentId ? (ownerName.get(row.ownerAgentId) ?? null) : null,
         isTerminal: row.isTerminal,
         slaMinutes: row.slaMinutes,
+        skillId: row.skillId,
         openCount: openIn.get(row.id) ?? 0,
       };
       byPipeline.set(row.pipelineId, [...(byPipeline.get(row.pipelineId) ?? []), stage]);
@@ -101,6 +102,30 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
+  }
+
+  /**
+   * Spec §6.7: a stage names a skill of its team or of the organization. A stage has no team of its own. Its team is
+   * the team of its pipeline's function. Two links name that function: the pipeline's `businessFunctionId`, which a
+   * solution sets, and the function's `pipelineId`, which a function made by hand sets. With no function, only an
+   * organization skill fits.
+   */
+  async function requireStageSkill(companyId: string, pipelineId: string, skillId: string): Promise<void> {
+    const [pipeline] = await db.select({ businessFunctionId: pipelines.businessFunctionId }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
+    const [fn] = await db
+      .select({ teamId: businessFunctions.teamId })
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), pipeline?.businessFunctionId ? eq(businessFunctions.id, pipeline.businessFunctionId) : eq(businessFunctions.pipelineId, pipelineId)))
+      .limit(1);
+    const teamId = fn?.teamId ?? null;
+    const [skill] = await db
+      .select({ id: skills.id })
+      .from(skills)
+      .where(and(eq(skills.companyId, companyId), eq(skills.id, skillId), teamId === null ? isNull(skills.teamId) : or(isNull(skills.teamId), eq(skills.teamId, teamId))))
+      .limit(1);
+    if (!skill) {
+      throw new ValidationError(teamId === null ? "This stage has no team, so it can use only a skill of the organization" : "A stage can use only a skill of its team or of the organization", { field: "skillId" });
+    }
   }
 
   /**
@@ -293,6 +318,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (input.ownerAgentId !== undefined) changes.ownerAgentId = input.ownerAgentId;
       if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
       if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
+      if (input.skillId !== undefined) {
+        if (input.skillId !== null) await requireStageSkill(companyId, pipelineId, input.skillId);
+        changes.skillId = input.skillId;
+      }
       await db.update(pipelineStages).set(changes).where(eq(pipelineStages.id, stageId));
       return onePipeline(companyId, pipelineId);
     },

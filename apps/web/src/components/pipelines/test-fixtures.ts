@@ -18,6 +18,7 @@ export const stage = (key: "triage" | "working" | "done", overrides: Partial<Pip
   ownerAgentName: null,
   isTerminal: key === "done",
   slaMinutes: null,
+  skillId: null,
   openCount: 0,
   ...overrides,
 });
