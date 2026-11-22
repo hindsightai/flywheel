@@ -8,10 +8,13 @@ import type { ReplayNotes } from "../services/replay-notes";
 import type { RuleHoldService } from "../services/rule-holds";
 import type { RuleService } from "../services/rules";
 import { errorResponse } from "./responses";
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
-  rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore">;
+  /** Task A5: an accept that sets a tool to Allow needs `tools:configure`, so the route reads the person's role. */
+  capabilities: CapabilityDeps;
+  rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore" | "acceptSetsPermission">;
   ruleHolds: Pick<RuleHoldService, "declineOffer" | "acceptAllowTool">;
   personRules: Pick<PersonRules, "learned" | "repeatRate">;
   replayNotes: Pick<ReplayNotes, "count" | "replay">;
@@ -290,6 +293,8 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   app.openapi(acceptRoute, async (c) => {
     const actor = await person(c);
     const { companyId, id } = c.req.valid("param");
+    // The capability table gives this route `approvals:decide`. An allow proposal sets a tool to Allow, as the Tools page does.
+    if (await deps.rules.acceptSetsPermission(companyId, id)) await requireCapability(deps.capabilities, c, companyId, "tools:configure");
     return c.json(await deps.rules.accept(companyId, id, actor, c.req.valid("json")?.reason), 200);
   });
   app.openapi(declineOfferRoute, async (c) => {

@@ -208,7 +208,16 @@ describe("TeamRules", () => {
       const proposed = rule({ ...mergeAllowed, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b25", source: "proposed", status: "proposed", reason: "The person said so.", createdBy: { kind: "agent", id: ids.cmo } });
       renderRules([proposed], [businessFunction()], toolRoutes);
       const row = await rowOf("The Editor may merge the pull request of an approved article.");
-      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
+      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow for this team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
+    });
+
+    it("says that accepting an allow proposal for every team sets the tool to Allow for every team", async () => {
+      const proposed = rule({ ...mergeAllowed, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b26", businessFunctionId: null, source: "proposed", status: "proposed", reason: "The person said so.", createdBy: { kind: "agent", id: ids.cmo } });
+      // A rule for every team shows on the organization's rules.
+      mockFetch(ruleRoutes([proposed], toolRoutes));
+      renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
+      const row = await rowOf("The Editor may merge the pull request of an approved article.");
+      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow for every team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
     });
 
     it("names an allow rule for every tool of an application", async () => {

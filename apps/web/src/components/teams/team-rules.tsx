@@ -296,7 +296,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
                 {approvedInARow(rule.cleanInARow)}
               </p>
             ) : null}
-            {effect === "allows" && rule.tool ? <AllowedTool tool={rule.tool} proposal={isProposal} /> : null}
+            {effect === "allows" && rule.tool ? <AllowedTool tool={rule.tool} proposal={isProposal} everyTeam={rule.businessFunctionId === null} /> : null}
             {permissionAsHold ? (
               <div data-testid="permission-as-hold" className="mt-2 flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/10 px-3 py-2">
                 <p className="text-[12px] text-warning-text">{t("permissionAsHold")}</p>
@@ -369,7 +369,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
  * decides. So an agent's proposal says that a yes sets the tool to Allow. An older allow rule says that it lets
  * nothing through, and links to the Tools page.
  */
-function AllowedTool({ tool, proposal }: { tool: RuleTool; proposal: boolean }) {
+function AllowedTool({ tool, proposal, everyTeam }: { tool: RuleTool; proposal: boolean; everyTeam: boolean }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const applications = useToolApplications(company.id);
@@ -392,7 +392,7 @@ function AllowedTool({ tool, proposal }: { tool: RuleTool; proposal: boolean }) 
         {tool.connectionId === null ? t("toolOnEvery", { application, tool: toolName }) : t("toolOn", { application, tool: toolName, connection: connection ?? t("oneConnection") })}
       </p>
       {composio && tool.toolName !== null && runsOtherTools(tool.toolName) ? <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning-text">{t("runsOtherTools")}</p> : null}
-      {proposal ? <p className="text-muted-foreground">{t("acceptSetsAllow")}</p> : <p className="text-warning-text">{t("allowRuleLetsNothing")}</p>}
+      {proposal ? <p className="text-muted-foreground">{t(everyTeam ? "acceptSetsAllowEveryTeam" : "acceptSetsAllow")}</p> : <p className="text-warning-text">{t("allowRuleLetsNothing")}</p>}
       {proposal ? null : <ToolsPageLink />}
     </div>
   );

@@ -19,6 +19,7 @@ import { createApp, createServices, type AppDeps, type App, type Services } from
 import { identityResolver } from "../auth/current-user";
 import { defaultSlots } from "../slots/defaults";
 import { loadSlots } from "../slots/loader";
+import type { Slots } from "@hindsight-os/shared";
 import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
@@ -91,6 +92,8 @@ export interface TestContext {
    * no socket opened; reset() clears it.
    */
   fakeMcp: ReturnType<typeof createFakeMcp>;
+  /** The slots the app runs on. A test can stub a method, such as the role the TENANCY slot gives a person. */
+  slots: Slots;
   /**
    * The sandbox provider every `sandbox` environment is opened through: steer it with `probeOk`,
    * `validateErrors`, `failAcquire` or `capabilities`, and read `acquired` / `released` / `destroyed` /
@@ -358,6 +361,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeAdapter,
     repositoryRemotes,
     fakeMcp,
+    slots,
     fakeProvider,
     fakeSlack,
     fakeAgentMail,

@@ -553,6 +553,12 @@ export function createRuleService(deps: RuleServiceDeps) {
     releaseCallsOfToolAfter: (companyId: string, ruleId: string, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
     acceptWithin,
     historyWithin,
+
+    /** Task A5: true when accepting this rule sets a tool to Allow. That is a proposal of an allow rule with a tool. */
+    async acceptSetsPermission(companyId: string, id: string): Promise<boolean> {
+      const row = await repo.findRule(db, companyId, id);
+      return row !== null && row.status === "proposed" && row.effect === "allow" && row.tool !== null;
+    },
     restoreWithin,
     restore,
 

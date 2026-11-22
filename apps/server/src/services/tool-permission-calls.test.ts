@@ -169,4 +169,19 @@ describe("accepting the offer to allow a tool lets go the calls that wait for it
     const held = (await heldRequests(company.id)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     expect(held.map((row) => row.status)).toEqual(["accepted", "pending"]);
   });
+
+  it("leaves a call that waits for the tool waiting when a rate limit is used up", async () => {
+    const { company, connection, functionId, set, call } = await aTeam(["delete_page", "search_pages"]);
+    ctx.fakeMcp.answer("search_pages", { ok: true });
+    await aPolicy(ctx, company.id, { name: "One call a day", policyType: "rate_limit", selector: {}, config: { limit: 1, windowKind: "day", scope: "agent" } });
+    expect(await (await call("delete_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    // The call of another tool uses up the limit after the first call waits.
+    await set("search_pages", "allow");
+    expect(await (await call("search_pages", { query: "q" })).json()).toMatchObject({ status: "ok" });
+    const rule = await anEarnedOffer(company.id, functionId, connection.id, "delete_page");
+
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/rules/${rule.id}/allow-tool`)).status).toBe(200);
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["search_pages"]);
+    expect((await heldRequests(company.id)).map((row) => row.status)).toEqual(["pending"]);
+  });
 });

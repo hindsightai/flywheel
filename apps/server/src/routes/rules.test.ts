@@ -279,6 +279,24 @@ describe("the effect and the tool of a rule", () => {
     rulesRepo.insertRule(ctx.db, { id: newId(), companyId, businessFunctionId: null, text: "The team may run code in Composio that is read-only.", reason: null, act: null, effect: "allow", tool: runCode, setting: null, source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id, ...over });
   const rowsOf = () => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
 
+  /** Task A5: accepting an allow proposal sets the tool to Allow, so it needs the hand of the Tools page. */
+  it("refuses a person with approvals:decide and no tools:configure the accept of an allow proposal, and writes no row", async () => {
+    await aConnection(ctx, { companyId, applicationKey: "composio" });
+    const proposed = await anOldAllowRule({ source: "proposed", status: "proposed" });
+    const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
+    try {
+      const res = await ctx.request("POST", `${base()}/${proposed.id}/accept`, {});
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.details).toMatchObject({ capability: "tools:configure", role: "operator" });
+      expect(await rowsOf()).toEqual([]);
+      // A proposal that sets no tool still needs only approvals:decide.
+      const hold = await rulesRepo.insertRule(ctx.db, { id: newId(), companyId, businessFunctionId: null, text: "Ask me before a merge.", reason: null, act: "merge_pull_request", effect: "hold", tool: null, setting: null, source: "proposed", status: "proposed", createdByKind: "user", createdById: ctx.operator.id });
+      expect((await ctx.request("POST", `${base()}/${hold.id}/accept`, {})).status).toBe(200);
+    } finally {
+      role.mockRestore();
+    }
+  });
+
   /** Task A5: a tool's permission says whether a call of it asks. A rule never allows a tool. */
   it("refuses an allow rule with a tool, and says to set the tool to Allow on the Tools page", async () => {
     const res = await ctx.request("POST", base(), { text: "The team may run code in Composio that is read-only.", effect: "allow", tool: runCode });

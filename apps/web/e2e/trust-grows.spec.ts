@@ -144,7 +144,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(card.getByTestId("rule-offer")).toHaveCount(0);
     await shot(page, "card-held-tool");
 
-    // The card of a permission hold is Part B of the plan. The yes goes through the route the card uses.
+    // Part B: the plan builds the card of a permission hold. Then this step is a click on Approve and allow on the card.
+    // Until then, the yes goes through the route the card uses.
     const asked = await onlyRequest(request, companyId);
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${asked.id}/accept`, { data: { allowTool: true } }));
 

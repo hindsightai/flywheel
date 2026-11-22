@@ -107,6 +107,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "rules", "approvals:decide"],
   ["PATCH", "rules/{id}", "approvals:decide"],
   ["POST", "rules/{id}/drop", "approvals:decide"],
+  // Task A5: accepting an allow proposal sets a tool to Allow. The route also asks for `tools:configure` then.
   ["POST", "rules/{id}/accept", "approvals:decide"],
   ["POST", "rules/{id}/decline-offer", "approvals:decide"],
   ["POST", "rules/{id}/stop-holding", "approvals:decide"],
