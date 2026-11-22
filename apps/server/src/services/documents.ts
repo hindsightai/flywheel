@@ -116,6 +116,8 @@ export interface DocumentWriteOptions {
    * file of the revision before it. A write with a file is a new revision even when the text does not change.
    */
   mediaArtifactId?: string | undefined;
+  /** True: the writer says this version changes the text only and keeps the file on purpose. */
+  sameFile?: boolean | undefined;
 }
 
 /** What `upsertWithin` did: the document as it is now, and whether it wrote a revision. */
@@ -237,6 +239,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       taskId: options.taskId ?? null,
       ...(options.reason ?? {}),
       ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
+      ...(options.sameFile ? { sameFile: true } : {}),
     });
     const current = await repo.setCurrentRevision(tx, id, revision.id);
     if (!current) throw new Error("document vanished inside its own transaction");
@@ -259,7 +262,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     if (!doc) throw new Error("document vanished under its own lock");
     assertWithinLimit(doc, input.body);
     const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-    if (current && current.body === input.body && options.mediaArtifactId === undefined) return { row: doc, revised: false };
+    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile) return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),
       companyId,
@@ -273,6 +276,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       taskId: options.taskId ?? null,
       ...(options.reason ?? {}),
       ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
+      ...(options.sameFile ? { sameFile: true } : {}),
     });
     if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
     const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
@@ -366,6 +370,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           authorId: actor.id,
           summary: `Restored revision ${revisionNumber}.`,
           runId: actor.runId ?? null,
+          // The restored version shows the file of the version it restores (MYORGA-818).
+          mediaArtifactId: old.mediaArtifactId,
         });
         const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
         if (!current) throw new Error("document vanished under its own lock");

@@ -30,7 +30,7 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   return (await res.json()) as T;
 }
 
-test("the review page plays the file each version names, through drafts, a later clip, a text change and a re-render", async ({ page, request }) => {
+test("the review page plays the file each version names, through drafts, a later clip, a text change, a re-render and a yes on a stale card", async ({ page, request }) => {
   test.setTimeout(240_000);
   let companyId: string | null = null;
   let editor: Hired | null = null;
@@ -110,6 +110,31 @@ test("the review page plays the file each version names, through drafts, a later
       await box.getByRole("button", { name: "Older version" }).click();
       await expect(box.getByTestId("deliverable-version")).toHaveText("Version 1 of 4");
       await expect(box.getByTestId("deliverable-no-media")).toHaveText("This version has no video yet.");
+    });
+
+    await test.step("the person opens the card for version 4, the Editor hands over version 5, and the yes is refused", async () => {
+      await json(request.post(`${apiUrl}/api/v1/agents/me/tasks/${runTask}/request-review`, { headers: await asEditor(), data: { summary: "Short 6 is ready." } }));
+      // The request waits on the run's task.
+      const asked = await json<{ identifier: string }>(request.get(at(`/tasks/${runTask}`)));
+      const pending = (await json<{ items: Array<{ id: string; status: string }> }>(request.get(at(`/tasks/${runTask}/interactions`)))).items.find((item) => item.status === "pending")!;
+      // Waiting on you links the card to the request the person pressed.
+      await page.goto(`/c/${company.slug}/review/${asked.identifier}?request=${pending.id}`);
+      await expect(box).toBeVisible();
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", rerender);
+      const bar = page.getByTestId("decision-bar");
+      await expect(bar.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+      // The card stays open on version 4 while the Editor hands over version 5.
+      const newer = await handOver("short-6-v6-final.mp4", { deliverable: true, text: "Script v3" });
+      await bar.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "The video changed after you opened this request." })).toBeVisible();
+      await expect(box.getByTestId("deliverable-version")).toHaveText("Version 5 of 5");
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newer);
+      // Nothing was approved. The request now names version 5, so a second yes approves what the page shows.
+      expect((await json<{ status: string }>(request.get(at(`/tasks/${runTask}`)))).status).toBe("in_review");
+      await bar.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect.poll(async () => (await json<{ status: string }>(request.get(at(`/tasks/${runTask}`)))).status).toBe("done");
+      const approved = await json<{ approved: { number: number } | null }>(request.get(at(`/work-products/${workProduct.id}`)));
+      expect(approved.approved?.number).toBe(5);
     });
   } finally {
     if (companyId && editor) await endEveryRun(request, apiUrl, companyId, [editor.id]);

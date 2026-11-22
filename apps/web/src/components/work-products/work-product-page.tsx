@@ -58,6 +58,8 @@ export function WorkProductPage({ workProductId }: { workProductId: string }) {
   const t = useTranslations("workProduct");
   const query = useWorkProduct(company.id, workProductId);
   const { work } = useTeamWork(company.id);
+  // The version of the deliverable on screen. A yes approves that version (MYORGA-818).
+  const [onScreen, setOnScreen] = useState<string | null>(null);
 
   if (query.isPending) {
     return (
@@ -94,11 +96,11 @@ export function WorkProductPage({ workProductId }: { workProductId: string }) {
 
       <StageBar item={item} />
 
-      <DecisionBar item={item} companyId={company.id} slug={company.slug} />
+      <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={onScreen} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Deliverable key={item.id} item={item} companyId={company.id} slug={company.slug} />
+          <Deliverable key={item.id} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
           <PullRequestCard companyId={company.id} workProductId={item.id} />
           <NowBox item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />

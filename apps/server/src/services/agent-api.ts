@@ -34,7 +34,7 @@ import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
-import { assertVersionMediaWithin } from "./version-media";
+import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
 export type BoundAgent = AgentPrincipal & { runId: string };
@@ -150,6 +150,8 @@ export interface WriteDeliverableInput {
   body: string;
   /** One line: what changed in this version. */
   note: string;
+  /** True: the version changes the text only and keeps the file on purpose. */
+  sameFile?: boolean | undefined;
 }
 
 /** Part 4: the refusal a root task nobody asked for gets without `moves`. */
@@ -337,7 +339,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * A new revision of the work product's deliverable, on the caller's transaction. The first write creates the
    * document, with the title given, else the work product's title.
    */
-  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string }, mediaArtifactId?: string): Promise<{ documentId: string; revised: boolean }> {
+  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string; sameFile?: boolean | undefined }, mediaArtifactId?: string): Promise<{ documentId: string; revised: boolean }> {
     const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
     const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
     const { row, revised } = await deps.documents.upsertWithin(
@@ -345,7 +347,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       p.companyId,
       { ownerKind: "work_product", ownerId: workProduct.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || workProduct.title, body: input.body, summary: input.note.trim() },
       actor,
-      { taskId: p.taskId, ...(stamp ? { sourceTrust: stamp } : {}), ...(mediaArtifactId !== undefined ? { mediaArtifactId } : {}) },
+      { taskId: p.taskId, ...(stamp ? { sourceTrust: stamp } : {}), ...(mediaArtifactId !== undefined ? { mediaArtifactId } : {}), ...(input.sameFile ? { sameFile: true } : {}) },
     );
     return { documentId: row.id, revised };
   }
@@ -832,6 +834,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
       // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
       await assertVersionMediaWithin(db, p.companyId, taskId);
+      // After the person asked for a change, the request needs a new file, or a version that says sameFile (MYORGA-801).
+      await assertChangedFile(db, p.companyId, taskId);
       // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
       const run = await findRunById(db, p.runId);
       const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;

@@ -14,7 +14,7 @@ import { approvedSinceLastFile, findOpenApproveForTaskEffect, listOverdueRuleReq
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import type { WorkProductService } from "./work-products";
-import { assertVersionMediaWithin } from "./version-media";
+import { assertSignOffMediaWithin } from "./version-media";
 
 export interface RuleHoldServiceDeps {
   db: Database;
@@ -673,24 +673,16 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     if (!rule) return null;
     /*
      * A person approves what they can see. On 2026-11-19 the Editor rendered a Short and never handed it over. The
-     * Reviewer's done opened "Send out the video", and the review page showed the script and no video. Now the hold
-     * opens only when the work product or one of its tasks has a handed-over file. Only a type with a file field
-     * delivers a file. A written type delivers its document, which the review page always shows.
+     * Reviewer's done opened "Send out the video", and the review page showed the script and no video. On 2026-11-22
+     * the page played a 10 s working clip (MYORGA-818). For a type with a file field, the newest version must name its
+     * file, whatever else is attached. A written type delivers its document, which the review page always shows.
      */
-    const deliversFile = (type?.fields ?? []).some((field) => (field as { kind?: string }).kind === "file");
-    const [shown] = !deliversFile ? [{ id: "" }] : await tx
-      .select({ id: artifacts.id })
-      .from(artifacts)
-      .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, task.workProductId!), inArray(artifacts.taskId, tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, task.workProductId!))))))
-      .limit(1);
-    if (!shown) throw new ConflictError(`${actWords(label)} needs a person's approval, and the person sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
+    await assertSignOffMediaWithin(tx, companyId, task.id);
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await approvedSinceLastFile(tx, companyId, task.workProductId!))) return null;
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
-    // The person sees the newest video. It must be the file the work product names (MYORGA-801).
-    await assertVersionMediaWithin(tx, companyId, task.id);
 
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.

@@ -94,7 +94,7 @@ When a build is done, delete its frame dumps (`build/footage/` and other dumps),
 
 ## Revisions
 
-The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new final MP4 with `deliverable: true`, then write the new version. Hand over a draft for a review round without the flag. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
+The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new final MP4 with `deliverable: true`, then write the new version. When the person asked for a change to the words only and the file stays, write the version with `write_deliverable` and `sameFile: true`. Without a new file or that flag, the server refuses the next request for review. Hand over a draft for a review round without the flag. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
 
 A video you started stays yours to the end.
 

@@ -1,4 +1,4 @@
-import { artifacts, newId, tasks as taskTable, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, newId, tasks as taskTable, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
 import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
@@ -22,7 +22,7 @@ import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import type { TaskService } from "./tasks";
 import { approvedSinceLastFile } from "../repos/interactions";
-import { assertWorkProductMedia } from "./version-media";
+import { assertSignOffMedia } from "./version-media";
 
 /**
  * Work products: what a function delivers or works, such as an article or a ticket. Spec 2026-11-03, rules 2 to 7.
@@ -269,6 +269,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      * On 2026-11-19 the Upload stage of a video belonged to the Publisher. Entering it marked the video published,
      * and no task told the Publisher to upload it.
      */
+    /*
+     * The last stage takes the version the work stands on. For a type with a file field, that version must name its
+     * file. The work product records it as approved, so the publish step uploads that file and no other. Every way in
+     * comes here: a person's yes, a rule that samples, no rule, and a move by an agent or a person (MYORGA-818).
+     */
+    if (isTerminal(graph, stage)) {
+      await assertSignOffMedia(tx, workProduct.companyId, workProduct.id, taskId ?? undefined);
+      const revisionId = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
+      if (revisionId) await tx.update(workProductsTable).set({ approvedRevisionId: revisionId }).where(and(eq(workProductsTable.companyId, workProduct.companyId), eq(workProductsTable.id, workProduct.id)));
+    }
     if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved) };
     return goOut(tx, workProduct, type, stage, by, taskId);
   }
@@ -662,8 +672,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         throw new ValidationError(`${from.name} cannot go straight to ${to.name}`, { field: "toStageId", from: from.name, to: to.name });
       }
       if (!backward && from?.advancedByServer) throw new ConflictError(MERGE_MOVES_THIS, { workProductId: workProduct.id });
-      // An agent's move into the last stage puts the work in front of a person or out. It names the file (MYORGA-801).
-      if (!backward && input.by?.kind === "agent" && isTerminal(graph, to)) await assertWorkProductMedia(tx, input.companyId, workProduct.id);
       if (!backward && to.advancedByServer) {
         if (input.by?.kind === "agent") {
           // A rule with the act `approve_preview` holds the done. A move must not skip it.

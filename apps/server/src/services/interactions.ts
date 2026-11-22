@@ -40,7 +40,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
 import { verdictSubject, type VerdictSubject } from "./verdict-subject";
-import { assertVersionMediaWithin } from "./version-media";
+import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -180,6 +180,12 @@ export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | 
 /** Part C3: what a decision reads while a person's yes to a merge or a close is being carried out. */
 const ACTING_NOW = "A person's yes to this request is being carried out on GitHub now. Read the request again in a minute.";
 const HEAD_CHANGED = "The pull request has a newer commit than the one you saw. Open the request again, then approve.";
+/** Thrown inside the decision when a newer version of the deliverable exists than the one the person saw. */
+class DeliverableChanged extends Error {
+  constructor(readonly revisionId: string) {
+    super("deliverable changed");
+  }
+}
 const DELIVERABLE_CHANGED = "The video changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
 const { actingNow, withoutActing } = repo;
 
@@ -405,6 +411,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const row = await repo.lockInteraction(tx, companyId, id);
     if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (row.status !== "change_requested") return repo.toTaskInteraction(row);
+    // The person sent back one version. Asking again needs a new file, or a version that says sameFile (MYORGA-801).
+    await assertChangedFile(tx, companyId, row.taskId);
     const shown = await withShownRevision(tx, companyId, (changes.payload ?? row.payload) as unknown as ApprovePayload);
     changes = { ...changes, payload: shown as ApprovePayload };
     const updated = (await repo.updateInteraction(tx, id, {
@@ -519,24 +527,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
-    /*
-     * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the card
-     * is open. Then the request names the newest version, and the person looks again. Nothing approves a version the
-     * person did not see.
-     */
-    const asked = found.payload as unknown as ApprovePayload;
-    if (next === "approved" && !options.releasedByRule && asked.revisionId && (asked.effect?.kind === "complete_task" || asked.effect?.kind === "send_out")) {
-      const taskOf = asked.effect.taskId;
-      const current = await currentDeliverableRevisionOfTask(db, companyId, taskOf);
-      const seen = options.shownRevision ?? asked.revisionId;
-      if (current && current.revisionId !== seen) {
-        await db.transaction(async (tx) => {
-          const row = await repo.lockInteraction(tx, companyId, id);
-          if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { payload: { ...row.payload, revisionId: current.revisionId } }, "pending");
-        });
-        throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: current.revisionId });
-      }
-    }
     const held = (found.payload as unknown as ApprovePayload).effect;
     if ((options.allowTool === true || options.allowConnection === true) && held?.kind !== "run_tool_call") throw new ValidationError(ONLY_A_HELD_CALL_ALLOWS);
     // GitHub holds the truth about the page. A slow call holds no lock here, and the check against the request comes under the lock below.
@@ -595,13 +585,25 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and an install sets its memory.
     let afterAct: (() => Promise<void>) | null = null;
-    const decided = await db.transaction(async (tx) => {
+    let approvedVersion: { workProductId: string; revisionId: string } | null = null;
+    const decide = () => db.transaction(async (tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       if (!claimed && actingNow(row.payload)) throw new ConflictError(ACTING_NOW, { code: "acting", interactionId: id });
       const payload = row.payload as unknown as ApprovePayload;
+      /*
+       * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
+       * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
+       * A version other than the one shown is refused, and the request then names the newest version.
+       */
+      if (next === "approved" && payload.revisionId && (payload.effect?.kind === "complete_task" || payload.effect?.kind === "send_out")) {
+        const current = await currentDeliverableRevisionOfTask(tx, companyId, payload.effect.taskId, { lock: true });
+        const seen = options.releasedByRule ? payload.revisionId : (options.shownRevision ?? payload.revisionId);
+        if (current && current.revisionId !== seen) throw new DeliverableChanged(current.revisionId);
+        if (current) approvedVersion = { workProductId: current.workProductId, revisionId: current.revisionId };
+      }
       // A person approves the page the request names. The page can change while the request waits, and a throw here changes nothing.
       if (next === "approved" && payload.effect?.kind === "send_out") {
         const refusal = await deps.tasks.approvalRefusalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit ?? null);
@@ -620,11 +622,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}), prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
       // The version the person saw is the version the publish step uploads (MYORGA-818).
-      if (next === "approved" && settled.effectState === "done" && payload.revisionId && (payload.effect?.kind === "complete_task" || payload.effect?.kind === "send_out")) {
-        const current = await currentDeliverableRevisionOfTask(tx, companyId, payload.effect.taskId);
-        const seen = options.releasedByRule ? payload.revisionId : (options.shownRevision ?? payload.revisionId);
-        if (current && current.revisionId === seen) await tx.update(workProducts).set({ approvedRevisionId: seen }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, current.workProductId)));
-      }
+      if (approvedVersion && settled.effectState === "done") await tx.update(workProducts).set({ approvedRevisionId: approvedVersion.revisionId }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, approvedVersion.workProductId)));
       afterAct = settled.after ?? null;
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
@@ -695,7 +693,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         });
       }
       return repo.toTaskInteraction(updated);
-    }).catch(async (err: unknown) => {
+    });
+    const decided = await decide().catch(async (err: unknown) => {
+      if (err instanceof DeliverableChanged) {
+        // The request now names the newest version. The person looks at it, then approves again.
+        await db.transaction(async (tx) => {
+          const row = await repo.lockInteraction(tx, companyId, id);
+          if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { payload: { ...row.payload, revisionId: err.revisionId } }, "pending");
+        });
+        throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: err.revisionId });
+      }
       // GitHub already did the act, so the work product moves even when the decision failed to write.
       const done = acted;
       acted = null;
@@ -768,7 +775,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
       const kind = input.effect?.kind;
-      if (kind === "complete_task" || kind === "send_out") await assertVersionMediaWithin(db, companyId, taskId);
+      if (kind === "complete_task") await assertVersionMediaWithin(db, companyId, taskId);
+      if (kind === "send_out") await assertSignOffMediaWithin(db, companyId, taskId);
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
         if (open?.status === "change_requested") {

@@ -249,51 +249,93 @@ describe("the agent drives it", () => {
    * 2026-11-22, Short 6, MYORGA-818: the review page played a 10 s working clip for approval. The publish step now
    * puts into the page only the file of the version the person approved, by its asset id.
    */
-  it("uploads a work product's video only as the asset of the approved version", async () => {
+  /** A work product of a type with a file field, its final and a clip as files, and one version that names `named`. */
+  const aShort = async () => {
     const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: agent.id, agentIds: [agent.id] });
     const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] });
     const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6" });
-    await ctx.db.update(tasks).set({ workProductId: workProduct.id }).where(eq(tasks.id, task.id));
     const by = { runId: null, agentId: agent.id };
     const file = async (name: string) => {
       const asset = await ctx.services.attachments.upload(companyId, { filename: name, contentType: "video/mp4", bytes: Buffer.from(name), by: null, as: "deliverable" });
-      const artifact = await ctx.services.artifacts.create(companyId, { kind: "video", title: name, assetId: asset.id, documentId: null, body: null, taskId: task.id, workProductId: workProduct.id }, by);
+      const artifact = await ctx.services.artifacts.create(companyId, { kind: "video", title: name, assetId: asset.id, documentId: null, body: null, taskId: null, workProductId: workProduct.id }, by);
       return { assetId: asset.id, artifactId: artifact.id };
     };
     const final = await file("short-6-v4-final.mp4");
     const clip = await file("loop-seam-sample-d14.mp4");
     const doc = await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Short 6", body: "Script v4" }, { kind: "user", id: ctx.operator.id });
-    await ctx.db.update(documentRevisions).set({ mediaArtifactId: final.artifactId }).where(eq(documentRevisions.id, doc.currentRevision.id));
+    const name = async (artifactId: string) => ctx.db.update(documentRevisions).set({ mediaArtifactId: artifactId }).where(eq(documentRevisions.id, doc.currentRevision.id));
+    const approve = async () => ctx.db.update(workProducts).set({ approvedRevisionId: doc.currentRevision.id }).where(eq(workProducts.id, workProduct.id));
+    return { workProduct, final, clip, name, approve };
+  };
+  const onDisk = async (filename: string, bytes: Buffer | string) => {
     const dir = await mkdtemp(join(tmpdir(), "upload-"));
-    const onDisk = join(dir, "short-6.mp4");
-    await writeFile(onDisk, "video");
-
+    const path = join(dir, filename);
+    await writeFile(path, bytes);
+    return path;
+  };
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const withBrowser = async (body: (sessionId: string) => Promise<void>) => {
     const started = await call("browser_start", { url: "https://example.com/" });
     const sessionId = started.result!.sessionId as string;
     chromium.state.chooserOnClick = true;
     try {
-      const unapproved = await call("browser_upload", { sessionId, ref: "e1", assetId: final.assetId });
+      await body(sessionId);
+    } finally {
+      chromium.state.chooserOnClick = false;
+      await call("browser_end", { sessionId });
+    }
+  };
+
+  /**
+   * 2026-11-22, Short 6, MYORGA-818: the review page played a 10 s working clip for approval. The publish step now
+   * puts into the page only the file of the version the person approved. The server reads the bytes, not the name.
+   */
+  it("uploads from a work product's task only the bytes of the approved version, and a picture", async () => {
+    const short = await aShort();
+    await ctx.db.update(tasks).set({ workProductId: short.workProduct.id }).where(eq(tasks.id, task.id));
+    await short.name(short.final.artifactId);
+    await withBrowser(async (sessionId) => {
+      const unapproved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
       expect(unapproved.status).not.toBe("ok");
       expect(unapproved.message).toContain("The person has not approved a version");
 
-      await ctx.db.update(workProducts).set({ approvedRevisionId: doc.currentRevision.id }).where(eq(workProducts.id, workProduct.id));
-      const other = await call("browser_upload", { sessionId, ref: "e1", assetId: clip.assetId });
+      await short.approve();
+      const other = await call("browser_upload", { sessionId, ref: "e1", assetId: short.clip.assetId });
       expect(other.status).not.toBe("ok");
       expect(other.message).toContain("That asset is not the file the person approved. The person approved version 1. Read approved.assetId with get_work_product");
-      const byPath = await call("browser_upload", { sessionId, ref: "e1", paths: [onDisk] });
-      expect(byPath.status).not.toBe("ok");
-      expect(byPath.message).toContain("A video goes up only as the file the person approved, by its asset id.");
+      // The clip's bytes under a picture's name: the server reads the bytes.
+      const disguised = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", "loop-seam-sample-d14.mp4")] });
+      expect(disguised.status).not.toBe("ok");
+      expect(disguised.message).toContain("That file is not the file the person approved.");
 
-      const approved = await call("browser_upload", { sessionId, ref: "e1", assetId: final.assetId });
+      const sameBytes = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("short-6.mp4", "short-6-v4-final.mp4")] });
+      expect(sameBytes.status, sameBytes.message).toBe("ok");
+      const thumbnail = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", PNG)] });
+      expect(thumbnail.status, thumbnail.message).toBe("ok");
+
+      const approved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
       expect(approved.status, approved.message).toBe("ok");
       const put = (sent("DOM.setFileInputFiles").at(-1)!.params as { files: string[] }).files;
       expect(put).toHaveLength(1);
       expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
       expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
-    } finally {
-      chromium.state.chooserOnClick = false;
-      await call("browser_end", { sessionId });
-    }
+    });
+  });
+
+  it("checks an upload from a task outside the work product when its bytes are a work product's video", async () => {
+    const short = await aShort();
+    await short.name(short.clip.artifactId);
+    await withBrowser(async (sessionId) => {
+      const path = await onDisk("anything.bin", "loop-seam-sample-d14.mp4");
+      const refused = await call("browser_upload", { sessionId, ref: "e1", paths: [path] });
+      expect(refused.status).not.toBe("ok");
+      expect(refused.message).toContain("The person has not approved a version");
+      const unrelated = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("notes.txt", "notes")] });
+      expect(unrelated.status, unrelated.message).toBe("ok");
+      await short.approve();
+      const allowed = await call("browser_upload", { sessionId, ref: "e1", paths: [path] });
+      expect(allowed.status, allowed.message).toBe("ok");
+    });
   });
 
   it("opens a browser at a URL, reads the tree, clicks a ref, types into a field, and the person sees it on the task", async () => {

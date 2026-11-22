@@ -225,6 +225,27 @@ describe("WorkProductPage", () => {
       await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${approvalId}/accept`))?.body).toEqual({ shownRevision: newest }));
     });
 
+    /** MYORGA-818: the yes names the version on screen. An older version on screen is not the newest, so the server refuses it. */
+    it("approves the version on screen, not the newest", async () => {
+      const item = held();
+      const newest = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a09";
+      const older = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a08";
+      const version = (id: string, number: number) => ({ id, number, createdAt: "2026-10-30T09:00:00.000Z", author: null, taskId: null, note: null, mediaArtifactId: null });
+      const withDeliverable = { ...item, deliverable: { documentId: ids.document, title: "Ford", body: "Ford, version 2.", format: "markdown" as const, revisions: [version(newest, 2), version(older, 1)] } };
+      const request = sendOutRequest({ payload: { title: "Send out the Ford video", effect: { kind: "send_out", taskId: deliverableTaskId }, revisionId: newest } });
+      const { calls } = render(withDeliverable, [
+        { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [request] } },
+        requestRoutes[1]!,
+        { path: api(`/companies/${ids.company}/documents/${ids.document}/revisions/1`), body: revision({ revisionNumber: 1, body: "Ford, version 1." }) },
+      ]);
+      const box = await screen.findByTestId("deliverable");
+      await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+      expect(await within(box).findByText(/Ford, version 1/)).toBeInTheDocument();
+      const bar = await screen.findByTestId("decision-bar");
+      await userEvent.click(within(bar).getByRole("button", { name: "Approve and publish" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${approvalId}/accept`))?.body).toEqual({ shownRevision: older }));
+    });
+
     it("sends it back only with a note", async () => {
       const { calls } = render(held(), requestRoutes);
       const bar = await screen.findByTestId("decision-bar");

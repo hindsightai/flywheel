@@ -37,7 +37,12 @@ const openLego = (overrides: Parameters<typeof workProductItem>[0] = {}) => work
 const fordTask = (): TaskListItem => ({ ...deliverable(), workProduct: { id: workProductIds.first, title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: inStage("done").id, stageName: "Done" }, waitsOnPerson: false, goal: null });
 
 // The dashboard draws the team's routines. A test that wants one names it. The team has one video out and one open.
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ routines: [], workProducts: [sentFord(), openLego()], ...extra })];
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
+  { path: api("/me"), body: me() },
+  // A card reads the file its work product's newest version names, by id.
+  ...(extra.artifacts ?? []).map((artifact) => ({ path: api(`/companies/${ids.company}/artifacts/${artifact.id}`), body: artifact })),
+  ...teamRoutes({ routines: [], workProducts: [sentFord(), openLego()], ...extra }),
+];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
   mockFetch(routes(extra));
@@ -816,7 +821,9 @@ describe("TeamDashboard on a phone", () => {
 
 /** 2026-11-19: a team that makes videos sees them play, then the numbers. Every other team keeps the dashboard above. */
 describe("TeamDashboard of a team that makes videos", () => {
-  const withVideo = () => ({ artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
+  /** The newest version of the Ford video names its file. The card plays that file (MYORGA-818). */
+  const naming = (id: string) => ({ title: null, text: "", by: null, mediaArtifactId: id });
+  const withVideo = () => ({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
 
   it("draws Next for you, What the team made, the numbers and All activity, and none of the text blocks", async () => {
     render(withVideo());
@@ -845,10 +852,25 @@ describe("TeamDashboard of a team that makes videos", () => {
     expect(lego).toHaveTextContent("Nothing to watch yet.");
   });
 
+  /** 2026-11-22, Short 6, MYORGA-818: a 10 s working clip, attached after the final, played as the work. */
+  it("plays the file the newest version names, not a newer clip", async () => {
+    const clip = videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abd", workProductId: workProductIds.first, createdAt: new Date().toISOString(), asset: { ...videoArtifact().asset!, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abe", url: "/api/v1/assets/clip/content" } });
+    render({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [clip, videoArtifact({ workProductId: workProductIds.first })] });
+    const cards = await within(await screen.findByTestId("team-deliverables")).findAllByTestId("deliverable-card");
+    const ford = cards.find((card) => card.textContent?.includes("Ford Model T"))!;
+    expect(await within(ford).findByTestId("deliverable-video")).toHaveAttribute("src", videoArtifact().asset!.url);
+  });
+
+  it("shows no video for a work product whose newest version names none, whatever is attached", async () => {
+    render({ artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
+    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-deliverables")).toBeNull();
+  });
+
   /** 2026-11-21: the person killed a Short on MYORGA-614. Its old draft still played on the team page. */
   it("leaves out a work product that was stopped, even with a video", async () => {
     const killed = workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", closedAt: new Date().toISOString(), stopReason: "The person killed this video." });
-    render({ workProducts: [sentFord(), killed], artifacts: [videoArtifact({ workProductId: workProductIds.first }), videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", workProductId: workProductIds.second })] });
+    render({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, { ...killed, preview: naming("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc") }], artifacts: [videoArtifact({ workProductId: workProductIds.first }), videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", workProductId: workProductIds.second })] });
     const cards = await within(await screen.findByTestId("team-deliverables")).findAllByTestId("deliverable-card");
     expect(cards.map((card) => card.textContent?.includes("LEGO in 60 seconds"))).toEqual([false]);
   });

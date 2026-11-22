@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -37,7 +37,7 @@ const oldestPending = (requests: readonly TaskInteraction[]): TaskInteraction | 
  * through the same request mutations as the task page. They refresh every query of the organization, so the work
  * product reads again after a decision.
  */
-export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
+export function DecisionBar({ item, companyId, slug, onScreenRevisionId = null }: { item: WorkProductDetail; companyId: string; slug: string; onScreenRevisionId?: string | null }) {
   const t = useTranslations("workProduct.decision");
   const task = waitingTask(item);
   const requests = useTaskInteractions(companyId, task?.id ?? "", { enabled: task !== null });
@@ -65,7 +65,7 @@ export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail
             </Link>
           </p>
         </div>
-        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} newestRevisionId={item.deliverable?.revisions[0]?.id ?? null} /> : null}
+        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} newestRevisionId={item.deliverable?.revisions[0]?.id ?? null} onScreenRevisionId={onScreenRevisionId} /> : null}
       </div>
       {request.kind === "approve" ? null : <InteractionCard interaction={request} companyId={companyId} />}
     </section>
@@ -77,9 +77,9 @@ export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail
  * the person declines it.
  *
  * A request names the version of the deliverable it shows. When a newer version exists, the bar says the video
- * changed, and Approve names the newest version, the one the page shows (MYORGA-818).
+ * changed. Approve names the version on screen. The server refuses it when that is not the newest (MYORGA-818).
  */
-function ApproveActions({ request, companyId, act, newestRevisionId }: { request: TaskInteraction; companyId: string; act: string | null; newestRevisionId: string | null }) {
+function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRevisionId }: { request: TaskInteraction; companyId: string; act: string | null; newestRevisionId: string | null; onScreenRevisionId: string | null }) {
   const t = useTranslations("workProduct.decision");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -92,7 +92,8 @@ function ApproveActions({ request, companyId, act, newestRevisionId }: { request
   const errorMessage = useApiErrorMessage();
   const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
   const changed = payload?.revisionId !== undefined && newestRevisionId !== null && payload.revisionId !== newestRevisionId;
-  const shown = payload?.revisionId !== undefined && newestRevisionId !== null ? { shownRevision: newestRevisionId } : {};
+  const seen = onScreenRevisionId ?? newestRevisionId;
+  const shown = payload?.revisionId !== undefined && seen !== null ? { shownRevision: seen } : {};
   const busy = accept.isPending || change.isPending || decline.isPending;
 
   if (note !== null) {
@@ -225,8 +226,8 @@ export function useDeliverableSource(companyId: string, item: WorkProductDetail 
  * before that document existed has none (`deliverable` is null). Only then does the page guess the versions from the
  * documents its tasks wrote and from its artifacts.
  */
-export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
-  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} />;
+export function Deliverable({ item, companyId, slug, onShown }: { item: WorkProductDetail; companyId: string; slug: string; onShown?: ((revisionId: string | null) => void) | undefined }) {
+  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} onShown={onShown} />;
   return <GuessedDeliverable item={item} companyId={companyId} slug={slug} />;
 }
 
@@ -238,13 +239,16 @@ export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail
  * hand-over with `deliverable: true`. A version that names none says so where the player would be. On 2026-11-22 the
  * page of Short 6 played the newest video, a 10 s working clip, for approval (MYORGA-818).
  */
-function DeliverableDocument({ item, deliverable, companyId, slug }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string }) {
+function DeliverableDocument({ item, deliverable, companyId, slug, onShown }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string; onShown?: ((revisionId: string | null) => void) | undefined }) {
   const t = useTranslations("workProduct.deliverable");
   // Index 0 is the newest version.
   const [index, setIndex] = useState(0);
   const revisions = deliverable.revisions;
   const at = Math.min(index, Math.max(revisions.length - 1, 0));
   const shown = revisions[at] ?? null;
+  // The page tells the decision which version is on screen, so a yes approves what the person sees.
+  const shownId = shown?.id ?? null;
+  useEffect(() => onShown?.(shownId), [onShown, shownId]);
   // The detail carries the current body. An older version reads its body by its number.
   const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
   // The kind of file the work product delivers decides only what the notice says when a version names no file.

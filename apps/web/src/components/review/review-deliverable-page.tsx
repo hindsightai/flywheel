@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
@@ -7,6 +9,7 @@ import { RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";
+import { queryKeys } from "@/lib/api/keys";
 import { useAcceptInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
 import { useUserDirectory } from "@/lib/api/people";
 import { useSolution } from "@/lib/api/solutions";
@@ -167,6 +170,8 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
   const { decided, after } = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
   const td = useTranslations("workProduct.decision");
+  const [onScreen, setOnScreen] = useState<string | null>(null);
+  const client = useQueryClient();
   /*
    * MYORGA-818: the request names the version it shows. When a newer version exists, the bar says the video changed,
    * and Approve names the newest version: the one this page plays.
@@ -174,7 +179,9 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const newestRevisionId = workProduct.data?.deliverable?.revisions[0]?.id ?? null;
   const askedRevisionId = parsedHold.data?.revisionId;
   const videoChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
-  const shownRevision = askedRevisionId !== undefined && newestRevisionId !== null ? { shownRevision: newestRevisionId } : {};
+  // A yes approves the version on screen. The server refuses it when that is not the newest.
+  const seenRevisionId = onScreen ?? newestRevisionId;
+  const shownRevision = askedRevisionId !== undefined && seenRevisionId !== null ? { shownRevision: seenRevisionId } : {};
 
   if (item.isPending || workPending) {
     return (
@@ -273,7 +280,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
             <EmptyState icon={FileVideo} title={t("noDeliverable")} description={t("noDeliverableDetail", { title: work.title })} />
           ) : inWorkProduct && workProduct.data ? (
             // The same deliverable, versions and all, that the work product page shows.
-            <Deliverable item={workProduct.data} companyId={company.id} slug={company.slug} />
+            <Deliverable item={workProduct.data} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
           ) : played ? (
             <DeliverableMedia artifact={played} className="aspect-[9/16] max-h-[70vh]" />
           ) : fullText.trim() ? (
@@ -357,7 +364,16 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
           approveDisabled={gate.block !== null || loading || missing}
           busy={busy}
-          onApprove={() => approve.mutate({ interactionId: step.id, body: { ...gate.accept, ...shownRevision } }, { onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })) })}
+          onApprove={() =>
+            approve.mutate(
+              { interactionId: step.id, body: { ...gate.accept, ...shownRevision } },
+              {
+                onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })),
+                // A refusal, such as a newer version, reads the work product and the request again, so the page shows the newest.
+                onError: () => void client.invalidateQueries({ queryKey: queryKeys.company(company.id) }),
+              },
+            )
+          }
           onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
         >
           {missing ? (

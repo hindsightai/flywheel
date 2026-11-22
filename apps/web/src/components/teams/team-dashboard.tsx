@@ -29,7 +29,7 @@ import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { inProgressOrder, workTabs } from "@/components/teams/work-board";
 import { WeekOfFunction } from "@/components/teams/team-week";
-import { newestMediaByWorkProduct, TeamDeliverables } from "@/components/teams/team-deliverables";
+import { TeamDeliverables } from "@/components/teams/team-deliverables";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 
 /** The most published work products and hand-overs one function lists. The published work page lists every one. */
@@ -133,10 +133,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     if (fromWork) return fromWork;
     return team.items.find((item) => item.id === artifact.taskId)?.businessFunctionId ?? null;
   };
-  // The newest video or picture of each work product. A team that has one sees its work playing on the dashboard.
-  const media = newestMediaByWorkProduct(handed.data?.items ?? [], (taskId) => workProductOf.get(taskId)?.id ?? null);
-  // The artifact list is the whole organization's, so only this team's own work products count.
-  const showsMedia = allWork.some((item) => media.has(item.id));
+  // A team whose work names a video or a picture sees its work playing on the dashboard. Each card plays the file its
+  // newest version names (MYORGA-818).
+  const showsMedia = allWork.some((item) => item.preview?.mediaArtifactId);
   const tabs = workTabs(team.functions, pipelines.data?.items ?? [], allWork);
   const inProgress = inProgressOrder(inFlight);
   const workHref = teamHref(company.slug, team.team.slug, "work");
@@ -211,7 +210,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             {/* 2026-11-19: on a team that makes videos, the owner wants the videos and the numbers, and none of the
                 text about them. Each active goal is a line on its measure's chart. The north star, the hypotheses
                 and the decisions are on the function page. */}
-            <TeamDeliverables slug={company.slug} items={allWork} media={media} allHref={teamHref(company.slug, team.team.slug, "published")} />
+            <TeamDeliverables slug={company.slug} companyId={company.id} items={allWork} allHref={teamHref(company.slug, team.team.slug, "published")} />
             <TeamProgress functions={team.functions} main={mainMeasure} goalLines />
           </>
         ) : (

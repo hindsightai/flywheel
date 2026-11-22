@@ -452,6 +452,8 @@ export const documentRevisions = hos.table(
      * with `deliverable: true` writes it, and a later revision copies it from the revision before (MYORGA-818).
      */
     mediaArtifactId: uuid("media_artifact_id").references((): AnyPgColumn => artifacts.id, { onDelete: "set null" }),
+    /** True when the writer said this version changes the text only and keeps the file on purpose. */
+    sameFile: boolean("same_file").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

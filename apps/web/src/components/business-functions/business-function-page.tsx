@@ -32,8 +32,6 @@ import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
 import { FunctionHypotheses } from "@/components/teams/team-outcome";
-import { newestMediaByWorkProduct } from "@/components/teams/team-deliverables";
-import { useArtifacts } from "@/lib/api/artifacts";
 import { EFFECT_WORDS, effectOf } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
 import { stripBoxes } from "@/components/teams/work-board";
@@ -69,7 +67,6 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const agentLabel = useAgentLabel(company.id);
   // The function's rules and the rules for every team. The team page holds the whole block; this is the short list.
   const rules = useRules(company.id, fn?.id ?? null, fn !== null);
-  const handed = useArtifacts(company.id, {});
   const tr = useTranslations("rules");
 
   if (isPending) {
@@ -102,12 +99,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const workItems = fnWork.data?.items ?? [];
   // The team dashboard of a function whose work has a video or picture shows the work and the numbers. Its
   // hypotheses and decisions show here instead. Every other dashboard still shows them.
-  const taskIds = new Set(items.map((item) => item.id));
-  const workIds = new Set(workItems.map((item) => item.id));
-  const showsMedia = newestMediaByWorkProduct(
-    (handed.data?.items ?? []).filter((artifact) => (artifact.workProductId ? workIds.has(artifact.workProductId) : artifact.taskId !== null && taskIds.has(artifact.taskId))),
-    (taskId) => items.find((item) => item.id === taskId)?.workProduct?.id ?? taskId,
-  ).size > 0;
+  // A work product whose newest version names its file counts (MYORGA-818).
+  const showsMedia = workItems.some((item) => item.preview?.mediaArtifactId);
   const published = workItems.filter(isPublishedWork).sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
   const approver = me.data?.user?.displayName ?? t("you");
   const platform = platformOf(solution.data, fn.id, tasks);

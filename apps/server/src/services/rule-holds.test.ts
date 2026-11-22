@@ -1271,6 +1271,13 @@ describe("a video with an Upload stage", () => {
     await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: maker.id }, { key: "upload", name: "Upload", ownerAgentId: uploader.id, description: "Uploaded and scheduled for its slot." }]);
     return { functionId: made.id, typeId, uploader };
   }
+  /** The file of the work, and a version of its deliverable that names it, as a hand-over with `deliverable: true` writes. */
+  async function aNamedFile(workProductId: string, createdAt = new Date()) {
+    const id = newId();
+    const asset = await ctx.services.attachments.upload(companyId, { filename: "short-1.mp4", contentType: "video/mp4", bytes: Buffer.from(`short-1 ${id}`), by: null, as: "deliverable" });
+    await ctx.db.insert(artifacts).values({ id, companyId, kind: "video", title: "Short 1", assetId: asset.id, workProductId, createdAt });
+    await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProductId, key: "deliverable", title: "Short 1", body: "Short 1" }, { kind: "user", id: ctx.operator.id }, { mediaArtifactId: id });
+  }
 
   it("refuses the held done until the file is handed over, then names the stage and its owner in the request", async () => {
     const { functionId, typeId } = await theUploadChannel();
@@ -1283,7 +1290,7 @@ describe("a video with an Upload stage", () => {
     expect((await first.json()).error).toMatchObject({ code: "nothing_handed_over" });
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).toHaveLength(0);
 
-    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id });
+    await aNamedFile(workProduct.id);
     const second = await done(task!.id, key);
     expect(second.status).toBe(409);
     const body = await second.json();
@@ -1297,7 +1304,7 @@ describe("a video with an Upload stage", () => {
     await writeHold(functionId);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
     const key = await aPublisher();
-    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id });
+    await aNamedFile(workProduct.id);
     const held = await (await done(task!.id, key)).json();
     expect(held.error.code).toBe("held");
     // The lead files a sign-off in the same stage while the first request waits.
@@ -1323,7 +1330,7 @@ describe("a video with an Upload stage", () => {
     await writeHold(functionId);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
     const key = await aPublisher();
-    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id, createdAt: new Date(Date.now() - 60_000) });
+    await aNamedFile(workProduct.id, new Date(Date.now() - 60_000));
     const held = await (await done(task!.id, key)).json();
     const second = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Render the final again: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
     await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
@@ -1336,6 +1343,11 @@ describe("a video with an Upload stage", () => {
   it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {
     const { functionId, typeId, uploader } = await theUploadChannel();
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    // MYORGA-818: the last stage takes a version that names its file.
+    const refused = await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", resolution: "Built." });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.code).toBe("no_media_for_version");
+    await aNamedFile(workProduct.id);
     expect((await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", resolution: "Built." })).status).toBe(200);
     const inUpload = await ctx.services.workProducts.get(companyId, workProduct.id);
     expect(inUpload.stage?.key).toBe("upload");
