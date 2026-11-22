@@ -119,6 +119,26 @@ describe("effectivePermission", () => {
     expect((await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).permission).toBe("off");
   });
 
+  /**
+   * Migration 0098 turns a trust rule on the execute meta-tool into the team's Allow `*` row, and writes Ask me first
+   * on the connection manager. The person's Off or Ask me first row on one slug still wins over that `*` row.
+   */
+  it("lets the person's Off or Ask me first row on one slug win over the team's Allow * row that 0098 writes", async () => {
+    const { set, read, teamA } = await setUp("composio");
+    await set(teamA, "*", "allow");
+    const execute = (slug: string) => read("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: slug, arguments: {} }] });
+    expect((await execute("GMAIL_DELETE_MESSAGE")).permission).toBe("allow");
+    await set(teamA, "GMAIL_DELETE_MESSAGE", "ask");
+    expect((await execute("GMAIL_DELETE_MESSAGE")).permission).toBe("ask");
+    await set(null, "GMAIL_SEND_EMAIL", "off");
+    expect((await execute("GMAIL_SEND_EMAIL")).permission).toBe("off");
+    expect((await execute("GMAIL_FETCH_EMAILS")).permission).toBe("allow");
+    // The * row alone would allow the connection manager. The Ask me first row that 0098 writes beside it wins.
+    expect((await read("COMPOSIO_MANAGE_CONNECTIONS")).permission).toBe("allow");
+    await set(teamA, "COMPOSIO_MANAGE_CONNECTIONS", "ask");
+    expect((await read("COMPOSIO_MANAGE_CONNECTIONS")).permission).toBe("ask");
+  });
+
   it("says that a Composio execute call is unreadable, and does not call it Off", async () => {
     const { companyId, connectionId, teamA } = await setUp("composio");
     const result = await permissionOfCall(ctx.db, {

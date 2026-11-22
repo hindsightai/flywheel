@@ -13,6 +13,9 @@
 -- - A delete_outside guardrail that the person dropped before this file: Allow for that team, on each destructive
 --   catalog tool. A built-in browser tool gets no row from a delete rule. Its default is Allow, written by hand.
 --
+-- A choice about the Composio execute meta-tool becomes a "*" row on its connection, because the call path reads the
+-- slugs that an execute call runs. See "mapped" below.
+--
 -- Two old rows can give the same permission row. Then the strictest wins: Off, then Ask me first, then Allow. A row
 -- that exists already is a choice of the person, and it stays. A row for a team or a connection that no longer exists
 -- is not written.
@@ -106,16 +109,33 @@ WITH "connection" AS (
     -- A drop that this file wrote is no choice of the person. Its reason is the text of the drop below.
     AND r."reason" IS DISTINCT FROM 'Each tool has a permission now: Allow, Ask me first or Off. A tool that deletes, spends or publishes asks first. Change a tool on the Tools page.'
 ),
-"candidate" AS (
+"raw_candidate" AS (
   SELECT * FROM "allow_rule"
   UNION ALL SELECT * FROM "one_tool_policy"
   UNION ALL SELECT * FROM "trust_rule"
   UNION ALL SELECT * FROM "person_delete_rule"
   UNION ALL SELECT * FROM "dropped_delete_guardrail"
+),
+-- A Composio execute call reads the slugs it runs, never the name of the execute meta-tool. So a choice about the
+-- execute meta-tool was a choice about each slug it runs, and it becomes a "*" row. The connection manager is a tool
+-- of its own. A "*" Allow from the execute meta-tool also writes Ask me first on the manager, so it keeps its default.
+-- That row has rank 0: any other choice about the manager for the same team wins over it.
+"mapped" AS (
+  SELECT r."company_id", r."business_function_id", r."connection_id",
+    CASE WHEN c."application_key" = 'composio' AND upper(r."tool_name") IN ('COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_EXECUTE_TOOL') THEN '*' ELSE r."tool_name" END AS "tool_name",
+    r."permission",
+    (c."application_key" = 'composio' AND upper(r."tool_name") IN ('COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_EXECUTE_TOOL')) AS "from_execute"
+  FROM "raw_candidate" r
+  JOIN "connection" c ON c."id" = r."connection_id"
+),
+"candidate" AS (
+  SELECT "company_id", "business_function_id", "connection_id", "tool_name", "permission" FROM "mapped"
+  UNION ALL
+  SELECT "company_id", "business_function_id", "connection_id", 'COMPOSIO_MANAGE_CONNECTIONS', 'keep_ask' FROM "mapped" WHERE "from_execute" AND "permission" = 'allow'
 )
 INSERT INTO "hindsight_os"."tool_permissions" ("id", "company_id", "business_function_id", "connection_id", "tool_name", "permission", "set_by_kind")
 SELECT gen_random_uuid(), x."company_id", x."business_function_id", x."connection_id", x."tool_name",
-  (CASE max(CASE x."permission" WHEN 'off' THEN 3 WHEN 'ask' THEN 2 ELSE 1 END) WHEN 3 THEN 'off' WHEN 2 THEN 'ask' ELSE 'allow' END)::"hindsight_os"."tool_permission",
+  (CASE max(CASE x."permission" WHEN 'off' THEN 3 WHEN 'ask' THEN 2 WHEN 'allow' THEN 1 ELSE 0 END) WHEN 3 THEN 'off' WHEN 1 THEN 'allow' ELSE 'ask' END)::"hindsight_os"."tool_permission",
   'migration'
 FROM "candidate" x
 WHERE x."business_function_id" IS NULL

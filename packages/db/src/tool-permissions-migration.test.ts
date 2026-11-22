@@ -38,13 +38,13 @@ describe("0098 old rules and policies become permissions", () => {
     const id = () => crypto.randomUUID();
     const org = id(), other = id(), teamA = id(), teamB = id(), fn1 = id(), fn2 = id(), fn3 = id(), fn4 = id(), ghost = id(), person = id(), agentX = id();
     const appGh = id(), appComposio = id(), appBrowser = id(), appOther = id();
-    const gh1 = id(), gh2 = id(), composio = id(), browser = id(), otherConn = id(), gone = id();
+    const gh1 = id(), gh2 = id(), composio = id(), composio2 = id(), browser = id(), otherConn = id(), gone = id();
     const deleteRepo = id(), listRepos = id(), closeIssue = id(), getIssue = id(), createIssue = id(), removeLabel = id(), browserEnd = id(), dropTable = id();
     const rule = {
       allowOne: id(), allowSame: id(), allowConnection: id(), allowApplication: id(), allowComposio: id(), allowGhostTeam: id(), allowGoneConnection: id(), allowOverPerson: id(),
-      allowNoTool: id(), allowProposed: id(), guardrail: id(), personDelete: id(), proposedDelete: id(), droppedFn3: id(), droppedFn4: id(),
+      allowNoTool: id(), allowExecute: id(), allowProposed: id(), guardrail: id(), personDelete: id(), proposedDelete: id(), droppedFn3: id(), droppedFn4: id(),
     };
-    const policy = { askTool: id(), allowEntry: id(), blockConnection: id(), allowConnection: id(), agent: id(), risk: id(), rate: id(), trust: id() };
+    const policy = { askTool: id(), allowEntry: id(), blockConnection: id(), allowConnection: id(), agent: id(), risk: id(), rate: id(), trust: id(), trustExecute: id(), trustManager: id(), blockExecute: id() };
 
     await t.sql.begin(async (tx) => {
       // The foreign keys are off. The migration must check each team and each connection itself.
@@ -61,6 +61,7 @@ describe("0098 old rules and policies become permissions", () => {
         [gh1, org, appGh, "GitHub one", "{}"],
         [gh2, org, appGh, "GitHub two", "{}"],
         [composio, org, appComposio, "Composio", "{}"],
+        [composio2, org, appComposio, "Composio two", "{}"],
         [browser, org, appBrowser, "Hindsight Browser", `{"url":"hindsight://browser"}`],
         [otherConn, other, appOther, "GitHub", "{}"],
       ] as const) {
@@ -94,6 +95,8 @@ describe("0098 old rules and policies become permissions", () => {
       await aRule(rule.allowGoneConnection, fn1, { tool: { applicationKey: "github", connectionId: gone, toolName: "create_issue" } });
       await aRule(rule.allowOverPerson, fn4, { tool: { applicationKey: "github", connectionId: gh1, toolName: "list_repos" } });
       await aRule(rule.allowNoTool, fn1, {});
+      // An allow rule on the execute meta-tool, in lower case.
+      await aRule(rule.allowExecute, fn1, { tool: { applicationKey: "composio", connectionId: composio, toolName: "composio_execute_tool" } });
       await aRule(rule.allowProposed, fn1, { tool: { applicationKey: "github", connectionId: gh1, toolName: "get_issue" }, source: "proposed", status: "proposed" });
       // Delete rules.
       await aRule(rule.guardrail, fn2, { act: "delete_outside", effect: "hold", source: "guardrail" });
@@ -116,6 +119,12 @@ describe("0098 old rules and policies become permissions", () => {
       await aPolicy(policy.risk, "block", { riskLevel: "destructive" });
       await aPolicy(policy.rate, "rate_limit", { connectionId: gh1 }, { limit: 5, windowKind: "hour", scope: "agent" });
       await aPolicy(policy.trust, "trust_rule", { agentId: agentX, connectionId: gh1, toolName: "get_issue" }, { versionHash: "h" });
+      // Before A4, a trust rule on the execute meta-tool let each execute call of the agent through, for every slug.
+      await aPolicy(policy.trustExecute, "trust_rule", { agentId: agentX, connectionId: composio, toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" }, { versionHash: "h" });
+      // The person also trusted the agent with the connection manager. That choice wins over the manager's default.
+      await aPolicy(policy.trustManager, "trust_rule", { agentId: agentX, connectionId: composio, toolName: "COMPOSIO_MANAGE_CONNECTIONS" }, { versionHash: "h" });
+      // A block on the execute meta-tool refused each execute call.
+      await aPolicy(policy.blockExecute, "block", { connectionId: composio2, toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" });
 
       // A row the person set already stays as it is.
       await tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn4}', '${gh1}', 'list_repos', 'off', 'person', '${person}')`);
@@ -143,6 +152,15 @@ describe("0098 old rules and policies become permissions", () => {
           row(null, gh2, "list_repos", "allow"),
           // A Composio slug is upper case, as the call path reads it.
           row(fn2, composio, "GITHUB_CREATE_ISSUE", "allow"),
+          // A choice about the execute meta-tool is a choice about each slug it runs: a * row. Beside an Allow * row,
+          // the connection manager keeps its default, Ask me first.
+          row(fn1, composio, "*", "allow"),
+          row(fn1, composio, "COMPOSIO_MANAGE_CONNECTIONS", "ask"),
+          row(fn2, composio, "*", "allow"),
+          row(fn2, composio, "COMPOSIO_MANAGE_CONNECTIONS", "allow"),
+          row(fn3, composio, "*", "allow"),
+          row(fn3, composio, "COMPOSIO_MANAGE_CONNECTIONS", "allow"),
+          row(null, composio2, "*", "off"),
           // The person's own row is not changed by the allow rule.
           row(fn4, gh1, "list_repos", "off", "person"),
           // Two policies for one tool: the strictest wins.
@@ -161,7 +179,7 @@ describe("0098 old rules and policies become permissions", () => {
 
       const byId = new Map(first.rules.map((r) => [r.id, r]));
       const replacementOf = (ruleId: string) => first.rules.filter((r) => r.replaces_rule_id === ruleId);
-      for (const ruleId of [rule.allowOne, rule.allowSame, rule.allowConnection, rule.allowApplication, rule.allowComposio, rule.allowGhostTeam, rule.allowGoneConnection, rule.allowOverPerson]) {
+      for (const ruleId of [rule.allowOne, rule.allowSame, rule.allowConnection, rule.allowApplication, rule.allowComposio, rule.allowGhostTeam, rule.allowGoneConnection, rule.allowOverPerson, rule.allowExecute]) {
         expect(byId.get(ruleId), ruleId).toMatchObject({ status: "active", retired: true });
         expect(replacementOf(ruleId), ruleId).toEqual([expect.objectContaining({ effect: "allow", status: "dropped", retired: false, created_by_kind: "system" })]);
       }
@@ -185,6 +203,9 @@ describe("0098 old rules and policies become permissions", () => {
         [policy.risk]: true,
         [policy.rate]: true,
         [policy.trust]: false,
+        [policy.trustExecute]: false,
+        [policy.trustManager]: false,
+        [policy.blockExecute]: false,
       });
 
       // A second run writes nothing new.
