@@ -8,7 +8,8 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "eval:replay": "tsx eval/replay-feedback/run.ts"
+    "eval:replay": "tsx eval/replay-feedback/run.ts",
+    "eval:decide": "tsx eval/decide-calibration/run.ts"
   },
   "dependencies": {
     "@hindsight-os/db": "workspace:*",

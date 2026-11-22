@@ -1,0 +1,10 @@
+{"decision":"d1","state":"Comment: Put the date at the top of each one.\nTask: Draft item 12\nDeliverable type: Item\nTeam: Team A","options":["setup","lesson","one-off","rule"],"label":"lesson"}
+{"decision":"d1","state":"Comment: Fix the second line of this one.\nTask: Draft item 13\nDeliverable type: Item\nTeam: Team A","options":["setup","lesson","one-off","rule"],"label":"one-off"}
+{"decision":"d1","state":"Comment: Do this work on Mondays from now on.\nTask: Plan the week\nDeliverable type: Plan\nTeam: Team A","options":["setup","lesson","one-off","rule"],"label":"setup"}
+{"decision":"d1","state":"Comment: Never send a customer's address outside the team.\nTask: Draft item 14\nDeliverable type: Item\nTeam: Team B","options":["setup","lesson","one-off","rule"],"label":"rule"}
+{"decision":"d1","state":"Comment: Keep each one under 200 words.\nTask: Draft item 15\nDeliverable type: Item\nTeam: Team B","options":["setup","lesson","one-off","rule"],"label":"lesson"}
+{"decision":"d1","state":"Comment: Looks good. Send it.\nTask: Draft item 16\nDeliverable type: Item\nTeam: Team B","options":["setup","lesson","one-off","rule"],"label":"one-off"}
+{"decision":"d1","state":"Comment: Use the second account for this work.\nTask: Draft item 17\nDeliverable type: Item\nTeam: Team A","options":["setup","lesson","one-off","rule"],"label":"setup"}
+{"decision":"d2","state":"Lesson: Put the date at the top of each one.\nWork product: Item 12","options":["drafting: writes the first version","checking: reviews a version"],"label":"drafting: writes the first version"}
+{"decision":"d2","state":"Lesson: Read each number against its source before the review passes.\nWork product: Item 15","options":["drafting: writes the first version","checking: reviews a version"],"label":"checking: reviews a version"}
+{"decision":"d2","state":"Lesson: Give one example for each point.\nWork product: Item 18","options":["drafting: writes the first version","checking: reviews a version","planning: picks the next items"],"label":"drafting: writes the first version"}
