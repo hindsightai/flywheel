@@ -722,6 +722,20 @@
       "when": 1795388537897,
       "tag": "0102_old_versions_name_their_file",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1795398366626,
+      "tag": "0103_lesson_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1795398368534,
+      "tag": "0104_lesson_replaced_keys",
+      "breakpoints": true
     }
   ]
 }

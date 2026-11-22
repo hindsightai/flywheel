@@ -97,3 +97,4 @@ export * from "./api/agent-actions";
 export * from "./slots";
 export * from "./api/organization-events";
 export * from "./access-token";
+export * from "./api/lessons";

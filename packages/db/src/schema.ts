@@ -5566,6 +5566,13 @@ export const lessons = hos.table(
     timesMissed: integer("times_missed").notNull().default(0),
     missedInARow: integer("missed_in_a_row").notNull().default(0),
     position: integer("position").notNull().default(0),
+    /**
+     * The id of the lesson's first row. A copy into a new version and a person's edit keep it, so the counts, the
+     * sources and the review checks follow the lesson. Null on a row written before keys: its own id is the key.
+     */
+    lessonKey: uuid("lesson_key"),
+    /** A merge: the keys of the lessons it replaced. Their counts, sources and checks read as this lesson's. */
+    replacedKeys: jsonb("replaced_keys").$type<string[]>(),
     createdAt: createdAt(),
   },
   (t) => [

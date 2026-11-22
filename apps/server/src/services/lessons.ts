@@ -1,0 +1,391 @@
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, type Database, type Executor } from "@hindsight-os/db";
+import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview } from "@hindsight-os/shared";
+import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError } from "../errors";
+
+/**
+ * Spec §3 and plan Task B1: the lessons of a skill or of an agent, with their versions and their sources.
+ *
+ * Each change makes a new lesson set. A set is `proposed`, `active`, `inactive` or `reverted`. One set of a target is
+ * active at a time. The lessons of a set never change. An edit or a removal by a person writes a new active set.
+ */
+
+/** A lesson belongs to one skill or to one agent. */
+export type LessonTarget = { skillId: string } | { agentId: string };
+
+/** A lesson as the skill loop writes it. The service gives it its position. */
+export interface NewLesson {
+  text: string;
+  authority: LessonAuthority;
+  sourceInputIds?: string[];
+  timesRepeated?: number;
+  timesMissed?: number;
+  missedInARow?: number;
+  /** The key of the lesson this row continues: a copy into a new version, or an edit. With no key, the row starts a new lesson. */
+  key?: string;
+  /**
+   * A merge: the keys of the lessons this one replaces. The merge gets a new key. With no counts given, it carries
+   * the sums of the replaced lessons' counts, and the union of their sources.
+   */
+  replacesKeys?: string[];
+}
+
+/** A lesson's key. A row written before keys has none, and its own id is its key. */
+export const keyOf = (row: { id: string; lessonKey: string | null }) => row.lessonKey ?? row.id;
+/** The SQL of a row's key, for a read by key. */
+const keyColumn = sql<string>`coalesce(${lessons.lessonKey}, ${lessons.id})`;
+
+/** A person's change is stored as `person:<user id>`, so the version names the person. */
+const PERSON_REASON = /^person:([0-9a-f-]{36})(?::revert:(\d+))?$/;
+/** A revert by the skill loop, with no person: `revert:<n>`. */
+const LOOP_REVERT = /^revert:(\d+)$/;
+export const personReason = (userId: string) => `person:${userId}`;
+/** A revert is a new version that copies version `n`. With a person, the reason names the person. */
+export const revertReason = (versionNumber: number, userId: string | null) => (userId ? `person:${userId}:revert:${versionNumber}` : `revert:${versionNumber}`);
+/** The version a revert copied, from the reason of the new version. Null for a set that is no revert. */
+const revertedToOf = (reason: string | null) => {
+  const n = PERSON_REASON.exec(reason ?? "")?.[2] ?? LOOP_REVERT.exec(reason ?? "")?.[1];
+  return n ? Number(n) : null;
+};
+
+const targetColumns = (target: LessonTarget) => ("skillId" in target ? { skillId: target.skillId, agentId: null } : { skillId: null, agentId: target.agentId });
+const setsOf = (companyId: string, target: LessonTarget) =>
+  and(eq(lessonSets.companyId, companyId), "skillId" in target ? eq(lessonSets.skillId, target.skillId) : eq(lessonSets.agentId, target.agentId));
+
+/** The highest authority of a list. A lesson with no sources keeps the authority it was given. */
+export function highestAuthority(list: readonly LessonAuthority[]): LessonAuthority | null {
+  for (const authority of LESSON_AUTHORITY_ORDER) if (list.includes(authority)) return authority;
+  return null;
+}
+
+export interface LessonServiceDeps {
+  db: Database;
+}
+
+export function createLessonService(deps: LessonServiceDeps) {
+  const { db } = deps;
+
+  async function requireTarget(exec: Executor, companyId: string, target: LessonTarget): Promise<void> {
+    const found =
+      "skillId" in target
+        ? await exec.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, target.skillId))).limit(1)
+        : await exec.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, target.agentId))).limit(1);
+    if (found.length === 0) throw new NotFoundError("skillId" in target ? "Skill not found" : "Agent not found", target);
+  }
+
+  /** Locks the target's row, so two changes of one target take their version numbers one after the other. */
+  async function lockTarget(tx: Executor, companyId: string, target: LessonTarget): Promise<void> {
+    if ("skillId" in target) await tx.execute(sql`select 1 from ${skills} where ${skills.companyId} = ${companyId} and ${skills.id} = ${target.skillId} for update`);
+    else await tx.execute(sql`select 1 from ${agents} where ${agents.companyId} = ${companyId} and ${agents.id} = ${target.agentId} for update`);
+  }
+
+  async function activeSet(exec: Executor, companyId: string, target: LessonTarget) {
+    const [row] = await exec.select().from(lessonSets).where(and(setsOf(companyId, target), eq(lessonSets.status, "active"))).limit(1);
+    return row ?? null;
+  }
+
+  async function lessonsOfSet(exec: Executor, setId: string) {
+    return exec.select().from(lessons).where(eq(lessons.setId, setId)).orderBy(asc(lessons.position), asc(lessons.createdAt));
+  }
+
+  /** The newest row of each key: what a merge carries from the lessons it replaces. */
+  async function latestOf(exec: Executor, companyId: string, keys: readonly string[]) {
+    const rows = await exec.select().from(lessons).where(and(eq(lessons.companyId, companyId), inArray(keyColumn, [...keys]))).orderBy(desc(lessons.createdAt), desc(lessons.id));
+    const newest = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) if (!newest.has(keyOf(row))) newest.set(keyOf(row), row);
+    return [...newest.values()];
+  }
+
+  /** A key and every key it replaced, through each merge before it. */
+  async function keysWithin(exec: Executor, companyId: string, key: string): Promise<string[]> {
+    const seen = new Set<string>();
+    let next = [key];
+    while (next.length > 0) {
+      for (const k of next) seen.add(k);
+      const rows = await exec.select({ replaced: lessons.replacedKeys }).from(lessons).where(and(eq(lessons.companyId, companyId), inArray(keyColumn, next)));
+      next = [...new Set(rows.flatMap((row) => row.replaced ?? []))].filter((k) => !seen.has(k));
+    }
+    return [...seen];
+  }
+
+  /** Writes a set and its lessons, on the caller's transaction. The caller holds the lock of the target. */
+  async function writeSet(tx: Executor, companyId: string, target: LessonTarget, list: readonly NewLesson[], reason: string | null, status: "proposed" | "active", previous: "inactive" | "reverted" = "inactive") {
+    const [last] = await tx.select({ n: sql<number>`coalesce(max(${lessonSets.versionNumber}), 0)::int` }).from(lessonSets).where(setsOf(companyId, target));
+    const versionNumber = (last?.n ?? 0) + 1;
+    const setId = newId();
+    if (status === "active") await tx.update(lessonSets).set({ status: previous }).where(and(setsOf(companyId, target), eq(lessonSets.status, "active")));
+    await tx.insert(lessonSets).values({ id: setId, companyId, ...targetColumns(target), versionNumber, status, reason });
+    if (list.length > 0) {
+      const rows = [];
+      for (const [position, lesson] of list.entries()) {
+        const id = newId();
+        const merged = lesson.replacesKeys?.length && lesson.key === undefined ? await latestOf(tx, companyId, lesson.replacesKeys) : [];
+        const sum = (pick: (row: { timesRepeated: number; timesMissed: number; missedInARow: number }) => number) => merged.reduce((total, row) => total + pick(row), 0);
+        rows.push({
+          id,
+          companyId,
+          setId,
+          ...targetColumns(target),
+          text: lesson.text,
+          authority: lesson.authority,
+          sourceInputIds: [...new Set([...(lesson.sourceInputIds ?? []), ...merged.flatMap((row) => row.sourceInputIds)])],
+          timesRepeated: lesson.timesRepeated ?? sum((row) => row.timesRepeated),
+          timesMissed: lesson.timesMissed ?? sum((row) => row.timesMissed),
+          missedInARow: lesson.missedInARow ?? sum((row) => row.missedInARow),
+          position,
+          lessonKey: lesson.key ?? id,
+          replacedKeys: lesson.replacesKeys?.length ? lesson.replacesKeys : null,
+        });
+      }
+      await tx.insert(lessons).values(rows);
+    }
+    return { setId, versionNumber };
+  }
+
+  /** The lesson, and the target it belongs to. A lesson of another target or organization is not found. */
+  async function lessonOf(exec: Executor, companyId: string, target: LessonTarget, lessonId: string) {
+    const [row] = await exec.select().from(lessons).where(and(eq(lessons.companyId, companyId), eq(lessons.id, lessonId))).limit(1);
+    const owns = row && ("skillId" in target ? row.skillId === target.skillId : row.agentId === target.agentId);
+    if (!row || !owns) throw new NotFoundError("Lesson not found", { lessonId });
+    return row;
+  }
+
+  /** A person's edit or removal: a new active set from the active one, with the one lesson changed or gone. */
+  async function changeOne(companyId: string, target: LessonTarget, lessonId: string, userId: string, change: { text: string } | null) {
+    await requireTarget(db, companyId, target);
+    await db.transaction(async (tx) => {
+      await lockTarget(tx, companyId, target);
+      const lesson = await lessonOf(tx, companyId, target, lessonId);
+      const active = await activeSet(tx, companyId, target);
+      if (!active || active.id !== lesson.setId) throw new ConflictError("A later version replaced this lesson. Open the lessons again.", { lessonId });
+      const current = await lessonsOfSet(tx, active.id);
+      const next: NewLesson[] = [];
+      for (const row of current) {
+        // A copy and an edit keep the key, the counts, the sources and the keys a merge replaced.
+        const copy: NewLesson = {
+          text: row.text,
+          authority: row.authority,
+          sourceInputIds: row.sourceInputIds,
+          timesRepeated: row.timesRepeated,
+          timesMissed: row.timesMissed,
+          missedInARow: row.missedInARow,
+          key: keyOf(row),
+          ...(row.replacedKeys ? { replacesKeys: row.replacedKeys } : {}),
+        };
+        if (row.id !== lessonId) next.push(copy);
+        // The person's words are the lesson now, so its authority is the person's. Its sources stay.
+        else if (change) next.push({ ...copy, text: change.text, authority: "person" });
+      }
+      await writeSet(tx, companyId, target, next, personReason(userId), "active");
+    });
+  }
+
+  /** Where a source came from, from its `source_ref`: `comment:<id>`, `task:<id>`, `verdict:<task id>:...`, `brief:<task id>` or `run:<id>`. */
+  async function linksOf(companyId: string, refs: readonly string[]): Promise<Map<string, LessonSourceLink>> {
+    const out = new Map<string, LessonSourceLink>();
+    const parsed = refs.map((ref) => ({ ref, kind: ref.split(":")[0] ?? "", id: ref.split(":")[1] ?? "" })).filter((entry) => /^[0-9a-f-]{36}$/.test(entry.id));
+    const commentIds = parsed.filter((entry) => entry.kind === "comment").map((entry) => entry.id);
+    const taskIds = parsed.filter((entry) => ["task", "verdict", "brief"].includes(entry.kind)).map((entry) => entry.id);
+    const runIds = parsed.filter((entry) => entry.kind === "run").map((entry) => entry.id);
+    const comments = commentIds.length
+      ? await db.select({ id: taskComments.id, identifier: tasks.identifier }).from(taskComments).innerJoin(tasks, eq(tasks.id, taskComments.taskId)).where(and(eq(taskComments.companyId, companyId), inArray(taskComments.id, commentIds)))
+      : [];
+    const taskRows = taskIds.length ? await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds))) : [];
+    const runRows = runIds.length ? await db.select({ id: runs.id, agentId: runs.agentId }).from(runs).where(and(eq(runs.companyId, companyId), inArray(runs.id, runIds))) : [];
+    const byComment = new Map(comments.map((row) => [row.id, row.identifier]));
+    const byTask = new Map(taskRows.map((row) => [row.id, row.identifier]));
+    const byRun = new Map(runRows.map((row) => [row.id, row.agentId]));
+    for (const entry of parsed) {
+      const identifier = entry.kind === "comment" ? byComment.get(entry.id) : byTask.get(entry.id);
+      if (entry.kind === "run") {
+        const agentId = byRun.get(entry.id);
+        if (agentId) out.set(entry.ref, { kind: "run", agentId, runId: entry.id });
+      } else if (identifier) out.set(entry.ref, { kind: "task", identifier });
+    }
+    return out;
+  }
+
+  const service = {
+    /** The lessons of the active set, in order. Empty when no set is active. */
+    async activeFor(companyId: string, target: LessonTarget) {
+      const active = await activeSet(db, companyId, target);
+      return active ? lessonsOfSet(db, active.id) : [];
+    },
+
+    /** The review checks of a lesson, read by its key: the checks of every row of the lesson, and of the lessons it replaced. */
+    async checksOf(companyId: string, lessonId: string) {
+      const [row] = await db.select().from(lessons).where(and(eq(lessons.companyId, companyId), eq(lessons.id, lessonId))).limit(1);
+      if (!row) throw new NotFoundError("Lesson not found", { lessonId });
+      const keys = await keysWithin(db, companyId, keyOf(row));
+      const ids = (await db.select({ id: lessons.id }).from(lessons).where(and(eq(lessons.companyId, companyId), inArray(keyColumn, keys)))).map((r) => r.id);
+      return db.select().from(lessonChecks).where(and(eq(lessonChecks.companyId, companyId), inArray(lessonChecks.lessonId, ids))).orderBy(asc(lessonChecks.createdAt), asc(lessonChecks.id));
+    },
+
+    /** Writes a set with status `proposed`. `activate` makes it the active one. */
+    async propose(companyId: string, target: LessonTarget, list: readonly NewLesson[], reason: string): Promise<{ setId: string; versionNumber: number }> {
+      await requireTarget(db, companyId, target);
+      return db.transaction(async (tx) => {
+        await lockTarget(tx, companyId, target);
+        return writeSet(tx, companyId, target, list, reason, "proposed");
+      });
+    },
+
+    /** Makes a proposed set active. The set that was active becomes `inactive`. */
+    async activate(companyId: string, setId: string): Promise<void> {
+      const [set] = await db.select().from(lessonSets).where(and(eq(lessonSets.companyId, companyId), eq(lessonSets.id, setId))).limit(1);
+      if (!set) throw new NotFoundError("Lesson set not found", { setId });
+      const target: LessonTarget = set.skillId ? { skillId: set.skillId } : { agentId: set.agentId! };
+      await db.transaction(async (tx) => {
+        await lockTarget(tx, companyId, target);
+        const [fresh] = await tx.select({ status: lessonSets.status }).from(lessonSets).where(eq(lessonSets.id, setId)).limit(1);
+        if (fresh?.status !== "proposed") throw new ConflictError("Only a proposed set can become active", { setId, status: fresh?.status });
+        await tx.update(lessonSets).set({ status: "inactive" }).where(and(setsOf(companyId, target), eq(lessonSets.status, "active")));
+        await tx.update(lessonSets).set({ status: "active" }).where(eq(lessonSets.id, setId));
+      });
+    },
+
+    /**
+     * Makes an earlier set active again, and the current one `reverted`. With no version, the earlier set is the
+     * newest set before the active one that was active once: `inactive` or `reverted`, not `proposed`.
+     */
+    async revert(companyId: string, target: LessonTarget, versionNumber?: number, userId: string | null = null): Promise<void> {
+      await requireTarget(db, companyId, target);
+      await db.transaction(async (tx) => {
+        await lockTarget(tx, companyId, target);
+        const active = await activeSet(tx, companyId, target);
+        let earlier;
+        if (versionNumber !== undefined) {
+          [earlier] = await tx.select().from(lessonSets).where(and(setsOf(companyId, target), eq(lessonSets.versionNumber, versionNumber))).limit(1);
+          if (!earlier) throw new NotFoundError(`There is no version ${versionNumber}`, { versionNumber });
+          if (earlier.id === active?.id) throw new ConflictError(`Version ${versionNumber} is the active version`, { versionNumber });
+        } else {
+          if (!active) throw new ConflictError("No version is active, so there is no version before it", {});
+          [earlier] = await tx
+            .select()
+            .from(lessonSets)
+            .where(and(setsOf(companyId, target), lt(lessonSets.versionNumber, active.versionNumber), inArray(lessonSets.status, ["inactive", "reverted"])))
+            .orderBy(desc(lessonSets.versionNumber))
+            .limit(1);
+          if (!earlier) throw new ConflictError("There is no version before the active one", {});
+        }
+        // The revert is a new version, so the history says who went back and when. Each lesson keeps its key, and
+        // carries the newest counts of that key.
+        const rows = await lessonsOfSet(tx, earlier.id);
+        const newest = new Map((await latestOf(tx, companyId, rows.map(keyOf))).map((row) => [keyOf(row), row]));
+        const copies: NewLesson[] = rows.map((row) => {
+          const counts = newest.get(keyOf(row)) ?? row;
+          return {
+            text: row.text,
+            authority: row.authority,
+            sourceInputIds: row.sourceInputIds,
+            timesRepeated: counts.timesRepeated,
+            timesMissed: counts.timesMissed,
+            missedInARow: counts.missedInARow,
+            key: keyOf(row),
+            ...(row.replacedKeys ? { replacesKeys: row.replacedKeys } : {}),
+          };
+        });
+        await writeSet(tx, companyId, target, copies, revertReason(earlier.versionNumber, userId), "active", "reverted");
+      });
+    },
+
+    /**
+     * What a revert to version `n` brings back: its lessons, and for each one the person who removed it since, if a
+     * person did. The page shows this before the person confirms.
+     */
+    async preview(companyId: string, target: LessonTarget, versionNumber: number): Promise<LessonVersionPreview> {
+      await requireTarget(db, companyId, target);
+      const sets = await db.select().from(lessonSets).where(setsOf(companyId, target)).orderBy(asc(lessonSets.versionNumber));
+      const chosen = sets.find((set) => set.versionNumber === versionNumber);
+      if (!chosen) throw new NotFoundError(`There is no version ${versionNumber}`, { versionNumber });
+      const rows = sets.length ? await db.select().from(lessons).where(inArray(lessons.setId, sets.map((set) => set.id))).orderBy(asc(lessons.position), asc(lessons.createdAt)) : [];
+      const keysOf = new Map<string, Set<string>>();
+      for (const row of rows) keysOf.set(row.setId, (keysOf.get(row.setId) ?? new Set()).add(keyOf(row)));
+      // A key that a person's edit or removal left out of the version after it was removed by that person.
+      const removedBy = new Map<string, string>();
+      for (const [i, set] of sets.entries()) {
+        const personId = PERSON_REASON.exec(set.reason ?? "")?.[1];
+        if (i === 0 || set.versionNumber <= versionNumber || !personId || revertedToOf(set.reason) !== null) continue;
+        const before = keysOf.get(sets[i - 1]!.id) ?? new Set();
+        const after = keysOf.get(set.id) ?? new Set();
+        for (const key of before) if (!after.has(key)) removedBy.set(key, personId);
+      }
+      const personIds = [...new Set(removedBy.values())];
+      const people = personIds.length ? await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, personIds)) : [];
+      const nameOf = new Map(people.map((row) => [row.id, row.name]));
+      const items = rows
+        .filter((row) => row.setId === chosen.id)
+        .map((row) => {
+          const personId = removedBy.get(keyOf(row));
+          return { key: keyOf(row), text: row.text, removedBy: personId ? { id: personId, name: nameOf.get(personId) ?? "" } : null };
+        });
+      return { versionNumber, items };
+    },
+
+    /** A person changes the text of one lesson of the active set. */
+    async edit(companyId: string, target: LessonTarget, lessonId: string, text: string, userId: string): Promise<void> {
+      await changeOne(companyId, target, lessonId, userId, { text });
+    },
+
+    /** A person removes one lesson of the active set. */
+    async remove(companyId: string, target: LessonTarget, lessonId: string, userId: string): Promise<void> {
+      await changeOne(companyId, target, lessonId, userId, null);
+    },
+
+    /** The page's read: the active set with each lesson's sources, and every version, newest first. */
+    async board(companyId: string, target: LessonTarget): Promise<LessonBoard> {
+      await requireTarget(db, companyId, target);
+      const sets = await db.select().from(lessonSets).where(setsOf(companyId, target)).orderBy(desc(lessonSets.versionNumber));
+      const counts = sets.length
+        ? await db
+            .select({ setId: lessons.setId, n: sql<number>`count(*)::int` })
+            .from(lessons)
+            .where(inArray(lessons.setId, sets.map((set) => set.id)))
+            .groupBy(lessons.setId)
+        : [];
+      const countOf = new Map(counts.map((row) => [row.setId, row.n]));
+      const personIds = [...new Set(sets.map((set) => PERSON_REASON.exec(set.reason ?? "")?.[1]).filter((id): id is string => id !== undefined))];
+      const people = personIds.length ? await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, personIds)) : [];
+      const nameOf = new Map(people.map((row) => [row.id, row.name]));
+      const versions: LessonVersion[] = sets.map((set) => {
+        const personId = PERSON_REASON.exec(set.reason ?? "")?.[1];
+        return {
+          setId: set.id,
+          versionNumber: set.versionNumber,
+          status: set.status,
+          reason: personId || revertedToOf(set.reason) !== null ? null : set.reason,
+          byPerson: personId ? { id: personId, name: nameOf.get(personId) ?? "" } : null,
+          lessonCount: countOf.get(set.id) ?? 0,
+          revertedTo: revertedToOf(set.reason),
+          // A revert replaces the version it goes back from with a new version: the first revert after it.
+          replacedBy: set.status === "reverted" ? (sets.filter((later) => later.versionNumber > set.versionNumber && revertedToOf(later.reason) !== null).map((later) => later.versionNumber).sort((a, b) => a - b)[0] ?? null) : null,
+          createdAt: set.createdAt.toISOString(),
+        };
+      });
+      const active = sets.find((set) => set.status === "active");
+      if (!active) return { active: null, versions };
+      const rows = await lessonsOfSet(db, active.id);
+      const inputIds = [...new Set(rows.flatMap((row) => row.sourceInputIds))];
+      const inputs = inputIds.length ? await db.select().from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), inArray(lessonInputs.id, inputIds))) : [];
+      const links = await linksOf(companyId, inputs.map((input) => input.sourceRef));
+      const sourceOf = new Map<string, LessonSource>(
+        inputs.map((input) => [input.id, { id: input.id, kind: input.kind, authority: input.authority, text: input.text, createdAt: input.createdAt.toISOString(), link: links.get(input.sourceRef) ?? null }]),
+      );
+      const items: Lesson[] = rows.map((row) => ({
+        id: row.id,
+        key: keyOf(row),
+        text: row.text,
+        authority: row.authority,
+        position: row.position,
+        timesRepeated: row.timesRepeated,
+        timesMissed: row.timesMissed,
+        sources: row.sourceInputIds.map((id) => sourceOf.get(id)).filter((source): source is LessonSource => source !== undefined),
+      }));
+      return { active: { setId: active.id, versionNumber: active.versionNumber, items }, versions };
+    },
+  };
+  return service;
+}
+
+export type LessonService = ReturnType<typeof createLessonService>;
