@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { agents, newId, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import type { RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
-import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { amendmentNote, createAmendmentWithin, stripNotes, staleCheckDescription, withAmendments } from "./skill-amendments";
 
@@ -287,6 +287,67 @@ describe("an amendment of a rule with a scope", () => {
       expect(body).toContain(OLD_LINE);
       expect(body).not.toContain("Amended to follow");
     }
+  });
+
+  /** The stages "script" and "publish", and a task of the writer at one stage. Answers the task's id. */
+  async function aTaskAt(stageKey: string): Promise<string> {
+    const pipeline = await ctx.services.pipelines.createPipeline(
+      companyId,
+      { key: `steps-${stageKey}`, name: "Steps", description: "", intakeForm: [], stages: ["script", "publish"].map((key, position) => ({ key, name: key, description: "", ownerAgentId: null, isTerminal: position === 1, slaMinutes: null, position })) },
+      person(),
+    );
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: `Work at ${stageKey}`, businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id }, status: "todo" });
+    const taskId = String((await res.json()).id);
+    await ctx.db.update(tasks).set({ workProductStageId: pipeline.stages.find((stage) => stage.key === stageKey)!.id }).where(eq(tasks.id, taskId));
+    return taskId;
+  }
+  const token = () => (writer as unknown as { apiKey: { token: string } }).apiKey.token;
+  /** What get_skill answers the writer, in a run on the task, or with no run. */
+  async function getSkillAs(taskId: string | null): Promise<string> {
+    const headers = taskId ? boundAgent(token(), (await startRun(ctx, companyId, writer.id, taskId)).id) : asAgent(token());
+    const res = await ctx.request("GET", "/api/v1/agents/me/skills/hook-craft", undefined, headers);
+    expect(res.status).toBe(200);
+    return visible(((await res.json()) as { files: { path: string; body: string }[] }).files.find((file) => file.path === "SKILL.md")!.body);
+  }
+
+  it("reaches get_skill only in a run on a task of the rule's stage", async () => {
+    await anAmendment(await aPersonRule(RULE, { stageKey: "publish" }));
+    expect(await getSkillAs(await aTaskAt("publish"))).toContain(amended(RULE));
+    const onScript = await getSkillAs(await aTaskAt("script"));
+    expect(onScript).toContain(OLD_LINE);
+    expect(onScript).not.toContain("Amended to follow");
+  });
+
+  it("does not reach get_skill with no task, and reaches it when the rule has no stage", async () => {
+    await anAmendment(await aPersonRule(RULE, { stageKey: "publish" }));
+    const noTask = await getSkillAs(null);
+    expect(noTask).toContain(OLD_LINE);
+    expect(noTask).not.toContain("Amended to follow");
+    await anAmendment(await aPersonRule("Never praise a rival.", {}), { quote: "Open with the question.", replacement: "Open with the claim." });
+    expect(await getSkillAs(null)).toContain("Open with the claim.");
+  });
+
+  it("is not settled by an edit that starts from a read on a task of another stage", async () => {
+    const id = await anAmendment(await aPersonRule(RULE, { stageKey: "publish" }));
+    const taskId = await aTaskAt("script");
+    const read = await getSkillAs(taskId);
+    expect(read).not.toContain("Amended to follow");
+    // The agent rewrites the line its read showed. The rule of the other stage did not change that line for it.
+    const run = await startRun(ctx, companyId, writer.id, taskId);
+    const res = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "hook-craft", files: [{ path: "SKILL.md", body: skillMd("1", "Compare the work with the best in the field.") }], reason: "A comparison reads better." }, boundAgent(token(), run.id));
+    expect(res.status).toBe(201);
+    expect(await statusOf(id)).toBe("active");
+    expect(await checkTasks()).toHaveLength(0);
+  });
+
+  it("is settled by an edit that starts from a read on a task of the rule's stage", async () => {
+    const id = await anAmendment(await aPersonRule(RULE, { stageKey: "publish" }));
+    const taskId = await aTaskAt("publish");
+    expect(await getSkillAs(taskId)).toContain(amended(RULE));
+    const run = await startRun(ctx, companyId, writer.id, taskId);
+    const res = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "hook-craft", files: [{ path: "SKILL.md", body: skillMd("1", "Compare the work with the best in the field.") }], reason: "A comparison reads better." }, boundAgent(token(), run.id));
+    expect(res.status).toBe(201);
+    expect(await statusOf(id)).toBe("stale");
   });
 
   it("reaches the prompt of a run only on a task of the rule's stage", async () => {

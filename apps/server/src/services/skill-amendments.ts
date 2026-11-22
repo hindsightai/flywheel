@@ -52,13 +52,12 @@ export async function functionsOfAgents(exec: Executor, companyId: string, agent
 export const reaches = (amendment: { businessFunctionId: string | null }, functionIds: ReadonlySet<string>): boolean => amendment.businessFunctionId === null || functionIds.has(amendment.businessFunctionId);
 
 /**
- * Plan Part E, Task E1: true when the amendment reaches a read by an agent of this role. The run prompt shows a rule
- * with a role only to an agent of that role, so the note that names the rule reaches the same agents. With a stage,
- * as in the prompt of a run, a rule with a stage reaches only a run of that stage. Without one, the stage is not read.
+ * Plan Part E, Task E1: true when the amendment reaches a read by an agent of this role, on a task of this stage. The
+ * run prompt shows a rule only for its role and its stage, so the note that names the rule reaches the same reads.
+ * A read with no task has no stage, so a rule with a stage does not reach it.
  */
-export const reachesRead = (amendment: { businessFunctionId: string | null; stageKey?: string | null; roleKey?: string | null }, read: { functionIds: ReadonlySet<string>; roleKey: string | null; stage?: { stageKey: string | null } | undefined }): boolean =>
-  reaches(amendment, read.functionIds) &&
-  bindsRun({ stageKey: read.stage ? (amendment.stageKey ?? null) : null, roleKey: amendment.roleKey ?? null }, { stageKey: read.stage?.stageKey ?? null, roleKey: read.roleKey });
+export const reachesRead = (amendment: { businessFunctionId: string | null; stageKey?: string | null; roleKey?: string | null }, read: { functionIds: ReadonlySet<string>; roleKey: string | null; stageKey: string | null }): boolean =>
+  reaches(amendment, read.functionIds) && bindsRun({ stageKey: amendment.stageKey ?? null, roleKey: amendment.roleKey ?? null }, { stageKey: read.stageKey, roleKey: read.roleKey });
 
 /** True when two scopes share an agent: one is an organization rule, or both name the same function. */
 export const scopesOverlap = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;

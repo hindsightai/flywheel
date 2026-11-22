@@ -62,7 +62,7 @@ import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
-import { findCurrentOfKey } from "../repos/rules";
+import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
@@ -291,7 +291,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
-  async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
+  async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, readStageKey: string | null = null): Promise<{ versionId: string; versionNumber: number }> {
     const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
     // Part D: a version never holds the note of an amendment, or the line of a function amendment. The server adds
     // them when an agent reads the skill.
@@ -316,7 +316,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
       .where(eq(skills.id, skillId));
     // Part D: every save after the first settles the amendments: an update, an agent's edit and the person's edit.
-    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, previous.versionId, files, summary, actor);
+    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, previous.versionId, files, summary, actor, readStageKey);
     return { versionId, versionNumber };
   }
 
@@ -331,15 +331,18 @@ export function createSkillService(deps: SkillServiceDeps) {
     return (await functionsOfAgents(exec, companyId, [agentId])).get(agentId) ?? new Set();
   }
 
-  /** Plan Part E, Task E1: the functions and the role of the agent, as `reachesRead` reads them. */
-  async function readerOf(exec: Executor, companyId: string, agentId: string): Promise<{ functionIds: Set<string>; roleKey: string | null }> {
+  /**
+   * Plan Part E, Task E1: the functions and the role of the agent, and the stage of the run's task, as `reachesRead`
+   * reads them. A read with no task has no stage.
+   */
+  async function readerOf(exec: Executor, companyId: string, agentId: string, stageKey: string | null): Promise<{ functionIds: Set<string>; roleKey: string | null; stageKey: string | null }> {
     const [functionIds, [row]] = await Promise.all([functionsOfAgent(exec, companyId, agentId), exec.select({ roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1)]);
-    return { functionIds, roleKey: row?.roleKey ?? null };
+    return { functionIds, roleKey: row?.roleKey ?? null, stageKey };
   }
 
   /** Part D: the files of a skill's current version, with the amendments that reach the agent in SKILL.md. */
-  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[], agentId: string): Promise<SkillFile[]> {
-    const reader = await readerOf(db, companyId, agentId);
+  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[], agentId: string, stageKey: string | null): Promise<SkillFile[]> {
+    const reader = await readerOf(db, companyId, agentId, stageKey);
     return amendFiles(files, ((await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader)));
   }
 
@@ -406,9 +409,9 @@ export function createSkillService(deps: SkillServiceDeps) {
    * lead, or when the task fails to open, the amendment stays `active`: with no quote it changes nothing, and the next
    * save tries again. The save itself always goes on.
    */
-  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null): Promise<void> {
+  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null, readStageKey: string | null): Promise<void> {
     const saved = files.find((file) => file.path === "SKILL.md")?.body ?? "";
-    const plan = await settlePlanOf(tx, companyId, skillId, saved, actor?.kind === "agent" ? await readByAgentWithin(tx, companyId, skillId, previousVersionId, actor.id) : undefined);
+    const plan = await settlePlanOf(tx, companyId, skillId, saved, actor?.kind === "agent" ? await readByAgentWithin(tx, companyId, skillId, previousVersionId, actor.id, readStageKey) : undefined);
     await markWithin(tx, plan.applied, "applied");
     await markWithin(tx, plan.back, "active");
     if (plan.gone.length === 0) return;
@@ -433,8 +436,8 @@ export function createSkillService(deps: SkillServiceDeps) {
    * The amendments an agent's save settles: each active amendment that the agent's read of the previous version
    * applied, and each applied amendment that reaches the agent. An amendment of another function stays as it is.
    */
-  async function readByAgentWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, agentId: string): Promise<(row: AmendmentRow) => boolean> {
-    const reader = await readerOf(tx, companyId, agentId);
+  async function readByAgentWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, agentId: string, stageKey: string | null): Promise<(row: AmendmentRow) => boolean> {
+    const reader = await readerOf(tx, companyId, agentId, stageKey);
     const functionIds = reader.functionIds;
     const [previous] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, previousVersionId), eq(skillFiles.path, "SKILL.md"))).limit(1);
     const live = ((await liveAmendmentsOf(tx, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader));
@@ -585,7 +588,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
-    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
+    // Plan Part E, Task E1: the save settles the amendments that the agent's read showed, on the stage of its task.
+    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), write.stageKey ?? null);
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
@@ -623,7 +627,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const bySlug = bySlugFor(all);
       // Part D: the lines that the person's rules changed. An amendment of another function does not reach this agent.
       // Plan Part E, Task E1: the run's stage too, so a note names only a rule that the run's Rules section shows.
-      const reader = { ...(await readerOf(db, companyId, agentId)), stage: run };
+      const reader = await readerOf(db, companyId, agentId, run?.stageKey ?? null);
       const amendments = new Map([...(await liveAmendmentsOf(db, companyId, all.map((row) => row.id)))].map(([id, list]) => [id, list.filter((amendment) => reachesRead(amendment, reader))]));
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
@@ -673,13 +677,15 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /** `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. */
-    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number): Promise<TeamSkillRead> {
+    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId: string | null = null): Promise<TeamSkillRead> {
       const teamId = await requireTeamOfAgent(companyId, agentId);
       const row = await teamRow(db, companyId, teamId, slug);
       if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
       // Part D: the current version has the amended lines. An earlier version is as it was written.
-      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files, agentId), versionNumber: detail.currentVersion };
+      // Plan Part E, Task E1: the stage of the calling run's task, as the run prompt reads it.
+      const stageKey = taskId ? await stageKeyOfTask(db, companyId, taskId) : null;
+      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files, agentId, stageKey), versionNumber: detail.currentVersion };
       return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
     },
 
@@ -691,7 +697,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
      * it. A second write while the request waits puts the new files on the same request.
      */
-    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null; taskId?: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
       const teamId = await requireTeamOfAgent(companyId, author.agentId);
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
@@ -707,7 +713,9 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
       const link = linkOf(input);
       await reasonColumnsOf(db, companyId, link);
-      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...link };
+      // Plan Part E, Task E1: the edit starts from the agent's read on the stage of its task. A held write keeps it.
+      const stageKey = author.taskId ? await stageKeyOfTask(db, companyId, author.taskId) : null;
+      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, stageKey, ...link };
 
       const outcome = await db.transaction(async (tx) => {
         // A second ask of the same write keeps the place of the request that waits.
@@ -719,7 +727,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
         const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
         // The agent's edit starts from the amended SKILL.md, so the diff starts from it too.
-        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId), author.agentId)) : null;
+        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId), author.agentId, stageKey)) : null;
         const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
         const open = waiting;
         let request: TaskInteraction;

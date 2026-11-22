@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { actSamples, pipelineStages, rules, type Executor } from "@hindsight-os/db";
+import { actSamples, pipelineStages, rules, tasks, type Executor } from "@hindsight-os/db";
 import type { Rule } from "@hindsight-os/shared";
 
 export type RuleRow = typeof rules.$inferSelect;
@@ -238,6 +238,12 @@ export const bindsRun = (rule: { stageKey: string | null; roleKey: string | null
 export async function stageKeyOf(db: Executor, companyId: string, stageId: string): Promise<string | null> {
   const [row] = await db.select({ key: pipelineStages.key }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
   return row?.key ?? null;
+}
+
+/** The key of the stage of a task's work product. Null for a task with no stage, or no such task. */
+export async function stageKeyOfTask(db: Executor, companyId: string, taskId: string): Promise<string | null> {
+  const [row] = await db.select({ stageId: tasks.workProductStageId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+  return row?.stageId ? stageKeyOf(db, companyId, row.stageId) : null;
 }
 
 /**
