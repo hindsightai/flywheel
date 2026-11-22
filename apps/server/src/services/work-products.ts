@@ -1,7 +1,7 @@
 import { artifacts, newId, tasks as taskTable, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
-import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -392,7 +392,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         title: wp.title,
         fields: wp.fields,
         function: row.fn,
-        type: { id: row.type.id, key: row.type.key, label: row.type.label, isDeliverable: row.type.isDeliverable },
+        type: { id: row.type.id, key: row.type.key, label: row.type.label, isDeliverable: row.type.isDeliverable, deliverableMedia: (row.type.deliverableMedia as DeliverableMedia | null) ?? null },
         stage: row.stage,
         enteredStageAt: iso(wp.enteredStageAt),
         sentOutAt: iso(wp.sentOutAt),
@@ -428,6 +428,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const [deliverableRevisions, deliverableCurrent] = deliverableDoc
       ? await Promise.all([listRevisions(tx, companyId, deliverableDoc.id), deliverableDoc.currentRevisionId ? findRevisionById(tx, companyId, deliverableDoc.currentRevisionId) : Promise.resolve(null)])
       : [[], null];
+    const sameFileAs = await reads.sameFileAsByRevision(tx, companyId, id, deliverableRevisions.map((revision) => ({ id: revision.id, number: revision.revisionNumber, sameFile: revision.sameFile })));
     const stageIds = [...new Set(activityRows.flatMap((entry) => [entry.fromStageId, entry.toStageId]).filter((stageId): stageId is string => stageId !== null))];
     const actors = [
       ...taskRows.flatMap((task) => (task.assigneeKind && task.assigneeId ? [{ kind: task.assigneeKind, id: task.assigneeId }] : [])),
@@ -494,6 +495,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
                 taskId: revision.taskId,
                 note: revision.summary,
                 mediaArtifactId: revision.mediaArtifactId,
+                sameFileAs: sameFileAs.get(revision.id) ?? null,
               })),
             }
           : null,

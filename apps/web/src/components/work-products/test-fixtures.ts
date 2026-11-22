@@ -23,7 +23,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
   title: "Ford Model T in 60 seconds",
   fields: {},
   function: { id: functionIds.shorts, name: "Example channel", slug: "example-channel" },
-  type: { id: typeIds.shortVideo, key: "short-video", label: "Short video", isDeliverable: true },
+  type: { id: typeIds.shortVideo, key: "short-video", label: "Short video", isDeliverable: true, deliverableMedia: null },
   stage: stageRef("working"),
   enteredStageAt: at,
   sentOutAt: null,

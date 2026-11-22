@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
+import { lifecycleTypeKeyOf, typesOf } from "../services/solutions";
 import { agentWorkDir } from "../runtime/workdir";
 
 /**
@@ -36,18 +38,18 @@ type Agent = { id: string; apiKey: { token: string } };
  * A Short whose type has a file and a sha256 field, with the Editor on its task. `stages` gives it a build stage
  * the Editor owns and a last stage. `rule` also holds the send-out for the person.
  */
-async function aShort(options: { stages?: boolean; rule?: boolean | "sample" } = {}) {
+async function aShort(options: { stages?: boolean; rule?: boolean | "sample"; signOff?: boolean } = {}) {
   const editor = (await hireAgent(ctx, companyId, { role: "designer", name: "Editor", claims: { extra: ["governance:approvals:request"] } })) as Agent;
   const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: editor.id, agentIds: [editor.id] });
   const fn = await createBusinessFunction(ctx, companyId, {
     teamId: team.id,
     name: "Video",
     slug: "video",
-    deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }],
+    deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }],
   });
   const typeId = fn.deliverableTypes[0]!.id;
   const staged = options.stages || options.rule;
-  if (staged) await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: editor.id }, { key: "out", name: "Out" }]);
+  if (staged) await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: editor.id }, ...(options.signOff ? [{ key: "sign-off", name: "Sign off", ownerAgentId: editor.id }] : []), { key: "out", name: "Out" }]);
   if (options.rule === true) await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
   if (options.rule === "sample") await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold one video in five for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 5 } }, { kind: "user", id: ctx.operator.id });
   const made = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "Short 6", ...(staged ? {} : { task: { assignee: { kind: "agent", id: editor.id } } }) });
@@ -61,6 +63,8 @@ async function aShort(options: { stages?: boolean; rule?: boolean | "sample" } =
   };
   return {
     editorId: editor.id,
+    token: editor.apiKey.token,
+    functionId: fn.id,
     workProduct: made.workProduct,
     task,
     key,
@@ -363,5 +367,84 @@ describe("a restore of an older version", () => {
     const restored = await ctx.request("POST", `${base()}/documents/${documentId}/revisions/1/restore`);
     expect(restored.status, await restored.clone().text()).toBe(200);
     expect((await shown(short.workProduct.id)).versions).toEqual([first.id, second.id, first.id]);
+  });
+});
+
+/**
+ * Only a type that declares its media gets the pointer rule. A memo, an article and a text post have an optional file
+ * field and no declared media. Each goes to its last stage with no file.
+ */
+describe("a type that declares no media", () => {
+  const flows: Array<[string, Solution, string]> = [
+    ["an investment memo goes to Passed", LOOK_FOR_INVESTMENT_OPPORTUNITIES, "passed"],
+    ["an investment memo goes to Decided", LOOK_FOR_INVESTMENT_OPPORTUNITIES, "decided"],
+    ["an article goes to Published", PUBLISH_LONG_FORM_CONTENT, "published"],
+    ["a text post goes to Posted", DISTRIBUTE_CONTENT_ON_SOCIAL, "posted"],
+  ];
+  for (const [name, solution, last] of flows) {
+    it(`${name} with no file`, async () => {
+      const type = typesOf(solution).find((entry) => entry.key === lifecycleTypeKeyOf(solution))!;
+      expect(type.fields.some((field) => field.kind === "file")).toBe(true);
+      expect(type.deliverableMedia).toBeNull();
+      const team = await createTeam(ctx, companyId, { name: "Work", slug: "work" });
+      const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Work", slug: "work", deliverableTypes: [type] });
+      const typeId = fn.deliverableTypes[0]!.id;
+      await stagesForType(ctx, companyId, typeId, [{ key: "work", name: "Work" }, { key: last, name: last }]);
+      const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "One", fields: Object.fromEntries(type.fields.filter((field) => field.required).map((field) => [field.name, field.kind === "number" ? 1 : "x"])) });
+      await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "One", body: "The text." }, { kind: "user", id: ctx.operator.id });
+      const moved = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: last });
+      expect(moved.status, await moved.clone().text()).toBe(200);
+    });
+  }
+
+  it("is the rule only for the video of the YouTube channel", () => {
+    const declared = typesOf(RUN_A_YOUTUBE_CHANNEL).filter((type) => type.deliverableMedia !== null);
+    expect(declared.map((type) => [type.key, type.deliverableMedia])).toEqual([["short-video", "video"]]);
+  });
+});
+
+describe("a send-out the person sent back", () => {
+  const openTaskOf = async (workProductId: string, not: readonly string[]) => {
+    const detail = (await (await ctx.request("GET", `${base()}/work-products/${workProductId}`)).json()) as { tasks: { items: Array<{ id: string; status: string }> } };
+    return detail.tasks.items.find((task) => !not.includes(task.id) && task.status !== "cancelled" && task.status !== "done")!;
+  };
+  const done = (taskId: string, key: ReturnType<typeof boundAgent>) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done" }, key);
+
+  /** MYORGA-801: the change on a send-out cancels its task. The next request comes from a new sign-off task. */
+  it("refuses the next request from a new task with the same file, and passes it with sameFile", async () => {
+    const short = await aShort({ rule: true, signOff: true });
+    const runOn = async (taskId: string) => boundAgent(short.token, (await startRun(ctx, companyId, short.editorId, taskId)).id);
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await done(short.task.id, short.key)).status).toBe(200);
+    const signOff = await openTaskOf(short.workProduct.id, [short.task.id]);
+    const first = await runOn(signOff.id);
+    const held = await done(signOff.id, first);
+    expect(held.status).toBe(409);
+    const heldError = (await held.json()) as { error: { code: string; details: { requestId: string } } };
+    expect(heldError.error.code).toBe("held");
+    const changed = await ctx.request("POST", `${base()}/interactions/${heldError.error.details.requestId}/request-change`, { note: "Cut the line about the price." });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(((await (await ctx.request("GET", `${base()}/tasks/${signOff.id}`)).json()) as { status: string }).status).toBe("cancelled");
+
+    // The Editor rebuilds, writes new text, forgets the file, and asks again from a new sign-off task.
+    const rebuild = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id]);
+    const second = await runOn(rebuild.id);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line." }, second)).status).toBe(200);
+    expect((await done(rebuild.id, second)).status).toBe(200);
+    const again = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id, rebuild.id]);
+    const third = await runOn(again.id);
+    const refused = await done(again.id, third);
+    expect(refused.status).toBe(409);
+    const error = await errorOf(refused);
+    expect(error.code).toBe("same_file_after_change");
+    expect(error.message).toContain("The person asked for a change on version 1.");
+
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line. The file stays.", sameFile: true }, third)).status).toBe(200);
+    const asked = await done(again.id, third);
+    expect(asked.status).toBe(409);
+    expect((await errorOf(asked)).code).toBe("held");
+    const now = (await detailOf(short.workProduct.id)) as unknown as { deliverable: { revisions: Array<{ number: number; sameFileAs: number | null }> } };
+    expect(now.deliverable.revisions[0]).toMatchObject({ number: 3, sameFileAs: 1 });
+    expect(now.deliverable.revisions[1]).toMatchObject({ number: 2, sameFileAs: null });
   });
 });

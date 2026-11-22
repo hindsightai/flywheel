@@ -287,6 +287,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     label: type.label,
     fields: type.fields,
     completedBy: type.completedBy,
+    deliverableMedia: type.deliverableMedia,
     maxBytes: type.maxBytes,
     needsDocument: type.needsDocument,
     isDeliverable,
@@ -301,6 +302,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     }
     tracked.isDeliverable = true;
     tracked.completedBy = produced.completedBy;
+    tracked.deliverableMedia = produced.deliverableMedia ?? tracked.deliverableMedia;
     tracked.maxBytes = produced.maxBytes;
     tracked.needsDocument = produced.needsDocument;
     tracked.resultAfterHours = produced.resultAfterHours ?? tracked.resultAfterHours;

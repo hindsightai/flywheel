@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, stop it, add a step, say who outside the organization holds the work, and send it out."
-version: 18
+version: 19
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -38,7 +38,7 @@ The owner of the stage, the team lead, or an agent with an open task of the work
 
 A file is not text. Hand it over with `hand_over` and the path. A text you hand over on a task of a work product becomes a new version of its deliverable.
 
-Hand over the file the person must approve with `hand_over`, its path and `deliverable: true`. The server stores the file, computes its hash, and writes a new version that names it. When the type has a `sha256` field, the server sets it. Give new text for the version in `text`, or the newest text carries over. Hand over every other file without the flag: a draft, a sample, a test or a check. A file without the flag is a working file, and the person never sees it as the deliverable. Never set `sha256` yourself. A change to the text only keeps the file of the version before it. Before a person sees an approval or a send-out, the server checks that the newest version names a file. When it names none, the server refuses. Hand over the file with the flag, then ask again. After a person asks for a change, the next request needs a new file with the flag. When the change is to the text only and the file stays on purpose, write the version with `write_deliverable` and `sameFile: true`. Otherwise the server refuses the request.
+Hand over the file the person must approve with `hand_over`, its path and `deliverable: true`. The server stores the file, computes its hash, and writes a new version that names it. When the type has a `sha256` field, the server sets it. Give new text for the version in `text`, or the newest text carries over. Hand over every other file without the flag: a draft, a sample, a test or a check. A file without the flag is a working file, and the person never sees it as the deliverable. Never set `sha256` yourself. A change to the text only keeps the file of the version before it. `get_work_product` shows the type. A type that delivers a video or a picture names it in `deliverableMedia`. For such a type, the server checks that the newest version names a file before a person sees an approval or a send-out. When it names none, the server refuses. Hand over the file with the flag, then ask again. After a person asks for a change on such a type, the next request needs a new file with the flag. When the change is to the text only and the file stays on purpose, write the version with `write_deliverable` and `sameFile: true`. Otherwise the server refuses the request.
 
 Create one work product per piece. Read what your function already holds with `list_work_products` before you create one. A check that found no change creates nothing. Say so on your own task.
 

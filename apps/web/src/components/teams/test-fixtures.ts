@@ -59,6 +59,7 @@ export const deliverableType = (overrides: Partial<DeliverableType> = {}): Deliv
   label: "Short video",
   fields: [],
   completedBy: "publish",
+  deliverableMedia: null,
   maxBytes: null,
   needsDocument: null,
   isDeliverable: true,
@@ -69,7 +70,7 @@ export const deliverableType = (overrides: Partial<DeliverableType> = {}): Deliv
 });
 
 /** A type the function tracks but never sends out. Tasks of this type are work products. */
-export const workProductType = (): DeliverableType => deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", completedBy: null, isDeliverable: false });
+export const workProductType = (): DeliverableType => deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", completedBy: null, isDeliverable: false, deliverableMedia: null });
 
 export const businessFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction => ({
   id: functionIds.shorts,
@@ -196,7 +197,7 @@ export const withTrait = (fn: BusinessFunction, trait: TraitName, yes: boolean):
 
 /** A type a function tracks and never sends out: one invoice is chased until it is paid, and nobody looks at it. */
 export const invoiceType = (): DeliverableType =>
-  deliverableType({ id: typeIds.invoice, businessFunctionId: functionIds.invoices, key: "invoice", label: "Invoice", completedBy: null, isDeliverable: false });
+  deliverableType({ id: typeIds.invoice, businessFunctionId: functionIds.invoices, key: "invoice", label: "Invoice", completedBy: null, isDeliverable: false, deliverableMedia: null });
 
 /** A function with the four case answers: hundreds of alike tasks, each waiting on somebody outside, and nothing reviewed. */
 export const caseFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction =>
@@ -333,7 +334,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
     identity: { name: "Run a YouTube channel", functionName: "YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
-    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null, resultAfterHours: null },
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", deliverableMedia: null, maxBytes: null, filedBy: null, needsDocument: null, resultAfterHours: null },
     produces: [],
     behavesLike: "artifact",
     tests: false,

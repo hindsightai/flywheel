@@ -18,7 +18,7 @@ describe("the Work page's tabs", () => {
 
   it("gives a tab to a type with no stages when it has a work product", () => {
     const fn = businessFunction({ deliverableTypes: [workProductType()] });
-    const tabs = workTabs([fn], [], [workProductItem({ type: { id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", isDeliverable: false }, stage: null })]);
+    const tabs = workTabs([fn], [], [workProductItem({ type: { id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", isDeliverable: false, deliverableMedia: null }, stage: null })]);
     expect(tabs.map((tab) => tab.type.id)).toEqual([typeIds.factSheet]);
     expect(tabs[0]!.stages).toEqual([]);
   });

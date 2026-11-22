@@ -62,7 +62,7 @@ describe("published work", () => {
   it("holds a sent-out work product of a PRODUCES type, and leaves out an open one and a closed tracked one", () => {
     expect(isPublishedWork(workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" }))).toBe(true);
     expect(isPublishedWork(workProductItem())).toBe(false);
-    expect(isPublishedWork(workProductItem({ closedAt: "2026-10-29T09:00:00.000Z", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", key: "ticket", label: "Ticket", isDeliverable: false } }))).toBe(false);
+    expect(isPublishedWork(workProductItem({ closedAt: "2026-10-29T09:00:00.000Z", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", key: "ticket", label: "Ticket", isDeliverable: false, deliverableMedia: null } }))).toBe(false);
   });
 
   /** Task 3.17: the queue names the tasks whose `approve` request the person sent back. */

@@ -50,6 +50,7 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     label: row.label,
     fields: (row.fields as DeliverableField[] | null) ?? [],
     completedBy: row.completedBy,
+    deliverableMedia: (row.deliverableMedia as DeliverableType["deliverableMedia"]) ?? null,
     maxBytes: row.maxBytes,
     needsDocument: row.needsDocument,
     isDeliverable: row.isDeliverable,

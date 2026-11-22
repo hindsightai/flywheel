@@ -172,6 +172,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         label: input.label,
         fields: input.fields,
         completedBy: input.completedBy,
+        deliverableMedia: input.deliverableMedia ?? null,
         maxBytes: input.maxBytes,
         needsDocument: input.needsDocument,
         isDeliverable: input.isDeliverable,

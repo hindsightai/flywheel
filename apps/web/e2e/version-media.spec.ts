@@ -43,7 +43,7 @@ test("the review page plays the file each version names, through drafts, a later
     const team = await json<{ id: string }>(request.post(at("/teams"), { data: { name: "Video", slug: "video", leadAgentId: hired.id, agentIds: [hired.id] } }));
     const fn = await json<{ id: string; deliverableTypes: Array<{ id: string }> }>(
       request.post(at("/business-functions"), {
-        data: { teamId: team.id, name: "Video", slug: `video-${stamp}`, traits: { reviewableOutput: true }, deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] },
+        data: { teamId: team.id, name: "Video", slug: `video-${stamp}`, traits: { reviewableOutput: true }, deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] },
       }),
     );
     const workProduct = await json<{ id: string }>(request.post(at("/work-products"), { data: { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6", fields: {} } }));

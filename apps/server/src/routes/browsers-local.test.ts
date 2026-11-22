@@ -252,7 +252,7 @@ describe("the agent drives it", () => {
   /** A work product of a type with a file field, its final and a clip as files, and one version that names `named`. */
   const aShort = async () => {
     const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: agent.id, agentIds: [agent.id] });
-    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] });
     const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6" });
     const by = { runId: null, agentId: agent.id };
     const file = async (name: string) => {
@@ -319,6 +319,19 @@ describe("the agent drives it", () => {
       expect(put).toHaveLength(1);
       expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
       expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
+    });
+  });
+
+  it("refuses from a task outside the work product a working file that no version names, such as an unflagged draft", async () => {
+    const short = await aShort();
+    await short.name(short.final.artifactId);
+    await short.approve();
+    await withBrowser(async (sessionId) => {
+      const draft = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "loop-seam-sample-d14.mp4")] });
+      expect(draft.status).not.toBe("ok");
+      expect(draft.message).toContain("not the file the person approved");
+      const approved = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "short-6-v4-final.mp4")] });
+      expect(approved.status, approved.message).toBe("ok");
     });
   });
 

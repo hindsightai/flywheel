@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, mediaKindOf, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { ApprovePayload, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
@@ -209,7 +209,8 @@ export interface DeliverableSource {
 export function useDeliverableSource(companyId: string, item: WorkProductDetail | undefined): DeliverableSource {
   const guessed = item !== undefined && item.deliverable === null;
   const documents = useTaskDocuments(companyId, item, guessed);
-  const newest = item && guessed ? (deliverableVersions(documents.rows, item.artifacts)[0] ?? null) : null;
+  // A type that declares its media shows only the file a version names, so nothing is guessed for it (MYORGA-818).
+  const newest = item && guessed && !item.type.deliverableMedia ? (deliverableVersions(documents.rows, item.artifacts)[0] ?? null) : null;
   const artifact = useArtifact(companyId, newest?.artifactId ?? null);
   if (!item) return { isPending: true, found: false, documentId: null, media: false };
   if (item.deliverable) return { isPending: false, found: true, documentId: item.deliverable.documentId, media: false };
@@ -251,8 +252,8 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown }: { 
   useEffect(() => onShown?.(shownId), [onShown, shownId]);
   // The detail carries the current body. An older version reads its body by its number.
   const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
-  // The kind of file the work product delivers decides only what the notice says when a version names no file.
-  const mediaKind = mediaKindOf(item.artifacts);
+  // Only a type that declares its media says so when a version names no file. Nothing infers it from the files.
+  const mediaKind = item.type.deliverableMedia;
   const mediaId = shown?.mediaArtifactId ?? null;
   const media = useArtifact(companyId, mediaId);
   const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
@@ -314,6 +315,11 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown }: { 
               {mediaKind === "video" ? t("noVideo") : t("noPicture")}
             </p>
           ) : null}
+          {shown?.sameFileAs && mediaKind ? (
+            <p data-testid="deliverable-same-file" className="text-[12.5px] text-muted-foreground">
+              {mediaKind === "video" ? t("sameVideo", { number: shown.sameFileAs }) : t("samePicture", { number: shown.sameFileAs })}
+            </p>
+          ) : null}
           {text.trim() ? <DeliverableText text={text} slug={slug} /> : null}
         </>
       )}
@@ -330,7 +336,8 @@ function GuessedDeliverable({ item, companyId, slug }: { item: WorkProductDetail
   // Index 0 is the newest version.
   const [index, setIndex] = useState(0);
   const documents = useTaskDocuments(companyId, item);
-  const versions = deliverableVersions(documents.rows, item.artifacts);
+  // A type that declares its media shows only the file a version names, so nothing is guessed for it (MYORGA-818).
+  const versions = item.type.deliverableMedia ? [] : deliverableVersions(documents.rows, item.artifacts);
   const shown = versions[Math.min(index, Math.max(versions.length - 1, 0))] ?? null;
   const artifact = useArtifact(companyId, shown?.artifactId ?? null);
   const document = useDocument(companyId, shown?.documentId ?? artifact.data?.documentId ?? null);

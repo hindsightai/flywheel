@@ -14,7 +14,8 @@ import { approvedSinceLastFile, findOpenApproveForTaskEffect, listOverdueRuleReq
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import type { WorkProductService } from "./work-products";
-import { assertSignOffMediaWithin } from "./version-media";
+import { assertChangedFile, assertSignOffMediaWithin } from "./version-media";
+import { deliverableMediaOf } from "../repos/work-product-reads";
 
 export interface RuleHoldServiceDeps {
   db: Database;
@@ -674,10 +675,21 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     /*
      * A person approves what they can see. On 2026-11-19 the Editor rendered a Short and never handed it over. The
      * Reviewer's done opened "Send out the video", and the review page showed the script and no video. On 2026-11-22
-     * the page played a 10 s working clip (MYORGA-818). For a type with a file field, the newest version must name its
-     * file, whatever else is attached. A written type delivers its document, which the review page always shows.
+     * the page played a 10 s working clip (MYORGA-818). For a type that declares its media, the newest version must
+     * name its file, whatever else is attached. After the person sent a version back, the next request needs another
+     * file, or a version that says sameFile (MYORGA-801). A type with a file field and no declared media needs any
+     * handed-over file. A written type delivers its document, which the review page always shows.
      */
     await assertSignOffMediaWithin(tx, companyId, task.id);
+    await assertChangedFile(tx, companyId, task.id);
+    const declared = await deliverableMediaOf(tx, companyId, task.workProductId!);
+    const takesAFile = !declared && (type?.fields ?? []).some((field) => (field as { kind?: string }).kind === "file");
+    const [shown] = !takesAFile ? [{ id: "" }] : await tx
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, task.workProductId!), inArray(artifacts.taskId, tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, task.workProductId!))))))
+      .limit(1);
+    if (!shown) throw new ConflictError(`${actWords(label)} needs a person's approval, and the person sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);

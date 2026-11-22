@@ -1076,7 +1076,7 @@ describe("the stages of each type", () => {
   /** A type declared after the install gets its own two stages, Open and Done. `business-functions.test.ts` reads them. */
   it("gives a type declared after the install its own pipeline", async () => {
     const made = await install("automate-seo-strategy");
-    await ctx.services.businessFunctions.addDeliverableType(companyId, made.businessFunctionId, { key: "brief", label: "Brief", fields: [], completedBy: null, maxBytes: null, needsDocument: null, isDeliverable: false, resultAfterHours: null }, { kind: "user", id: operatorId });
+    await ctx.services.businessFunctions.addDeliverableType(companyId, made.businessFunctionId, { key: "brief", label: "Brief", fields: [], completedBy: null, deliverableMedia: null, maxBytes: null, needsDocument: null, isDeliverable: false, resultAfterHours: null }, { kind: "user", id: operatorId });
     const [brief] = (await typesOfFunction(made)).filter((type) => type.key === "brief");
     expect(brief?.pipelineId).not.toBeNull();
     expect(brief?.pipelineId).not.toBe(made.pipelineId);

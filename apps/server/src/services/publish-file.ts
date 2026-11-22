@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { and, eq } from "drizzle-orm";
-import { deliverableTypes, workProducts, type Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsight-os/db";
 import { ValidationError } from "../errors";
 import { findTask } from "../repos/tasks";
-import { approvedVersionOf, deliversFile, workProductOfMedia } from "../repos/work-product-reads";
+import { approvedVersionOf, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";
 import { agentWorkDir } from "../runtime/workdir";
 import type { AttachmentService } from "./attachments";
 import type { SlotCaller } from "./tool-runtime";
@@ -34,10 +33,10 @@ export interface UploadRequest {
 /**
  * The files a browser upload may put into the page, for the task of the call.
  *
- * On the task of a work product whose type has a `file` field, the server reads each file's bytes. A file must be the
+ * On the task of a work product whose type declares its media, the server reads each file's bytes. A file must be the
  * file of the version the person approved, or a picture, such as a thumbnail. The name of a file decides nothing.
- * From a task outside the work product, a file whose bytes are a work product's video meets that work product's
- * check. On 2026-11-22 the review page of Short 6 played a 10 s working clip for approval (MYORGA-818).
+ * From a task outside the work product, a file whose bytes are a work product's file meets that work product's
+ * check. That covers a working file too, such as a draft handed over without the flag. On 2026-11-22 the review page of Short 6 played a 10 s working clip for approval (MYORGA-818).
  *
  * The approved asset can also go up by its asset id. The server copies it into the run's working directory and hands
  * that path to the browser. A shell upload outside the browser is outside this check.
@@ -55,23 +54,16 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
   return async function filesFor(companyId: string, caller: SlotCaller, input: UploadRequest): Promise<string[]> {
     const task = caller.taskId ? await findTask(deps.db, companyId, caller.taskId) : null;
     const workProductId = task?.workProductId ?? null;
-    const [row] = workProductId
-      ? await deps.db
-          .select({ typeFields: deliverableTypes.fields })
-          .from(workProducts)
-          .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
-          .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)))
-          .limit(1)
-      : [];
+    const media = workProductId ? await deliverableMediaOf(deps.db, companyId, workProductId) : null;
     const files = await Promise.all(input.paths.map(async (path) => ({ path, bytes: await readFile(path).catch(() => null) })));
-    if (!workProductId || !deliversFile(row?.typeFields)) {
+    if (!workProductId || !media) {
       if (input.assetId) throw new ValidationError("assetId names the approved file of a work product. Your task is not a task of one. Give paths.", { field: "assetId" });
       for (const file of files) {
         if (!file.bytes) continue;
         const owner = await workProductOfMedia(deps.db, companyId, hashOf(file.bytes));
         if (!owner) continue;
         const { approved, named } = await approvalOf(companyId, owner);
-        if (approved?.sha256 !== hashOf(file.bytes)) throw new ValidationError(`That file is the video of a work product, and not the file the person approved. ${named}`, { field: "paths" });
+        if (approved?.sha256 !== hashOf(file.bytes)) throw new ValidationError(`That file belongs to a work product, and it is not the file the person approved. ${named}`, { field: "paths" });
       }
       return [...input.paths];
     }

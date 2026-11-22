@@ -40,7 +40,7 @@ describe("the shipped skills", () => {
    */
   it("teach that a done task moves the work product, and that nobody reassigns a task to hand it on", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("18");
+    expect(String(deliverable.frontmatter.version)).toBe("19");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("A task is one step of a work product. A task has a status and no stage.");
     expect(body).toContain("When your task is the last open task of the work product, done moves the work product.");
@@ -69,7 +69,7 @@ describe("the shipped skills", () => {
    */
   it("teach that only the final goes over with deliverable: true, and a working file goes over without it", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("18");
+    expect(String(deliverable.frontmatter.version)).toBe("19");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("Hand over the file the person must approve with `hand_over`, its path and `deliverable: true`.");
     expect(body).toContain("Hand over every other file without the flag: a draft, a sample, a test or a check.");

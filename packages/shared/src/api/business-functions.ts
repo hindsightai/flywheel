@@ -77,6 +77,14 @@ export const DeliverableFields = z
   .max(60)
   .refine((fields) => fields.filter((field) => field.identity).length <= 1, "Mark at most one field as the identity");
 
+/**
+ * The one file a type delivers, when it delivers one: a video or a picture. Each version of its deliverable names that
+ * file, a sign-off needs it, and the publish step uploads only the approved file. Null for a type that delivers text.
+ * A type declares it. Nothing infers it from a field (MYORGA-818).
+ */
+export const DeliverableMedia = z.enum(["video", "image"]);
+export type DeliverableMedia = z.infer<typeof DeliverableMedia>;
+
 export const DeliverableType = z
   .object({
     id: Id,
@@ -86,6 +94,8 @@ export const DeliverableType = z
     fields: z.array(DeliverableField),
     /** The act that finishes one, such as `publish`. Null for a type nothing completes. */
     completedBy: z.string().nullable(),
+    /** The one file the type delivers. Null for a type that delivers text. */
+    deliverableMedia: DeliverableMedia.nullable(),
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable(),
     /** The key of a function document that must be written before a work product of this type is made. Null for none. */
@@ -107,6 +117,8 @@ export const DeliverableTypeCreate = z
     label: z.string().trim().min(1).max(120),
     fields: DeliverableFields.default([]),
     completedBy: z.string().max(60).nullable().default(null),
+    /** The one file the type delivers. Null for a type that delivers text. */
+    deliverableMedia: DeliverableMedia.nullable().default(null),
     maxBytes: z.number().int().positive().nullable().default(null),
     needsDocument: Slug.nullable().default(null),
     isDeliverable: z.boolean().default(true),

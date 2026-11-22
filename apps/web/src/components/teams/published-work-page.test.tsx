@@ -9,7 +9,7 @@ import { businessFunction, deliverable, deliverableType, solution, sreFunction, 
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { galleryTabs, PublishedWorkPage } from "./published-work-page";
 
-const longType = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f15", key: "long-video", label: "Long video", isDeliverable: true };
+const longType = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f15", key: "long-video", label: "Long video", isDeliverable: true, deliverableMedia: null };
 
 /** A work product of the video function that went out on the day given. */
 const sent = (sentOutAt: string, overrides: Partial<WorkProductListItem> = {}) => workProductItem({ stage: inStage("done"), sentOutAt, ...overrides });
@@ -27,7 +27,7 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
 
 describe("galleryTabs", () => {
   it("gives each PRODUCES type a tab, with its sent-out work products newest first, and leaves out a tracked type", () => {
-    const fn = businessFunction({ deliverableTypes: [deliverableType(), deliverableType({ ...longType, businessFunctionId: businessFunction().id }), deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", isDeliverable: false })] });
+    const fn = businessFunction({ deliverableTypes: [deliverableType(), deliverableType({ ...longType, businessFunctionId: businessFunction().id }), deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", isDeliverable: false, deliverableMedia: null })] });
     const older = sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second });
     const newer = sent("2026-10-29T09:00:00.000Z");
     const open = workProductItem({ id: workProductIds.third });
@@ -56,7 +56,7 @@ describe("PublishedWorkPage", () => {
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
   it("draws a written deliverable as a page with its type, title and number, and the first lines and the agent below", async () => {
     const card = sent("2026-10-29T09:00:00.000Z", {
-      type: { id: typeIds.shortVideo, key: "article", label: "Article", isDeliverable: true },
+      type: { id: typeIds.shortVideo, key: "article", label: "Article", isDeliverable: true, deliverableMedia: null },
       preview: { title: "Agent memory, explained", text: "# Agent memory\n\nAn agent remembers what it learned on the last task and uses it on the next one.", by: "Maya Chen", mediaArtifactId: null },
     });
     render({ workProducts: [card, sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second, title: "Tulip mania" })] });

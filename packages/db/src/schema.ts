@@ -4651,6 +4651,8 @@ export const deliverableTypes = hos.table(
     fields: jsonb("fields").$type<DeliverableField[]>().notNull().default([]),
     /** The act that finishes one, such as `publish`. Null for a type nothing completes. */
     completedBy: text("completed_by"),
+    /** The one file the type delivers: "video" or "image". Null for a type that delivers text (MYORGA-818). */
+    deliverableMedia: text("deliverable_media"),
     /** The size limit for this type's bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: bigint("max_bytes", { mode: "number" }),
     /** The key of a function document that must have a written revision before a work product of this type is made. Null for none. */

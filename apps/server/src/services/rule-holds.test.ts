@@ -1263,7 +1263,7 @@ describe("a video with an Upload stage", () => {
       name: "Shorts",
       slug: "shorts",
       traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
-      deliverableTypes: [{ key: "short-video", label: "Video", completedBy: "publish", isDeliverable: true, fields: [{ kind: "file", name: "file", required: false, choice: false, identity: false }] }],
+      deliverableTypes: [{ key: "short-video", label: "Video", completedBy: "publish", deliverableMedia: "video", isDeliverable: true, fields: [{ kind: "file", name: "file", required: false, choice: false, identity: false }] }],
     });
     const typeId = made.deliverableTypes[0]!.id;
     maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as { id: string };

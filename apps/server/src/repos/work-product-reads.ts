@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -37,7 +37,7 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
     .select({
       workProduct: workProducts,
       fn: { id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug },
-      type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId },
+      type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, deliverableMedia: deliverableTypes.deliverableMedia, pipelineId: deliverableTypes.pipelineId },
       stage: { id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal },
     })
     .from(workProducts)
@@ -164,103 +164,128 @@ export async function artifactsOfWorkProduct(db: Executor, companyId: string, wo
     .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
 }
 
-/** True for a type with a field of kind `file`: its work products deliver a file, such as a video. */
-export const deliversFile = (fields: unknown): boolean => ((fields ?? []) as Array<{ kind?: string }>).some((field) => field.kind === "file");
-
-/** The type's fields and the newest version of the deliverable, with the file it names. */
-async function signOffFacts(db: Executor, companyId: string, workProductId: string) {
+/** The one file a work product's type declares it delivers: "video", "image", or null for a type that delivers text. */
+export async function deliverableMediaOf(db: Executor, companyId: string, workProductId: string): Promise<DeliverableMedia | null> {
   const [row] = await db
-    .select({ typeFields: deliverableTypes.fields })
+    .select({ media: deliverableTypes.deliverableMedia })
     .from(workProducts)
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)))
     .limit(1);
+  return (row?.media as DeliverableMedia | null | undefined) ?? null;
+}
+
+/** The word for the declared media in a sentence an agent reads. */
+export const mediaWord = (media: DeliverableMedia): string => (media === "video" ? "video" : "picture");
+
+/** The declared media and the newest version of the deliverable, with the file it names. */
+async function signOffFacts(db: Executor, companyId: string, workProductId: string) {
+  const media = await deliverableMediaOf(db, companyId, workProductId);
   const [current] = await db
-    .select({ id: documentRevisions.id, mediaArtifactId: documentRevisions.mediaArtifactId })
+    .select({ id: documentRevisions.id, number: documentRevisions.revisionNumber, mediaArtifactId: documentRevisions.mediaArtifactId })
     .from(documents)
     .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
     .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
     .limit(1);
-  return { file: deliversFile(row?.typeFields), current: current ?? null };
+  return { media, current: current ?? null };
 }
 
-const NAMES_NO_FILE = [
-  "The newest version of the deliverable names no video.",
-  "Hand over the final file with hand_over, its path and deliverable: true.",
-  "A file you hand over without the flag is a working file, and the person never sees it as the deliverable.",
-  "Then ask again.",
-  "If another agent made the file, send the work product back to its stage with move_work_product.",
-].join(" ");
+const namesNoFile = (media: DeliverableMedia) =>
+  [
+    `The newest version of the deliverable names no ${mediaWord(media)}.`,
+    "Hand over the final file with hand_over, its path and deliverable: true.",
+    "A file you hand over without the flag is a working file, and the person never sees it as the deliverable.",
+    "Then ask again.",
+    "If another agent made the file, send the work product back to its stage with move_work_product.",
+  ].join(" ");
 
 /**
  * Why an agent may not yet ask a person to review this work product, or null when it may.
  *
- * For a type that delivers a file, once a video hangs on the work product or its tasks, the newest version must name
- * its file. Only a hand-over with `deliverable: true` names one. A review of a script, with no video yet, passes.
- * On 2026-11-22 the page of Short 6 played a 10 s working clip for approval (MYORGA-818).
+ * For a type that declares its media, once a file of that kind hangs on the work product or its tasks, the newest
+ * version must name its file. Only a hand-over with `deliverable: true` names one. A review of a script, with no file
+ * yet, passes. On 2026-11-22 the page of Short 6 played a 10 s working clip for approval (MYORGA-818).
  */
 export async function versionMediaRefusal(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
-  const { file, current } = await signOffFacts(db, companyId, workProductId);
-  if (!file || current?.mediaArtifactId) return null;
+  const { media, current } = await signOffFacts(db, companyId, workProductId);
+  if (!media || current?.mediaArtifactId) return null;
   const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
-  const [video] = await db
+  const [file] = await db
     .select({ id: artifacts.id })
     .from(artifacts)
-    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), eq(artifacts.kind, "video")))
+    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), eq(artifacts.kind, media)))
     .limit(1);
-  return video ? NAMES_NO_FILE : null;
+  return file ? namesNoFile(media) : null;
 }
 
 /**
  * Why this work product may not be signed off, sent out or moved into its last stage, or null when it may. For a type
- * that delivers a file, the newest version must name its file, whatever else hangs on the work product.
+ * that declares its media, the newest version must name its file, whatever else hangs on the work product. A type
+ * that declares none passes: a memo, an article or a post with an optional file field.
  */
 export async function signOffRefusal(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
-  const { file, current } = await signOffFacts(db, companyId, workProductId);
-  return file && !current?.mediaArtifactId ? NAMES_NO_FILE : null;
+  const { media, current } = await signOffFacts(db, companyId, workProductId);
+  return media && !current?.mediaArtifactId ? namesNoFile(media) : null;
+}
+
+/** The versions the person sent back on any task of the work product, newest request first. */
+async function sentBackVersions(db: Executor, companyId: string, workProductId: string) {
+  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
+  return db
+    .select({ revisionId: sql<string | null>`${taskInteractions.payload}->>'revisionId'`, at: taskInteractions.resolvedAt, number: documentRevisions.revisionNumber, documentId: documentRevisions.documentId, mediaArtifactId: documentRevisions.mediaArtifactId })
+    .from(taskInteractions)
+    .innerJoin(documentRevisions, sql`${documentRevisions.id}::text = ${taskInteractions.payload}->>'revisionId'`)
+    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, ofWork), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "change_requested")))
+    .orderBy(desc(taskInteractions.resolvedAt), desc(documentRevisions.revisionNumber));
 }
 
 /**
  * Why an agent may not ask again after the person asked for a change, or null when it may.
  *
- * The person sent back version R. The newest version must name another file, unless a version written since says
- * `sameFile: true`: a change of text only. On 2026-11-22 the person asked for a change to Short 6, the Editor wrote
- * new text, forgot the file, and asked again (MYORGA-801).
+ * The person sent back version R on some task of the work product. A change on a send-out cancels that task, and a
+ * new task asks next, so the check reads every task of the work product. The newest version must name another file,
+ * unless a version written after R says `sameFile: true`: a change of text only. On 2026-11-22 the person asked for a
+ * change to Short 6, the Editor wrote new text, forgot the file, and asked again (MYORGA-801).
  */
-export async function sameFileRefusal(db: Executor, companyId: string, taskId: string): Promise<string | null> {
-  const asked = await db
-    .select({ payload: taskInteractions.payload })
-    .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "change_requested")));
-  const [task] = await db.select({ workProductId: tasks.workProductId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
-  if (!task?.workProductId || asked.length === 0) return null;
-  const { file, current } = await signOffFacts(db, companyId, task.workProductId);
-  if (!file || !current) return null;
-  for (const { payload } of asked) {
-    const revisionId = (payload as { revisionId?: unknown }).revisionId;
-    if (typeof revisionId !== "string") continue;
-    const [sent] = await db.select({ documentId: documentRevisions.documentId, number: documentRevisions.revisionNumber, mediaArtifactId: documentRevisions.mediaArtifactId }).from(documentRevisions).where(eq(documentRevisions.id, revisionId)).limit(1);
-    if (!sent || current.mediaArtifactId !== sent.mediaArtifactId) continue;
-    const [kept] = await db
-      .select({ id: documentRevisions.id })
-      .from(documentRevisions)
-      .where(and(eq(documentRevisions.documentId, sent.documentId), gt(documentRevisions.revisionNumber, sent.number), eq(documentRevisions.sameFile, true)))
-      .limit(1);
-    if (kept) continue;
-    return [
-      `The person asked for a change on version ${sent.number}.`,
-      "The newest version names the same file.",
-      "Hand over the new file with hand_over, its path and deliverable: true.",
-      "If you changed only the text, write the version with write_deliverable and sameFile: true.",
-      "Then ask again.",
-    ].join(" ");
-  }
-  return null;
+export async function sameFileRefusal(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
+  const { media, current } = await signOffFacts(db, companyId, workProductId);
+  if (!media || !current) return null;
+  const [sent] = await sentBackVersions(db, companyId, workProductId);
+  if (!sent || current.number < sent.number || current.mediaArtifactId !== sent.mediaArtifactId) return null;
+  const [kept] = await db
+    .select({ id: documentRevisions.id })
+    .from(documentRevisions)
+    .where(and(eq(documentRevisions.documentId, sent.documentId), gt(documentRevisions.revisionNumber, sent.number), eq(documentRevisions.sameFile, true)))
+    .limit(1);
+  if (kept) return null;
+  return [
+    `The person asked for a change on version ${sent.number}.`,
+    "The newest version names the same file.",
+    "Hand over the new file with hand_over, its path and deliverable: true.",
+    "If you changed only the text, write the version with write_deliverable and sameFile: true.",
+    "Then ask again.",
+  ].join(" ");
 }
 
-/** The work product one of whose versions names a file with these bytes. Null when no version names one. */
+/**
+ * For each version that says `sameFile: true`, the number of the version the person sent back before it. The person
+ * reads that the file did not change on purpose (MYORGA-801).
+ */
+export async function sameFileAsByRevision(db: Executor, companyId: string, workProductId: string, revisions: ReadonlyArray<{ id: string; number: number; sameFile: boolean }>): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!revisions.some((revision) => revision.sameFile)) return out;
+  const sent = await sentBackVersions(db, companyId, workProductId);
+  for (const revision of revisions) {
+    if (!revision.sameFile) continue;
+    const before = sent.filter((row) => row.number < revision.number).map((row) => row.number);
+    if (before.length > 0) out.set(revision.id, Math.max(...before));
+  }
+  return out;
+}
+
+/** The work product whose file has these bytes: a version names it, or it is a working file of a type that declares its media. Null for none. */
 export async function workProductOfMedia(db: Executor, companyId: string, sha256: string): Promise<string | null> {
-  const [row] = await db
+  const [named] = await db
     .select({ workProductId: documents.ownerId })
     .from(documentRevisions)
     .innerJoin(documents, and(eq(documents.id, documentRevisions.documentId), eq(documents.ownerKind, "work_product"), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
@@ -268,7 +293,19 @@ export async function workProductOfMedia(db: Executor, companyId: string, sha256
     .innerJoin(assets, eq(assets.id, artifacts.assetId))
     .where(and(eq(documentRevisions.companyId, companyId), eq(assets.sha256, sha256)))
     .limit(1);
-  return row?.workProductId ?? null;
+  if (named) return named.workProductId;
+  // A working file, such as a draft handed over without the flag, of a work product whose type declares its media.
+  const owner = sql<string>`coalesce(${artifacts.workProductId}, ${tasks.workProductId})`;
+  const [working] = await db
+    .select({ workProductId: owner })
+    .from(artifacts)
+    .innerJoin(assets, eq(assets.id, artifacts.assetId))
+    .leftJoin(tasks, eq(tasks.id, artifacts.taskId))
+    .innerJoin(workProducts, sql`${workProducts.id} = coalesce(${artifacts.workProductId}, ${tasks.workProductId})`)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(artifacts.companyId, companyId), eq(assets.sha256, sha256), isNotNull(deliverableTypes.deliverableMedia)))
+    .limit(1);
+  return working?.workProductId ?? null;
 }
 
 /**

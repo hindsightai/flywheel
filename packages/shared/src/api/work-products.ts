@@ -3,6 +3,7 @@ import { Id } from "../domain/slug";
 import { ActorKind } from "./actors";
 import { ArtifactKind } from "./artifacts";
 import { BlockedReason } from "./blockers";
+import { DeliverableMedia } from "./business-functions";
 import { DocumentFormat } from "./documents";
 import { TaskIdentifier, TaskStatus } from "./tasks";
 
@@ -63,7 +64,8 @@ export const WorkProductListItem = z
     title: z.string(),
     fields: WorkProductFields,
     function: z.object({ id: Id, name: z.string(), slug: z.string() }),
-    type: z.object({ id: Id, key: z.string(), label: z.string(), isDeliverable: z.boolean() }),
+    /** `deliverableMedia`: the one file the type delivers, a video or a picture. Null for a type that delivers text. */
+    type: z.object({ id: Id, key: z.string(), label: z.string(), isDeliverable: z.boolean(), deliverableMedia: DeliverableMedia.nullable() }),
     /** Null for a work product of a type with no stages. */
     stage: WorkProductStageRef.nullable(),
     enteredStageAt: z.iso.datetime().nullable(),
@@ -159,7 +161,11 @@ export const WORK_PRODUCT_DELIVERABLE_KEY = "deliverable";
  * `deliverable: true`. A later version copies it. Null for a version with no file.
  */
 export const WorkProductDeliverableRevision = z
-  .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable(), mediaArtifactId: Id.nullable() })
+  .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable(),
+    mediaArtifactId: Id.nullable(),
+    /** The number of the version the person sent back, when this version says it keeps that version's file. Null otherwise. */
+    sameFileAs: z.number().int().min(1).nullable(),
+  })
   .meta({ id: "WorkProductDeliverableRevision" });
 export type WorkProductDeliverableRevision = z.infer<typeof WorkProductDeliverableRevision>;
 

@@ -21,7 +21,7 @@ export async function assertVersionMediaWithin(db: Executor, companyId: string, 
 
 /**
  * The check before a work product is signed off, sent out or moved into its last stage. For a type with a file field,
- * the newest version must name its file, whatever else is attached (MYORGA-818).
+ * For a type that declares its media, the newest version must name its file, whatever else is attached (MYORGA-818).
  */
 export async function assertSignOffMedia(db: Executor, companyId: string, workProductId: string, taskId?: string): Promise<void> {
   const refusal = await signOffRefusal(db, companyId, workProductId);
@@ -36,6 +36,9 @@ export async function assertSignOffMediaWithin(db: Executor, companyId: string, 
 
 /** After the person asked for a change, a new request needs a new file, or a version that says `sameFile: true` (MYORGA-801). */
 export async function assertChangedFile(db: Executor, companyId: string, taskId: string): Promise<void> {
-  const refusal = await sameFileRefusal(db, companyId, taskId);
+  const workProductId = (await findTask(db, companyId, taskId))?.workProductId ?? null;
+  if (!workProductId) return;
+  // Keyed by the work product: a change on a send-out cancels its task, and a new task asks next.
+  const refusal = await sameFileRefusal(db, companyId, workProductId);
   if (refusal) throw new ConflictError(refusal, { code: "same_file_after_change", taskId });
 }

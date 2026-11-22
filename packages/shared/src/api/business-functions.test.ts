@@ -47,6 +47,7 @@ describe("DeliverableType", () => {
       label: "Short video",
       fields: [],
       completedBy: null,
+      deliverableMedia: null,
       maxBytes: null,
       needsDocument: null,
       isDeliverable: true,

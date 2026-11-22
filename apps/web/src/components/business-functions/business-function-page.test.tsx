@@ -13,7 +13,7 @@ import { BusinessFunctionPage } from "./business-function-page";
 /** The Ford video, sent out yesterday. The gallery, the approver card and the last stage count it. */
 const sentOut = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), ...overrides });
 /** A fact sheet: a type the function tracks, open. */
-const factSheet = (id: string) => workProductItem({ id, title: "Ford fact sheet", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12", key: "fact-sheet", label: "Fact sheet", isDeliverable: false }, stage: null });
+const factSheet = (id: string) => workProductItem({ id, title: "Ford fact sheet", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12", key: "fact-sheet", label: "Fact sheet", isDeliverable: false, deliverableMedia: null }, stage: null });
 
 /** The video entry's required slot, and a recommended slot for Search Console. */
 const youtubeSlot = solution().startingWork.connections[0]!;

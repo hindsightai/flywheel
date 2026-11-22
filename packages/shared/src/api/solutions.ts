@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
-import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
+import { ClockTime, CommitmentUpsert, DeliverableFields, DeliverableMedia, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
 import { ConnectorKindKey, findKind } from "../connectors/kinds";
@@ -136,6 +136,8 @@ export const SolutionType = z
     fields: DeliverableFields.default([]),
     /** The act that finishes one, such as `publish`. Null for a type nothing completes. */
     completedBy: z.string().max(60).nullable().default(null),
+    /** The one file the type delivers, a video or a picture. Null for a type that delivers text. */
+    deliverableMedia: DeliverableMedia.nullable().default(null),
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable().default(null),
     /**

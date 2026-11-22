@@ -4733,7 +4733,9 @@
       "notYet": "{name} has not handed over a version yet.",
       "notYetNobody": "No one has handed over a version yet.",
       "noVideo": "This version has no video yet.",
-      "noPicture": "This version has no picture yet."
+      "noPicture": "This version has no picture yet.",
+      "sameVideo": "Same video file as version {number}, which you sent back.",
+      "samePicture": "Same picture file as version {number}, which you sent back."
     },
     "tasks": "Tasks",
     "tasksDone": "{done} of {total} done",
