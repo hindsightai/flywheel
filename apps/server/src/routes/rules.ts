@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { LearnedRuleList, Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
+import { LearnedRuleList, RepeatRate, Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PersonRules } from "../services/person-rules";
@@ -12,7 +12,7 @@ export interface RuleRouteDeps {
   principal: PrincipalResolver;
   rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore">;
   ruleHolds: Pick<RuleHoldService, "declineOffer">;
-  personRules: Pick<PersonRules, "learned">;
+  personRules: Pick<PersonRules, "learned" | "repeatRate">;
 }
 
 const tags = ["Rules"];
@@ -53,6 +53,24 @@ const learnedRoute = createRoute({
   summary: "The rules the team learned from the person, and the ones the person removed in the last 30 days",
   request: { params: CompanyParam, query: z.object({ teamId: z.uuid() }) },
   responses: { 200: json("What the team learned from the person", LearnedRuleList), 400: errorResponse("Malformed id"), 404: errorResponse("Organization or team not found") },
+});
+
+/**
+ * Plan Part K, Task K1: how often the person repeated themself. It reads one function, or each function of one
+ * team. The window is the last `days` days, 30 by default.
+ */
+const repeatRateRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/rules/repeat-rate",
+  tags,
+  summary: "How many of the person's notes in the window restate a rule the team already had",
+  request: {
+    params: CompanyParam,
+    query: z
+      .object({ businessFunctionId: z.uuid().optional(), teamId: z.uuid().optional(), days: z.coerce.number().int().min(1).max(365).default(30) })
+      .refine((query) => (query.businessFunctionId === undefined) !== (query.teamId === undefined), { message: "Name a business function or a team, and only one" }),
+  },
+  responses: { 200: json("The notes and the repeats", RepeatRate), 400: errorResponse("Name a business function or a team, and only one"), 404: errorResponse("Organization, business function or team not found") },
 });
 
 /**
@@ -184,6 +202,11 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   app.openapi(learnedRoute, async (c) => {
     const { companyId } = c.req.valid("param");
     return c.json(await deps.personRules.learned(companyId, c.req.valid("query").teamId), 200);
+  });
+  app.openapi(repeatRateRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
+    const { businessFunctionId, teamId, days } = c.req.valid("query");
+    return c.json(await deps.personRules.repeatRate(companyId, businessFunctionId ? { businessFunctionId } : { teamId: teamId! }, days), 200);
   });
   app.openapi(restoreRoute, async (c) => {
     const actor = await person(c);

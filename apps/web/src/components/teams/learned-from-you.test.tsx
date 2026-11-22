@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { LearnedRule, LearnedRuleList } from "@hindsight-os/shared";
+import type { LearnedRule, LearnedRuleList, RepeatRate } from "@hindsight-os/shared";
 import { api, company, ids } from "@/test/fixtures";
 import { apiError, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -12,6 +12,7 @@ const keys = { fresh: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7c01", older: "019a0f6e-3
 const current = { fresh: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7d01", older: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7d02", removed: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7d03" };
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const learnedUrl = api(`/companies/${ids.company}/rules/learned?teamId=${TEAM}`);
+const rateUrl = api(`/companies/${ids.company}/rules/repeat-rate?teamId=${TEAM}&days=30`);
 
 const entry = (key: string, createdAt: string, over: Parameters<typeof rule>[0], quote: LearnedRule["newestQuote"]): LearnedRule => ({
   key,
@@ -33,9 +34,10 @@ const list = (): LearnedRuleList => ({
   roles: [{ key: "writer" }],
 });
 
-const render = (body: LearnedRuleList = list()) => {
+const render = (body: LearnedRuleList = list(), rate: RepeatRate = { days: 30, notes: 20, repeated: 3 }) => {
   const calls = mockFetch([
     { path: learnedUrl, body },
+    { path: rateUrl, body: rate },
     { method: "PATCH", path: new RegExp(`^${api(`/companies/${ids.company}/rules`)}/[0-9a-f-]+$`), body: (change: object) => rule({ ...change }) },
     { method: "POST", path: new RegExp(`/rules/[0-9a-f-]+/(restore|drop)$`), status: 200, body: rule() },
   ]);
@@ -114,5 +116,24 @@ describe("LearnedFromYou", () => {
     const calls = render({ items: [], removed: [], stages: [], roles: [] });
     await waitFor(() => expect(calls.some((call) => call.url === learnedUrl)).toBe(true));
     expect(screen.queryByTestId("learned-from-you")).toBeNull();
+  });
+
+  /** Plan Part K, Task K1: the repeat rate. */
+  it("says how often the person repeated themself in the last 30 days", async () => {
+    render();
+    expect(await screen.findByTestId("repeat-rate")).toHaveTextContent("You repeated yourself 3 of 20 times in the last 30 days.");
+  });
+
+  it("says it right for 1 repeat of 5 notes", async () => {
+    render(list(), { days: 30, notes: 5, repeated: 1 });
+    expect(await screen.findByTestId("repeat-rate")).toHaveTextContent("You repeated yourself 1 of 5 times in the last 30 days.");
+  });
+
+  it("shows no repeat rate under 5 notes", async () => {
+    const calls = render(list(), { days: 30, notes: 4, repeated: 2 });
+    await screen.findByTestId("learned-from-you");
+    await waitFor(() => expect(calls.some((call) => call.url === rateUrl)).toBe(true));
+    expect(screen.queryByTestId("repeat-rate")).toBeNull();
+    expect(screen.queryByText(/You repeated yourself/)).toBeNull();
   });
 });

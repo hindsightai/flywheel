@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LearnedRuleList, Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
+import { LearnedRuleList, RepeatRate, Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -108,6 +108,15 @@ export function useLearnedRules(companyId: string, teamId: string) {
   return useQuery({
     queryKey: queryKeys.learnedRules(companyId, teamId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/rules/learned?teamId=${teamId}`, { schema: LearnedRuleList, signal }),
+    enabled: companyId !== "" && teamId !== "",
+  });
+}
+
+/** Plan Part K, Task K1: how many of the person's notes to one team in the last `days` days repeated a rule. */
+export function useRepeatRate(companyId: string, teamId: string, days = 30) {
+  return useQuery({
+    queryKey: queryKeys.repeatRate(companyId, teamId, days),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/rules/repeat-rate?teamId=${teamId}&days=${days}`, { schema: RepeatRate, signal }),
     enabled: companyId !== "" && teamId !== "",
   });
 }

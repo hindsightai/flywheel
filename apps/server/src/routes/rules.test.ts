@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { rules, teams } from "@hindsight-os/db";
+import { newId, ruleHits, rules, teams } from "@hindsight-os/db";
 import { EFFECT_MESSAGE, type LearnedRuleList, type RuleQuote } from "@hindsight-os/shared";
 import { REPLACED_BY_NOTE } from "../services/person-rules";
 import { PERMISSION_AS_HOLD } from "../services/rules";
@@ -529,5 +529,51 @@ describe("a person rule", () => {
     expect(list.items.map((item) => [item.key, item.rule.text, item.createdAt])).toEqual([[kept, "Never praise a rival.", first!.createdAt.toISOString()]]);
     expect(list.items[0]!.newestQuote).toMatchObject({ quote: "Never praise a competitor.", taskIdentifier: null });
     expect(list.removed.map((item) => [item.key, item.rule.status])).toEqual([[gone, "dropped"]]);
+  });
+});
+
+/** Plan Part K, Task K1: the share of the person's notes that restate a rule the team already had. */
+describe("the repeat rate", () => {
+  const hit = (sourceId: string, kind: string, over: { businessFunctionId?: string | null; createdAt?: Date } = {}) =>
+    ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: over.businessFunctionId === undefined ? functionId : over.businessFunctionId, ruleKey: kind === "claimed" || kind === "none" ? null : newId(), sourceId, kind, ...(over.createdAt ? { createdAt: over.createdAt } : {}) });
+  const rate = async (query: string) => {
+    const res = await ctx.request("GET", `${base()}/repeat-rate?${query}`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return res.json();
+  };
+
+  it("counts the notes with a new, repeat, replaces or none hit, and leaves out check_failed, claimed, tried and failed", async () => {
+    await hit("comment:1", "new");
+    await hit("comment:2", "replaces");
+    await hit("comment:3", "none");
+    await hit("comment:4", "repeat");
+    await hit("comment:5", "claimed");
+    await hit("comment:5", "new");
+    // A failed check and a note with no outcome are no notes of the rate.
+    await hit("review:1", "check_failed");
+    await hit("review:2", "check_failed");
+    await hit("comment:6", "tried");
+    await hit("comment:7", "failed");
+    await hit("comment:8", "claimed");
+    // A note of 31 days ago, and a note of another function, are not in the window or the scope.
+    await hit("comment:9", "repeat", { createdAt: new Date(Date.now() - 31 * 86_400_000) });
+    const other = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Other channel", slug: "other-channel" })).id;
+    await hit("comment:10", "repeat", { businessFunctionId: other });
+    expect(await rate(`businessFunctionId=${functionId}&days=30`)).toEqual({ days: 30, notes: 5, repeated: 1 });
+    // The team reads the notes of each of its functions.
+    expect(await rate(`teamId=${teamId}`)).toEqual({ days: 30, notes: 6, repeated: 2 });
+  });
+
+  it("counts a note that repeats 2 rules once", async () => {
+    await hit("comment:1", "repeat");
+    await hit("comment:1", "repeat");
+    await hit("comment:2", "new");
+    await hit("comment:2", "repeat");
+    await hit("comment:3", "new");
+    expect(await rate(`businessFunctionId=${functionId}`)).toEqual({ days: 30, notes: 3, repeated: 2 });
+  });
+
+  it("asks for a function or a team", async () => {
+    expect((await ctx.request("GET", `${base()}/repeat-rate`)).status).toBe(400);
   });
 });

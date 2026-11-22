@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
-import type { Actor, LearnedRule, LearnedRuleList, RuleQuote } from "@hindsight-os/shared";
+import type { Actor, LearnedRule, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
 import { alias } from "drizzle-orm/pg-core";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
@@ -81,6 +81,8 @@ export { PERSON_OUTRANKS } from "./bank-template";
 
 /** The Removed section lists a rule the person removed for this long. */
 export const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60_000;
+/** Plan Part K, Task K1: the hits that make a note count in the repeat rate. A failed check is no note. */
+const NOTE_OUTCOMES = ["new", "repeat", "replaces", "none"];
 
 /** The name of the directive of the rule with this key. */
 export const directiveName = (ruleKey: string) => `rule:${ruleKey}`;
@@ -507,6 +509,31 @@ export function createPersonRules(deps: PersonRuleDeps) {
     };
   }
 
+  /**
+   * Plan Part K, Task K1: how often the person repeated themself in the last `days` days, in one function or in each
+   * function of one team. It counts notes by source. A note that repeats 2 rules counts once.
+   */
+  async function repeatRate(companyId: string, scope: { businessFunctionId: string } | { teamId: string }, days: number, now = new Date()): Promise<RepeatRate> {
+    let fnIds: string[];
+    if ("businessFunctionId" in scope) {
+      if (!(await findFunction(db, companyId, scope.businessFunctionId))) throw new NotFoundError("This organization has no business function with that id", { businessFunctionId: scope.businessFunctionId });
+      fnIds = [scope.businessFunctionId];
+    } else {
+      if (!(await findTeam(db, companyId, scope.teamId))) throw new NotFoundError("This organization has no team with that id", { teamId: scope.teamId });
+      fnIds = (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, scope.teamId)))).map((fn) => fn.id);
+    }
+    if (fnIds.length === 0) return { days, notes: 0, repeated: 0 };
+    const since = new Date(now.getTime() - days * 86_400_000);
+    const [row] = await db
+      .select({
+        notes: sql<number>`count(distinct ${ruleHits.sourceId})::int`,
+        repeated: sql<number>`(count(distinct ${ruleHits.sourceId}) filter (where ${ruleHits.kind} = 'repeat'))::int`,
+      })
+      .from(ruleHits)
+      .where(and(eq(ruleHits.companyId, companyId), inArray(ruleHits.businessFunctionId, fnIds), inArray(ruleHits.kind, NOTE_OUTCOMES), gte(ruleHits.createdAt, since)));
+    return { days, notes: row?.notes ?? 0, repeated: row?.repeated ?? 0 };
+  }
+
   /** After the commit: each changed rule is retained as `rule:<key>:v<n>`, and its directive is synced. */
   async function afterChange(note: ReadNote, keys: readonly string[]): Promise<void> {
     for (const key of keys) {
@@ -719,7 +746,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
+  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

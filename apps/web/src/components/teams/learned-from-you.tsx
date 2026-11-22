@@ -6,12 +6,15 @@ import type { LearnedRule, LearnedRuleList, RuleChange } from "@hindsight-os/sha
 import { Badge, Button, Input, Label, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useChangeRule, useLearnedRules, useRemoveRule, useRestoreRule } from "@/lib/api/rules";
+import { useChangeRule, useLearnedRules, useRemoveRule, useRepeatRate, useRestoreRule } from "@/lib/api/rules";
 import { useCompany } from "@/components/company-context";
 import { companyHref } from "@/components/nav-items";
 
 /** A rule shows the New mark for this long after the first row of its chain. */
 const NEW_FOR_MS = 7 * 86_400_000;
+/** Plan Part K, Task K1: the repeat rate covers this many days, and shows only from this many notes. */
+const RATE_DAYS = 30;
+const RATE_MIN_NOTES = 5;
 
 const SELECT = "h-9 w-full rounded-[10px] border border-border bg-card px-3 text-[13px] text-foreground";
 
@@ -21,12 +24,16 @@ const SELECT = "h-9 w-full rounded-[10px] border border-border bg-card px-3 text
  * Each row shows the rule, how many notes said it, the newest note as a link to its task, and the New mark for 7
  * days. The person edits or removes a rule here. Removed lists the rules the person removed in the last 30 days,
  * and Restore brings one back. The panel shows nothing when the team learned no rule from the person.
+ *
+ * Plan Part K, Task K1: under the title, one line says how many of the person's notes in the last 30 days repeated
+ * a rule the team already had. The line shows from 5 notes.
  */
 export function LearnedFromYou({ teamId }: { teamId: string }) {
   const company = useCompany();
   const t = useTranslations("teams.learnedFromYou");
   const errorMessage = useApiErrorMessage();
   const learned = useLearnedRules(company.id, teamId);
+  const rate = useRepeatRate(company.id, teamId, RATE_DAYS).data;
   const data = learned.data;
   if (learned.error) {
     return (
@@ -47,6 +54,11 @@ export function LearnedFromYou({ teamId }: { teamId: string }) {
       <SectionLabel id="learned-from-you-title" count={data.items.length} action={<span className="text-muted-foreground">{t("note")}</span>}>
         {t("title")}
       </SectionLabel>
+      {rate && rate.notes >= RATE_MIN_NOTES ? (
+        <p data-testid="repeat-rate" className="text-[13px] text-muted-foreground">
+          {t("repeatRate", { repeated: rate.repeated, notes: rate.notes, days: rate.days })}
+        </p>
+      ) : null}
       {data.items.length > 0 ? (
         <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
           {data.items.map((entry) => (

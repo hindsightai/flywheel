@@ -252,3 +252,16 @@ export const LearnedRuleList = z
   })
   .meta({ id: "LearnedRuleList" });
 export type LearnedRuleList = z.infer<typeof LearnedRuleList>;
+
+/**
+ * Part K, Task K1: how often the person repeated themself. `notes` counts the notes of the window with a hit of
+ * kind `new`, `repeat`, `replaces` or `none`, one per source. `repeated` counts the notes with a `repeat` hit.
+ */
+export const RepeatRate = z
+  .object({
+    days: z.number().int().positive(),
+    notes: z.number().int().nonnegative(),
+    repeated: z.number().int().nonnegative(),
+  })
+  .meta({ id: "RepeatRate" });
+export type RepeatRate = z.infer<typeof RepeatRate>;

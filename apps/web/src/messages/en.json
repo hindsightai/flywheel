@@ -3769,7 +3769,8 @@
       "save": "Save",
       "cancel": "Cancel",
       "quote": "“{quote}”",
-      "loadFailed": "The rules from you did not load. {reason}"
+      "loadFailed": "The rules from you did not load. {reason}",
+      "repeatRate": "You repeated yourself {repeated} of {notes, plural, one {# time} other {# times}} in the last {days, plural, one {day} other {# days}}."
     },
     "handedOver": "Handed over",
     "state": {
