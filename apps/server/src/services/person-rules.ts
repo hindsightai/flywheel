@@ -1,11 +1,12 @@
-import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, taskActivity, taskComments, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import type { Directive } from "@hindsight-os/hindsight-client";
 import type { Actor, RuleQuote } from "@hindsight-os/shared";
 import { alias } from "drizzle-orm/pg-core";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
-import { findCompanyById, lockCompany } from "../repos/companies";
+import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
 import { findInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
 import { findTask } from "../repos/tasks";
@@ -64,8 +65,28 @@ const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
 export const REPLACED_BY_NOTE = "A later note of the person replaced this rule.";
 
-/** Task C3 fills this seam: it writes the Hindsight directive of the rule. */
-export async function syncDirective(_ruleKey: string): Promise<void> {}
+/** Every team bank gets this untagged directive. It ranks the person's rules above what the bank learned. */
+export const PERSON_OUTRANKS: Omit<Directive, "id"> = {
+  name: "person-outranks",
+  content: "A rule from the person outranks any observation, mental model, skill line or plan line that conflicts with it. When you see a conflict, follow the rule and name the conflict.",
+  priority: 1000,
+  isActive: true,
+  tags: [],
+};
+
+/** The name of the directive of the rule with this key. */
+export const directiveName = (ruleKey: string) => `rule:${ruleKey}`;
+
+/**
+ * Plan Part C, Task C3: the directive of a person rule. The content is the text, then the check, then the stage.
+ * Each repeat raises the priority by 1. A function rule has the tag of its function. An organization rule has no tag.
+ */
+export function directiveOf(ruleKey: string, row: Pick<repo.RuleRow, "text" | "checkQuestion" | "timesSaid">, stageName: string | null, fnSlug: string | null): Omit<Directive, "id"> {
+  let content = row.text;
+  if (row.checkQuestion) content += ` Check: ${row.checkQuestion}`;
+  if (stageName) content += ` (Stage: ${stageName}.)`;
+  return { name: directiveName(ruleKey), content, priority: 100 + row.timesSaid, isActive: true, tags: fnSlug ? [`fn:${fnSlug}`] : [] };
+}
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -198,6 +219,83 @@ export function createPersonRules(deps: PersonRuleDeps) {
   const writeHit = (tx: Executor, note: ReadNote, kind: "new" | "repeat" | "replaces" | "none" | "tried" | "failed", ruleKey: string | null) =>
     tx.insert(ruleHits).values({ id: newId(), companyId: note.companyId, businessFunctionId: note.businessFunctionId, ruleKey, sourceId: note.sourceId, kind });
 
+  /** The name of the stage with this key in the pipelines of the function, or of the organization. Null when none has it. */
+  async function stageNameOf(companyId: string, functionId: string | null, stageKey: string): Promise<string | null> {
+    const where = [eq(pipelineStages.companyId, companyId), eq(pipelineStages.key, stageKey)];
+    if (functionId) {
+      const fn = await findFunction(db, companyId, functionId);
+      const types = await db.select({ pipelineId: deliverableTypes.pipelineId }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)));
+      const pipelineIds = [...new Set([fn?.pipelineId ?? null, ...types.map((t) => t.pipelineId)].filter((id): id is string => id !== null))];
+      if (pipelineIds.length > 0) where.push(inArray(pipelineStages.pipelineId, pipelineIds));
+    }
+    const [row] = await db.select({ name: pipelineStages.name }).from(pipelineStages).where(and(...where)).orderBy(asc(pipelineStages.position)).limit(1);
+    return row?.name ?? null;
+  }
+
+  /** The banks a rule's directive goes into: the bank of its function's team, or every team bank for an organization rule. */
+  async function banksOf(company: CompanyRow, functionId: string | null) {
+    if (!functionId) return (await teamBanks.everyBank(company)).map((bank) => bank.target);
+    const fn = await findFunction(db, company.id, functionId);
+    const target = fn ? await teamBanks.existing(company, fn.teamId) : null;
+    return target ? [target] : [];
+  }
+
+  /**
+   * Writes the directive of one person rule in each of its banks. An active rule upserts it. A rule that is no longer
+   * active deletes it. Each bank also gets `person-outranks`. A failed call is logged, and the next resync repairs it.
+   * This never throws.
+   */
+  async function syncDirective(companyId: string, key: string): Promise<void> {
+    try {
+      const found = await currentOf(db, companyId, key);
+      const company = await findCompanyById(db, companyId);
+      if (!found || !company || found.row.source !== "person") return;
+      const { row } = found;
+      const fn = row.businessFunctionId ? await findFunction(db, companyId, row.businessFunctionId) : null;
+      const active = row.status === "active" && row.retiredAt === null;
+      const stageName = row.stageKey ? ((await stageNameOf(companyId, row.businessFunctionId, row.stageKey)) ?? row.stageKey) : null;
+      const directive = directiveOf(key, row, stageName, fn?.slug ?? null);
+      for (const target of await banksOf(company, row.businessFunctionId)) {
+        try {
+          if (active) await target.hindsight.upsertDirective(target.bankId, directive);
+          else await target.hindsight.deleteDirectiveByName(target.bankId, directive.name);
+          await target.hindsight.upsertDirective(target.bankId, PERSON_OUTRANKS);
+        } catch (err) {
+          log.warn("the directive of a person rule did not reach Hindsight", { companyId, ruleKey: key, bankId: target.bankId, error: errorOf(err) });
+        }
+      }
+    } catch (err) {
+      log.warn("the directive of a person rule did not reach Hindsight", { companyId, ruleKey: key, error: errorOf(err) });
+    }
+  }
+
+  /**
+   * At boot: every team bank gets `person-outranks`, and each person rule writes its directive again. So a directive
+   * that a failed call or a lost write left out comes back. Answers the number of rules it synced. This never throws.
+   */
+  async function syncAllDirectives(): Promise<number> {
+    let synced = 0;
+    try {
+      const companyIds = [...new Set((await db.select({ companyId: teams.companyId }).from(teams).where(isNotNull(teams.hindsightBankId))).map((row) => row.companyId))];
+      for (const companyId of companyIds) {
+        const company = await findCompanyById(db, companyId);
+        if (!company) continue;
+        for (const { target } of await teamBanks.everyBank(company)) {
+          await target.hindsight.upsertDirective(target.bankId, PERSON_OUTRANKS).catch((err: unknown) => log.warn("the person-outranks directive did not reach Hindsight", { companyId, bankId: target.bankId, error: errorOf(err) }));
+        }
+        // The key of a rule is the id of the first row of its chain.
+        const firsts = await db.select({ id: rules.id }).from(rules).where(and(eq(rules.companyId, companyId), eq(rules.source, "person"), isNull(rules.replacesRuleId)));
+        for (const first of firsts) {
+          await syncDirective(companyId, first.id);
+          synced += 1;
+        }
+      }
+    } catch (err) {
+      log.warn("the directives of the person rules did not reach Hindsight", { error: errorOf(err) });
+    }
+    return synced;
+  }
+
   /** After the commit: each changed rule is retained as `rule:<key>:v<n>`, and its directive is synced. */
   async function afterChange(note: ReadNote, keys: readonly string[]): Promise<void> {
     for (const key of keys) {
@@ -205,7 +303,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
       if (!found) continue;
       const { row, version } = found;
       await deps.memory.retainRule(note.companyId, { key, version, text: row.text, checkQuestion: row.checkQuestion, stageKey: row.stageKey, businessFunctionId: row.businessFunctionId, personId: note.personId, status: row.status });
-      await syncDirective(key);
+      await syncDirective(note.companyId, key);
     }
   }
 
@@ -380,7 +478,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return distilled;
   }
 
-  return { fromNote, apply, readNote, sweep };
+  return { fromNote, apply, readNote, sweep, syncDirective, syncAllDirectives };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

@@ -111,6 +111,9 @@ export async function main() {
   // PRD 4.15.2: a team bank made before the label groups existed gets them now. Each later change writes them again.
   void services.memory.syncAllLabels().catch((err) => log.error("could not write the label groups of the team banks", { error: describeError(err) }));
 
+  // Plan Part C, Task C3: each person rule is a directive in its team's bank. A failed write waits for this resync.
+  void services.personRules.syncAllDirectives().catch((err) => log.error("could not write the directives of the person rules", { error: describeError(err) }));
+
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
   // company's data and its agents' keys to lose.

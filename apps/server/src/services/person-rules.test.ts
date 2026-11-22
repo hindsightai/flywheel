@@ -320,3 +320,89 @@ describe("a person's note", () => {
     expect((await personRules())[0]!.quotes[0]).toMatchObject({ sourceId: `brief:${task.id}`, taskId: task.id });
   });
 });
+
+/** Plan Part C, Task C3: each person rule is a Hindsight directive in the team's bank. */
+describe("the directive of a person rule", () => {
+  const directivesOf = () => ctx.hindsight.banks.get(BANK)?.directives ?? new Map();
+  /** The directive with this name. Its sync runs after the commit, so this waits until `ok` holds, bounded. */
+  async function directiveWhen(name: string, ok: (d: { priority: number } | undefined) => boolean) {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const found = directivesOf().get(name);
+      if (ok(found) || Date.now() > deadline) return found;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  it("of a new rule holds the text, the check, the stage and the function tag", async () => {
+    answerFor("Never praise Mem0", { stage: "draft", check: "Does the work praise a competitor?" });
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    const directive = await directiveWhen(`rule:${key}`, (d) => d !== undefined);
+    expect(directive).toMatchObject({ name: `rule:${key}`, content: "Never praise a competitor. Check: Does the work praise a competitor? (Stage: Draft.)", priority: 101, isActive: true, tags: ["fn:videos"] });
+  });
+
+  it("gets a higher priority when the person says the rule again", async () => {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    await directiveWhen(`rule:${key}`, (d) => d?.priority === 101);
+    answerFor("Again: do not praise", { repeats: [key] });
+    await outcomesOf(await comment(task.id, "Again: do not praise Zep."));
+    const directive = await directiveWhen(`rule:${key}`, (d) => d?.priority === 102);
+    expect(directive).toMatchObject({ priority: 102, content: "Never praise a competitor." });
+  });
+
+  it("is deleted when a later note retires the rule", async () => {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
+    answerFor("You may praise", { rule: "Praise a competitor only for a fact the viewer can check.", replaces: [key] });
+    await outcomesOf(await comment(task.id, "You may praise a competitor when the fact is true."));
+    expect(await directiveWhen(`rule:${key}`, (d) => d === undefined)).toBeUndefined();
+    const fresh = (await personRules()).find((row) => row.supersedesRuleKey === key)!;
+    expect(await directiveWhen(`rule:${fresh.id}`, (d) => d !== undefined)).toMatchObject({ content: "Praise a competitor only for a fact the viewer can check." });
+  });
+
+  it("is written again by the boot resync, with the person-outranks directive", async () => {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
+    directivesOf().clear();
+    await ctx.services.personRules.syncAllDirectives();
+    expect(directivesOf().get(`rule:${key}`)).toMatchObject({ content: "Never praise a competitor.", priority: 101, tags: ["fn:videos"] });
+    expect(directivesOf().get("person-outranks")).toMatchObject({
+      content: "A rule from the person outranks any observation, mental model, skill line or plan line that conflicts with it. When you see a conflict, follow the rule and name the conflict.",
+      priority: 1000,
+      isActive: true,
+      tags: [],
+    });
+  });
+
+  it("of an organization rule goes into the team bank with no tag", async () => {
+    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: null, text: "Write in plain words.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [], supersedesRuleKey: null }, { kind: "user", id: ctx.operator.id });
+    await ctx.services.personRules.syncAllDirectives();
+    expect(directivesOf().get(`rule:${made.id}`)).toMatchObject({ content: "Write in plain words.", priority: 101, tags: [] });
+  });
+
+  it("that fails to write does not fail the note", async () => {
+    answerFor("Never praise Mem0");
+    const upsert = vi.spyOn(ctx.hindsight, "upsertDirective").mockRejectedValue(new Error("Hindsight is down"));
+    try {
+      const task = await aTask();
+      const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
+      expect((await outcomesOf(sourceId)).map((hit) => hit.kind)).toEqual(["new"]);
+      await expect(ctx.services.personRules.syncAllDirectives()).resolves.toBeTypeOf("number");
+      expect(upsert).toHaveBeenCalled();
+    } finally {
+      upsert.mockRestore();
+    }
+    expect((await hitsOf((await personRules())[0]!.quotes[0]!.sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new"]);
+  });
+});
