@@ -51,7 +51,7 @@ const definition: SolutionInput = {
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
   /** No article starts before the Editor writes the content strategy. The Editor writes it before the plan. */
-  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy", resultAfterHours: 672 }],
+  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
   behavesLike: "artifact",
   tests: true,
   steps: [

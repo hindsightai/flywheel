@@ -292,6 +292,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     needsDocument: type.needsDocument,
     isDeliverable,
     resultAfterHours: type.resultAfterHours,
+    resultReadsAtHours: type.resultReadsAtHours ?? null,
   });
   const types = solution.tracks ? [toInput(solution.tracks, false)] : [];
   for (const produced of solution.produces) {
@@ -306,6 +307,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     tracked.maxBytes = produced.maxBytes;
     tracked.needsDocument = produced.needsDocument;
     tracked.resultAfterHours = produced.resultAfterHours ?? tracked.resultAfterHours;
+    tracked.resultReadsAtHours = produced.resultReadsAtHours ?? tracked.resultReadsAtHours ?? null;
     if (produced.fields.length > 0) tracked.fields = produced.fields;
   }
   return types;

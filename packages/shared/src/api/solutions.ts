@@ -157,6 +157,11 @@ export const SolutionType = z
      * The person can change it. Null when the entry does not say.
      */
     resultAfterHours: z.number().int().nonnegative().max(RESULT_AFTER_HOURS_MAX).nullable().default(null),
+    /**
+     * Task G1: the hours after one goes out at which its result is read, one check for each. Absent reads once, at
+     * `resultAfterHours`.
+     */
+    resultReadsAtHours: z.array(z.number().int().positive().max(RESULT_AFTER_HOURS_MAX)).max(6).optional(),
   })
   .meta({ id: "SolutionType" });
 export type SolutionType = z.infer<typeof SolutionType>;

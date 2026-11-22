@@ -541,6 +541,40 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     expect(await resultChecksOf(workProduct.id)).toHaveLength(1);
   });
 
+  it("a type that reads at 3 offsets puts 3 result checks on the schedule when the work product goes out", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 168, resultReadsAtHours: [24, 72, 168] }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle("Long page");
+    const out = await sendOut(workProduct.id, openedTask!.id);
+    const checks = (await resultChecksOf(workProduct.id)).sort((a, b) => a.startsAt!.getTime() - b.startsAt!.getTime());
+    expect(checks.map((check) => check.resultOffsetHours)).toEqual([24, 72, 168]);
+    expect(checks.map((check) => check.startsAt!.getTime() - out.sentOutAt!.getTime())).toEqual([24 * HOUR_MS, 72 * HOUR_MS, 168 * HOUR_MS]);
+    expect(checks[1]!.description).toContain("72 hours");
+    expect(checks[1]!.description).toContain("Record one reading for each measure, with the workProductId.");
+  });
+
+  it("a second send-out of a type with 3 offsets puts no duplicate check on the schedule", async () => {
+    const stages = await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 168, resultReadsAtHours: [24, 72, 168] }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    await ctx.db.update(workProducts).set({ stageId: stages.get("review")!, sentOutAt: null }).where(eq(workProducts.id, workProduct.id));
+    await moveTo(workProduct.id, "published");
+    expect(await resultChecksOf(workProduct.id)).toHaveLength(3);
+  });
+
+  it("a type with no offsets reads once at resultAfterHours, and the check records that offset", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const checks = await resultChecksOf(workProduct.id);
+    expect(checks.map((check) => check.resultOffsetHours)).toEqual([72]);
+  });
+
   it("a reading on the work product before the wait ends does not count in the value of its measure", async () => {
     await articleStages();
     await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));

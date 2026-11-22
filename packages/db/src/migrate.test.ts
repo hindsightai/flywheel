@@ -1281,6 +1281,40 @@ describe("migrate commits a file that adds an enum label before the next file", 
   });
 });
 
+describe("0095 an installed type reads at the catalog's offsets", () => {
+  async function aType(companyId: string, teamId: string, solutionKey: string, key: string, readsAt: number[] | null) {
+    const functionId = newId();
+    const typeId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key) values (${functionId}, ${companyId}, ${teamId}, ${key}, ${`fn-${functionId.slice(-8)}`}, ${solutionKey})`;
+    await t.sql`insert into hindsight_os.deliverable_types (id, company_id, business_function_id, key, label, result_after_hours, result_reads_at_hours) values (${typeId}, ${companyId}, ${functionId}, ${key}, ${key}, 168, ${readsAt})`;
+    return typeId;
+  }
+  const readsAtOf = async (typeId: string) => (await t.sql<{ r: number[] | null }[]>`select result_reads_at_hours as r from hindsight_os.deliverable_types where id = ${typeId}`)[0]!.r;
+
+  it("sets the offsets of the catalog's short video and article when they are null, and keeps every other type", async () => {
+    await t.reset();
+    const companyId = newId();
+    const teamId = newId();
+    await t.db.insert(companies).values({ id: companyId, slug: `acme-${companyId.slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" });
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Media', 'media')`;
+    const video = await aType(companyId, teamId, "run-a-youtube-channel", "short-video", null);
+    const article = await aType(companyId, teamId, "automate-seo-strategy", "article", null);
+    const changed = await aType(companyId, teamId, "run-a-youtube-channel", "short-video", [48]);
+    const byHand = await aType(companyId, teamId, "", "short-video", null);
+    const otherEntry = await aType(companyId, teamId, "run-social-media", "article", null);
+
+    const statements = (await customStatements("0095_acoustic_juggernaut.sql")).filter((statement) => statement.startsWith("UPDATE"));
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    expect(await readsAtOf(video)).toEqual([24, 72, 168]);
+    expect(await readsAtOf(article)).toEqual([168, 336, 672]);
+    expect(await readsAtOf(changed)).toEqual([48]);
+    expect(await readsAtOf(byHand)).toBeNull();
+    expect(await readsAtOf(otherEntry)).toBeNull();
+  });
+});
+
 describe("0072 the north star, goals, hypotheses and team tests", () => {
   async function aFunction(): Promise<{ companyId: string; teamId: string; functionId: string }> {
     await t.reset();

@@ -177,6 +177,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         needsDocument: input.needsDocument,
         isDeliverable: input.isDeliverable,
         resultAfterHours: input.resultAfterHours,
+        resultReadsAtHours: input.resultReadsAtHours ?? null,
         // Part 6, Task 6.2: who declared it after the install, and why. The install passes no actor.
         reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,

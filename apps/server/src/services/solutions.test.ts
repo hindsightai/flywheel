@@ -79,6 +79,13 @@ describe("reading a solution before anything is written", () => {
     expect(typesOf(findSolution("automate-seo-strategy")!).find((type) => type.key === "article")?.resultAfterHours).toBe(672);
   });
 
+  /** Task G1: the short video and the article are read at several offsets. Another type reads once. */
+  it("carries the read offsets from the produced type to the stored type", () => {
+    expect(typesOf(RUN_A_YOUTUBE_CHANNEL)[0]?.resultReadsAtHours).toEqual([24, 72, 168]);
+    expect(typesOf(findSolution("automate-seo-strategy")!).find((type) => type.key === "article")?.resultReadsAtHours).toEqual([168, 336, 672]);
+    expect(typesOf(findSolution("run-social-media")!)[0]?.resultReadsAtHours).toBeNull();
+  });
+
   it("refuses an entry whose type needs a document the entry does not declare", () => {
     const produces = RUN_A_YOUTUBE_CHANNEL.produces.map((type) => ({ ...type, needsDocument: "no-such-document" }));
     expect(Solution.safeParse({ ...RUN_A_YOUTUBE_CHANNEL, produces }).success).toBe(false);

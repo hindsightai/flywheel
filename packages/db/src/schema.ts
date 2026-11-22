@@ -598,6 +598,11 @@ export const tasks = hos.table(
      */
     resultOfWorkProductId: uuid("result_of_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     /**
+     * Task G1: the hours after the work product went out at which this result check reads it. The server sets it with
+     * `resultOfWorkProductId`. Null for every other task, and for a check made before the column existed.
+     */
+    resultOffsetHours: integer("result_offset_hours"),
+    /**
      * PRD 4.6: the wake reason the server opened this task with, for a task of the outcome loop, such as `plan_ahead`
      * on "Plan the schedule". The server counts these tasks in a day by it. Null for every other task.
      */
@@ -4669,6 +4674,11 @@ export const deliverableTypes = hos.table(
     pipelineId: uuid("pipeline_id").references((): AnyPgColumn => pipelines.id, { onDelete: "set null" }),
     /** How many hours after one goes out its result can be read. Null for a type with no result to read. */
     resultAfterHours: integer("result_after_hours"),
+    /**
+     * Task G1: the hours after one goes out at which its result is read, one check for each. Null reads once, at
+     * `resultAfterHours`.
+     */
+    resultReadsAtHours: integer("result_reads_at_hours").array(),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),

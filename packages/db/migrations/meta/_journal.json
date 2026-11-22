@@ -666,6 +666,13 @@
       "when": 1795329745126,
       "tag": "0094_deliverable_media",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795334210025,
+      "tag": "0095_acoustic_juggernaut",
+      "breakpoints": true
     }
   ]
 }

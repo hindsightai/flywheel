@@ -88,7 +88,7 @@ const definition: SolutionInput = {
    *
    * No size cap of its own. The product's deliverable ceiling applies, so a long video fits as well as a short one.
    */
-  produces: [{ key: "short-video", label: "Video", completedBy: "publish", deliverableMedia: "video", filedBy: "editor", resultAfterHours: 168 }],
+  produces: [{ key: "short-video", label: "Video", completedBy: "publish", deliverableMedia: "video", filedBy: "editor", resultAfterHours: 168, resultReadsAtHours: [24, 72, 168] }],
   behavesLike: "artifact",
   tests: true,
   /*

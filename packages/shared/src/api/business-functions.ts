@@ -124,6 +124,8 @@ export const DeliverableTypeCreate = z
     isDeliverable: z.boolean().default(true),
     /** The hours after a work product goes out before its result can be read. Null when the type does not say. */
     resultAfterHours: z.number().int().nonnegative().max(RESULT_AFTER_HOURS_MAX).nullable().default(null),
+    /** Task G1: the hours after one goes out at which its result is read, one check for each. Null reads once, at `resultAfterHours`. */
+    resultReadsAtHours: z.array(z.number().int().positive().max(RESULT_AFTER_HOURS_MAX)).max(6).nullable().optional(),
     /** Part 6, Task 6.2: why the team needs the type. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
   })

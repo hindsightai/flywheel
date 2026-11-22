@@ -207,14 +207,29 @@ export async function backlogWorkOfClosedGoalsWithin(tx: Executor, companyId: st
   }
 }
 
-/** The title of the result check of a work product (PRD 4.5). */
-export const resultCheckTitle = (workProductTitle: string): string => `Read the result of ${workProductTitle}`.slice(0, 500);
+/** The title of the result check of a work product (PRD 4.5). A type that reads at more than one offset names the offset. */
+export const resultCheckTitle = (workProductTitle: string, offsetHours: number | null = null): string =>
+  (offsetHours === null ? `Read the result of ${workProductTitle}` : `Read the result of ${workProductTitle} at ${offsetWords(offsetHours)}`).slice(0, 500);
+
+/** An offset in words: `day 7` for a whole day, else `30 hours`. */
+export const offsetWords = (hours: number): string => (hours % 24 === 0 ? `day ${hours / 24}` : `${hours} hours`);
+
+/**
+ * Task G1: the offsets at which a type's result is read, in hours after one goes out, smallest first. A type with no
+ * offsets reads once, at `resultAfterHours`. A type with neither reads never.
+ */
+export function readOffsetsOf(type: { resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null }): number[] {
+  const offsets = type.resultReadsAtHours && type.resultReadsAtHours.length > 0 ? type.resultReadsAtHours : type.resultAfterHours === null ? [] : [type.resultAfterHours];
+  return [...new Set(offsets)].sort((a, b) => a - b);
+}
 
 /** What the reader of a result check does: the numbers to record on the work product, and when to look back. */
-export function resultCheckDescription(workProduct: { id: string; title: string }, measures: ReadonlyArray<{ key: string; name: string }>): string {
+export function resultCheckDescription(workProduct: { id: string; title: string }, measures: ReadonlyArray<{ key: string; name: string }>, offsetHours: number | null = null): string {
   const numbers = measures.length > 0 ? measures.map((measure) => `- ${measure.key}: ${measure.name}`) : ["- The function declares no number yet. Record the numbers its plan names."];
   return [
     `The result of "${workProduct.title}" can be read now. The work product id is ${workProduct.id}.`,
+    ...(offsetHours === null ? [] : [`This check reads it ${offsetHours} hours after it went out (${offsetWords(offsetHours)}).`]),
+    "Record one reading for each measure, with the workProductId.",
     "Read each number of the function that applies to this work product. Record each one with record_reading. Give workProductId " + workProduct.id + " and readAt, the time the number was true.",
     "The numbers of the function:",
     ...numbers,
@@ -223,37 +238,50 @@ export function resultCheckDescription(workProduct: { id: string; title: string 
 }
 
 /**
- * PRD 4.5: the work product went out, so its result check goes on the schedule. The check starts at `sentOutAt` plus
- * the type's `resultAfterHours`. Its reader is the function's `resultReaderAgentId` while that agent is on the team and not retired, else the lead. Its goal is the goal
- * of the task that made the work product, else the goal of the task that moved it out. A type with no wait gets no
- * check, and a work product gets one check only. A function with no reader and no lead gets none, and the log says so.
+ * PRD 4.5 and Task G1: the work product went out, so its result checks go on the schedule. Each offset of the type gets
+ * one check, which starts at `sentOutAt` plus the offset. Its reader is the function's `resultReaderAgentId` while that
+ * agent is on the team and not retired, else the lead. Its goal is the goal of the task that made the work product,
+ * else the goal of the task that moved it out. A type with no offset and no wait gets no check. A work product gets
+ * one check for each offset only: a second send-out adds none. A check made before offsets existed has no offset, and
+ * it counts for every offset. A function with no reader and no lead gets none, and the log says so. Returns the
+ * checks it made.
  */
 export async function putResultCheckWithin(
   tx: Executor,
   taskService: Pick<TaskService, "createWithin">,
   log: Logger,
   workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; sentOutAt: Date | null; createdByTaskId: string | null },
-  type: { resultAfterHours: number | null },
+  type: { resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null },
   movedByTaskId: string | null,
-): Promise<Task | null> {
-  if (type.resultAfterHours === null || !workProduct.sentOutAt) return null;
-  const [existing] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id))).limit(1);
-  if (existing) return null;
+): Promise<Task[]> {
+  const offsets = readOffsetsOf(type);
+  if (offsets.length === 0 || !workProduct.sentOutAt) return [];
+  const existing = await tx.select({ offset: tasks.resultOffsetHours }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id)));
+  if (existing.some((row) => row.offset === null)) return [];
+  const missing = offsets.filter((offset) => !existing.some((row) => row.offset === offset));
+  if (missing.length === 0) return [];
   const fn = await findFunction(tx, workProduct.companyId, workProduct.businessFunctionId);
   const reader = (await usableReader(tx, workProduct.companyId, workProduct.businessFunctionId, fn?.resultReaderAgentId ?? null)) ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));
   if (!reader) {
     log.warn("no result check: the function has no reader and no lead", { companyId: workProduct.companyId, workProductId: workProduct.id });
-    return null;
+    return [];
   }
   const goalId = await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId]);
   const numbers = (await listMeasures(tx, workProduct.companyId, workProduct.businessFunctionId)).map((measure) => ({ key: measure.key, name: measure.name }));
-  return taskService.createWithin(
-    tx,
-    workProduct.companyId,
-    { title: resultCheckTitle(workProduct.title), description: resultCheckDescription(workProduct, numbers), status: "scheduled", priority: 0, assignee: { kind: "agent", id: reader }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
-    null,
-    { silentAssign: true, createdBy: SYSTEM_ACTOR, startsAt: new Date(workProduct.sentOutAt.getTime() + type.resultAfterHours * HOUR_MS), goalId, resultOfWorkProductId: workProduct.id },
-  );
+  const made: Task[] = [];
+  for (const offset of missing) {
+    const named = offsets.length > 1 ? offset : null;
+    made.push(
+      await taskService.createWithin(
+        tx,
+        workProduct.companyId,
+        { title: resultCheckTitle(workProduct.title, named), description: resultCheckDescription(workProduct, numbers, offset), status: "scheduled", priority: 0, assignee: { kind: "agent", id: reader }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
+        null,
+        { silentAssign: true, createdBy: SYSTEM_ACTOR, startsAt: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS), goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
+      ),
+    );
+  }
+  return made;
 }
 
 /** The function's result reader, when the agent is on the function's team and is not retired. Else null. */
