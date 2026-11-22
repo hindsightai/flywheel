@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { ReflectResult, RetainItem } from "@hindsight-os/hindsight-client";
 import { agents, newId, ruleHits, rules, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
@@ -393,7 +393,7 @@ describe("the directive of a person rule", () => {
 
   it("that fails to write does not fail the note", async () => {
     answerFor("Never praise Mem0");
-    const upsert = vi.spyOn(ctx.hindsight, "upsertDirective").mockRejectedValue(new Error("Hindsight is down"));
+    const upsert = vi.spyOn(ctx.hindsight, "writeDirective").mockRejectedValue(new Error("Hindsight is down"));
     try {
       const task = await aTask();
       const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
@@ -419,29 +419,34 @@ describe("the directive of a person rule", () => {
 
   it("is not written back by a sync that read the rule before a retire and finished after it", async () => {
     const key = await aRule();
-    const real = ctx.hindsight.upsertDirective.bind(ctx.hindsight);
+    // The bank lost the directive, so the slow sync must write it.
+    directivesOf().clear();
+    const real = ctx.hindsight.writeDirective.bind(ctx.hindsight);
     let entered!: () => void;
-    const inUpsert = new Promise<void>((r) => (entered = r));
+    const inWrite = new Promise<void>((r) => (entered = r));
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const upsert = vi.spyOn(ctx.hindsight, "upsertDirective").mockImplementation(async (bankId, directive) => {
+    const write = vi.spyOn(ctx.hindsight, "writeDirective").mockImplementation(async (bankId, directive, id) => {
       if (directive.name === `rule:${key}`) {
         entered();
         await gate;
       }
-      return real(bankId, directive);
+      return real(bankId, directive, id);
     });
     try {
-      // The slow sync reads the rule as active, then waits in its upsert.
+      // The slow sync reads the rule as active, then waits in its write.
       const slow = ctx.services.personRules.syncDirective(companyId, key);
-      await inUpsert;
+      await inWrite;
+      // The slow sync holds no transaction open while it waits on Hindsight.
+      const open = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and state like 'idle in transaction%'`);
+      expect(Number((open as unknown as { rows?: { n: number }[] }).rows?.[0]?.n ?? (open as unknown as { n: number }[])[0]?.n)).toBe(0);
       await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
-      const retire = ctx.services.personRules.syncDirective(companyId, key);
-      await new Promise((r) => setTimeout(r, 100));
+      // The retire's sync does not wait for the slow sync.
+      await ctx.services.personRules.syncDirective(companyId, key);
       release();
-      await Promise.all([slow, retire]);
+      await slow;
     } finally {
-      upsert.mockRestore();
+      write.mockRestore();
     }
     expect(directivesOf().has(`rule:${key}`)).toBe(false);
   });
@@ -451,20 +456,44 @@ describe("the directive of a person rule", () => {
     const team = await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [] });
     const [row] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
     const bank = ctx.hindsight.banks.get(row!.hindsightBankId!)!;
+    // The create does not wait for the directives. They arrive after it.
+    const deadline = Date.now() + 5000;
+    while (!bank.directives.has(`rule:${made.id}`) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     expect(bank.directives.get(`rule:${made.id}`)).toMatchObject({ content: "Write in plain words.", tags: [] });
     expect(bank.directives.get("person-outranks")).toMatchObject({ priority: 1000, tags: [] });
   });
 
-  it("is resynced at boot with one person-outranks upsert and one list for each bank, and no delete it does not need", async () => {
+  it("is resynced at boot with one list for each bank, and no write or delete it does not need", async () => {
     const key = await aRule();
+    answerFor("Use short words", { rule: "Use short words." });
+    await outcomesOf(await comment((await aTask()).id, "Use short words in a script."));
     await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
     await ctx.services.personRules.syncDirective(companyId, key);
     expect(directivesOf().has(`rule:${key}`)).toBe(false);
+    await ctx.services.personRules.syncAllDirectives();
     ctx.hindsight.calls.length = 0;
     await ctx.services.personRules.syncAllDirectives();
-    expect(callsOf("upsertDirective").filter((call) => (call.input as { name: string }).name === "person-outranks")).toHaveLength(1);
+    // Nothing changed, so the second resync only lists. The fake records the list inside an upsert, as the real client makes one.
     expect(callsOf("listDirectives")).toHaveLength(1);
-    expect(callsOf("deleteDirectiveByName")).toHaveLength(0);
+    expect(ctx.hindsight.calls.filter((call) => call.bankId === BANK).map((call) => call.operation)).toEqual(["listDirectives"]);
+  });
+
+  it("is written again at boot when its content in the bank differs, by the id of the listed directive", async () => {
+    const key = await aRule();
+    const listed = directivesOf().get(`rule:${key}`)!;
+    directivesOf().set(`rule:${key}`, { ...listed, content: "Changed by hand." });
+    ctx.hindsight.calls.length = 0;
+    await ctx.services.personRules.syncAllDirectives();
+    expect(directivesOf().get(`rule:${key}`)).toMatchObject({ id: listed.id, content: "Never praise a competitor." });
+    expect(callsOf("writeDirective")).toHaveLength(1);
+    expect(callsOf("listDirectives")).toHaveLength(1);
+  });
+
+  it("leaves a rule directive alone when its name holds no rule key", async () => {
+    await aRule();
+    await ctx.hindsight.upsertDirective(BANK, { name: "rule:my own", content: "A directive a person made.", priority: 5, isActive: true, tags: [] });
+    await ctx.services.personRules.syncAllDirectives();
+    expect(directivesOf().get("rule:my own")).toMatchObject({ content: "A directive a person made." });
   });
 
   it("is deleted at boot from a bank where no active rule belongs", async () => {

@@ -77,6 +77,23 @@ export const PERSON_OUTRANKS: Omit<Directive, "id"> = {
 /** The name of the directive of the rule with this key. */
 export const directiveName = (ruleKey: string) => `rule:${ruleKey}`;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The rule key in a directive name. Null for any other name, such as a `rule:` directive a person made by hand. */
+export function ruleKeyOfName(name: string): string | null {
+  if (!name.startsWith("rule:")) return null;
+  const key = name.slice("rule:".length);
+  return UUID.test(key) ? key.toLowerCase() : null;
+}
+
+/** How many times one sync writes a directive while the rule keeps changing. The next resync writes the rest. */
+const MAX_DIRECTIVE_PASSES = 3;
+
+/** True when two directives hold the same fields. The order of the tags does not count. */
+export function sameDirective(a: Omit<Directive, "id">, b: Omit<Directive, "id">): boolean {
+  const tags = (d: Omit<Directive, "id">) => [...d.tags].sort().join("\n");
+  return a.name === b.name && a.content === b.content && a.priority === b.priority && a.isActive === b.isActive && tags(a) === tags(b);
+}
+
 /**
  * Plan Part C, Task C3: the directive of a person rule. The content is the text, then the check, then the stage.
  * Each repeat raises the priority by 1. A function rule has the tag of its function. An organization rule has no tag.
@@ -247,29 +264,48 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return directiveOf(key, row, stageName, fn?.slug ?? null);
   }
 
-  /**
-   * Runs `work` while this process holds the lock of one rule key. Two syncs of one key, on any replica, run one after
-   * the other. So a sync that read the rule before a retire cannot write its directive after the retire's delete.
-   */
-  async function underKeyLock<T>(companyId: string, key: string, work: (tx: Executor) => Promise<T>): Promise<T> {
-    return db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${companyId}), hashtext(${`rule-directive:${key}`}))`);
-      return work(tx);
-    });
+  /** The bank holds `held` under one name. It keeps the first, deletes the others, and writes `wanted` only when it differs. Answers what the bank holds then. */
+  async function put(target: OrganizationBank, wanted: Omit<Directive, "id"> | null, held: readonly Directive[]): Promise<Directive[]> {
+    const [first, ...extra] = held;
+    for (const d of extra) await target.hindsight.deleteDirective(target.bankId, d.id);
+    if (!wanted) {
+      if (first) await target.hindsight.deleteDirective(target.bankId, first.id);
+      return [];
+    }
+    if (first && sameDirective(first, wanted)) return [first];
+    return [await target.hindsight.writeDirective(target.bankId, wanted, first?.id ?? null)];
   }
 
-  /** Under the key lock: reads the rule, then upserts or deletes its directive in one bank. */
-  async function syncKeyInBank(companyId: string, key: string, team: { id: string }, target: OrganizationBank, present: ReadonlySet<string> | null): Promise<void> {
-    const name = directiveName(key);
+  /**
+   * Makes one bank hold the directive of one rule, or none. `held` is what the caller's one list of the bank found
+   * under the rule's name.
+   *
+   * The sync holds no lock and no open transaction while it calls Hindsight. A Hindsight call can take 5 seconds, and
+   * a held connection for each would empty the pool of 10 when Hindsight hangs. Instead, the sync reads the rule
+   * again after its write. When the rule changed during the write, such as a retire or a repeat, it writes again.
+   * So a sync that read the rule before a retire, and wrote after the retire's delete, deletes its own write.
+   */
+  async function syncKeyInBank(companyId: string, key: string, team: { id: string }, target: OrganizationBank, held: readonly Directive[]): Promise<void> {
     try {
-      await underKeyLock(companyId, key, async (tx) => {
-        const wanted = await wantedIn(tx, companyId, key, team.id);
-        if (wanted) await target.hindsight.upsertDirective(target.bankId, wanted);
-        else if (present === null || present.has(name)) await target.hindsight.deleteDirectiveByName(target.bankId, name);
-      });
+      let wanted = await wantedIn(db, companyId, key, team.id);
+      let holds = held;
+      for (let pass = 0; pass < MAX_DIRECTIVE_PASSES; pass += 1) {
+        holds = await put(target, wanted, holds);
+        const now = await wantedIn(db, companyId, key, team.id);
+        if (now === null ? wanted === null : wanted !== null && sameDirective(now, wanted)) return;
+        wanted = now;
+      }
+      log.warn("the rule changed during each directive write, and the next resync writes it", { companyId, ruleKey: key, bankId: target.bankId });
     } catch (err) {
       log.warn("the directive of a person rule did not reach Hindsight", { companyId, ruleKey: key, bankId: target.bankId, error: errorOf(err) });
     }
+  }
+
+  /** The directives of one bank by name, from one list. */
+  async function heldIn(target: OrganizationBank): Promise<Map<string, Directive[]>> {
+    const byName = new Map<string, Directive[]>();
+    for (const d of await target.hindsight.listDirectives(target.bankId)) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
+    return byName;
   }
 
   /** The banks a rule's directive can be in: the bank of its function's team, or every team bank for an organization rule. */
@@ -289,7 +325,13 @@ export function createPersonRules(deps: PersonRuleDeps) {
       const company = await findCompanyById(db, companyId);
       const found = company ? await currentOf(db, companyId, key) : null;
       if (!company || !found || found.row.source !== "person") return;
-      for (const { team, target } of await banksOf(company, found.row.businessFunctionId)) await syncKeyInBank(companyId, key, team, target, null);
+      for (const { team, target } of await banksOf(company, found.row.businessFunctionId)) {
+        try {
+          await syncKeyInBank(companyId, key, team, target, (await heldIn(target)).get(directiveName(key)) ?? []);
+        } catch (err) {
+          log.warn("the directive of a person rule did not reach Hindsight", { companyId, ruleKey: key, bankId: target.bankId, error: errorOf(err) });
+        }
+      }
     } catch (err) {
       log.warn("the directive of a person rule did not reach Hindsight", { companyId, ruleKey: key, error: errorOf(err) });
     }
@@ -297,22 +339,23 @@ export function createPersonRules(deps: PersonRuleDeps) {
 
   /**
    * One team bank gets what it should hold: `person-outranks`, each active organization rule, and each active rule of
-   * the team's functions. It lists the bank once. It deletes a `rule:` directive only when the bank holds it and no
-   * active rule belongs there, such as the rule of a function that moved to another team. This never throws.
+   * the team's functions. It lists the bank once, and writes a directive only when it differs from the listed one. It
+   * deletes a `rule:` directive only when the bank holds it and no active rule belongs there, such as the rule of a
+   * function that moved to another team. It never touches a `rule:` name with no rule key. This never throws.
    */
   async function syncBank(company: CompanyRow, team: { id: string }, target: OrganizationBank): Promise<void> {
     try {
-      await target.hindsight.upsertDirective(target.bankId, PERSON_OUTRANKS);
-      const present = new Set((await target.hindsight.listDirectives(target.bankId)).map((d) => d.name));
+      const held = await heldIn(target);
+      await put(target, PERSON_OUTRANKS, held.get(PERSON_OUTRANKS.name) ?? []);
       // The key of a rule is the id of the first row of its chain.
       const firsts = await db.select({ id: rules.id }).from(rules).where(and(eq(rules.companyId, company.id), eq(rules.source, "person"), isNull(rules.replacesRuleId)));
       const keys = new Set(firsts.map((row) => row.id));
-      for (const name of present) if (name.startsWith("rule:")) keys.add(name.slice("rule:".length));
-      for (const key of keys) {
-        const known = firsts.some((row) => row.id === key);
-        // A key with no rule row left, such as the rule of a deleted function, only deletes.
-        if (known || present.has(directiveName(key))) await syncKeyInBank(company.id, key, team, target, present);
+      // A held key with no rule row left, such as the rule of a deleted function, only deletes.
+      for (const name of held.keys()) {
+        const key = ruleKeyOfName(name);
+        if (key) keys.add(key);
       }
+      for (const key of keys) await syncKeyInBank(company.id, key, team, target, held.get(directiveName(key)) ?? []);
     } catch (err) {
       log.warn("the directives of a team bank did not reach Hindsight", { companyId: company.id, teamId: team.id, bankId: target.bankId, error: errorOf(err) });
     }

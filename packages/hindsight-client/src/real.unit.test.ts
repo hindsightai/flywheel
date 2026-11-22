@@ -504,6 +504,27 @@ describe("createRealHindsight", () => {
     await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteDirectiveByName("hos-acme", "rule:a");
     expect(calls.slice(1).map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["DELETE /v1/default/banks/hos-acme/directives/d1", "DELETE /v1/default/banks/hos-acme/directives/d3"]);
   });
+  it("writeDirective PATCHes the directive with the id and lists nothing", async () => {
+    const old = { id: "d1", bank_id: "hos-acme", name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: old }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).writeDirective("hos-acme", { name: "rule:a", content: "New.", priority: 4, isActive: true, tags: [] }, "d1");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PATCH /v1/default/banks/hos-acme/directives/d1"]);
+    expect(calls[0]?.body).toEqual({ name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] });
+    expect(result).toMatchObject({ id: "d1", content: "New." });
+  });
+  it("writeDirective POSTs a directive with no id and lists nothing", async () => {
+    const made = { id: "d9", bank_id: "hos-acme", name: "rule:a", content: "Be short.", priority: 3, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 201, body: made }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).writeDirective("hos-acme", { name: "rule:a", content: "Be short.", priority: 3, isActive: true, tags: [] }, null);
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["POST /v1/default/banks/hos-acme/directives"]);
+  });
+  it("deleteDirective sends one DELETE for the id, and a 404 is no error", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: {} }, { status: 404, body: { detail: "gone" } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await hs.deleteDirective("hos-acme", "d1");
+    await hs.deleteDirective("hos-acme", "d1");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(Array(2).fill("DELETE /v1/default/banks/hos-acme/directives/d1"));
+  });
   it("a directive call throws HindsightError on an HTTP error", async () => {
     const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);
     const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDirectives("hos-acme").catch((e: unknown) => e);

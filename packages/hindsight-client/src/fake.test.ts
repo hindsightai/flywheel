@@ -467,8 +467,26 @@ describe("the fake's labels and pages", () => {
     const directive = { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: ["t"] };
     await hs.upsertDirective("a", directive);
     await hs.deleteDirectiveByName("a", "rule:a");
-    expect(hs.calls.at(-2)).toEqual({ operation: "upsertDirective", bankId: "a", input: directive });
-    expect(hs.calls.at(-1)).toEqual({ operation: "deleteDirectiveByName", bankId: "a", input: { name: "rule:a" } });
+    // Each one lists first, as the real client does.
+    expect(hs.calls.slice(-4)).toEqual([
+      { operation: "upsertDirective", bankId: "a", input: directive },
+      { operation: "listDirectives", bankId: "a" },
+      { operation: "deleteDirectiveByName", bankId: "a", input: { name: "rule:a" } },
+      { operation: "listDirectives", bankId: "a" },
+    ]);
+  });
+  it("writeDirective writes by id or makes a new one, and deleteDirective deletes by id, with no list", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    const made = await hs.writeDirective("a", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: [] }, null);
+    const changed = await hs.writeDirective("a", { name: "rule:a", content: "Two.", priority: 2, isActive: true, tags: [] }, made.id);
+    expect(changed.id).toBe(made.id);
+    expect(await hs.listDirectives("a")).toEqual([changed]);
+    await expect(hs.writeDirective("a", { name: "rule:b", content: "x", priority: 1, isActive: true, tags: [] }, "nope")).rejects.toMatchObject({ status: 404 });
+    await hs.deleteDirective("a", made.id);
+    await hs.deleteDirective("a", made.id);
+    expect(await hs.listDirectives("a")).toEqual([]);
+    expect(hs.calls.filter((call) => call.operation === "listDirectives")).toHaveLength(2);
   });
   it("directive calls fail for an unknown bank", async () => {
     const hs = createFakeHindsight();

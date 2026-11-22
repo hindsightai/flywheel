@@ -54,7 +54,7 @@ export type FakeCallInput = ReflectInput | Omit<Directive, "id"> | { name: strin
 export interface FakeCall {
   operation: keyof HindsightBanks;
   bankId: string;
-  /** The input of a reflect call, the directive an upsertDirective wrote, or the name a deleteDirectiveByName got. */
+  /** The input of a reflect call, the directive an upsert or a write sent, or the name or id a delete got. */
   input?: FakeCallInput;
 }
 
@@ -388,12 +388,31 @@ export function createFakeHindsight(): FakeHindsight {
     },
     async upsertDirective(bankId, directive) {
       const bank = existing("upsertDirective", bankId, directive);
+      // The real client lists every directive of the bank first. The fake records that list too.
+      touch("listDirectives", bankId);
       const made: Directive = { ...structuredClone(directive), id: bank.directives.get(directive.name)?.id ?? `fake-directive-${nextDirective++}` };
       bank.directives.set(directive.name, made);
       return structuredClone(made);
     },
     async deleteDirectiveByName(bankId, name) {
-      existing("deleteDirectiveByName", bankId, { name }).directives.delete(name);
+      const bank = existing("deleteDirectiveByName", bankId, { name });
+      touch("listDirectives", bankId);
+      bank.directives.delete(name);
+    },
+    async writeDirective(bankId, directive, id) {
+      const bank = existing("writeDirective", bankId, directive);
+      if (id !== null) {
+        const found = [...bank.directives.entries()].find(([, d]) => d.id === id);
+        if (!found) throw new HindsightError({ operation: "writeDirective", bankId, status: 404, message: `Hindsight writeDirective failed with HTTP 404: directive ${id} not found` });
+        bank.directives.delete(found[0]);
+      }
+      const made: Directive = { ...structuredClone(directive), id: id ?? `fake-directive-${nextDirective++}` };
+      bank.directives.set(directive.name, made);
+      return structuredClone(made);
+    },
+    async deleteDirective(bankId, id) {
+      const bank = existing("deleteDirective", bankId, { name: id });
+      for (const [name, d] of bank.directives) if (d.id === id) bank.directives.delete(name);
     },
     async ensureFolder(bankId, { name, parentId }) {
       const bank = existing("ensureFolder", bankId);

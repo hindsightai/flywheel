@@ -10,6 +10,8 @@ export interface OrganizationBank {
 /** Every service asks this for a team's bank and client. Nothing else derives a bank id. */
 export interface OrganizationBanks {
   for(organization: SlotOrganization, team: SlotTeam): Promise<OrganizationBank>;
+  /** Called after a team's bank is made and its id is stored on the team. `app.ts` sets it. It must not throw. */
+  bankCreated?: ((companyId: string, teamId: string) => void) | undefined;
 }
 
 export interface OrganizationBanksOptions {

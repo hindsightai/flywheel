@@ -287,6 +287,10 @@ export interface HindsightBanks {
   upsertDirective(bankId: string, directive: Omit<Directive, "id">): Promise<Directive>;
   /** Lists first, then `DELETE /directives/{id}`. It does nothing when no directive has this name. */
   deleteDirectiveByName(bankId: string, name: string): Promise<void>;
+  /** `PATCH /directives/{id}` when `id` is set, else `POST /directives`. It does not list, so the caller lists once first. */
+  writeDirective(bankId: string, directive: Omit<Directive, "id">, id: string | null): Promise<Directive>;
+  /** `DELETE /directives/{id}`. It does not list. A directive that is gone already is no error. */
+  deleteDirective(bankId: string, id: string): Promise<void>;
   /**
    * The id of the folder with this name under `parentId` (null: the top of the tree). It reads the tree first and
    * makes the folder only when it is missing, because Hindsight makes a second folder with a name already used.

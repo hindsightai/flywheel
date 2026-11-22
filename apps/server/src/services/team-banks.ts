@@ -84,6 +84,8 @@ export function createTeamBanks(deps: TeamBankDeps) {
     if (team.hindsightBankId !== target.bankId) {
       await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id)));
       log.info("team bank created", { companyId: company.id, teamId: team.id, bankId: target.bankId });
+      // Plan Part C, Task C3: the new bank gets the directives of the person rules, after this call answers.
+      banks.bankCreated?.(company.id, team.id);
     }
     return target;
   }

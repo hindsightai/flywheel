@@ -19,8 +19,6 @@ export interface TeamServiceDeps {
   log: Logger;
   /** Part A: each team gets its own Hindsight bank when it is made. With none, a team gets its bank on its first memory. */
   banks?: OrganizationBanks | undefined;
-  /** Plan Part C, Task C3: a new team bank gets the directives of the person rules. It never throws. */
-  directives?: { syncTeamBank(companyId: string, teamId: string): Promise<void> } | undefined;
   now?: () => Date;
 }
 
@@ -140,7 +138,8 @@ export function createTeamService(deps: TeamServiceDeps) {
       const teamId = newId();
       const bank = teamBanks ? await teamBanks.ensure(company, { id: teamId, slug: input.slug, hindsightBankId: null }) : null;
       const id = await db.transaction((tx) => createWithin(tx, companyId, input, { id: teamId, hindsightBankId: bank?.bankId ?? null }));
-      if (bank && deps.directives) await deps.directives.syncTeamBank(companyId, id);
+      // The bank was made before the team row, so `ensure` could not store its id. Now the team exists.
+      if (bank) deps.banks?.bankCreated?.(companyId, id);
       return one(companyId, id);
     },
 
@@ -155,7 +154,6 @@ export function createTeamService(deps: TeamServiceDeps) {
         const team = await repo.findTeam(db, companyId, teamId);
         if (!team || team.hindsightBankId) return;
         await teamBanks.ensure(company, team);
-        if (deps.directives) await deps.directives.syncTeamBank(companyId, teamId);
       } catch (err) {
         log.warn("a new team's bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) });
       }

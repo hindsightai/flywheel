@@ -419,6 +419,18 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       for (const d of (await listAllDirectives("deleteDirectiveByName", bankId)).filter((d) => d.name === name)) await removeDirective("deleteDirectiveByName", bankId, d.id);
     },
 
+    async writeDirective(bankId, directive, id) {
+      const fields = { name: directive.name, content: directive.content, priority: directive.priority, is_active: directive.isActive, tags: [...directive.tags] };
+      const body = id
+        ? await call("writeDirective", bankId, (signal) => sdk.updateDirective({ client, signal, path: { bank_id: bankId, directive_id: id }, body: fields }))
+        : await call("writeDirective", bankId, (signal) => sdk.createDirective({ client, signal, path: path(bankId), body: fields }));
+      return toDirective(parse("writeDirective", bankId, DirectiveBody, body));
+    },
+
+    async deleteDirective(bankId, id) {
+      await removeDirective("deleteDirective", bankId, id);
+    },
+
     async ensureFolder(bankId, { name, parentId }) {
       const tree = parse("ensureFolder", bankId, TreeBody, await call("ensureFolder", bankId, (signal) => sdk.getKnowledgeBaseTree({ client, signal, path: path(bankId) })));
       const found = findFolder(tree.roots, name, parentId);
