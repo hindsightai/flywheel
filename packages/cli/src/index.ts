@@ -6,6 +6,7 @@ import { registerAccessTokenCommand } from "./commands/access-token";
 import { registerConfigureCommand } from "./commands/configure";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
+import { registerReplayNotesCommand } from "./commands/replay-notes";
 import { registerRollbackCommand } from "./commands/rollback";
 import { registerServiceCommand } from "./commands/service";
 import { registerStartCommand } from "./commands/start";
@@ -31,6 +32,7 @@ export function buildProgram(): Command {
   registerDoctorCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
+  registerReplayNotesCommand(program);
   registerUpdateCommand(program);
   registerRollbackCommand(program);
   registerUninstallCommand(program);

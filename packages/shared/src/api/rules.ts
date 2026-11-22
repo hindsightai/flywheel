@@ -265,3 +265,46 @@ export const RepeatRate = z
   })
   .meta({ id: "RepeatRate" });
 export type RepeatRate = z.infer<typeof RepeatRate>;
+
+/** Plan Part L, Task L4: what a replay of a function's notes does. A dry run writes nothing. */
+export const ReplayNotesRequest = z
+  .object({
+    dryRun: z.boolean(),
+  })
+  .meta({ id: "ReplayNotesRequest" });
+export type ReplayNotesRequest = z.infer<typeof ReplayNotesRequest>;
+
+/** The notes of the person in one function that have no outcome hit. A replay calls the distiller once for each. */
+export const ReplayNotesCount = z
+  .object({
+    notes: z.number().int().nonnegative(),
+  })
+  .meta({ id: "ReplayNotesCount" });
+export type ReplayNotesCount = z.infer<typeof ReplayNotesCount>;
+
+/**
+ * One note of a replay. `outcome` is the hit the note got, or would get in a dry run. `failed`: the distiller gave
+ * no answer, and the note keeps no outcome. `rule` is the rule the note made, repeated or would make.
+ */
+export const ReplayNotesItem = z
+  .object({
+    sourceId: z.string(),
+    at: z.iso.datetime(),
+    note: z.string(),
+    outcome: z.enum(["new", "repeat", "replaces", "none", "failed"]),
+    rule: z.string().nullable(),
+    stage: z.string().nullable(),
+    role: z.string().nullable(),
+    check: z.string().nullable(),
+  })
+  .meta({ id: "ReplayNotesItem" });
+export type ReplayNotesItem = z.infer<typeof ReplayNotesItem>;
+
+export const ReplayNotesResult = z
+  .object({
+    dryRun: z.boolean(),
+    notes: z.number().int().nonnegative(),
+    items: z.array(ReplayNotesItem),
+  })
+  .meta({ id: "ReplayNotesResult" });
+export type ReplayNotesResult = z.infer<typeof ReplayNotesResult>;

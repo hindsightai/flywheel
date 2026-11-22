@@ -1,8 +1,8 @@
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
 import type { Actor, LearnedRule, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
-import { alias } from "drizzle-orm/pg-core";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { alias, type PgColumn } from "drizzle-orm/pg-core";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
@@ -123,6 +123,20 @@ function answerHasWords(result: Record<string, unknown>): boolean {
   if (str(result.note).trim() || str(result.reason).trim()) return true;
   if (arr(result.answers).some((given) => str((given as { otherText?: unknown }).otherText).trim())) return true;
   return arr(result.verdicts).some((verdict) => str((verdict as { reason?: unknown }).reason).trim());
+}
+
+/**
+ * The part of the answer that `apply` keeps. A key in `repeats` or `replaces` that the server did not send is
+ * dropped. A key in both counts as a replace. A stage or a role that the server did not send is null. It reads and
+ * writes nothing, so a dry run uses it too.
+ */
+export function planOf(sent: DistillInput, result: DistillAnswer): { replaces: string[]; repeats: string[]; stageKey: string | null; roleKey: string | null } {
+  const sentKeys = new Set(sent.active.map((rule) => rule.key));
+  const replaces = [...new Set(result.replaces.filter((key) => sentKeys.has(key)))];
+  const repeats = [...new Set(result.repeats.filter((key) => sentKeys.has(key) && !replaces.includes(key)))];
+  const stageKey = result.stage && sent.stages.some((stage) => stage.key === result.stage) ? result.stage : null;
+  const roleKey = result.role && sent.roles.some((role) => role.key === result.role) ? result.role : null;
+  return { replaces, repeats, stageKey, roleKey };
 }
 
 /**
@@ -552,11 +566,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
    * a role that the server did not send is null. A rule that changed after the reflect is left out.
    */
   async function apply(note: ReadNote, result: DistillAnswer): Promise<string[]> {
-    const sentKeys = new Set(note.sent.active.map((rule) => rule.key));
-    const replaces = [...new Set(result.replaces.filter((key) => sentKeys.has(key)))];
-    const repeats = [...new Set(result.repeats.filter((key) => sentKeys.has(key) && !replaces.includes(key)))];
-    const stageKey = result.stage && note.sent.stages.some((stage) => stage.key === result.stage) ? result.stage : null;
-    const roleKey = result.role && note.sent.roles.some((role) => role.key === result.role) ? result.role : null;
+    const { replaces, repeats, stageKey, roleKey } = planOf(note.sent, result);
     const actor: Actor = { kind: "user", id: note.personId };
     const quote: RuleQuote = { sourceId: note.sourceId, taskId: note.taskId, quote: note.sent.note, at: note.at.toISOString() };
     const none = { changed: [] as string[], made: null as string | null };
@@ -672,6 +682,58 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
+   * The notes of the person on the tasks that `tasksWhere` keeps: comments, briefs, answers and verdicts with a note.
+   * `oldest` and `newest` bound the time the person wrote the note. An answer was written when the person resolved
+   * it. Oldest first. A source here can still be no note, such as an answer with no words. `readNote` says that.
+   */
+  async function noteSources(filter: { companyId?: string; oldest?: Date; newest?: Date; tasksWhere: SQL | undefined }): Promise<Array<NoteSource & { at: Date }>> {
+    const { oldest, newest, tasksWhere } = filter;
+    const within = (column: PgColumn) => and(oldest ? gte(column, oldest) : undefined, newest ? lte(column, newest) : undefined);
+    const ofCompany = (column: PgColumn) => (filter.companyId ? eq(column, filter.companyId) : undefined);
+    const comments = await db
+      .select({ companyId: taskComments.companyId, id: taskComments.id, at: taskComments.createdAt })
+      .from(taskComments)
+      .innerJoin(tasks, eq(tasks.id, taskComments.taskId))
+      .where(and(ofCompany(taskComments.companyId), eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust), within(taskComments.createdAt), tasksWhere));
+    // Only a task the person wrote is a brief. A task the server writes for the person has `from_person` false.
+    const briefs = await db
+      .select({ companyId: tasks.companyId, id: tasks.id, at: tasks.createdAt })
+      .from(tasks)
+      .where(and(ofCompany(tasks.companyId), eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"), within(tasks.createdAt), tasksWhere));
+    const answers = await db
+      .select({ companyId: taskInteractions.companyId, id: taskInteractions.id, at: taskInteractions.resolvedAt })
+      .from(taskInteractions)
+      .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+      .where(and(ofCompany(taskInteractions.companyId), ne(taskInteractions.kind, "approve"), eq(taskInteractions.resolvedByKind, "user"), isNotNull(taskInteractions.resolvedAt), within(taskInteractions.resolvedAt), tasksWhere));
+    const verdicts = await db
+      .select({ companyId: taskActivity.companyId, id: taskActivity.id, taskId: taskActivity.taskId, at: taskActivity.createdAt })
+      .from(taskActivity)
+      .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
+      .where(and(ofCompany(taskActivity.companyId), eq(taskActivity.kind, "approval_decided"), eq(taskActivity.actorKind, "user"), sql`coalesce(${taskActivity.data}->>'note', '') <> ''`, within(taskActivity.createdAt), tasksWhere));
+    const sources: Array<NoteSource & { at: Date }> = [
+      ...comments.map((row) => ({ companyId: row.companyId, sourceId: `comment:${row.id}`, at: row.at })),
+      ...briefs.map((row) => ({ companyId: row.companyId, sourceId: `brief:${row.id}`, at: row.at })),
+      ...answers.map((row) => ({ companyId: row.companyId, sourceId: `answer:${row.id}`, at: row.at! })),
+    ];
+    for (const verdict of verdicts) {
+      const decisions = await db.select({ id: taskActivity.id }).from(taskActivity).where(and(eq(taskActivity.companyId, verdict.companyId), eq(taskActivity.taskId, verdict.taskId), eq(taskActivity.kind, "approval_decided"))).orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
+      sources.push({ companyId: verdict.companyId, sourceId: `verdict:${verdict.taskId}:r${decisions.findIndex((row) => row.id === verdict.id) + 1}`, at: verdict.at });
+    }
+    return sources.sort((a, b) => a.at.getTime() - b.at.getTime() || a.sourceId.localeCompare(b.sourceId));
+  }
+
+  /**
+   * Plan Part L, Task L4: every note of the person on a task of one function, with no time window, oldest first. A
+   * task with no function counts when an agent holds it. The caller reads each note to see its function.
+   */
+  async function notesOf(companyId: string, functionId: string): Promise<Array<NoteSource & { at: Date }>> {
+    return noteSources({ companyId, tasksWhere: or(eq(tasks.businessFunctionId, functionId), and(isNull(tasks.businessFunctionId), eq(tasks.assigneeKind, "agent"))) });
+  }
+
+  /** True when the note has an outcome hit. A claim and a failed try are no outcome. */
+  const hasOutcomeOf = (source: NoteSource): Promise<boolean> => hasOutcome(db, source.companyId, source.sourceId);
+
+  /**
    * Every 5 minutes: a restart can lose the call after the commit. The sweep finds the notes of the person between
    * 10 minutes and 24 hours old with no outcome, and distils each one. A claim older than 10 minutes with no outcome
    * is stale. The sweep deletes it first.
@@ -684,35 +746,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     await db.delete(ruleHits).where(and(eq(ruleHits.kind, "claimed"), lt(ruleHits.createdAt, newest), notExists(outcomes)));
     // A task with no function counts when an agent holds it. `readNote` then takes the agent's function.
     const ofFunction = or(isNotNull(tasks.businessFunctionId), eq(tasks.assigneeKind, "agent"));
-    const comments = await db
-      .select({ companyId: taskComments.companyId, id: taskComments.id })
-      .from(taskComments)
-      .innerJoin(tasks, eq(tasks.id, taskComments.taskId))
-      .where(and(eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust), gte(taskComments.createdAt, oldest), lte(taskComments.createdAt, newest), ofFunction));
-    // Only a task the person wrote is a brief. A task the server writes for the person has `from_person` false.
-    const briefs = await db
-      .select({ companyId: tasks.companyId, id: tasks.id })
-      .from(tasks)
-      .where(and(eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"), gte(tasks.createdAt, oldest), lte(tasks.createdAt, newest), ofFunction));
-    const answers = await db
-      .select({ companyId: taskInteractions.companyId, id: taskInteractions.id })
-      .from(taskInteractions)
-      .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
-      .where(and(ne(taskInteractions.kind, "approve"), eq(taskInteractions.resolvedByKind, "user"), gte(taskInteractions.resolvedAt, oldest), lte(taskInteractions.resolvedAt, newest), ofFunction));
-    const verdicts = await db
-      .select({ companyId: taskActivity.companyId, id: taskActivity.id, taskId: taskActivity.taskId, createdAt: taskActivity.createdAt })
-      .from(taskActivity)
-      .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
-      .where(and(eq(taskActivity.kind, "approval_decided"), eq(taskActivity.actorKind, "user"), sql`coalesce(${taskActivity.data}->>'note', '') <> ''`, gte(taskActivity.createdAt, oldest), lte(taskActivity.createdAt, newest), ofFunction));
-    const sources: NoteSource[] = [
-      ...comments.map((row) => ({ companyId: row.companyId, sourceId: `comment:${row.id}` })),
-      ...briefs.map((row) => ({ companyId: row.companyId, sourceId: `brief:${row.id}` })),
-      ...answers.map((row) => ({ companyId: row.companyId, sourceId: `answer:${row.id}` })),
-    ];
-    for (const verdict of verdicts) {
-      const decisions = await db.select({ id: taskActivity.id }).from(taskActivity).where(and(eq(taskActivity.companyId, verdict.companyId), eq(taskActivity.taskId, verdict.taskId), eq(taskActivity.kind, "approval_decided"))).orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
-      sources.push({ companyId: verdict.companyId, sourceId: `verdict:${verdict.taskId}:r${decisions.findIndex((row) => row.id === verdict.id) + 1}` });
-    }
+    const sources = await noteSources({ oldest, newest, tasksWhere: ofFunction });
     let distilled = 0;
     for (const source of sources) {
       if (await hasOutcome(db, source.companyId, source.sourceId)) continue;
@@ -746,7 +780,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned, repeatRate };
+  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

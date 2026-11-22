@@ -147,6 +147,7 @@ import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService, type PersonRuleHooks } from "./services/rules";
 import { createPersonRules, type NoteSeam } from "./services/person-rules";
+import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
@@ -626,6 +627,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
   personRuleHooksRef.current = personRules;
+  // Plan Part L, Task L4: a person replays the notes of an existing team into rules.
+  const replayNotes = createReplayNotes({ db: deps.db, log: deps.log, banks, personRules });
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
   banks.bankCreated = (companyId, teamId) => {
     void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
@@ -923,7 +926,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1022,7 +1025,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", experimentRoutes({ experiments, principal }));
   app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, teamPages, principal, currentActor }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
-  app.route("/", ruleRoutes({ rules, ruleHolds, principal, personRules: services.personRules }));
+  app.route("/", ruleRoutes({ rules, ruleHolds, principal, personRules: services.personRules, replayNotes: services.replayNotes }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
