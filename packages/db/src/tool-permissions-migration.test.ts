@@ -223,3 +223,54 @@ describe("0098 old rules and policies become permissions", () => {
     });
   });
 });
+
+describe("0099 a Composio Allow-all row from an old rule goes back to the defaults", () => {
+  let t: TestDatabase;
+  beforeAll(async () => {
+    t = await createTestDatabase({ suffix: "composio_allow_all" });
+  }, 120_000);
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  it("deletes only the \"*\" Allow rows that 0098 wrote on a Composio connection", async () => {
+    await t.reset();
+    const sql = await readFile(join(MIGRATIONS_DIR, "0099_composio_allow_all_from_rules.sql"), "utf8");
+    const id = () => crypto.randomUUID();
+    const org = id(), fn1 = id(), fn2 = id(), appComposio = id(), appGh = id(), composio = id(), gh = id(), person = id();
+    await t.sql.begin(async (tx) => {
+      await tx.unsafe("set local session_replication_role = replica");
+      for (const [app, key] of [[appComposio, "composio"], [appGh, "github"]] as const) {
+        await tx.unsafe(`insert into hindsight_os.tool_applications (id, company_id, key, name, type) values ('${app}', '${org}', '${key}', '${key}', 'mcp_http')`);
+      }
+      for (const [conn, app] of [[composio, appComposio], [gh, appGh]] as const) {
+        await tx.unsafe(`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport, config) values ('${conn}', '${org}', '${app}', '${conn}', 'mcp_http', '{}')`);
+      }
+      const aRow = (fn: string, conn: string, toolName: string, permission: string, kind: string) =>
+        tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${conn}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
+      // Deleted: a "*" Allow that 0098 wrote on Composio. It let each delete, spend and publish slug run unasked.
+      await aRow(fn1, composio, "*", "allow", "migration");
+      // Kept: the person's own choice, a slug row, an Ask me first, and a "*" row on another application.
+      await aRow(fn2, composio, "*", "allow", "person");
+      await aRow(fn1, composio, "COMPOSIO_REMOTE_BASH_TOOL", "allow", "migration");
+      await aRow(crypto.randomUUID(), composio, "*", "ask", "migration");
+      await aRow(fn1, gh, "*", "allow", "migration");
+
+      const rows = () =>
+        tx.unsafe<{ business_function_id: string; connection_id: string; tool_name: string; permission: string; set_by_kind: string }[]>(
+          `select business_function_id, connection_id, tool_name, permission::text, set_by_kind from hindsight_os.tool_permissions where company_id = '${org}' order by connection_id, tool_name, business_function_id`,
+        );
+      const before = await rows();
+      for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
+      const after = await rows();
+      expect(after).toEqual(before.filter((r) => !(r.connection_id === composio && r.tool_name === "*" && r.permission === "allow" && r.set_by_kind === "migration")));
+      expect(after).toHaveLength(4);
+
+      // A second run deletes nothing more.
+      for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
+      expect(await rows()).toEqual(after);
+
+      for (const table of ["tool_permissions", "tool_connections", "tool_applications"]) await tx.unsafe(`delete from hindsight_os.${table} where company_id = '${org}'`);
+    });
+  });
+});
