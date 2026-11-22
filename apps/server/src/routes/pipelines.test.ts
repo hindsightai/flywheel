@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { newId, pipelines, skills, tasks, workProducts } from "@hindsight-os/db";
+import { businessFunctions, newId, pipelines, skills, tasks, workProducts } from "@hindsight-os/db";
 import type { Pipeline, PipelineHealth, Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -210,6 +210,28 @@ describe("the skill of a stage", () => {
     const team = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
     await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Answer tickets", slug: "answer-tickets", pipelineId: made.pipeline.id });
     expect((await patchSkill(made.pipeline.id, made.stage("triage").id, await aSkill("answering", team.id))).status).toBe(200);
+  });
+
+  it("reads the oldest function when two functions name the pipeline, so the answer is the same each time", async () => {
+    const made = await pipeline({ key: "skill-stages" });
+    const first = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
+    const second = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    const support = await createBusinessFunction(ctx, companyId, { teamId: first.id, name: "Answer tickets", slug: "answer-tickets", pipelineId: made.pipeline.id });
+    const sales = await createBusinessFunction(ctx, companyId, { teamId: second.id, name: "Sell", slug: "sell", pipelineId: made.pipeline.id });
+    const stageId = made.stage("triage").id;
+    const answering = await aSkill("answering", first.id);
+    const selling = await aSkill("selling", second.id);
+    const olderIs = async (fnId: string) => ctx.db.update(businessFunctions).set({ createdAt: new Date("2025-01-01T00:00:00Z") }).where(eq(businessFunctions.id, fnId));
+    const newerIs = async (fnId: string) => ctx.db.update(businessFunctions).set({ createdAt: new Date("2026-01-01T00:00:00Z") }).where(eq(businessFunctions.id, fnId));
+    // The oldest function gives the team. A read in the order of the rows on disk cannot follow both dates below.
+    await olderIs(support.id);
+    await newerIs(sales.id);
+    expect((await patchSkill(made.pipeline.id, stageId, answering)).status).toBe(200);
+    expect((await patchSkill(made.pipeline.id, stageId, selling)).status).toBe(400);
+    await olderIs(sales.id);
+    await newerIs(support.id);
+    expect((await patchSkill(made.pipeline.id, stageId, selling)).status).toBe(200);
+    expect((await patchSkill(made.pipeline.id, stageId, answering)).status).toBe(400);
   });
 
   it("refuses a skill of another organization", async () => {

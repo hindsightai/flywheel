@@ -147,9 +147,13 @@ export function createDecideService(deps: DecideDeps): DecideService {
       const threshold = entry?.threshold ?? CLOSED_THRESHOLD;
       const model = await ask(input);
       const read = model === null ? null : readAnswer(input.decision, input.options, model, entry?.noulMeans ?? "yes");
+      if (model !== null && read === null) {
+        deps.log.warn("the decision model answered with no option of the question", { decision: input.decision, choice: model.type === "choice" ? model.choice : `noul:${model.noul}` });
+      }
       const result: DecideResult =
         read === null ? { answer: null, confidence: null, outcome: "unreachable" } : { answer: read.answer, confidence: read.confidence, outcome: read.confidence >= threshold ? "decided" : "asked" };
       if (input.record !== false) {
+        // The row lets a person read why HOS did a thing. A failed write must not stop the caller, so it is logged.
         await deps.db.insert(decisions).values({
           id: newId(),
           companyId: input.companyId,
@@ -161,6 +165,8 @@ export function createDecideService(deps: DecideDeps): DecideService {
           threshold,
           outcome: result.outcome,
           subjectRef: input.subjectRef ?? null,
+        }).catch((err: unknown) => {
+          deps.log.error("a decision row was not written", { decision: input.decision, subjectRef: input.subjectRef ?? null, error: err instanceof Error ? err.message : String(err) });
         });
       }
       return result;

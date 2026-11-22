@@ -116,6 +116,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .select({ teamId: businessFunctions.teamId })
       .from(businessFunctions)
       .where(and(eq(businessFunctions.companyId, companyId), pipeline?.businessFunctionId ? eq(businessFunctions.id, pipeline.businessFunctionId) : eq(businessFunctions.pipelineId, pipelineId)))
+      // Two functions can name one pipeline. The oldest one gives the team, so the answer is the same each time.
+      .orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id))
       .limit(1);
     const teamId = fn?.teamId ?? null;
     const [skill] = await db

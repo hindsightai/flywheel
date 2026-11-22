@@ -144,4 +144,29 @@ describe("the decision model client", () => {
     expect(await fake.decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.95, outcome: "decided" });
     expect(model.bodies).toHaveLength(0);
   });
+
+  /** A logger that keeps each warning and error, so a test can read what the service said. */
+  const recordingLog = () => {
+    const lines: { msg: string; meta: Record<string, unknown> | undefined }[] = [];
+    const keep = (msg: string, meta?: Record<string, unknown>) => void lines.push({ msg, meta });
+    return { lines, log: { debug() {}, info() {}, warn: keep, error: keep } };
+  };
+
+  it("returns the answer as decided and logs the fault when the decision row cannot be written", async () => {
+    const { lines, log } = recordingLog();
+    const fake = createDecideService({ db: ctx.db, log, config: { decideUrl: model.url, decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds });
+    fake.fake.set("d1", { type: "choice", choice: "lesson", confidence: 0.9 });
+    // No organization has this id, so the foreign key refuses the row.
+    const result = await fake.decide({ companyId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", ...D1 });
+    expect(result).toEqual({ answer: "lesson", confidence: 0.9, outcome: "decided" });
+    expect(lines.some((line) => line.msg === "a decision row was not written" && line.meta?.decision === "d1")).toBe(true);
+  });
+
+  it("logs a choice that is not one of the options, with the decision and the choice", async () => {
+    const { lines, log } = recordingLog();
+    const fake = createDecideService({ db: ctx.db, log, config: { decideUrl: model.url, decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds });
+    fake.fake.set("d1", { type: "choice", choice: "something else", confidence: 0.99 });
+    expect((await fake.decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    expect(lines).toContainEqual({ msg: "the decision model answered with no option of the question", meta: { decision: "d1", choice: "something else" } });
+  });
 });
