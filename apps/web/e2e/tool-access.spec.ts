@@ -4,8 +4,9 @@ import { endEveryRun, liveRunOf } from "./live-run";
 
 // Roadmap P5a as one flow, from the operator's chair and the agent's: store a credential, connect a tool and
 // refresh what it can reach, give one agent access and write the two rules, then let the agent read (it just
-// works), write (it stops and the operator reads the call itself), and write again (the remembered permission
-// lets it straight through) — and finish where a reviewed agent finds the fence. The second test is the other
+// works) and write (it stops and the operator reads the call itself). A rule that asks keeps asking after a yes.
+// A code call asks first by its tool's default permission. A yes that says do not ask again sets that tool to
+// Allow for the agent's team, and the next code call runs. The flow ends where a reviewed agent finds the fence. The second test is the other
 // direction: an agent asks for a credential it has not got, and the operator answers once.
 //
 // The connector is the in-process stub (`HOS_STUB_MCP=1`, wired in `apps/server/src/mcp/stub-connector.ts`), so
@@ -86,6 +87,10 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       }),
     );
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${cto.id}`, { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
+    // The CTO works on a team with one function. A tool's Allow is set for a team, so a call of no known team
+    // gets no Allow row.
+    const team = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { name: "Planning team", slug: `planning-${stamp}`, agentIds: [cto.id] } }));
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: team.id, name: "Planning", slug: `planning-work-${stamp}` } }));
   });
 
   test.afterAll(async ({ request }) => {
@@ -184,19 +189,39 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
     });
 
-    await test.step("the same call again waits, and a yes that says do not ask again lets the next one through", async () => {
+    /** The one request that waits on the person. */
+    const onlyHeld = async () => {
+      const waiting = await json<{ groups: { questions: { id: string; verb: string; taskTitle: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
+      const held = waiting.groups.flatMap((group) => group.questions).filter((question) => question.verb === "approve");
+      expect(held).toHaveLength(1);
+      return held[0]!;
+    };
+
+    await test.step("the same write again waits, because the rule that asks before writes still asks after a yes", async () => {
       const again = await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q1 plan" });
       expect(again.status).toBe("awaiting_approval");
-      // The request card has no "do not ask again" choice. The API takes it, so the rule is made through the API.
-      const waiting = await json<{ groups: { questions: { id: string; verb: string; taskTitle: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
-      const held = waiting.groups.flatMap((group) => group.questions).find((question) => question.verb === "approve");
-      expect(held).toBeDefined();
-      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, { data: { rememberForThisTool: true } }));
+      // The tool's Allow does not pass a rule that asks. So a yes that says do not ask again writes the Allow, and
+      // the next write still waits on the rule.
+      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${(await onlyHeld()).id}/accept`, { data: { rememberForThisTool: true } }));
+      expect((await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q2 plan" })).status).toBe("awaiting_approval");
+      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${(await onlyHeld()).id}/accept`, { data: {} }));
+    });
 
-      const third = await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q2 plan" });
-      expect(third.status).toBe("ok");
-      await page.goto(`/c/${company.slug}/tools`);
-      await expect(page.getByText("You said yes to this one before.").first()).toBeVisible();
+    await test.step("a code call waits by its tool's default, and a yes that says do not ask again lets the next one through", async () => {
+      // No rule names the code runner. A profile that allows every tool lets the CTO reach it, as allow-rules.spec.ts
+      // does. The code runner reads as destructive, so its permission asks first by its default.
+      const profile = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles`, { data: { key: `every-tool-${stamp}`, name: "Every tool", defaultAction: "allow" } }));
+      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, { data: { targetType: "company", targetId: null } }));
+      const code = await runAgentTool(request, await asCto(request), "notion__run_code", { code: 'print("rows", 1)' });
+      expect(code.status).toBe("awaiting_approval");
+      // The request card has no "do not ask again" choice. The API takes it, so the yes goes through the API.
+      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${(await onlyHeld()).id}/accept`, { data: { rememberForThisTool: true } }));
+
+      // The yes set the code runner to Allow for the CTO's team. The next code call runs, and nothing waits.
+      const next = await runAgentTool(request, await asCto(request), "notion__run_code", { code: 'print("rows", 2)' });
+      expect(next.status).toBe("ok");
+      await page.goto(`/c/${company.slug}/waiting`);
+      await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
     });
 
     await test.step("an agent under review reaches none of it, and the page says so in a sentence", async () => {
