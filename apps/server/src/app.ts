@@ -435,7 +435,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
   // Plan Part F: a review answers each check of the person's rules.
-  const reviews = createReviewService({ db: deps.db, log: deps.log });
+  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions });
   outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
@@ -493,7 +493,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // a handover, so they are built here rather than further down.
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const artifacts = createArtifactService({ db: deps.db });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
   // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
@@ -624,7 +624,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
   personRuleHooksRef.current = personRules;
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
   banks.bankCreated = (companyId, teamId) => {

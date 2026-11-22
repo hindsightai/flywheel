@@ -88,6 +88,20 @@ export async function keyOfRule(db: Executor, companyId: string, row: RuleRow): 
 }
 
 /**
+ * Plan Part F, Task F2: when the rule last changed. A row that keeps the text, the check, the stage and the role of
+ * the row before it does not change the rule. A repeat of the person writes such a row, and so does a restore.
+ */
+export async function lastChangeOf(db: Executor, companyId: string, row: RuleRow): Promise<Date> {
+  let start = row;
+  while (start.replacesRuleId) {
+    const earlier = await findRule(db, companyId, start.replacesRuleId);
+    if (!earlier || earlier.text !== start.text || earlier.checkQuestion !== start.checkQuestion || earlier.stageKey !== start.stageKey || earlier.roleKey !== start.roleKey) break;
+    start = earlier;
+  }
+  return start.createdAt;
+}
+
+/**
  * The current rows that are active or proposed.
  *
  * With a function, the list holds that function's rules and the rules for every team. Without one, it holds all.

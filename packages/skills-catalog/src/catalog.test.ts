@@ -590,6 +590,12 @@ describe("the shipped skills", () => {
       expect(body()).toContain("Decisions from results");
     });
 
+    /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
+    it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
+      expect(String(skill().frontmatter.version)).toBe("3");
+      expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
+    });
+
     it("sets no count of pieces", () => {
       expect(body()).not.toMatch(/\b(at least|minimum of|no fewer than)\b|\b\d+\s+(pieces|deliverables|readings)\b|\b(two|three|four|five|six|seven|eight|nine|ten)\s+(pieces|deliverables|readings)\b/i);
     });

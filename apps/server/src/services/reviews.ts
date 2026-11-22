@@ -1,12 +1,14 @@
-import { and, desc, eq } from "drizzle-orm";
-import { newId, reviewChecks, ruleHits, type Database, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
+import { agentSkills, newId, reviewChecks, ruleHits, skills, type Database, type Executor } from "@hindsight-os/db";
+import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { DomainError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
-import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
+import { leadOfFunction } from "../repos/function-of-task";
+import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, type WorkProductRow } from "../repos/work-products";
 import type { BoundAgent } from "./agent-api";
@@ -161,10 +163,152 @@ export interface RecordedReview {
 export interface ReviewServiceDeps {
   db: Database;
   log: Logger;
+  /** Plan Part F, Task F2: a check that fails twice opens a task for the team lead, and a later failure comments on it. */
+  tasks: {
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
+    addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
+  };
+}
+
+/** The title of the task that asks the team lead to change the method. A task title is at most 200 characters. */
+export function changeTheMethodTitle(question: string): string {
+  const title = `Change the method: '${question}' failed twice`;
+  return title.length <= 200 ? title : `${title.slice(0, 199)}…`;
+}
+
+/** The kind of the hit that names the task to change the method. Its source is `task:<task id>`. */
+const METHOD_TASK_HIT = "method_task";
+const CLOSED = ["done", "cancelled"];
+
+/** One failure of a check: when it happened, the function it happened in, and one line that says what happened. */
+interface Failure {
+  at: Date;
+  businessFunctionId: string | null;
+  line: string;
 }
 
 export function createReviewService(deps: ReviewServiceDeps) {
-  const { db } = deps;
+  const { db, log } = deps;
+
+  /** The version an answer was about: the work product, the version number, the maker and the maker's skills. */
+  async function versionOf(exec: Executor, companyId: string, answer: { workProductId: string; revisionId: string }): Promise<string> {
+    const [workProduct, revision] = await Promise.all([findWorkProduct(exec, companyId, answer.workProductId), findRevisionById(exec, companyId, answer.revisionId)]);
+    const what = `${workProduct?.title ?? "A work product"}${revision ? `, version ${revision.revisionNumber}` : ""}`;
+    const maker = revision?.authorKind === "agent" && revision.authorId ? await findAgent(exec, companyId, revision.authorId) : null;
+    if (!maker) return `${what}.`;
+    const given = await exec
+      .select({ slug: skills.slug })
+      .from(agentSkills)
+      .innerJoin(skills, eq(skills.id, agentSkills.skillId))
+      .where(and(eq(agentSkills.agentId, maker.id), eq(skills.companyId, companyId), eq(skills.enabled, true)))
+      .orderBy(asc(skills.slug));
+    const used = given.length === 0 ? `${maker.name} used no skill.` : `The skills ${maker.name} used: ${given.map((row) => row.slug).join(", ")}.`;
+    return `${what}. ${maker.name} made it. ${used}`;
+  }
+
+  const nameOf = async (exec: Executor, companyId: string, agentId: string) => (await findAgent(exec, companyId, agentId))?.name ?? "An agent";
+
+  /**
+   * The failures of the check of one rule since `since`, oldest first. A failed answer of a send-back is a failure. A
+   * repeat of the person is a failure when a review passed the check after `start`, before the repeat.
+   */
+  async function failuresSince(exec: Executor, companyId: string, rule: RuleRow, key: string, since: Date, start: Date): Promise<Failure[]> {
+    const hits = await exec
+      .select()
+      .from(ruleHits)
+      .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), inArray(ruleHits.kind, ["check_failed", "repeat"]), gte(ruleHits.createdAt, since)))
+      .orderBy(asc(ruleHits.createdAt), asc(ruleHits.id));
+    if (hits.length === 0) return [];
+    const passed = await exec
+      .select()
+      .from(reviewChecks)
+      .where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.ruleKey, key), eq(reviewChecks.passed, true), gte(reviewChecks.createdAt, start)))
+      .orderBy(asc(reviewChecks.createdAt), asc(reviewChecks.id));
+    const failures: Failure[] = [];
+    for (const hit of hits) {
+      if (hit.kind === "check_failed") {
+        const [answer] = await exec.select().from(reviewChecks).where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.id, hit.sourceId.slice("review:".length)))).limit(1);
+        if (!answer) continue;
+        const note = answer.note ? ` The note: ${answer.note}` : " It gave no note.";
+        failures.push({ at: hit.createdAt, businessFunctionId: hit.businessFunctionId, line: `${await nameOf(exec, companyId, answer.agentId)} failed the check.${note} The work: ${await versionOf(exec, companyId, answer)}` });
+        continue;
+      }
+      const before = passed.filter((answer) => answer.createdAt.getTime() <= hit.createdAt.getTime()).at(-1);
+      if (!before) continue;
+      const quote = rule.quotes.find((said) => said.sourceId === hit.sourceId)?.quote;
+      const words = quote ? ` The person wrote: "${quote}"` : "";
+      failures.push({ at: hit.createdAt, businessFunctionId: hit.businessFunctionId, line: `${await nameOf(exec, companyId, before.agentId)} passed the check, and then the person said the rule again.${words} The work: ${await versionOf(exec, companyId, before)}` });
+    }
+    return failures;
+  }
+
+  /**
+   * Plan Part F, Task F2: after a failure of the check of one rule. Two failures after the rule last changed open one
+   * task for the team lead. A failure while that task is open adds a comment to it. After the lead closes the task,
+   * only the failures after the close count.
+   */
+  async function checkFailures(companyId: string, key: string): Promise<void> {
+    await db.transaction(async (tx) => {
+      if (!(await lockCompany(tx, companyId))) return;
+      const found = await findCurrentOfKey(tx, companyId, key);
+      const rule = found?.row;
+      if (!rule || rule.source !== "person" || rule.status !== "active" || !rule.checkQuestion) return;
+      const start = await lastChangeOf(tx, companyId, rule);
+      const [hit] = await tx
+        .select()
+        .from(ruleHits)
+        .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), eq(ruleHits.kind, METHOD_TASK_HIT), gte(ruleHits.createdAt, start)))
+        .orderBy(desc(ruleHits.createdAt), desc(ruleHits.id))
+        .limit(1);
+      const earlier = hit ? await findTask(tx, companyId, hit.sourceId.slice("task:".length)) : null;
+      if (hit && earlier && !CLOSED.includes(earlier.status)) {
+        const newest = (await failuresSince(tx, companyId, rule, key, hit.createdAt, start)).at(-1);
+        if (newest) await deps.tasks.addCommentInTx(tx, companyId, earlier.id, { body: `The check failed again. ${newest.line}` }, null);
+        return;
+      }
+      const closedAt = earlier ? (earlier.completedAt ?? earlier.updatedAt) : null;
+      const since = closedAt && closedAt.getTime() > start.getTime() ? closedAt : start;
+      const failures = await failuresSince(tx, companyId, rule, key, since, start);
+      if (failures.length < 2) return;
+      const functionId = rule.businessFunctionId ?? failures.at(-1)!.businessFunctionId;
+      const lead = functionId ? await leadOfFunction(tx, companyId, functionId) : null;
+      if (!functionId || !lead) {
+        log.warn("a check failed twice, and the team has no lead to change the method", { companyId, ruleKey: key });
+        return;
+      }
+      const description = [
+        "The check of a rule of the person failed twice after the rule last changed. The method of the team let the fault through.",
+        `The rule: ${rule.text}\nThe check: ${rule.checkQuestion}`,
+        ["The failures:", ...failures.map((failure, index) => `${index + 1}. ${failure.line}`)].join("\n"),
+        "Find the skill step or the routine that let the fault through. Change it with write_skill or update_routine. Say in your resolution which line you changed.",
+      ].join("\n\n");
+      const task = await deps.tasks.createWithin(
+        tx,
+        companyId,
+        { title: changeTheMethodTitle(rule.checkQuestion), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId },
+        null,
+        { createdBy: SYSTEM_ACTOR },
+      );
+      await tx.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey: key, sourceId: `task:${task.id}`, kind: METHOD_TASK_HIT });
+    });
+  }
+
+  /** The checks of failures that run in the background now. */
+  const background = new Set<Promise<unknown>>();
+
+  /** After the commit of a failure of each rule in `keys`. It runs in the background, and it never throws. */
+  function afterFailures(companyId: string, keys: readonly string[]): void {
+    for (const key of new Set(keys)) {
+      const running = checkFailures(companyId, key).catch((err: unknown) => log.warn("the failures of a check were not counted", { companyId, ruleKey: key, error: err instanceof Error ? err.message : String(err) }));
+      background.add(running);
+      void running.finally(() => background.delete(running));
+    }
+  }
+
+  /** Waits for each check of failures that runs in the background, so a test reads what it wrote. */
+  async function idle(): Promise<void> {
+    while (background.size > 0) await Promise.allSettled([...background]);
+  }
 
   /**
    * Plan Part F, Task F1: `record_review`. The agent answers checks of its review, from its own open task of the work
@@ -202,7 +346,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
     });
   }
 
-  return { record };
+  return { record, afterFailures, checkFailures, idle };
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>;

@@ -17,6 +17,7 @@ import { distill, type DistillAnswer, type DistillInput } from "./distill";
 import { answerInWords } from "./interactions";
 import type { MemoryService } from "./memory";
 import { withOffers } from "./rule-holds";
+import type { ReviewService } from "./reviews";
 import { REPLACED_BY_NOTE, type RuleService } from "./rules";
 import type { RuleSweep } from "./rule-sweep";
 import { removeForRule, restoreForRule } from "./skill-amendments";
@@ -54,6 +55,8 @@ export interface PersonRuleDeps {
   memory: Pick<MemoryService, "retainRule">;
   /** Plan Part D, Task D2: checks the skills and the plan against a new rule, after the commit. */
   sweep?: Pick<RuleSweep, "sweepRule"> | undefined;
+  /** Plan Part F, Task F2: a repeat of a rule whose check a review passed counts as a failure of the check. */
+  reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
 
 /** A sweep reads a note only when it is this old. The call after the commit had its chance. */
@@ -573,6 +576,8 @@ export function createPersonRules(deps: PersonRuleDeps) {
     });
     log.info("a note of the person was distilled", { companyId: note.companyId, sourceId: note.sourceId, isRule: result.isRule, changed: changed.length });
     await afterChange(note, changed);
+    const repeated = changed.filter((key) => repeats.includes(key));
+    if (repeated.length > 0) deps.reviews?.afterFailures(note.companyId, repeated);
     // Plan Part D, Task D2: a new rule, or a rule that replaces one, is checked against the skills and the plan. A
     // repeat keeps the text, so it is not checked again. The sweep never throws.
     if (made) await deps.sweep?.sweepRule(note.companyId, made);

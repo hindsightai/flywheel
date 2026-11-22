@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "How a team reads the result of each piece of its work, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
-version: 2
+version: 3
 tags: [doctrine, numbers, memory]
 requires: [operating-principles, memory-protocol, metrics-and-ledger]
 ---
@@ -83,6 +83,8 @@ Change a skill when the method is wrong. Use `write_skill`. Change the step of t
 Change a routine when the timing or the order is wrong. Use `update_routine`.
 
 Change the plan when the strategy is wrong. Use `write_plan`.
+
+When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.
 
 Give the reason with each change. Cite the look-backs, the pieces and the figures.
 

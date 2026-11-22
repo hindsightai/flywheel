@@ -28,7 +28,7 @@ import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments
 import type { BlockerService } from "./blockers";
 import type { DocumentService, DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
-import { assertSendBackAnswered, writeCheckFailedHits } from "./reviews";
+import { assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
@@ -59,6 +59,8 @@ export interface AgentApiServiceDeps {
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
   workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch">;
+  /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
+  reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
 
 /** A Label in the request store is at most 200 characters. */
@@ -718,6 +720,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         // The agent that reworks it learns from it: the assignee of the task the send-back opened. With no such task, the filer.
         const reworker = moved.openedTask?.assignee?.kind === "agent" ? moved.openedTask.assignee.id : null;
         void deps.tasks.rememberFailedReview(p.companyId, taskId, actor, { workProductId: id, round, note: input.note ?? "", reworkerId: reworker, checks: failed.map((answer) => answer.ruleKey) });
+        if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
       }
       return deps.workProducts.get(p.companyId, id);
     },
