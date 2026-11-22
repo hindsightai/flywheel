@@ -389,6 +389,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const namesHash = ((type?.fields ?? []) as Array<{ name?: string }>).some((field) => field.name === "sha256");
     const id = newId();
     await db.transaction(async (tx) => {
+      // The work product row is locked first. The artifact's foreign key takes a weaker lock on it, and an approval can wait between the two.
+      await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
       await tx.insert(artifacts).values({ id, companyId: p.companyId, kind, title: input.title.trim(), assetId: asset.id, documentId: null, body: null, taskId, workProductId, producedByRunId: p.runId, producedByAgentId: p.agentId });
       const [current] = await tx
         .select({ body: documentRevisions.body })

@@ -175,6 +175,16 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    * company_id FK would take KEY SHARE on the company row after the document lock, opposite to
    * every other per-company write.
    */
+  /**
+   * The lock order for a document of a work product: the work product row, then the company row, then the document
+   * row. A version write by an agent and an approval of a version take the work product row first too.
+   */
+  async function lockOwningWorkProduct(tx: Executor, companyId: string, id: string): Promise<void> {
+    const found = await repo.findDocument(tx, companyId, id);
+    if (found?.ownerKind !== "work_product") return;
+    await tx.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, found.ownerId))).for("update");
+  }
+
   async function requireLockedCompany(tx: Executor, companyId: string): Promise<void> {
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
@@ -314,6 +324,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
     async revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
+        await lockOwningWorkProduct(tx, companyId, id);
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
@@ -351,6 +362,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      */
     async restore(companyId: string, id: string, revisionNumber: number, actor: RequestActor): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
+        await lockOwningWorkProduct(tx, companyId, id);
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });

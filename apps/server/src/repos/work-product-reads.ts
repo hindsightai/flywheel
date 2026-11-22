@@ -343,7 +343,12 @@ export async function currentDeliverableRevisionOfTask(db: Executor, companyId: 
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)))
     .limit(1);
   if (!found) return null;
-  // `lock`: the document row stays locked to the caller's commit, so no new version lands between the check and the yes.
+  /*
+   * `lock`: the document row stays locked to the caller's commit, so no new version lands between the check and the yes.
+   * Every transaction locks the work product row before its deliverable's row. A version write does, and so does
+   * this read, so the two never wait on each other in a circle.
+   */
+  if (options.lock && found.workProductId) await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, found.workProductId))).for("update");
   const read = db.select({ revisionId: documents.currentRevisionId }).from(documents).where(eq(documents.id, found.documentId)).limit(1);
   const [doc] = options.lock ? await read.for("update") : await read;
   const row = doc ? { workProductId: found.workProductId, revisionId: doc.revisionId } : null;

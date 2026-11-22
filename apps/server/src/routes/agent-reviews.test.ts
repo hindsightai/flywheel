@@ -227,6 +227,22 @@ describe("a review answers each check", () => {
     expect(((await early.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");
   });
 
+  it("after its own send-back, the reviewer's done cannot move the work on when a person moved it back with no new version", async () => {
+    const ruleKey = await aCheck("review");
+    const { card, review, key } = await aCardInReview();
+    expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "cancelled" })).status).toBe(200);
+    const back = await ctx.request("POST", `${base()}/work-products/${card.id}/move`, { stageKey: "review" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect((await detailOf(card.id)).stage?.key).toBe("review");
+    const res = await done(review.id, await keyOn(analyst, review.id));
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");
+    expect((await detailOf(card.id)).stage?.key).toBe("review");
+  });
+
   it("a send-back with a check that has no answer gives 422, and the work product stays", async () => {
     await aCheck("review");
     const { card, key } = await aCardInReview();

@@ -11,7 +11,7 @@ import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
-import { findWorkProduct, listWorkProductActivity, type WorkProductRow } from "../repos/work-products";
+import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
 import type { BoundAgent } from "./agent-api";
 
 /**
@@ -145,7 +145,11 @@ export async function assertDoneAllowed(exec: Executor, companyId: string, task:
      */
     const since = checked.revision.createdAt.getTime();
     const sentBack = (await listWorkProductActivity(exec, locked.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
-    if (sentBack) return false;
+    if (sentBack) {
+      // A person can move the work back into the stage with no new version. With no other open task, this done moves it on.
+      if ((await openTasksOf(exec, companyId, locked.id, task.id)).length === 0) await assertFixWritten(exec, companyId, locked.id);
+      return false;
+    }
   }
   // The maker of a version that failed a check writes the fix before any other answer counts.
   await assertFixWritten(exec, companyId, locked.id);

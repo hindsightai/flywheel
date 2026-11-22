@@ -262,6 +262,31 @@ describe("the person's approval of a version", () => {
     expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
     expect((await detailOf(short.workProduct.id)).approved?.revisionId).toBe(newest.id);
   });
+
+  it("an approval and a new version at once never deadlock: the approval succeeds or names the newer version", async () => {
+    for (let round = 0; round < 6; round += 1) {
+      await ctx.reset();
+      companyId = (await createCompany(ctx)).id;
+      const short = await aShort();
+      await short.final("final-v4.mp4", "Script v1");
+      expect((await short.review()).status).toBe(200);
+      const asked = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
+      const request = await pendingOf(short.task.id);
+      await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "final-v5.mp4"), Buffer.from("final-v5.mp4"));
+      const [approval, write] = await Promise.all([
+        accept(request.id, { shownRevision: asked.id }),
+        ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "final-v5.mp4", path: "final-v5.mp4", deliverable: true, note: "A re-render" }, short.key),
+      ]);
+      const bodies = [await approval.clone().text(), await write.clone().text()];
+      // The server answers a 40P01 with a 409 and the code `conflict`.
+      for (const body of bodies) expect(body).not.toContain('"code":"conflict"');
+      expect(write.status, bodies[1]).toBeLessThan(500);
+      if (approval.status !== 200) {
+        expect(approval.status, bodies[0]).toBe(409);
+        expect((await errorOf(approval)).code).toBe("deliverable_changed");
+      }
+    }
+  }, 60_000);
 });
 
 describe("the sign-off of a video work product", () => {
