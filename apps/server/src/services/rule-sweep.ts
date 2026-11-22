@@ -86,6 +86,14 @@ const overlap = (a: { start: number; end: number }, b: { start: number; end: num
 /** The resolution of a plan task that an edit of the rule closes, because no line of the plan conflicts now. */
 export const PLAN_FITS_NOW = "The person changed the rule. No line of the plan conflicts with it now.";
 
+/** A plan task is not started while it is in the backlog or to do. Only then may an edit change it or cancel it. */
+const NOT_STARTED = ["backlog", "todo"];
+
+/** The comment an edit writes on a plan task that the lead started. */
+export function planTaskEditComment(ruleText: string, stillConflicts: boolean): string {
+  return [`The person changed the rule. The rule now says: "${ruleText}"`, stillConflicts ? "The plan still conflicts with it." : "No line of the plan conflicts with it now."].join("\n\n");
+}
+
 /** What the task to change the plan says. */
 export function planTaskDescription(ruleText: string, plans: ReadonlyArray<{ name: string; lines: readonly Conflict[] }>): string {
   return [
@@ -103,6 +111,7 @@ export interface RuleSweepDeps {
   tasks: {
     createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
     cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution?: string | null): Promise<boolean>;
+    addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
   memory: Pick<MemoryService, "refreshModelsOfFunction">;
 }
@@ -221,9 +230,9 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   }
 
   /** The open task that asks the team's lead to change the plan for the rule. A row of `rule_plan_tasks` names it. */
-  async function openPlanTask(exec: Executor, companyId: string, key: string, teamId: string): Promise<{ id: string; description: string } | null> {
+  async function openPlanTask(exec: Executor, companyId: string, key: string, teamId: string): Promise<{ id: string; description: string; status: string } | null> {
     const [open] = await exec
-      .select({ id: tasks.id, description: tasks.description })
+      .select({ id: tasks.id, description: tasks.description, status: tasks.status })
       .from(rulePlanTasks)
       .innerJoin(tasks, eq(tasks.id, rulePlanTasks.taskId))
       .where(and(eq(rulePlanTasks.companyId, companyId), eq(rulePlanTasks.ruleKey, key), eq(rulePlanTasks.teamId, teamId), notInArray(tasks.status, ["done", "cancelled"])))
@@ -233,8 +242,9 @@ export function createRuleSweep(deps: RuleSweepDeps) {
 
   /**
    * The rule has one open task for the lead of each team, at most. With lines that conflict in the team's plans, an
-   * open task gets the new description in place, and else a new task opens. With no line, an edit cancels the open
-   * task. Answers 1 when it opened or changed a task.
+   * open task that is not started gets the new description in place, and else a new task opens. With no line, an edit
+   * cancels an open task that is not started. A started task keeps its status and its description, and an edit writes
+   * one comment on it. Answers 1 when it opened or changed a task.
    */
   async function askLead(pass: Pass, teamId: string, found: ReadonlyArray<{ fn: FunctionRow; conflicts: readonly Conflict[] }>): Promise<number> {
     const { company, key, rule, edit } = pass;
@@ -248,6 +258,11 @@ export function createRuleSweep(deps: RuleSweepDeps) {
         if (lines.length > 0) plans.push({ fn, name: fn.planName ?? fn.name, lines });
       }
       const open = await openPlanTask(tx, companyId, key, teamId);
+      // The lead started the task, so its status and its description stay. An edit writes one comment on it.
+      if (open && !NOT_STARTED.includes(open.status)) {
+        if (edit) await deps.tasks.addCommentInTx(tx, companyId, open.id, { body: planTaskEditComment(rule.text, plans.length > 0) }, null);
+        return 0;
+      }
       if (plans.length === 0) {
         if (edit && open) await deps.tasks.cancelWithin(tx, companyId, open.id, SYSTEM_ACTOR, PLAN_FITS_NOW);
         return 0;

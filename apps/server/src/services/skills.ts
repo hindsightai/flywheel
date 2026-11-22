@@ -63,7 +63,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey } from "../repos/rules";
-import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, revertScopedWithin, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -293,11 +293,9 @@ export function createSkillService(deps: SkillServiceDeps) {
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
   async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
     const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
-    // Part D: a version never holds the note of an amendment. The server adds the notes when an agent reads the skill.
-    // A version never holds the line of a function amendment either, so an agent of another function reads the line as it was.
-    const [before] = previous?.versionId ? await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, previous.versionId), eq(skillFiles.path, "SKILL.md"))).limit(1) : [];
-    const stripped = await stripNotesWithin(tx, companyId, skillId, written);
-    const files = before ? await revertScopedWithin(tx, companyId, skillId, before.body, stripped) : stripped;
+    // Part D: a version never holds the note of an amendment, or the line of a function amendment. The server adds
+    // them when an agent reads the skill.
+    const files = await stripNotesWithin(tx, companyId, skillId, written);
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
     const versionNumber = (last?.versionNumber ?? 0) + 1;

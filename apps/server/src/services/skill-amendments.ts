@@ -67,6 +67,28 @@ function withoutMarkers(text: string): string {
 /** The note the agent reads after the replacement, inside the markers. A rule text cannot open or close a marker. */
 export const amendmentNote = (id: string, ruleText: string): string => `${OPEN(id)} (Amended to follow the person's rule: "${withoutMarkers(ruleText)}".)${CLOSE}`;
 
+/** The markers around the whole line of a function amendment, so a save can turn back exactly that line. */
+const OPEN_SCOPED = (id: string) => `<!--hos-scoped:${id}-->`;
+const CLOSE_SCOPED = "<!--/hos-scoped-->";
+/** The line of a function amendment as a read renders it: the replacement and the note, inside the scoped markers. */
+export const scopedSpan = (id: string, replacement: string, ruleText: string): string => `${OPEN_SCOPED(id)}${replacement}${amendmentNote(id, ruleText)}${CLOSE_SCOPED}`;
+
+/**
+ * The body with the scoped markers of these amendments removed, and the text inside them kept. Each open marker goes
+ * with the first close marker after it. A close marker with no open marker before it stays.
+ */
+function withoutScopedMarkers(body: string, ids: readonly string[]): string {
+  let out = body;
+  for (const id of ids) {
+    for (let at = out.indexOf(OPEN_SCOPED(id)); at !== -1; at = out.indexOf(OPEN_SCOPED(id))) {
+      const close = out.indexOf(CLOSE_SCOPED, at);
+      const inner = out.slice(at + OPEN_SCOPED(id).length, close === -1 ? out.length : close);
+      out = out.slice(0, at) + inner + (close === -1 ? "" : out.slice(close + CLOSE_SCOPED.length));
+    }
+  }
+  return out;
+}
+
 /**
  * The body with each exact span removed. A span is a note as `amendmentNote` renders it. Every other text stays as
  * the person or the agent wrote it, also text that looks like a marker.
@@ -78,17 +100,30 @@ export function stripNotes(body: string, spans: readonly string[]): string {
 }
 
 /**
- * The SKILL.md with the notes of every amendment of the skill removed, whatever its status. An agent can save a body
- * that it read before its amendment became removed, stale or applied, such as on the yes to a held change. The note
- * of an amendment is rendered for each text that the rule's chain has had, so a note from before a rule edit goes too.
+ * The SKILL.md as a version holds it, for every amendment of the skill, whatever its status. An agent can save a body
+ * that it read before its amendment became removed, stale or applied, such as on the yes to a held change. Each span
+ * is rendered for each text that the rule's chain has had, so a span from before a rule edit counts too.
+ *
+ * Only an amendment of an organization rule may stay in the file. So, in this order:
+ * - an exact span of a function amendment turns back into its quote, so an agent of another function reads the line
+ *   as it was;
+ * - a span whose inner text the agent changed keeps that text, and loses only its scoped markers;
+ * - each exact note is removed.
+ * Text with no markers is never changed, such as a person's line in the studio or a line of the catalog.
  */
 export async function stripNotesWithin(exec: Executor, companyId: string, skillId: string, files: readonly SkillFile[]): Promise<SkillFile[]> {
-  const rows = await exec.select({ id: skillAmendments.id, ruleKey: skillAmendments.ruleKey }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId)));
+  const rows = await exec.select({ id: skillAmendments.id, ruleKey: skillAmendments.ruleKey, businessFunctionId: skillAmendments.businessFunctionId, quote: skillAmendments.quote, replacement: skillAmendments.replacement }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId)));
   if (rows.length === 0) return [...files];
   const texts = new Map<string, string[]>();
   for (const row of rows) if (!texts.has(row.ruleKey)) texts.set(row.ruleKey, await textsOfKey(exec, companyId, row.ruleKey));
-  const spans = rows.flatMap((row) => (texts.get(row.ruleKey) ?? []).map((text) => amendmentNote(row.id, text)));
-  return files.map((file) => (file.path === "SKILL.md" ? { ...file, body: stripNotes(file.body, spans) } : file));
+  const scoped = rows.filter((row) => row.businessFunctionId !== null);
+  const notes = rows.flatMap((row) => (texts.get(row.ruleKey) ?? []).map((text) => amendmentNote(row.id, text)));
+  const asSaved = (body: string): string => {
+    let out = body;
+    for (const row of scoped) for (const text of texts.get(row.ruleKey) ?? []) out = out.split(scopedSpan(row.id, row.replacement, text)).join(row.quote);
+    return stripNotes(withoutScopedMarkers(out, scoped.map((row) => row.id)), notes);
+  };
+  return files.map((file) => (file.path === "SKILL.md" ? { ...file, body: asSaved(file.body) } : file));
 }
 
 /** Each text the chain of the rule has had, oldest first, with no repeats. */
@@ -99,7 +134,7 @@ async function textsOfKey(exec: Executor, companyId: string, key: string): Promi
 }
 
 /** A quote or a replacement must not hold a marker or a part of one. */
-const MARKER_PARTS = ["<!--", "-->", "hos-amendment"];
+const MARKER_PARTS = ["<!--", "-->", "hos-amendment", "hos-scoped"];
 
 /**
  * The one way to make an amendment. It refuses a quote or a replacement that holds a marker or a part of one, so a
@@ -137,19 +172,20 @@ export function keptIn<T extends { quote: string; replacement: string }>(body: s
  * not overlap the match of an older amendment. The kept replacements go in, each with its note, in one pass. So a
  * note is never matched.
  */
-export function withAmendments(body: string, amendments: readonly Omit<LiveAmendment, "businessFunctionId">[]): string {
+export function withAmendments(body: string, amendments: ReadonlyArray<Omit<LiveAmendment, "businessFunctionId"> & { businessFunctionId?: string | null }>): string {
   const kept = keptIn(body, amendments);
   let out = "";
   let at = 0;
   for (const { start, end, amendment } of kept) {
-    out += body.slice(at, start) + amendment.replacement + amendmentNote(amendment.id, amendment.ruleText);
+    // A function amendment is wrapped whole, so a save can turn back exactly this line.
+    out += body.slice(at, start) + (amendment.businessFunctionId ? scopedSpan(amendment.id, amendment.replacement, amendment.ruleText) : amendment.replacement + amendmentNote(amendment.id, amendment.ruleText));
     at = end;
   }
   return out + body.slice(at);
 }
 
 /** The files with the amendments in SKILL.md. The other files stay as they are. */
-export function amendFiles(files: SkillFile[], amendments: readonly Omit<LiveAmendment, "businessFunctionId">[]): SkillFile[] {
+export function amendFiles(files: SkillFile[], amendments: ReadonlyArray<Omit<LiveAmendment, "businessFunctionId"> & { businessFunctionId?: string | null }>): SkillFile[] {
   if (amendments.length === 0) return files;
   return files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withAmendments(file.body, amendments) } : file));
 }
@@ -183,8 +219,11 @@ export async function liveAmendmentsOf(exec: Executor, companyId: string, skillI
 
 /**
  * What a save does to the amendments of the skill, from the saved SKILL.md with no notes:
- * - an active amendment whose replacement is in the body becomes `applied`;
- * - an active amendment whose quote and replacement are both gone is `gone`: the line changed under the rule;
+ * - an active amendment of an organization rule whose replacement is in the body becomes `applied`;
+ * - an active amendment of an organization rule whose quote and replacement are both gone is `gone`: the line changed
+ *   under the rule;
+ * - a function amendment never becomes `applied`, because its line never stays in the file. It is `gone` when its
+ *   quote is gone;
  * - an applied amendment becomes `active` again when the body holds its quote once and not its replacement, as after
  *   a reset to the catalog body.
  * Every other amendment keeps its status. Nothing is written here. With `only`, an amendment that `only` refuses keeps
@@ -194,9 +233,9 @@ export async function settlePlanOf(exec: Executor, companyId: string, skillId: s
   const rows = (await exec.select().from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), inArray(skillAmendments.status, ["active", "applied"])))).filter(only);
   const active = rows.filter((row) => row.status === "active");
   return {
-    applied: active.filter((row) => saved.includes(row.replacement)).map((row) => row.id),
-    gone: active.filter((row) => !saved.includes(row.replacement) && occurrences(saved, row.quote) === 0),
-    back: rows.filter((row) => row.status === "applied" && occurrences(saved, row.quote) === 1 && !saved.includes(row.replacement)).map((row) => row.id),
+    applied: active.filter((row) => row.businessFunctionId === null && saved.includes(row.replacement)).map((row) => row.id),
+    gone: active.filter((row) => occurrences(saved, row.quote) === 0 && (row.businessFunctionId !== null || !saved.includes(row.replacement))),
+    back: rows.filter((row) => row.status === "applied" && row.businessFunctionId === null && occurrences(saved, row.quote) === 1 && !saved.includes(row.replacement)).map((row) => row.id),
   };
 }
 
@@ -227,27 +266,6 @@ export function staleCheckDescription(input: { slug: string; cause: StaleCause; 
     next,
     ...input.lines.map((line) => [`The rule: ${line.rule ?? "The rule is gone."}`, `The old line: ${line.quote}`, `The change the rule made: ${line.replacement}`].join("\n")),
   ].join("\n\n");
-}
-
-/**
- * Only an amendment of an organization rule may stay in the file. A save puts the quote back where the replacement of
- * each live function amendment stands, when the read applied it: the previous SKILL.md held the quote once and not the
- * replacement, and the saved SKILL.md holds the replacement once and not the quote. Then an agent of another function
- * reads the line as it was. The amendment stays `active`, and the save does not settle it. A replacement the agent
- * changed is not the exact replacement, so it stays as the agent wrote it, and the settle marks the amendment `stale`.
- */
-export async function revertScopedWithin(exec: Executor, companyId: string, skillId: string, previous: string, files: readonly SkillFile[]): Promise<SkillFile[]> {
-  const scoped = ((await liveAmendmentsOf(exec, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => amendment.businessFunctionId !== null);
-  if (scoped.length === 0) return [...files];
-  const applied = keptIn(previous, scoped).map((match) => match.amendment);
-  return files.map((file) => {
-    if (file.path !== "SKILL.md") return file;
-    let body = file.body;
-    for (const amendment of applied) {
-      if (occurrences(body, amendment.replacement) === 1 && occurrences(body, amendment.quote) === 0) body = body.replace(amendment.replacement, () => amendment.quote);
-    }
-    return { ...file, body };
-  });
 }
 
 /** A person removed the rule: each active amendment of the rule becomes `removed`. Answers how many changed. */

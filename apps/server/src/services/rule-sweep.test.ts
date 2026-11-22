@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rulePlanTasks, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rulePlanTasks, rules, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -19,7 +19,7 @@ const MARKED = "Keep the hook short. <!-- the editor's note -->";
 const RULE = "Never praise a competitor.";
 const BANK = "hos-acme-videos-team";
 const skillMd = `---\nname: hook-craft\ndescription: How the team writes a hook.\nversion: 1\n---\n\n# Hook craft\n\nOpen with the question.\n${OLD_LINE}\n${TWICE}\n${MARKED}\n${TWICE}\n`;
-const shipped: CatalogSkill = {
+let shipped: CatalogSkill = {
   slug: "hook-craft",
   frontmatter: { name: "hook-craft", description: "How the team writes a hook.", version: "1", inputs: [], outputs: [], tags: [], requires: [] },
   files: [{ path: "SKILL.md", body: skillMd }],
@@ -39,6 +39,7 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
+  shipped = { ...shipped, frontmatter: { ...shipped.frontmatter, version: "1" }, files: [{ path: "SKILL.md", body: skillMd }] };
   companyId = (await createCompany(ctx)).id;
   lead = (await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" })) as typeof lead;
   writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } })) as typeof writer;
@@ -397,6 +398,7 @@ describe("a save of an amended skill", () => {
     const saved = await storedBody();
     expect(saved).toContain(OLD_LINE);
     expect(saved).not.toContain(NEW_LINE);
+    expect(saved).not.toContain("<!--hos");
     expect(saved).toContain("Close with a question.");
     expect(await promptOf(other.agentId)).toContain(OLD_LINE);
     expect(await promptOf(other.agentId)).not.toContain(NEW_LINE);
@@ -419,8 +421,53 @@ describe("a save of an amended skill", () => {
     await ctx.services.personRules.sweepRule(companyId, key);
     await writerSaves((body) => body.replace(NEW_LINE, "Name no rival at all."));
     expect(await storedBody()).toContain("Name no rival at all.");
+    expect(await storedBody()).not.toContain("hos-scoped");
     expect((await amendmentsOf()).map((row) => row.status)).toEqual(["stale"]);
     expect(await checkTasks()).toHaveLength(1);
+  });
+});
+
+describe("the span of a function amendment", () => {
+  const storedBody = async () => (await ctx.services.skills.get(companyId, skillId, null)).files.find((file) => file.path === "SKILL.md")!.body;
+  const statuses = async () => (await amendmentsOf()).map((row) => row.status);
+  async function aFunctionAmendment(): Promise<void> {
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+  }
+
+  it("wraps the replacement and the note in the agent's read", async () => {
+    await aFunctionAmendment();
+    const [row] = await amendmentsOf();
+    expect(await getSkillOf(writer.id)).toMatch(new RegExp(`<!--hos-scoped:${row!.id}-->${NEW_LINE}<!--hos-amendment:${row!.id}-->.*<!--/hos-amendment--><!--/hos-scoped-->`));
+  });
+
+  it("does not change a person's line in the studio that equals the replacement", async () => {
+    await aFunctionAmendment();
+    await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: skillMd.replace(OLD_LINE, NEW_LINE) }], summary: "The person wrote the line" }, person());
+    expect(await storedBody()).toContain(NEW_LINE);
+    expect(await storedBody()).not.toContain(OLD_LINE);
+    expect(await statuses()).toEqual(["stale"]);
+  });
+
+  it("does not change a catalog line that equals the replacement", async () => {
+    await aFunctionAmendment();
+    shipped = { ...shipped, frontmatter: { ...shipped.frontmatter, version: "2" }, files: [{ path: "SKILL.md", body: skillMd.replace("version: 1", "version: 2").replace(OLD_LINE, NEW_LINE) }] };
+    await ctx.services.skills.installUpdate(companyId, skillId, person());
+    expect(await storedBody()).toContain(NEW_LINE);
+    expect(await storedBody()).not.toContain(OLD_LINE);
+  });
+
+  it("turns back only the marked span when the agent also writes the replacement as its own line", async () => {
+    await aFunctionAmendment();
+    const read = await getSkillOf(writer.id);
+    const files = [{ path: "SKILL.md", body: `${read.trimEnd()}\n${NEW_LINE}\n` }];
+    await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files, reason: "The line works at the end too." });
+    const saved = await storedBody();
+    expect(saved.split(OLD_LINE).length - 1).toBe(1);
+    expect(saved.split(NEW_LINE).length - 1).toBe(1);
+    expect(saved).not.toContain("<!--hos");
+    expect(await statuses()).toEqual(["active"]);
   });
 });
 
@@ -488,5 +535,24 @@ describe("the link to the plan task", () => {
     expect(now.map((task) => ({ id: task.id, status: task.status }))).toEqual([{ id: ours!.id, status: "todo" }]);
     expect(now[0]!.description).toContain("Name nobody in a video.");
     expect((await tasksOf(shorts.leadId)).map((task) => task.status)).toEqual(["cancelled"]);
+  });
+
+  it("after an edit, leaves a started task as it is and writes one comment on it", async () => {
+    const edited = "Post in the morning.";
+    planAnswerIn(BANK, `"${edited}"`, []);
+    const key = await aPersonRule();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const [opened] = await leadTasks();
+    await ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, opened!.id));
+    await ctx.services.rules.change(companyId, key, { text: edited }, person());
+    await ctx.services.personRules.idle();
+    const [now] = await leadTasks();
+    expect(now).toMatchObject({ status: "in_progress", description: opened!.description });
+    const comments = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, opened!.id));
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body).toContain(edited);
+    expect(comments[0]!.body).toContain("No line of the plan conflicts with it now.");
   });
 });
