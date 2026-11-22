@@ -63,7 +63,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey } from "../repos/rules";
-import { amendFiles, goneAfterUpdate, liveAmendmentsOf, markStaleWithin, settleEditWithin, staleCheckDescription, stripNotesFrom, withAmendments, type AmendmentRow } from "./skill-amendments";
+import { amendFiles, liveAmendmentsOf, markWithin, settlePlanOf, staleCheckDescription, stripNotesFrom, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -294,7 +294,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
     // Part D: a version never holds an amendment note. The server adds the notes when an agent reads the skill.
     const files = stripNotesFrom(written);
-    const [previous] = await tx.select({ body: skillFiles.body }).from(skills).innerJoin(skillFiles, and(eq(skillFiles.versionId, skills.currentVersionId), eq(skillFiles.path, "SKILL.md"))).where(eq(skills.id, skillId)).limit(1);
+    const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
     const versionNumber = (last?.versionNumber ?? 0) + 1;
@@ -314,8 +314,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       .update(skills)
       .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
       .where(eq(skills.id, skillId));
-    // Part D: an edit by an agent or a person settles the amendments. An update from upstream settles them in `afterUpstreamWithin`.
-    if (previous && !UPSTREAM_SUMMARIES.includes(summary ?? "")) await settleEditWithin(tx, companyId, skillId, previous.body, files.find((file) => file.path === "SKILL.md")?.body ?? "");
+    // Part D: every save after the first settles the amendments: an update, an agent's edit and the person's edit.
+    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, files, summary, actor);
     return { versionId, versionNumber };
   }
 
@@ -387,27 +387,47 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /**
-   * Plan Part D, Task D1: after a catalog or source update, each active amendment whose quote is gone becomes `stale`,
-   * and a lead gets one task to check the new SKILL.md against the rules. Both happen in one savepoint. With no lead,
-   * or when the task fails to open, the amendments stay `active`: an amendment with no quote changes nothing, and
-   * the next update tries again. The update itself always goes on.
+   * Plan Part D, Task D1: after a save, on the save's transaction. An amendment whose replacement the saved SKILL.md
+   * holds becomes `applied`. An amendment whose quote and replacement are both gone becomes `stale`, and a lead gets
+   * one task to check the new line against the rule. The stale mark and the task happen in one savepoint. With no
+   * lead, or when the task fails to open, the amendment stays `active`: with no quote it changes nothing, and the next
+   * save tries again. The save itself always goes on.
    */
-  async function afterUpstreamWithin(tx: Executor, companyId: string, skill: SkillRow, files: SkillFile[]): Promise<void> {
-    const gone = await goneAfterUpdate(tx, companyId, skill.id, files);
-    if (gone.length === 0) return;
+  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null): Promise<void> {
+    const saved = files.find((file) => file.path === "SKILL.md")?.body ?? "";
+    const plan = await settlePlanOf(tx, companyId, skillId, saved);
+    await markWithin(tx, plan.applied, "applied");
+    await markWithin(tx, plan.back, "active");
+    if (plan.gone.length === 0) return;
+    const [skill] = await tx.select().from(skills).where(eq(skills.id, skillId)).limit(1);
+    if (!skill) return;
     const leads = await leadsOfSkill(tx, companyId, skill);
     if (leads.length === 0) {
-      log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId: skill.id });
+      log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId });
       return;
     }
     try {
       await tx.transaction(async (inner) => {
-        await markStaleWithin(inner, gone.map((row) => row.id));
-        await openStaleChecksWithin(inner, companyId, skill, gone, leads);
+        await markWithin(inner, plan.gone.map((row) => row.id), "stale");
+        await openStaleChecksWithin(inner, companyId, skill, plan.gone, leads, await causeOf(inner, skill, summary, actor));
       });
     } catch (err) {
-      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
+      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId, error: err instanceof Error ? err.message : String(err) });
     }
+  }
+
+  /** What made the save: an update from the catalog or a source, an agent, or the person. */
+  async function causeOf(exec: Executor, skill: SkillRow, summary: string | null, actor: RequestActor | null): Promise<StaleCause> {
+    if (UPSTREAM_SUMMARIES.includes(summary ?? "")) {
+      if (skill.origin !== "source") return { kind: "catalog" };
+      const [source] = skill.sourceId ? await exec.select({ name: skillSources.name }).from(skillSources).where(eq(skillSources.id, skill.sourceId)).limit(1) : [];
+      return { kind: "source", name: source?.name ?? null };
+    }
+    if (actor?.kind === "agent") {
+      const [agent] = await exec.select({ name: agents.name }).from(agents).where(eq(agents.id, actor.id)).limit(1);
+      return { kind: "agent", name: agent?.name ?? null };
+    }
+    return { kind: "person" };
   }
 
   /** The lead of the skill's team. For an organization skill, the lead of each team that has an agent with the skill. */
@@ -425,13 +445,11 @@ export function createSkillService(deps: SkillServiceDeps) {
     return [...out.values()];
   }
 
-  async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, stale: AmendmentRow[], leads: { agentId: string; teamId: string }[]): Promise<void> {
+  async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, stale: AmendmentRow[], leads: { agentId: string; teamId: string }[], cause: StaleCause): Promise<void> {
     const ruled = await Promise.all(stale.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
-    const [source] = skill.sourceId ? await tx.select({ name: skillSources.name }).from(skillSources).where(eq(skillSources.id, skill.sourceId)).limit(1) : [];
     const description = staleCheckDescription({
       slug: skill.slug,
-      origin: skill.origin,
-      sourceName: source?.name ?? null,
+      cause,
       organizationWide: skill.teamId === null,
       lines: ruled.map(({ row, rule }) => ({ rule: rule?.text ?? null, quote: row.quote, replacement: row.replacement })),
     });
@@ -461,7 +479,6 @@ export function createSkillService(deps: SkillServiceDeps) {
         await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
       }
       await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
-      if (existing) await afterUpstreamWithin(tx, companyId, existing, entry.files);
       return skillId;
     });
   }
@@ -496,7 +513,6 @@ export function createSkillService(deps: SkillServiceDeps) {
       const [current] = existing.currentVersionId ? await tx.select({ declared: skillVersions.declaredVersion }).from(skillVersions).where(eq(skillVersions.id, existing.currentVersionId)).limit(1) : [];
       if ((current?.declared ?? null) !== meta.declaredVersion) {
         await writeVersion(tx, companyId, skillId, entry.files, meta, "Updated from catalog", actor);
-        await afterUpstreamWithin(tx, companyId, existing, entry.files);
       }
     }
     const unique = [...new Set(agentIds)];

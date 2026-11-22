@@ -71,52 +71,71 @@ async function agentSavesWhatItRead(extra = "Close with a question.") {
 }
 const count = (text: string, part: string) => text.split(part).length - 1;
 const statusOf = async (id: string) => (await ctx.db.select({ status: skillAmendments.status }).from(skillAmendments).where(eq(skillAmendments.id, id)))[0]?.status;
-const promptOf = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === "hook-craft")?.body ?? "";
-const getSkill = async (agentId: string) => (await ctx.services.skills.readForAgent(companyId, agentId, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
+/** The text without the markers around each note, so a test reads the note as the agent reads it. */
+const visible = (text: string) => text.replace(/<!--hos-amendment:[^>]*-->/g, "").replace(/<!--\/hos-amendment-->/g, "");
+const promptOf = async (agentId: string) => visible((await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === "hook-craft")?.body ?? "");
+const getSkill = async (agentId: string) => visible((await ctx.services.skills.readForAgent(companyId, agentId, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body);
 const amended = (ruleText: string) => `${NEW_LINE} (Amended to follow the person's rule: "${ruleText}".)`;
 const checkTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, lead.id)));
 
 describe("withAmendments", () => {
   it("puts the replacement and the note where the quote is, and leaves a body without the quote as it is", () => {
     const body = `One.\n${OLD_LINE}\nTwo.`;
-    expect(withAmendments(body, [{ quote: OLD_LINE, replacement: NEW_LINE, ruleText: RULE }])).toBe(`One.\n${amended(RULE)}\nTwo.`);
-    expect(withAmendments("One.\nTwo.", [{ quote: OLD_LINE, replacement: NEW_LINE, ruleText: RULE }])).toBe("One.\nTwo.");
+    expect(withAmendments(body, [{ id: "a1", quote: OLD_LINE, replacement: NEW_LINE, ruleText: RULE }])).toBe(`One.\n${NEW_LINE}<!--hos-amendment:a1--> (Amended to follow the person's rule: "${RULE}".)<!--/hos-amendment-->\nTwo.`);
+    expect(withAmendments("One.\nTwo.", [{ id: "a1", quote: OLD_LINE, replacement: NEW_LINE, ruleText: RULE }])).toBe("One.\nTwo.");
   });
 
   it("changes a quote only when it occurs exactly once", () => {
-    expect(withAmendments("Post. Post.", [{ quote: "Post.", replacement: "Wait.", ruleText: RULE }])).toBe("Post. Post.");
+    expect(withAmendments("Post. Post.", [{ id: "a1", quote: "Post.", replacement: "Wait.", ruleText: RULE }])).toBe("Post. Post.");
   });
 
   it("does not change a body that already holds the replacement", () => {
     const body = "Post daily. Skip Sundays.";
-    expect(withAmendments(body, [{ quote: "Post daily.", replacement: "Post daily. Skip Sundays.", ruleText: RULE }])).toBe(body);
+    expect(withAmendments(body, [{ id: "a1", quote: "Post daily.", replacement: "Post daily. Skip Sundays.", ruleText: RULE }])).toBe(body);
   });
 
   it("applies the oldest first, and skips a later quote that the earlier change removed", () => {
-    const out = withAmendments("X Y Z", [
-      { quote: "X Y", replacement: "A", ruleText: "One." },
-      { quote: "Y Z", replacement: "B", ruleText: "Two." },
-    ]);
+    const out = visible(withAmendments("X Y Z", [
+      { id: "a1", quote: "X Y", replacement: "A", ruleText: "One." },
+      { id: "a2", quote: "Y Z", replacement: "B", ruleText: "Two." },
+    ]));
     expect(out).toBe(`A (Amended to follow the person's rule: "One.".) Z`);
   });
 
-  it("stripNotes removes every note and keeps the replacement", () => {
-    expect(stripNotes(`One.\n${amended(RULE)}\nTwo. (Amended to follow the person's rule: "Be short.".)`)).toBe(`One.\n${NEW_LINE}\nTwo.`);
+  it("never matches a quote inside the note of an earlier amendment", () => {
+    const out = withAmendments("Close the video.", [
+      { id: "a1", quote: "Close the video.", replacement: "End the video.", ruleText: "End each video with Subscribe." },
+      { id: "a2", quote: "Subscribe", replacement: "Follow", ruleText: "Say Follow." },
+    ]);
+    expect(visible(out)).toBe(`End the video. (Amended to follow the person's rule: "End each video with Subscribe.".)`);
+  });
+
+  it("stripNotes removes each marked note whole, also when the rule text holds a quote mark, a full stop and a bracket", () => {
+    const rule = 'End with "Subscribe now".) and nothing more.';
+    const out = withAmendments(`One.\n${OLD_LINE}\nTwo.`, [{ id: "a1", quote: OLD_LINE, replacement: NEW_LINE, ruleText: rule }]);
+    expect(stripNotes(out)).toBe(`One.\n${NEW_LINE}\nTwo.`);
+  });
+
+  it("stripNotes keeps the person's own text that looks like a note", () => {
+    const own = `${NEW_LINE} (Amended to follow the person's rule: "Be short.".)`;
+    expect(stripNotes(own)).toBe(own);
   });
 });
 
 describe("the task to check a stale amendment", () => {
   const lines = [{ rule: RULE, quote: OLD_LINE, replacement: NEW_LINE }];
-  it("names the catalog for a catalog update and the source for a source update", () => {
-    const catalog = staleCheckDescription({ slug: "hook-craft", origin: "catalog", sourceName: null, organizationWide: false, lines });
+  it("names the cause: the catalog, the source, an agent's edit or the person's edit", () => {
+    const catalog = staleCheckDescription({ slug: "hook-craft", cause: { kind: "catalog" }, organizationWide: false, lines });
     expect(catalog).toContain("The catalog has a new version of the skill hook-craft.");
     expect(catalog).toContain("write_skill");
-    const source = staleCheckDescription({ slug: "hook-craft", origin: "source", sourceName: "Team playbooks", organizationWide: false, lines });
+    const source = staleCheckDescription({ slug: "hook-craft", cause: { kind: "source", name: "Team playbooks" }, organizationWide: false, lines });
     expect(source).toContain("The source Team playbooks has a new version of the skill hook-craft.");
     expect(source).not.toContain("catalog");
+    expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "agent", name: "Writer" }, organizationWide: false, lines })).toContain("The agent Writer changed the skill hook-craft.");
+    expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "person" }, organizationWide: false, lines })).toContain("The person changed the skill hook-craft.");
   });
   it("tells the lead to ask the person when the skill belongs to the organization", () => {
-    const text = staleCheckDescription({ slug: "post-craft", origin: "catalog", sourceName: null, organizationWide: true, lines });
+    const text = staleCheckDescription({ slug: "post-craft", cause: { kind: "catalog" }, organizationWide: true, lines });
     expect(text).not.toContain("write_skill");
     expect(text).toContain("Ask the person");
   });
@@ -244,18 +263,47 @@ describe("an edit of an amended skill", () => {
     expect(count(await promptOf(writer.id), amended(RULE))).toBe(1);
   });
 
-  it("marks the earlier of two overlapping amendments applied and keeps the later one active", async () => {
+  it("applies the older of two overlapping amendments, and the save marks the later one stale", async () => {
     const first = await anAmendment(await aPersonRule("Ask first."), { quote: "Open with the", replacement: "Begin by asking the" });
     const second = await anAmendment(await aPersonRule("Use a number."), { quote: "with the question", replacement: "with a number" });
     expect(await getSkill(writer.id)).toContain("Begin by asking the (Amended");
     await agentSavesWhatItRead();
     expect(await statusOf(first)).toBe("applied");
-    expect(await statusOf(second)).toBe("active");
+    expect(await statusOf(second)).toBe("stale");
+    expect(await checkTasks()).toHaveLength(1);
   });
 
-  it("strips a note from a studio write, and settles it the same as an agent edit", async () => {
+  it("keeps the person's own text that looks like a note when the person saves it", async () => {
+    const own = `${NEW_LINE} (Amended to follow the person's rule: "Be short.".)`;
+    await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: skillMd("1", `${OLD_LINE}\n${own}`) }], summary: "The person wrote a line" }, person());
+    expect(await storedBody()).toContain(own);
+  });
+
+  it("goes stale and opens a task when the person rewrites the quoted line in the studio", async () => {
     const id = await anAmendment(await aPersonRule());
-    const files = [{ path: "SKILL.md", body: skillMd("1", amended(RULE)) }];
+    await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: skillMd("1", "Compare the work with the best in the field.") }], summary: "The person rewrote a line" }, person());
+    expect(await statusOf(id)).toBe("stale");
+    const opened = await checkTasks();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.description).toContain("The person changed the skill hook-craft.");
+  });
+
+  it("goes stale when it was made after the agent's read and the agent's write removes its quote", async () => {
+    const read = await ctx.services.skills.readForAgent(companyId, writer.id, "hook-craft");
+    const id = await anAmendment(await aPersonRule());
+    const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(OLD_LINE, "Compare the work with the best in the field.") } : file));
+    await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files, reason: "A comparison reads better." });
+    expect(await statusOf(id)).toBe("stale");
+    const opened = await checkTasks();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.description).toContain("The agent Writer changed the skill hook-craft.");
+  });
+
+  it("strips a marked note from a studio write, and settles it the same as an agent edit", async () => {
+    const id = await anAmendment(await aPersonRule());
+    const raw = (await ctx.services.skills.readForAgent(companyId, writer.id, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
+    expect(raw).toContain("<!--hos-amendment:");
+    const files = [{ path: "SKILL.md", body: raw }];
     await ctx.services.skills.write(companyId, skillId, { files, summary: "The person took the change" }, person());
     expect(await storedBody()).not.toContain("Amended to follow");
     expect(await statusOf(id)).toBe("applied");
@@ -271,7 +319,7 @@ describe("an edit of an amended skill", () => {
     expect(await checkTasks()).toHaveLength(0);
     await ctx.services.skills.rename(companyId, skillId, "hook-making", person());
     expect(await statusOf(id)).toBe("active");
-    expect((await ctx.services.skills.forAgent(companyId, writer.id)).find((skill) => skill.slug === "hook-making")?.body).toContain(amended(RULE));
+    expect(visible((await ctx.services.skills.forAgent(companyId, writer.id)).find((skill) => skill.slug === "hook-making")?.body ?? "")).toContain(amended(RULE));
   });
 });
 
