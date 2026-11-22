@@ -18,6 +18,8 @@ apps/web/.swc/
 .gstack/
 apps/web/.next-*/
 .claude/
+# The replay eval: the streams that hold a person's real words never enter git.
+apps/server/eval/replay-feedback/fixtures/private/
 
 # Local design tooling: never part of the repo.
 .github/agents/

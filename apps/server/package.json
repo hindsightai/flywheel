@@ -7,7 +7,8 @@
     "dev": "tsx watch --include 'src/**/*.md' src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:replay": "tsx eval/replay-feedback/run.ts"
   },
   "dependencies": {
     "@hindsight-os/db": "workspace:*",

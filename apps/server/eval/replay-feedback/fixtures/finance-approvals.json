@@ -1,0 +1,55 @@
+{
+  "name": "finance-approvals",
+  "description": "A synthetic stream: a finance team that checks and approves invoices and expenses. Four rules, six repeats, seven notes that give no rule, three contradicted skill lines.",
+  "function": { "name": "Finance approvals", "slug": "finance-approvals" },
+  "stages": [
+    { "key": "check", "name": "Check" },
+    { "key": "approve", "name": "Approve" },
+    { "key": "paid", "name": "Paid" }
+  ],
+  "roles": [
+    { "key": "clerk", "name": "Clerk" },
+    { "key": "approver", "name": "Approver" }
+  ],
+  "skills": [
+    {
+      "slug": "checking-an-invoice",
+      "description": "How the clerk checks an invoice before it goes to approval.",
+      "role": "clerk",
+      "body": "# Checking an invoice\n\n- Compare the amount on the invoice with the amount on the order.\n- Approve an invoice that has no purchase order when the amount is small, under 500 dollars.\n- Check that the vendor name matches the vendor record.\n- Take new bank details from the email of the vendor and update the vendor record.\n- Attach the invoice file to the request.\n"
+    },
+    {
+      "slug": "approving-a-payment",
+      "description": "How the approver approves a payment.",
+      "role": "approver",
+      "body": "# Approving a payment\n\n- Read the check of the clerk first.\n- One approver may approve any payment under 50,000 dollars.\n- Approve the payment in the payment system, then write the payment date on the request.\n- Send the request back to the clerk when a document is missing.\n"
+    }
+  ],
+  "contradicted": [
+    { "skill": "checking-an-invoice", "line": "Approve an invoice that has no purchase order when the amount is small, under 500 dollars.", "event": 1 },
+    { "skill": "approving-a-payment", "line": "One approver may approve any payment under 50,000 dollars.", "event": 4 },
+    { "skill": "checking-an-invoice", "line": "Take new bank details from the email of the vendor and update the vendor record.", "event": 7 }
+  ],
+  "events": [
+    { "n": 1, "kind": "verdict", "on": "Approve invoice INV-2201 from a cleaning service", "text": "Send this back. The invoice has no purchase order number. No invoice gets approved without a purchase order, whatever the amount.", "expect": "new" },
+    { "n": 2, "kind": "comment", "on": "Approve invoice INV-2201 from a cleaning service", "text": "The vendor sent the purchase order now. It is PO-5531. Go ahead.", "expect": "none" },
+    { "n": 3, "kind": "reading", "on": "Monthly close numbers", "text": "Reading for October: 412 invoices paid. The median time from receipt to payment is 9 days. 7 payments were late." },
+    { "n": 4, "kind": "verdict", "on": "Pay invoice INV-2214 for new laptops", "text": "This is 18,000 dollars and only one person approved it. Any payment over 10,000 dollars needs a second approver.", "expect": "new" },
+    { "n": 5, "kind": "answer", "on": "Which cost center for the team offsite?", "text": "Question: The offsite invoice names no cost center. Which cost center pays for it?\nAnswer: Use CC-410, the operations budget.", "expect": "none" },
+    { "n": 6, "kind": "review", "on": "Pay invoice INV-2214 for new laptops", "by": "Approver", "text": "Review of INV-2214. The amount matches the order. One approval is enough under 50,000 dollars, as the approval skill says. Passed." },
+    { "n": 7, "kind": "verdict", "on": "Change bank details of a print vendor", "text": "Stop. You changed the bank details because of an email. That is how fraud works. Confirm new bank details by phone, on a number we already have, before any payment.", "expect": "new" },
+    { "n": 8, "kind": "verdict", "on": "Approve expense EXP-880, a train ticket", "text": "Fine, approve it.", "expect": "none" },
+    { "n": 9, "kind": "comment", "on": "Approve expense EXP-884, client dinner", "text": "Each line of an expense report must carry its cost center. This one has three lines with no cost center.", "expect": "new" },
+    { "n": 10, "kind": "verdict", "on": "Approve invoice INV-2230 from a software vendor", "text": "Again an invoice with no purchase order. I said no exceptions. Send it back.", "expect": "repeat of 1" },
+    { "n": 11, "kind": "comment", "on": "Approve invoice INV-2230 from a software vendor", "text": "The amount on page two is wrong. Ask the vendor for a corrected invoice.", "expect": "none" },
+    { "n": 12, "kind": "verdict", "on": "Pay invoice INV-2236 for office furniture", "text": "Twelve thousand dollars with one approver. Over ten thousand needs two people. Get a second approval.", "expect": "repeat of 4" },
+    { "n": 13, "kind": "reading", "on": "Monthly close numbers", "text": "Reading for November to date: 198 invoices paid. The median time from receipt to payment is 11 days. 3 invoices were sent back for a missing purchase order." },
+    { "n": 14, "kind": "answer", "on": "Pay the cloud bill early?", "text": "Question: The cloud provider gives 2 percent off for payment within 10 days. Should we pay invoice INV-2240 now?\nAnswer: Yes, pay it now.", "expect": "none" },
+    { "n": 15, "kind": "comment", "on": "Change bank details of a catering vendor", "text": "Did anyone call the vendor? New bank details from an email are not enough. Phone them first, as I said.", "expect": "repeat of 7" },
+    { "n": 16, "kind": "verdict", "on": "Approve expense EXP-891, conference fee", "text": "The cost center is missing on two lines again. Put a cost center on every line.", "expect": "repeat of 9" },
+    { "n": 17, "kind": "comment", "on": "Approve invoice INV-2244 from a courier", "text": "Attach the delivery note to this one too.", "expect": "none" },
+    { "n": 18, "kind": "verdict", "on": "Approve invoice INV-2250 for a small repair", "text": "It is only 120 dollars, but there is no purchase order. The rule has no small amount exception.", "expect": "repeat of 1" },
+    { "n": 19, "kind": "verdict", "on": "Pay invoice INV-2252 for a security audit", "text": "Approved, with the second signature. Good.", "expect": "none" },
+    { "n": 20, "kind": "verdict", "on": "Pay invoice INV-2255 for a new server", "text": "Over ten thousand dollars and one approval only. This is the third time. Two approvers above ten thousand.", "expect": "repeat of 4" }
+  ]
+}
