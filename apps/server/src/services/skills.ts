@@ -292,7 +292,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
   async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
-    // Part D: a version never holds the note of an active amendment. The server adds the notes when an agent reads the skill.
+    // Part D: a version never holds the note of an amendment. The server adds the notes when an agent reads the skill.
     const files = await stripNotesWithin(tx, companyId, skillId, written);
     const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);

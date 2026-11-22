@@ -398,3 +398,24 @@ describe("the markers", () => {
     expect(await statusOf(id)).toBe("applied");
   });
 });
+
+describe("a held skill change", () => {
+  it.each(["removed", "stale", "applied"] as const)("saves no note when the amendment is %s by the time the person approves", async (status) => {
+    const key = await aPersonRule();
+    const id = await anAmendment(key);
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes a skill.", act: "change_skill" }, person());
+    const raw = (await ctx.services.skills.readForAgent(companyId, writer.id, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
+    expect(raw).toContain("<!--hos-amendment:");
+    const { held, result } = await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files: [{ path: "SKILL.md", body: `${raw.trimEnd()}\nClose with a question.\n` }], reason: "The best videos closed with a question." });
+    expect(held).toBe(true);
+    if (status === "removed") expect((await ctx.request("POST", `${rulesBase()}/${key}/drop`)).status).toBe(200);
+    else await ctx.db.update(skillAmendments).set({ status }).where(eq(skillAmendments.id, id));
+    expect(await statusOf(id)).toBe(status);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${result.request!.id}/accept`, {});
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await storedBody();
+    expect(body).toContain("Close with a question.");
+    expect(body).not.toContain("hos-amendment");
+    expect(body).not.toContain("Amended to follow");
+  });
+});

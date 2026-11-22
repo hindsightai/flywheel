@@ -46,11 +46,12 @@ export function stripNotes(body: string, spans: readonly string[]): string {
 }
 
 /**
- * The SKILL.md with the notes of the skill's active amendments removed. The note of an amendment is rendered for each
- * text that the rule's chain has had, so a note rendered before an edit of the rule is removed too.
+ * The SKILL.md with the notes of every amendment of the skill removed, whatever its status. An agent can save a body
+ * that it read before its amendment became removed, stale or applied, such as on the yes to a held change. The note
+ * of an amendment is rendered for each text that the rule's chain has had, so a note from before a rule edit goes too.
  */
 export async function stripNotesWithin(exec: Executor, companyId: string, skillId: string, files: readonly SkillFile[]): Promise<SkillFile[]> {
-  const rows = await exec.select({ id: skillAmendments.id, ruleKey: skillAmendments.ruleKey }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), eq(skillAmendments.status, "active")));
+  const rows = await exec.select({ id: skillAmendments.id, ruleKey: skillAmendments.ruleKey }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId)));
   if (rows.length === 0) return [...files];
   const texts = new Map<string, string[]>();
   for (const row of rows) if (!texts.has(row.ruleKey)) texts.set(row.ruleKey, await textsOfKey(exec, companyId, row.ruleKey));
