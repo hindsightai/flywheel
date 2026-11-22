@@ -166,6 +166,12 @@ const BROWSER_PHRASES: Record<LocalBrowserToolName | HostedBrowserToolName, stri
 /** The phrase of the `*` row of a connection on the Tools page. The row holds every tool that has no row of its own. */
 export const EVERY_OTHER_TOOL = "Every other tool";
 
+/** The note of the `*` row of a Composio connection. The row also holds each tool that deletes, spends or publishes. */
+export const EVERY_OTHER_TOOL_INCLUDES_RISKY = "This row also holds each tool that deletes, spends or publishes. Each tool keeps its own default until you set this row.";
+
+/** The answer to an Allow on the `*` row of a Composio connection that the person did not confirm. */
+export const ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM = "Allow on every other tool lets each tool that deletes, spends or publishes run with no request. Confirm it to set it.";
+
 /**
  * The phrase of one tool on the Tools page. A built-in browser tool takes its phrase from `BROWSER_PHRASES`. Any
  * other tool gives its own name in lower-case words: `delete_file` is "delete file".

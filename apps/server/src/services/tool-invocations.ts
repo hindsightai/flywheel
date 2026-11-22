@@ -116,6 +116,11 @@ export interface InvokeInput {
 const CALL_TIMEOUT_MS = 30_000;
 
 /** What an argument object looked like, without being it. The arguments themselves are never stored. */
+/** The slugs that an invocation row keeps: upper case, as the call path reads them, and at most 100 characters. */
+const STORED_SLUG = /^[A-Z0-9_]{1,100}$/;
+/** The most slugs that one invocation row keeps. */
+const MAX_STORED_SLUGS = 20;
+
 function summarize(value: Record<string, unknown>): { keys: string[]; bytes: number } {
   return { keys: Object.keys(value).slice(0, 50), bytes: Buffer.byteLength(JSON.stringify(value) ?? "null") };
 }
@@ -356,8 +361,11 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         return { status: "denied", message: sentences.toolDenied(input.name), result: null, invocationId: row.id, retryAt: null };
       }
 
-      // A Composio execute call keeps the slugs it names, so the Tools page can list each slug that was called.
-      const slugs = found.applicationKey === "composio" && isComposioExecute(found.row.toolName) ? toolNamesAnAllowMustMatch(found.applicationKey, found.row.toolName, input.arguments) : [];
+      // A Composio execute call keeps the slugs it names, so the Tools page can list each slug that was called. The
+      // agent writes the arguments, so only the first 20 slugs of letters, digits and underscores are kept.
+      const slugs = found.applicationKey === "composio" && isComposioExecute(found.row.toolName)
+        ? toolNamesAnAllowMustMatch(found.applicationKey, found.row.toolName, input.arguments).filter((slug) => STORED_SLUG.test(slug)).slice(0, MAX_STORED_SLUGS)
+        : [];
       const invocation = await insertInvocation(db, {
         id: newId(),
         ...base,

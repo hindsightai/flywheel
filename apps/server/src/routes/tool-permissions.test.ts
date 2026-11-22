@@ -1,5 +1,6 @@
-import { and, eq } from "drizzle-orm";
-import { agents, connectorScopes, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
+import { and, asc, eq } from "drizzle-orm";
+import { agents, connectorScopes, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
+import { ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, EVERY_OTHER_TOOL_INCLUDES_RISKY } from "@hindsight-os/shared";
 import { aGrantedCatalog, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { LOCAL_BROWSER_URL } from "../services/browsers";
@@ -50,15 +51,16 @@ async function aTeam(toolNames: string[], over: { applicationKey?: string } = {}
 }
 
 const rowsOf = async (companyId: string) => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
-const auditOf = async (companyId: string) => (await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, companyId))).filter((event) => event.type === "permission_set");
+// The rows come back in no fixed order. A uuid v7 id keeps the order of the writes.
+const auditOf = async (companyId: string) => (await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, companyId)).orderBy(asc(toolAuditEvents.createdAt), asc(toolAuditEvents.id))).filter((event) => event.type === "permission_set");
 
 describe("GET /tool-permissions", () => {
   it("lists each tool of a connection with its phrase, effect, setting, source, scope and default", async () => {
     const { toolsOf, set } = await aTeam(["delete_file", "update_page"]);
     await set("update_page", "ask");
     expect(await toolsOf()).toEqual([
-      { toolName: "delete_file", phrase: "delete file", effect: "delete", permission: "ask", source: "default", scope: null, defaultPermission: "ask" },
-      { toolName: "update_page", phrase: "update page", effect: "other", permission: "ask", source: "person", scope: "team", defaultPermission: "allow" },
+      { toolName: "delete_file", phrase: "delete file", note: null, effect: "delete", permission: "ask", source: "default", scope: null, defaultPermission: "ask" },
+      { toolName: "update_page", phrase: "update page", note: null, effect: "other", permission: "ask", source: "person", scope: "team", defaultPermission: "allow" },
     ]);
   });
 
@@ -113,7 +115,9 @@ describe("GET /tool-permissions", () => {
     expect(tools.find((tool) => tool.toolName === "COMPOSIO_MANAGE_CONNECTIONS")).toMatchObject({ permission: "ask", source: "default", defaultPermission: "ask" });
     expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ phrase: "Gmail: fetch emails", effect: "other", permission: "allow", source: "default" });
     expect(tools.find((tool) => tool.toolName === "SLACK_DELETE_MESSAGE")).toMatchObject({ effect: "delete", permission: "off", source: "person", scope: "team", defaultPermission: "ask" });
-    expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", effect: null, permission: null, source: "default", scope: null, defaultPermission: null });
+    // The `*` row also holds each slug that deletes, spends or publishes. Each slug keeps its own default.
+    expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", note: EVERY_OTHER_TOOL_INCLUDES_RISKY, effect: "includesRisky", permission: null, source: "default", scope: null, defaultPermission: "eachTool" });
+    expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ note: null });
     await set("*", "ask", null);
     expect((await toolsOf(undefined, connection.id)).find((tool) => tool.toolName === "*")).toMatchObject({ permission: "ask", source: "person", scope: "everyTeam" });
   });
@@ -124,7 +128,7 @@ describe("PUT and DELETE /tool-permissions", () => {
     const { company, connection, functionId, base, toolsOf } = await aTeam(["update_page"]);
     const put = await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "ask" });
     expect(put.status, await put.clone().text()).toBe(200);
-    expect(await put.json()).toEqual({ businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", scope: "team", permission: "ask", previous: null, released: 0 });
+    expect(await put.json()).toEqual({ businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", scope: "team", permission: "ask", previous: null, released: 0, overriddenBy: [] });
     expect(await toolsOf()).toEqual([expect.objectContaining({ permission: "ask", source: "person", scope: "team" })]);
     expect((await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "off" })).status).toBe(200);
 
@@ -221,5 +225,82 @@ describe("PUT and DELETE /tool-permissions", () => {
     const put = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "update_page", permission: "off" });
     expect(await put.json()).toMatchObject({ released: 0 });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
+  it("a DELETE that leaves the tool at a default that allows the call lets the waiting call go", async () => {
+    const { company, connection, functionId, base, set, call } = await aTeam(["update_page", "delete_page"]);
+    ctx.fakeMcp.answer("update_page", { ok: true });
+    await set("update_page", "ask");
+    expect(await (await call("update_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    // delete_page asks by its default, so a clear of a row on another tool leaves it waiting.
+    expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const del = await ctx.request("DELETE", `${base}?businessFunctionId=${functionId}&connectionId=${connection.id}&toolName=update_page`);
+    expect(del.status, await del.clone().text()).toBe(200);
+    expect(await del.json()).toMatchObject({ permission: null, previous: "ask", released: 1 });
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_page"]);
+    const held = (await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, company.id), eq(taskInteractions.kind, "approve")))).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    expect(held.map((row) => row.status)).toEqual(["accepted", "pending"]);
+  });
+
+  it("refuses a PUT on a Composio execute meta-tool with 400, because the call path reads the slugs it runs", async () => {
+    const { company, connection, base } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
+    for (const toolName of ["COMPOSIO_MULTI_EXECUTE_TOOL", "composio_execute_tool"]) {
+      expect((await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName, permission: "off" })).status).toBe(400);
+    }
+    expect(await rowsOf(company.id)).toHaveLength(0);
+  });
+
+  it("lists the teams whose own rows still decide after a PUT for every team", async () => {
+    const { connection, functionId, base, set } = await aTeam(["update_page"]);
+    await set("update_page", "ask");
+    const put = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "update_page", permission: "allow" });
+    expect(await put.json()).toMatchObject({ scope: "everyTeam", overriddenBy: [{ businessFunctionId: functionId, permission: "ask" }] });
+    // Off for every team wins over each team row, so no team row still decides.
+    const off = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "update_page", permission: "off" });
+    expect(await off.json()).toMatchObject({ overriddenBy: [] });
+  });
+});
+
+describe("Allow on every other tool of Composio", () => {
+  it("needs confirmAllowsRisky, and Ask me first and Off need no confirm", async () => {
+    const { company, connection, base } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
+    const body = { businessFunctionId: null, connectionId: connection.id, toolName: "*" };
+    const refused = await ctx.request("PUT", base, { ...body, permission: "allow" });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toBe(ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM);
+    expect(await rowsOf(company.id)).toHaveLength(0);
+    expect((await ctx.request("PUT", base, { ...body, permission: "ask" })).status).toBe(200);
+    expect((await ctx.request("PUT", base, { ...body, permission: "off" })).status).toBe(200);
+    const confirmed = await ctx.request("PUT", base, { ...body, permission: "allow", confirmAllowsRisky: true });
+    expect(confirmed.status, await confirmed.clone().text()).toBe(200);
+    expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ toolName: "*", permission: "allow" })]);
+    const events = await auditOf(company.id);
+    expect(events.at(-1)!.details).toMatchObject({ permission: "allow", confirmAllowsRisky: true });
+    expect(events[0]!.details).toMatchObject({ permission: "ask", confirmAllowsRisky: false });
+  });
+});
+
+describe("the slugs that a past call stores", () => {
+  const stored = async (companyId: string) => {
+    const [row] = await ctx.db.select().from(toolInvocations).where(eq(toolInvocations.companyId, companyId));
+    return row!.argumentsSummary?.slugs;
+  };
+
+  it("keeps at most 20 slugs", async () => {
+    const { company, call } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
+    ctx.fakeMcp.answer("COMPOSIO_MULTI_EXECUTE_TOOL", { ok: true });
+    const tools = Array.from({ length: 30 }, (_, n) => ({ tool_slug: `gmail_fetch_emails_${n}`, arguments: {} }));
+    await call("COMPOSIO_MULTI_EXECUTE_TOOL", { tools });
+    const slugs = await stored(company.id);
+    expect(slugs).toHaveLength(20);
+    expect(slugs!.every((slug) => /^[A-Z0-9_]{1,100}$/.test(slug))).toBe(true);
+  });
+
+  it("keeps only slugs of letters, digits and underscores of at most 100 characters", async () => {
+    const { company, call } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
+    ctx.fakeMcp.answer("COMPOSIO_MULTI_EXECUTE_TOOL", { ok: true });
+    const tools = ["gmail_fetch_emails", "GMAIL DROP TABLE", "slack-delete", "A".repeat(101), "x';--"].map((tool_slug) => ({ tool_slug, arguments: {} }));
+    await call("COMPOSIO_MULTI_EXECUTE_TOOL", { tools });
+    expect(await stored(company.id)).toEqual(["GMAIL_FETCH_EMAILS"]);
   });
 });

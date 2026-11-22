@@ -361,17 +361,20 @@ export type AgentToolSwitchPut = z.infer<typeof AgentToolSwitchPut>;
  * `toolName` is the catalog name, a Composio slug, or `*` for every tool of the connection that has no row of its
  * own. `source` is `person` when a row of the person decides the setting. `scope` names the level of that row:
  * `team` for the team's row and `everyTeam` for a row for every team. It is null for a default. For the `*` row with
- * no row of the person, `permission` and `defaultPermission` are null: each tool then takes its own default.
+ * no row of the person, `permission` is null. The `defaultPermission` of a `*` row is `eachTool`: each tool keeps
+ * its own default. The `*` row of a Composio connection has the effect `includesRisky`, because it also holds each
+ * slug that deletes, spends or publishes. Its `note` says so to the person. Every other row has no note.
  */
 export const ToolPermissionSetting = z
   .object({
     toolName: z.string(),
     phrase: z.string(),
-    effect: z.enum(["delete", "spend", "publish", "other"]).nullable(),
+    note: z.string().nullable(),
+    effect: z.enum(["delete", "spend", "publish", "other", "includesRisky"]).nullable(),
     permission: z.enum(TOOL_PERMISSIONS).nullable(),
     source: z.enum(["person", "default"]),
     scope: z.enum(["team", "everyTeam"]).nullable(),
-    defaultPermission: z.enum(TOOL_PERMISSIONS).nullable(),
+    defaultPermission: z.enum([...TOOL_PERMISSIONS, "eachTool"]).nullable(),
   })
   .meta({ id: "ToolPermissionSetting" });
 export type ToolPermissionSetting = z.infer<typeof ToolPermissionSetting>;
@@ -388,9 +391,13 @@ export const ToolPermissionList = z
   .meta({ id: "ToolPermissionList" });
 export type ToolPermissionList = z.infer<typeof ToolPermissionList>;
 
-/** The body of a PUT: the keys of one setting and the person's choice. A null team means every team. */
+/**
+ * The body of a PUT: the keys of one setting and the person's choice. A null team means every team. An Allow on the
+ * `*` row of a Composio connection needs `confirmAllowsRisky`, because it lets each tool that deletes, spends or
+ * publishes run with no request.
+ */
 export const ToolPermissionWrite = z
-  .object({ businessFunctionId: Id.nullable(), connectionId: Id, toolName: z.string().min(1).max(200), permission: z.enum(TOOL_PERMISSIONS) })
+  .object({ businessFunctionId: Id.nullable(), connectionId: Id, toolName: z.string().min(1).max(200), permission: z.enum(TOOL_PERMISSIONS), confirmAllowsRisky: z.boolean().optional() })
   .meta({ id: "ToolPermissionWrite" });
 export type ToolPermissionWrite = z.infer<typeof ToolPermissionWrite>;
 
@@ -401,7 +408,8 @@ export type ToolPermissionClear = z.infer<typeof ToolPermissionClear>;
 /**
  * The answer to a PUT or a DELETE. `scope` is `everyTeam` when the setting holds for every team. `permission` is
  * null after a DELETE. `previous` is the person's choice before, or null when the tool had no row. `released`
- * counts the waiting calls that went ahead.
+ * counts the waiting calls that went ahead. After a PUT for every team, `overriddenBy` lists each team whose own row
+ * still decides the tool for that team. It is empty after any other write.
  */
 export const ToolPermissionWriteResult = z
   .object({
@@ -412,6 +420,7 @@ export const ToolPermissionWriteResult = z
     permission: z.enum(TOOL_PERMISSIONS).nullable(),
     previous: z.enum(TOOL_PERMISSIONS).nullable(),
     released: z.number().int().nonnegative(),
+    overriddenBy: z.array(z.object({ businessFunctionId: Id, permission: z.enum(TOOL_PERMISSIONS) })),
   })
   .meta({ id: "ToolPermissionWriteResult" });
 export type ToolPermissionWriteResult = z.infer<typeof ToolPermissionWriteResult>;

@@ -27,7 +27,9 @@ const listRoute = createRoute({
 
 /**
  * Sets the person's choice for one tool. A null `businessFunctionId` sets it for every team, and the answer's
- * `scope` is `everyTeam`. A choice of Allow lets go each waiting call of the connection that every check now passes.
+ * `scope` is `everyTeam`, and `overriddenBy` lists each team whose own row still decides. A choice of Allow lets go
+ * each waiting call of the connection that every check now passes. An Allow on the `*` row of a Composio connection
+ * needs `confirmAllowsRisky`.
  */
 const putRoute = createRoute({
   method: "put",
@@ -38,7 +40,10 @@ const putRoute = createRoute({
   responses: { 200: json("The setting, and the calls it let go", ToolPermissionWriteResult), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound },
 });
 
-/** Clears the person's choice for one tool. With no `businessFunctionId`, it clears the choice for every team. */
+/**
+ * Clears the person's choice for one tool. With no `businessFunctionId`, it clears the choice for every team. Each
+ * waiting call of the connection that every check now passes goes ahead.
+ */
 const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/tool-permissions",
@@ -62,8 +67,8 @@ export function toolPermissionRoutes(deps: { toolPermissions: ToolPermissionServ
   app.openapi(putRoute, async (c) => {
     const by = await person(c);
     const { companyId } = c.req.valid("param");
-    const { permission, ...key } = c.req.valid("json");
-    return c.json(await deps.toolPermissions.set(companyId, key, permission, by), 200);
+    const { permission, confirmAllowsRisky, ...key } = c.req.valid("json");
+    return c.json(await deps.toolPermissions.set(companyId, key, permission, by, confirmAllowsRisky === true), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const by = await person(c);

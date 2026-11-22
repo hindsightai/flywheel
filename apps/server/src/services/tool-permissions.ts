@@ -1,7 +1,9 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { connectorScopes, connectorScopeTeams, newId, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
+  ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM,
   EVERY_OTHER_TOOL,
+  EVERY_OTHER_TOOL_INCLUDES_RISKY,
   defaultToolPermission,
   matchesSelector,
   strictest,
@@ -273,9 +275,9 @@ function reachesConnection(tools: readonly ConnectionTool[], connectionId: strin
 /**
  * Task A8: the Tools page. It lists the setting of each tool, and it sets and clears the person's choice.
  *
- * Each write is in one transaction with its audit event. A write to Allow reads each call on the connection that
- * waits again through `releaseCallsOfToolWithin`. So a call goes ahead only when every check of `holdNowWithin`
- * passes. A write to Ask me first or Off, and a clear, let no call go.
+ * Each write is in one transaction with its audit event. A write to Allow and a clear read each call on the
+ * connection that waits again through `releaseCallsOfToolWithin`. So a call goes ahead only when every check of
+ * `holdNowWithin` passes. A write to Ask me first or Off lets no call go.
  */
 export function createToolPermissionService(deps: { db: Database; log: Logger; heldCalls?: HeldCallsOfTool | undefined }) {
   const { db } = deps;
@@ -330,8 +332,14 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       const own = rows.filter((row) => row.connectionId === connection.id);
       const setting = (toolName: string, byDefault: ToolPermission | null, effect: ToolEffect | null, phrase: string): ToolPermissionSetting => {
         const row = decidingRow(toolName, fn?.id ?? null, own);
-        return { toolName, phrase, effect, permission: row?.permission ?? byDefault, source: row ? "person" : "default", scope: scopeOfRow(row), defaultPermission: byDefault };
+        return { toolName, phrase, note: null, effect, permission: row?.permission ?? byDefault, source: row ? "person" : "default", scope: scopeOfRow(row), defaultPermission: byDefault };
       };
+      /** The `*` row. Each tool keeps its own default under it. On Composio it also holds each slug that deletes, spends or publishes. */
+      const everyOther = (composio: boolean): ToolPermissionSetting => ({
+        ...setting("*", null, null, EVERY_OTHER_TOOL),
+        defaultPermission: "eachTool",
+        ...(composio ? { effect: "includesRisky" as const, note: EVERY_OTHER_TOOL_INCLUDES_RISKY } : {}),
+      });
       const ofEntry = (entry: (typeof catalog)[number], builtIn: boolean, name = entry.toolName) => {
         const input = { provider, applicationKey: connection.applicationKey, toolName: entry.toolName, annotations: entry.annotations ?? null, storedRisk: entry.riskLevel as ToolRiskLevel };
         return setting(name, defaultToolPermission(input), toolEffect({ ...input, name: entry.toolName }), toolPermissionPhrase(entry.toolName, builtIn));
@@ -350,11 +358,11 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
           const input = { provider, applicationKey: connection.applicationKey, toolName: slug, composioSlug: true, toolkits };
           tools.push(setting(slug, defaultToolPermission(input), toolEffect({ ...input, name: slug }), composioToolLabel(slug) ?? toolPermissionPhrase(slug, false)));
         }
-        tools.push(setting("*", null, null, EVERY_OTHER_TOOL));
+        tools.push(everyOther(true));
       } else {
         for (const entry of entries) tools.push(ofEntry(entry, provider !== null));
         // A `*` row of an old rule holds every tool of the connection. The page shows it, so the person can clear it.
-        if (own.some((row) => row.toolName === "*")) tools.push(setting("*", null, null, EVERY_OTHER_TOOL));
+        if (own.some((row) => row.toolName === "*")) tools.push(everyOther(false));
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }
@@ -364,9 +372,10 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
   /**
    * The scope of one write, checked against the organization. A team or a connection of another organization gets
    * 404. A Composio tool name is written in upper case. Any other tool name is `*` or a tool of the connection's
-   * catalog. A Composio slug is not in the catalog, so the person can set a slug before its first call.
+   * catalog. A Composio slug is not in the catalog, so the person can set a slug before its first call. An execute
+   * meta-tool gets 400: the call path reads the setting of each slug that it runs, and never the meta-tool's row.
    */
-  async function scopeOfWrite(tx: Executor, companyId: string, key: PermissionKey): Promise<repo.ToolPermissionScope> {
+  async function scopeOfWrite(tx: Executor, companyId: string, key: PermissionKey): Promise<repo.ToolPermissionScope & { composio: boolean }> {
     if (key.businessFunctionId !== null) await requireFunction(tx, companyId, key.businessFunctionId);
     const [connection] = await tx
       .select({ id: toolConnections.id, applicationKey: toolApplications.key })
@@ -378,6 +387,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
     const composio = connection.applicationKey === "composio";
     const toolName = composio && key.toolName !== "*" ? key.toolName.toUpperCase() : key.toolName;
     if (composio && toolName !== "*" && !/^[A-Z0-9][A-Z0-9_]*$/.test(toolName)) throw new ValidationError("A Composio tool name has only letters, digits and underscores.", { toolName: key.toolName });
+    if (composio && isComposioExecute(toolName)) throw new ValidationError("This tool runs other Composio tools. Set each tool that it runs, or every other tool.", { toolName });
     if (!composio && toolName !== "*") {
       const [entry] = await tx
         .select({ id: toolCatalogEntries.id })
@@ -386,7 +396,21 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
         .limit(1);
       if (!entry) throw new NotFoundError("This connection has no tool with that name", { connectionId: connection.id, toolName });
     }
-    return { companyId, businessFunctionId: key.businessFunctionId, connectionId: connection.id, toolName };
+    return { companyId, businessFunctionId: key.businessFunctionId, connectionId: connection.id, toolName, composio };
+  }
+
+  /**
+   * The teams whose own row still decides the tool after a write for every team. A team's tool row and a team's `*`
+   * row both come before a row for every team. An Off for every team wins over each team row, so then the list is empty.
+   */
+  async function overriddenAfter(tx: Executor, scope: repo.ToolPermissionScope, permission: ToolPermission): Promise<Array<{ businessFunctionId: string; permission: ToolPermission }>> {
+    if (scope.businessFunctionId !== null || permission === "off") return [];
+    const rows = (await repo.listRows(tx, scope.companyId)).filter((row) => row.connectionId === scope.connectionId);
+    const teams = [...new Set(rows.filter((row) => row.businessFunctionId !== null && (row.toolName === scope.toolName || row.toolName === "*")).map((row) => row.businessFunctionId!))].sort();
+    return teams.flatMap((team) => {
+      const row = decidingRow(scope.toolName, team, rows);
+      return row && row.businessFunctionId !== null ? [{ businessFunctionId: team, permission: row.permission }] : [];
+    });
   }
 
   /** The person's choice in one scope now, or null when the scope has no row. */
@@ -395,9 +419,11 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
     return rows.find((row) => row.toolName === scope.toolName && row.businessFunctionId === scope.businessFunctionId)?.permission ?? null;
   }
 
-  async function write(companyId: string, key: PermissionKey, permission: ToolPermission | null, by: PermissionWriter): Promise<ToolPermissionWriteResult> {
-    const { scope, previous, release } = await db.transaction(async (tx) => {
-      const scope = await scopeOfWrite(tx, companyId, key);
+  async function write(companyId: string, key: PermissionKey, permission: ToolPermission | null, by: PermissionWriter, confirmAllowsRisky = false): Promise<ToolPermissionWriteResult> {
+    const { scope, previous, release, overriddenBy } = await db.transaction(async (tx) => {
+      const { composio, ...scope } = await scopeOfWrite(tx, companyId, key);
+      // Allow on every other tool of Composio lets each slug that deletes, spends or publishes run with no request.
+      if (composio && scope.toolName === "*" && permission === "allow" && !confirmAllowsRisky) throw new ValidationError(ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, { code: "confirm_allows_risky", toolName: "*" });
       const previous = await currentOf(tx, scope);
       if (permission === null) await clearPermission(tx, scope);
       else await setPermission(tx, { ...scope, permission, setBy: { kind: "person", id: by.id } });
@@ -410,11 +436,14 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
         actorId: by.id,
         connectionId: scope.connectionId,
         toolName: scope.toolName,
-        details: { permission, previous, businessFunctionId: scope.businessFunctionId, toolName: scope.toolName },
+        details: { permission, previous, businessFunctionId: scope.businessFunctionId, toolName: scope.toolName, confirmAllowsRisky },
       });
-      // Only an Allow lets a call go. Each call on the connection that waits is read again with the new row.
-      const release = permission === "allow" && deps.heldCalls ? await deps.heldCalls.releaseCallsOfToolWithin(tx, companyId, scope.connectionId) : null;
-      return { scope, previous, release };
+      // The person's Allow, or the person's clear of a row, can let a call go. Each call on the connection that waits
+      // is read again with the rows as they are now. A call that a row or a default still asks about keeps waiting.
+      const releases = permission === "allow" || permission === null;
+      const release = releases && deps.heldCalls ? await deps.heldCalls.releaseCallsOfToolWithin(tx, companyId, scope.connectionId) : null;
+      const overriddenBy = permission === null ? [] : await overriddenAfter(tx, scope, permission);
+      return { scope, previous, release, overriddenBy };
     });
     deps.log.info(permission === null ? "a person cleared the setting of a tool" : "a person set the setting of a tool", { companyId, businessFunctionId: scope.businessFunctionId, connectionId: scope.connectionId, toolName: scope.toolName, permission, previous });
     if (release && deps.heldCalls) await deps.heldCalls.releaseCallsOfToolAfter(companyId, null, release);
@@ -426,13 +455,14 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       permission,
       previous,
       released: release?.approve.length ?? 0,
+      overriddenBy,
     };
   }
 
   return {
     list,
     /** Sets the person's choice for one tool. A null team means every team. */
-    set: (companyId: string, key: PermissionKey, permission: ToolPermission, by: PermissionWriter) => write(companyId, key, permission, by),
+    set: (companyId: string, key: PermissionKey, permission: ToolPermission, by: PermissionWriter, confirmAllowsRisky = false) => write(companyId, key, permission, by, confirmAllowsRisky),
     /** Clears the person's choice for one tool. The tool goes back to a wider row or to its default. */
     clear: (companyId: string, key: PermissionKey, by: PermissionWriter) => write(companyId, key, null, by),
   };
