@@ -377,6 +377,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tool-policies/{id}/duplicate", "tools:configure"],
   ["POST", "tool-policies/{id}/revoke", "tools:configure"],
   ["POST", "tool-profiles", "tools:configure"],
+  // Task A8: the setting of each tool. Only a person with this capability sets or clears it. The route refuses an agent.
+  ["PUT", "tool-permissions", "tools:configure"],
+  ["DELETE", "tool-permissions", "tools:configure"],
   ["DELETE", "tool-profiles/{id}", "tools:configure"],
   ["PATCH", "tool-profiles/{id}", "tools:configure"],
   ["POST", "tool-profiles/{id}/bindings", "tools:configure"],

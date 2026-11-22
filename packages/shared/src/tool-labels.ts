@@ -1,3 +1,5 @@
+import type { HostedBrowserToolName, LocalBrowserToolName } from "./domain/browsers";
+
 /**
  * What a tool call reads as in a thread or a transcript. The model sees `mcp__hindsight_os__hos_list_tasks`; the
  * person reading the run should see "Listed the tasks". One sentence per tool the company offers, one per browser
@@ -138,6 +140,41 @@ const BROWSER: Record<string, string> = {
   browser_sessions: "Listed its browsers",
   browser_profiles: "Listed the saved logins",
 };
+
+/**
+ * What each browser tool does, as a phrase in the present tense. The Tools page names each setting with it, such as
+ * "close a browser window". The type makes the map name every tool of both browsers.
+ */
+const BROWSER_PHRASES: Record<LocalBrowserToolName | HostedBrowserToolName, string> = {
+  browser_start: "open a browser window",
+  browser_status: "look at the page",
+  browser_navigate: "go to a page",
+  browser_click: "click on the page",
+  browser_upload: "upload a file to the page",
+  browser_type: "type on the page",
+  browser_press: "press a key",
+  browser_scroll: "scroll the page",
+  browser_read: "read the page",
+  browser_screenshot: "take a screenshot",
+  browser_end: "close a browser window",
+  browser_cancel: "stop the browser's run",
+  browser_continue: "give the browser a follow-up",
+  browser_sessions: "list its browsers",
+  browser_profiles: "list the saved logins",
+};
+
+/** The phrase of the `*` row of a connection on the Tools page. The row holds every tool that has no row of its own. */
+export const EVERY_OTHER_TOOL = "Every other tool";
+
+/**
+ * The phrase of one tool on the Tools page. A built-in browser tool takes its phrase from `BROWSER_PHRASES`. Any
+ * other tool gives its own name in lower-case words: `delete_file` is "delete file".
+ */
+export function toolPermissionPhrase(toolName: string, builtIn: boolean): string {
+  if (toolName === "*") return EVERY_OTHER_TOOL;
+  const phrase = builtIn ? (BROWSER_PHRASES as Readonly<Record<string, string>>)[toolName] : undefined;
+  return phrase ?? humanize(toolName).toLowerCase();
+}
 
 /** Tools a coding harness brings of its own: Claude Code's and Codex's names. */
 const HARNESS: Record<string, string> = {

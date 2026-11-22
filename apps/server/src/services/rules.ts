@@ -559,7 +559,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     releaseHeldWithin,
     releaseCallsOfToolWithin,
     /** Lets go the requests of `releaseCallsOfToolWithin`, after the commit. */
-    releaseCallsOfToolAfter: (companyId: string, ruleId: string, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
+    releaseCallsOfToolAfter: (companyId: string, ruleId: string | null, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
     releaseCallsAtStartWithin,
     /**
      * Task A7: lets go the requests of `releaseCallsAtStartWithin`, after the commit. No rule changed. Each call it

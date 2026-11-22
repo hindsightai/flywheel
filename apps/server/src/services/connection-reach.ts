@@ -51,6 +51,8 @@ for (const entry of ALL) {
 const COMPOSIO_DISCOVERY = new Set(["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_GET_TOOL_SCHEMAS"]);
 /** Composio's meta-tools that run the tools their arguments name. */
 const COMPOSIO_EXECUTE = new Set(["COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_EXECUTE_TOOL"]);
+/** True for a Composio meta-tool that runs the tools its arguments name. Its setting is the setting of those tools. */
+export const isComposioExecute = (toolName: string): boolean => COMPOSIO_EXECUTE.has(toolName.toUpperCase());
 /** Composio's meta-tool that adds and removes the accounts of the toolkits its arguments name. */
 const COMPOSIO_MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
 

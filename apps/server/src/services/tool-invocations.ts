@@ -11,7 +11,7 @@ import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repo
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
-import { applicationKeyOf, composioCallRisk, composioCallUnreadable, refusalOfCall, toolCallLabel } from "./connection-reach";
+import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import { evidenceOf } from "./reading-evidence";
 import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
@@ -356,9 +356,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         return { status: "denied", message: sentences.toolDenied(input.name), result: null, invocationId: row.id, retryAt: null };
       }
 
+      // A Composio execute call keeps the slugs it names, so the Tools page can list each slug that was called.
+      const slugs = found.applicationKey === "composio" && isComposioExecute(found.row.toolName) ? toolNamesAnAllowMustMatch(found.applicationKey, found.row.toolName, input.arguments) : [];
       const invocation = await insertInvocation(db, {
         id: newId(),
         ...base,
+        ...(slugs.length > 0 ? { argumentsSummary: { ...argumentsSummary, slugs } } : {}),
         connectionId: found.row.connectionId,
         catalogEntryId: found.row.id,
         catalogVersionHash: found.row.versionHash,

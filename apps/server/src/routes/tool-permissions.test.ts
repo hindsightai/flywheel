@@ -1,0 +1,225 @@
+import { and, eq } from "drizzle-orm";
+import { agents, connectorScopes, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
+import { aGrantedCatalog, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+import { LOCAL_BROWSER_URL } from "../services/browsers";
+import { toolsOfConnection } from "../services/connection-reach";
+import { setPermission } from "../services/tool-permissions";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+afterAll(() => ctx.close());
+beforeEach(() => ctx.reset());
+
+const person = { kind: "person" as const, id: null };
+
+interface Setting {
+  toolName: string;
+  phrase: string;
+  effect: string | null;
+  permission: string | null;
+  source: string;
+  scope: string | null;
+  defaultPermission: string | null;
+}
+interface Listed {
+  businessFunctionId: string | null;
+  items: Array<{ connectionId: string; name: string; applicationKey: string; tools: Setting[] }>;
+}
+
+/** One agent on a team with one function, and a catalog the agent's profile reaches in full. */
+async function aTeam(toolNames: string[], over: { applicationKey?: string } = {}) {
+  const built = await aGrantedCatalog(ctx, toolNames, { defaultAction: "allow", withRun: true, ...(over.applicationKey ? { applicationKey: over.applicationKey } : {}) });
+  const team = await createTeam(ctx, built.company.id);
+  const fn = await createBusinessFunctionWithNoGuardrails(ctx, built.company.id, { teamId: team.id, name: "docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+  await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+  const set = (toolName: string, permission: "allow" | "ask" | "off", businessFunctionId: string | null = fn.id) =>
+    setPermission(ctx.db, { companyId: built.company.id, businessFunctionId, connectionId: built.connection.id, toolName, permission, setBy: person });
+  const prefix = over.applicationKey ?? "notion";
+  const call = (name: string, args: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/agents/me/tools/${prefix}__${name}/call`, { arguments: args }, built.key);
+  const base = `/api/v1/companies/${built.company.id}/tool-permissions`;
+  const list = async (functionId: string | null = fn.id): Promise<Listed> => {
+    const res = await ctx.request("GET", functionId ? `${base}?businessFunctionId=${functionId}` : base);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json()) as Listed;
+  };
+  const toolsOf = async (functionId: string | null = fn.id, connectionId = built.connection.id) => (await list(functionId)).items.find((item) => item.connectionId === connectionId)?.tools ?? [];
+  return { ...built, teamId: team.id, functionId: fn.id, set, call, base, list, toolsOf };
+}
+
+const rowsOf = async (companyId: string) => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
+const auditOf = async (companyId: string) => (await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, companyId))).filter((event) => event.type === "permission_set");
+
+describe("GET /tool-permissions", () => {
+  it("lists each tool of a connection with its phrase, effect, setting, source, scope and default", async () => {
+    const { toolsOf, set } = await aTeam(["delete_file", "update_page"]);
+    await set("update_page", "ask");
+    expect(await toolsOf()).toEqual([
+      { toolName: "delete_file", phrase: "delete file", effect: "delete", permission: "ask", source: "default", scope: null, defaultPermission: "ask" },
+      { toolName: "update_page", phrase: "update page", effect: "other", permission: "ask", source: "person", scope: "team", defaultPermission: "allow" },
+    ]);
+  });
+
+  it("gives a built-in browser tool its phrase from the browser phrases", async () => {
+    const { connection, toolsOf } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser" });
+    await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive", annotations: null }).where(eq(toolCatalogEntries.connectionId, connection.id));
+    expect(await toolsOf()).toEqual([
+      expect.objectContaining({ toolName: "browser_end", phrase: "close a browser window", permission: "allow", source: "default", defaultPermission: "allow" }),
+    ]);
+  });
+
+  it("shows a row for every team as the team's setting, with the scope everyTeam, and Off for every team wins over the team's Allow", async () => {
+    const { set, toolsOf } = await aTeam(["update_page"]);
+    await set("update_page", "off", null);
+    await set("update_page", "allow");
+    expect(await toolsOf()).toEqual([expect.objectContaining({ toolName: "update_page", permission: "off", source: "person", scope: "everyTeam" })]);
+  });
+
+  it("with no team, lists only the rows for every team", async () => {
+    const { set, toolsOf } = await aTeam(["update_page", "create_page"]);
+    await set("update_page", "ask");
+    await set("create_page", "off", null);
+    expect(await toolsOf(null)).toEqual([
+      expect.objectContaining({ toolName: "create_page", permission: "off", source: "person", scope: "everyTeam" }),
+      expect.objectContaining({ toolName: "update_page", permission: "allow", source: "default", scope: null }),
+    ]);
+  });
+
+  it("leaves out a connection that the team cannot reach", async () => {
+    const { company, connection, list } = await aTeam(["update_page"]);
+    const tools = await toolsOfConnection(ctx.db, company.id, connection.id);
+    for (const tool of tools!) await ctx.db.insert(connectorScopes).values({ companyId: company.id, connectionId: connection.id, identity: tool.identity, scope: "teams" });
+    expect((await list()).items).toHaveLength(0);
+    // The list for every team still holds it.
+    expect((await list(null)).items.map((item) => item.connectionId)).toEqual([connection.id]);
+  });
+
+  it("refuses a team of another organization with 404", async () => {
+    const { functionId } = await aTeam(["update_page"]);
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })) as { id: string };
+    expect((await ctx.request("GET", `/api/v1/companies/${other.id}/tool-permissions?businessFunctionId=${functionId}`)).status).toBe(404);
+  });
+
+  it("lists for Composio each slug with a row or a past call, and one row for every other tool", async () => {
+    const { connection, set, call, toolsOf } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_MANAGE_CONNECTIONS"], { applicationKey: "composio" });
+    ctx.fakeMcp.answer("COMPOSIO_MULTI_EXECUTE_TOOL", { ok: true });
+    await call("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} }] });
+    await set("SLACK_DELETE_MESSAGE", "off");
+    const tools = await toolsOf(undefined, connection.id);
+    expect(tools.map((tool) => tool.toolName)).toEqual(["COMPOSIO_MANAGE_CONNECTIONS", "GMAIL_FETCH_EMAILS", "SLACK_DELETE_MESSAGE", "*"]);
+    expect(tools.find((tool) => tool.toolName === "COMPOSIO_MANAGE_CONNECTIONS")).toMatchObject({ permission: "ask", source: "default", defaultPermission: "ask" });
+    expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ phrase: "Gmail: fetch emails", effect: "other", permission: "allow", source: "default" });
+    expect(tools.find((tool) => tool.toolName === "SLACK_DELETE_MESSAGE")).toMatchObject({ effect: "delete", permission: "off", source: "person", scope: "team", defaultPermission: "ask" });
+    expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", effect: null, permission: null, source: "default", scope: null, defaultPermission: null });
+    await set("*", "ask", null);
+    expect((await toolsOf(undefined, connection.id)).find((tool) => tool.toolName === "*")).toMatchObject({ permission: "ask", source: "person", scope: "everyTeam" });
+  });
+});
+
+describe("PUT and DELETE /tool-permissions", () => {
+  it("sets the choice for one team, writes an audit event with the old and the new value, and clears it", async () => {
+    const { company, connection, functionId, base, toolsOf } = await aTeam(["update_page"]);
+    const put = await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "ask" });
+    expect(put.status, await put.clone().text()).toBe(200);
+    expect(await put.json()).toEqual({ businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", scope: "team", permission: "ask", previous: null, released: 0 });
+    expect(await toolsOf()).toEqual([expect.objectContaining({ permission: "ask", source: "person", scope: "team" })]);
+    expect((await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "off" })).status).toBe(200);
+
+    const del = await ctx.request("DELETE", `${base}?businessFunctionId=${functionId}&connectionId=${connection.id}&toolName=update_page`);
+    expect(del.status, await del.clone().text()).toBe(200);
+    expect(await del.json()).toMatchObject({ scope: "team", permission: null, previous: "off" });
+    expect(await rowsOf(company.id)).toHaveLength(0);
+    expect(await toolsOf()).toEqual([expect.objectContaining({ permission: "allow", source: "default" })]);
+
+    const events = await auditOf(company.id);
+    expect(events.map((event) => event.details)).toEqual([
+      expect.objectContaining({ permission: "ask", previous: null, businessFunctionId: functionId, toolName: "update_page" }),
+      expect.objectContaining({ permission: "off", previous: "ask" }),
+      expect.objectContaining({ permission: null, previous: "off" }),
+    ]);
+    expect(events.every((event) => event.actorKind === "user" && event.actorId === ctx.operator.id && event.connectionId === connection.id)).toBe(true);
+  });
+
+  it("with a null team sets the choice for every team, and the response says so", async () => {
+    const { company, connection, base } = await aTeam(["update_page"]);
+    const put = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "update_page", permission: "off" });
+    expect(put.status).toBe(200);
+    expect(await put.json()).toMatchObject({ businessFunctionId: null, scope: "everyTeam", permission: "off" });
+    expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ businessFunctionId: null, toolName: "update_page", permission: "off", setByKind: "person", setById: ctx.operator.id })]);
+    const del = await ctx.request("DELETE", `${base}?connectionId=${connection.id}&toolName=update_page`);
+    expect(await del.json()).toMatchObject({ businessFunctionId: null, scope: "everyTeam", permission: null, previous: "off" });
+  });
+
+  it("writes a Composio slug in upper case", async () => {
+    const { company, connection, functionId, base } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
+    expect((await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "gmail_delete_message", permission: "allow" })).status).toBe(200);
+    expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ toolName: "GMAIL_DELETE_MESSAGE" })]);
+  });
+
+  it("refuses an agent's token with 403 and writes nothing", async () => {
+    const { company, connection, functionId, base, agent } = await aTeam(["update_page"]);
+    const body = { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "allow" };
+    expect((await ctx.request("PUT", base, body, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("DELETE", `${base}?businessFunctionId=${functionId}&connectionId=${connection.id}&toolName=update_page`, undefined, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect(await rowsOf(company.id)).toHaveLength(0);
+    expect(await auditOf(company.id)).toHaveLength(0);
+  });
+
+  it("refuses a member without tools:configure with 403 and writes nothing", async () => {
+    const { company, connection, functionId, base } = await aTeam(["update_page"]);
+    const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
+    try {
+      const put = await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "allow" });
+      expect(put.status).toBe(403);
+      expect((await put.json()).error.details).toMatchObject({ capability: "tools:configure" });
+      expect((await ctx.request("DELETE", `${base}?businessFunctionId=${functionId}&connectionId=${connection.id}&toolName=update_page`)).status).toBe(403);
+    } finally {
+      role.mockRestore();
+    }
+    expect(await rowsOf(company.id)).toHaveLength(0);
+  });
+
+  it("refuses a connection or a team of another organization with 404", async () => {
+    const mine = await aTeam(["update_page"]);
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })) as { id: string };
+    const otherTeam = await createTeam(ctx, other.id);
+    const otherFn = await createBusinessFunctionWithNoGuardrails(ctx, other.id, { teamId: otherTeam.id, name: "ops", slug: "ops", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    // The connection of this organization, written through the route of another organization.
+    expect((await ctx.request("PUT", `/api/v1/companies/${other.id}/tool-permissions`, { businessFunctionId: null, connectionId: mine.connection.id, toolName: "update_page", permission: "allow" })).status).toBe(404);
+    // A team of another organization, with the connection of this organization.
+    expect((await ctx.request("PUT", mine.base, { businessFunctionId: otherFn.id, connectionId: mine.connection.id, toolName: "update_page", permission: "allow" })).status).toBe(404);
+    expect((await ctx.request("DELETE", `${mine.base}?businessFunctionId=${otherFn.id}&connectionId=${mine.connection.id}&toolName=update_page`)).status).toBe(404);
+    // A tool that the connection does not hold.
+    expect((await ctx.request("PUT", mine.base, { businessFunctionId: null, connectionId: mine.connection.id, toolName: "no_such_tool", permission: "allow" })).status).toBe(404);
+    expect(await rowsOf(mine.company.id)).toHaveLength(0);
+    expect(await rowsOf(other.id)).toHaveLength(0);
+  });
+
+  it("a PUT to Allow lets go a call that waits for that tool, and leaves a call of another tool waiting", async () => {
+    const { company, connection, functionId, base, set, call } = await aTeam(["update_page", "create_page"]);
+    ctx.fakeMcp.answer("update_page", { ok: true });
+    await set("update_page", "ask");
+    await set("create_page", "ask");
+    expect(await (await call("update_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await (await call("create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+
+    const put = await ctx.request("PUT", base, { businessFunctionId: functionId, connectionId: connection.id, toolName: "update_page", permission: "allow" });
+    expect(put.status, await put.clone().text()).toBe(200);
+    expect(await put.json()).toMatchObject({ permission: "allow", previous: "ask", released: 1 });
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_page"]);
+    const held = (await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, company.id), eq(taskInteractions.kind, "approve")))).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    expect(held.map((row) => row.status)).toEqual(["accepted", "pending"]);
+  });
+
+  it("a PUT to Off lets go nothing", async () => {
+    const { connection, base, set, call } = await aTeam(["update_page"]);
+    await set("update_page", "ask");
+    expect(await (await call("update_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const put = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "update_page", permission: "off" });
+    expect(await put.json()).toMatchObject({ released: 0 });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+});

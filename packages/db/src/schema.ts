@@ -1753,8 +1753,11 @@ export const toolInvocations = hos.table(
     profileIds: jsonb("profile_ids").$type<string[]>().notNull().default([]),
     /** The canonical hash the approval signs over; also the idempotency anchor for a retried call. */
     argumentsHash: text("arguments_hash").notNull(),
-    /** Keys and byte count. The arguments themselves are never stored. */
-    argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number }>(),
+    /**
+     * Keys and byte count. The arguments themselves are never stored. A Composio execute call also stores the tool
+     * slugs it names, in upper case, so the Tools page can list each slug that was called.
+     */
+    argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number; slugs?: string[] }>(),
     catalogVersionHash: text("catalog_version_hash"),
     resultBytes: integer("result_bytes"),
     /**

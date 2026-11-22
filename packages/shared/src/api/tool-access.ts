@@ -354,3 +354,64 @@ export type AgentToolSwitch = z.infer<typeof AgentToolSwitch>;
 export const AgentToolSwitchList = z.object({ items: z.array(AgentToolSwitch) }).meta({ id: "AgentToolSwitchList" });
 export const AgentToolSwitchPut = z.object({ on: z.boolean() }).meta({ id: "AgentToolSwitchPut" });
 export type AgentToolSwitchPut = z.infer<typeof AgentToolSwitchPut>;
+
+/**
+ * One tool on the Tools page, with its setting for one team or for every team.
+ *
+ * `toolName` is the catalog name, a Composio slug, or `*` for every tool of the connection that has no row of its
+ * own. `source` is `person` when a row of the person decides the setting. `scope` names the level of that row:
+ * `team` for the team's row and `everyTeam` for a row for every team. It is null for a default. For the `*` row with
+ * no row of the person, `permission` and `defaultPermission` are null: each tool then takes its own default.
+ */
+export const ToolPermissionSetting = z
+  .object({
+    toolName: z.string(),
+    phrase: z.string(),
+    effect: z.enum(["delete", "spend", "publish", "other"]).nullable(),
+    permission: z.enum(TOOL_PERMISSIONS).nullable(),
+    source: z.enum(["person", "default"]),
+    scope: z.enum(["team", "everyTeam"]).nullable(),
+    defaultPermission: z.enum(TOOL_PERMISSIONS).nullable(),
+  })
+  .meta({ id: "ToolPermissionSetting" });
+export type ToolPermissionSetting = z.infer<typeof ToolPermissionSetting>;
+
+/** One connection on the Tools page, and its tools. */
+export const ToolPermissionConnection = z
+  .object({ connectionId: Id, name: z.string(), applicationKey: z.string(), enabled: z.boolean(), tools: z.array(ToolPermissionSetting) })
+  .meta({ id: "ToolPermissionConnection" });
+export type ToolPermissionConnection = z.infer<typeof ToolPermissionConnection>;
+
+/** The Tools page of one team, or of every team when `businessFunctionId` is null. */
+export const ToolPermissionList = z
+  .object({ businessFunctionId: Id.nullable(), items: z.array(ToolPermissionConnection) })
+  .meta({ id: "ToolPermissionList" });
+export type ToolPermissionList = z.infer<typeof ToolPermissionList>;
+
+/** The body of a PUT: the keys of one setting and the person's choice. A null team means every team. */
+export const ToolPermissionWrite = z
+  .object({ businessFunctionId: Id.nullable(), connectionId: Id, toolName: z.string().min(1).max(200), permission: z.enum(TOOL_PERMISSIONS) })
+  .meta({ id: "ToolPermissionWrite" });
+export type ToolPermissionWrite = z.infer<typeof ToolPermissionWrite>;
+
+/** The keys of a DELETE, in the query. With no `businessFunctionId`, the setting for every team is cleared. */
+export const ToolPermissionClear = z.object({ businessFunctionId: Id.optional(), connectionId: Id, toolName: z.string().min(1).max(200) });
+export type ToolPermissionClear = z.infer<typeof ToolPermissionClear>;
+
+/**
+ * The answer to a PUT or a DELETE. `scope` is `everyTeam` when the setting holds for every team. `permission` is
+ * null after a DELETE. `previous` is the person's choice before, or null when the tool had no row. `released`
+ * counts the waiting calls that went ahead.
+ */
+export const ToolPermissionWriteResult = z
+  .object({
+    businessFunctionId: Id.nullable(),
+    connectionId: Id,
+    toolName: z.string(),
+    scope: z.enum(["team", "everyTeam"]),
+    permission: z.enum(TOOL_PERMISSIONS).nullable(),
+    previous: z.enum(TOOL_PERMISSIONS).nullable(),
+    released: z.number().int().nonnegative(),
+  })
+  .meta({ id: "ToolPermissionWriteResult" });
+export type ToolPermissionWriteResult = z.infer<typeof ToolPermissionWriteResult>;
