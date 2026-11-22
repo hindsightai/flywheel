@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { Rule, RuleHolding, RuleOffer } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
@@ -31,6 +32,9 @@ function stopQuestion(t: T, holding: RuleHolding): string {
   return [where, count, undo].filter((part) => part !== null).join(" ");
 }
 
+/** The rule that the person stopped from a request's card. It is outside the organization's keys, so no reload drops it. */
+export const stoppedAskingKey = (requestId: string) => ["stopped-asking", requestId] as const;
+
 /**
  * "Stop asking" with one confirm. The card and the rules screen both use it. The server drops the rule and lets
  * go ahead each request that no rule holds now, in every function the rule covers. So the confirm counts them first.
@@ -38,8 +42,17 @@ function stopQuestion(t: T, holding: RuleHolding): string {
  */
 export function StopAskingConfirm({ companyId, ruleId, requestId, onStopped, onKeep, className }: { companyId: string; ruleId: string; requestId: string | null; onStopped: (rule: Rule) => void; onKeep: () => void; className?: string }) {
   const t = useTranslations("rules");
+  const queryClient = useQueryClient();
   const holding = useRuleHolding(companyId, ruleId, requestId);
-  const stop = useStopHolding(companyId);
+  // The stop lets the request go ahead, and the task can load again before the stop answers. Then the card shows the
+  // resolved request, and this confirm has gone. The cache keeps the stopped rule by the request's id, so the resolved
+  // card still says what the stop did.
+  const stop = useStopHolding(companyId, (rule) => {
+    if (!requestId) return;
+    // No card may show yet to keep the entry. It stays for the session, so the resolved card finds it when it mounts.
+    queryClient.setQueryDefaults(stoppedAskingKey(requestId), { gcTime: Infinity, staleTime: Infinity });
+    queryClient.setQueryData<Rule>(stoppedAskingKey(requestId), rule);
+  });
   const question = holding.data ? stopQuestion(t, holding.data) : holding.isError ? t("stop.unknown") : t("stop.counting");
   return (
     <div data-testid="stop-asking-confirm" className={className}>

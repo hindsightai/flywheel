@@ -12,12 +12,15 @@ import { queryKeys } from "./keys";
  * A change writes a new row and retires the old one. So every list that shows the rule, and its history, changes.
  * The add and change forms show the server's sentence beside the field, so those two do not toast.
  */
-function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => Promise<TResult>, options: { toast: boolean }) {
+function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => Promise<TResult>, options: { toast: boolean; onSuccess?: ((result: TResult) => void) | undefined }) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: call,
-    onSuccess: () => {
+    onSuccess: (result) => {
+      // The mutation's own callback runs after the component that started it unmounts. A callback given to `mutate`
+      // does not.
+      options.onSuccess?.(result);
       // A drop or a change can release the requests the rule held, and their tasks move on. So every read of the
       // organization is read again. A proposed rule waits on the person, so "Waiting on you" is named too.
       void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
@@ -105,10 +108,10 @@ export function useDeclineRuleOffer(companyId: string) {
 /**
  * "Stop asking". The card and the rules screen both use it. The server drops the hold, as a drop does, and releases
  * each request that no rule holds now. It answers the dropped rule, so the card can ask again with useCreateRule and
- * the same text, act and setting.
+ * the same text, act and setting. `onStopped` runs even when the card that stopped the rule has gone.
  */
-export function useStopHolding(companyId: string) {
-  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true });
+export function useStopHolding(companyId: string, onStopped?: (rule: Rule) => void) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true, onSuccess: onStopped });
 }
 
 /** Plan Part C, Task C4: the rules one team learned from the person, and the ones the person removed in the last 30 days. */

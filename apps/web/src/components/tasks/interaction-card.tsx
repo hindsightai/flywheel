@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, TAKES_A_CHANGE, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, cn, Checkbox, Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
@@ -15,7 +16,7 @@ import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
-import { StopAskingConfirm, TrustOffer, type OfferedRule } from "@/components/teams/stop-asking";
+import { StopAskingConfirm, TrustOffer, stoppedAskingKey, type OfferedRule } from "@/components/teams/stop-asking";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
 type Verdict = "approve" | "reject" | "defer";
@@ -216,31 +217,25 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
  * act and setting. A deliverable says that the team publishes. Every other act says that the team acts.
  */
 function StopAsking({ companyId, ruleId, requestId, act, holds, offered, hideAllow, onlyOffered }: { companyId: string; ruleId: string; requestId: string; act: ActKind; holds: boolean; offered: OfferedRule | null; hideAllow: boolean; onlyOffered: boolean }) {
-  const t = useTranslations("interactions");
   const tr = useTranslations("rules");
-  const deliverable = act === "send_out_deliverable";
-  const restore = useCreateRule(companyId);
+  const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
-  const [stopped, setStopped] = useState<Rule | null>(null);
+  const [stoppedRule, setStopped] = useState<Rule | null>(null);
   // "Ask me again" writes a new rule with a new id. The card stops that rule from then on, and it holds.
   const [restored, setRestored] = useState<Rule | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const busy = restore.isPending;
-  if (stopped) {
-    const undo = () =>
-      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting, effect: stopped.effect, tool: stopped.tool }, {
-        onSuccess: (rule) => {
+  if (stoppedRule) {
+    return (
+      <StoppedAskingLine
+        companyId={companyId}
+        rule={stoppedRule}
+        act={act}
+        onRestored={(rule) => {
+          queryClient.setQueryData(stoppedAskingKey(requestId), null);
           setRestored(rule);
           setStopped(null);
-        },
-      });
-    return (
-      <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
-        <span>{t(deliverable ? "stoppedAsking" : "stoppedAskingAct")}</span>
-        <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={undo}>
-          {t("askAgain")}
-        </Button>
-      </p>
+        }}
+      />
     );
   }
   // A rule that a later change replaced or removed holds nothing now, so there is nothing to stop.
@@ -267,10 +262,34 @@ function StopAsking({ companyId, ruleId, requestId, act, holds, offered, hideAll
   }
   return (
     <div>
-      <Button ref={opener} variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => setAsking(true)}>
+      <Button ref={opener} variant="link" size="sm" className="h-auto p-0 text-muted-foreground" onClick={() => setAsking(true)}>
         {tr("stopAsking")}
       </Button>
     </div>
+  );
+}
+
+/** The rule that the person stopped from this request's card in this session, or null. `StopAskingConfirm` writes it. */
+function useStoppedAsking(requestId: string): Rule | null {
+  const query = useQuery<Rule | null>({ queryKey: stoppedAskingKey(requestId), queryFn: () => null, enabled: false, staleTime: Infinity });
+  return query.data ?? null;
+}
+
+/**
+ * After a stop: the team acts with no request from now on, and "Ask me again" writes the rule again with the same
+ * text, act and setting. A deliverable says that the team publishes. Every other act says that the team acts.
+ */
+function StoppedAskingLine({ companyId, rule, act, onRestored }: { companyId: string; rule: Rule; act: ActKind | null; onRestored: (rule: Rule) => void }) {
+  const t = useTranslations("interactions");
+  const restore = useCreateRule(companyId);
+  const undo = () => restore.mutate({ businessFunctionId: rule.businessFunctionId, text: rule.text, act: rule.act, setting: rule.setting, effect: rule.effect, tool: rule.tool }, { onSuccess: onRestored });
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
+      <span>{t((act ?? rule.act) === "send_out_deliverable" ? "stoppedAsking" : "stoppedAskingAct")}</span>
+      <Button variant="link" size="sm" className="h-auto p-0" disabled={restore.isPending} onClick={undo}>
+        {t("askAgain")}
+      </Button>
+    </p>
   );
 }
 
@@ -677,6 +696,9 @@ const asStrings = (value: unknown): string[] => (Array.isArray(value) ? value.fi
 /** What was answered, in the operator's own choices, with no buttons: the thread is the record, not a second form. */
 function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInteraction; companyId: string; slug: string | null | undefined }) {
   const t = useTranslations("interactions");
+  const queryClient = useQueryClient();
+  // The person stopped the rule on this card, and the stop let the request go ahead.
+  const stopped = useStoppedAsking(interaction.id);
   const { title } = useRequestWords(interaction, companyId);
   const labels = labelsOf(interaction);
   const name = (id: string) => labels.get(id) ?? id;
@@ -721,6 +743,7 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
           </div>
         ))
       )}
+      {stopped && interaction.status === "accepted" ? <StoppedAskingLine companyId={companyId} rule={stopped} act={heldActOf(interaction.payload)} onRestored={() => queryClient.setQueryData(stoppedAskingKey(interaction.id), null)} /> : null}
       {/* A setup answer can start the team's work. The card says what it started, so the page is never silent. */}
       {slug && interaction.payload.setup === true && interaction.status !== "withdrawn" ? <AnswerOutcomeBlock companyId={companyId} taskId={interaction.taskId} interactionId={interaction.id} slug={slug} /> : null}
     </Shell>

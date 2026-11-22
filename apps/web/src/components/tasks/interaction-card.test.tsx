@@ -381,6 +381,25 @@ describe("stop asking on a held deliverable", () => {
     expect(await screen.findByRole("button", { name: STOP })).toBeInTheDocument();
   });
 
+  it("keeps the stop's sentence and Ask me again when the released request reloads as accepted", async () => {
+    // The server lets the request go ahead during the stop. The task can load again before the card shows the
+    // sentence. Then the card is the resolved request, and it still says what the stop did.
+    const calls = mockFetch([
+      holding(RULE_ID),
+      { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: dropped },
+      { method: "POST", path: `${base}/rules`, body: { ...dropped, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac53", status: "active" } },
+    ]);
+    const { rerender } = renderWithProviders(<InteractionCard interaction={held()} companyId={ids.company} />, { company: company() });
+    await confirmStop("Stop asking for this in Example channel? This one goes ahead now too.");
+    rerender(<InteractionCard interaction={{ ...held(), status: "accepted", result: { note: "The rule was removed, so the request was approved." } }} companyId={ids.company} />);
+    expect(await screen.findByText("The rule was removed, so the request was approved.")).toBeInTheDocument();
+    // The stop answers after the card has turned into the resolved request.
+    expect(await screen.findByText("The team publishes without asking from now on.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ask me again from now on" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === `${base}/rules`)?.body).toMatchObject({ text: dropped.text, act: "send_out_deliverable" }));
+    await waitFor(() => expect(screen.queryByText("The team publishes without asking from now on.")).toBeNull());
+  });
+
   it("keeps asking when the person keeps it, and stops nothing", async () => {
     const calls = mockFetch([holding(RULE_ID)]);
     renderWithProviders(<InteractionCard interaction={held()} companyId={ids.company} />, { company: company() });
