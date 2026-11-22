@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { AnnouncementBanner } from "@hindsight-os/ui";
-import { useHealth } from "@/lib/api/health";
+import { useCompanyBySlug } from "@/lib/api/companies";
+import { useHealth, useRuntimeHealth } from "@/lib/api/health";
 import { queryKeys } from "@/lib/api/keys";
 
 /**
@@ -13,16 +14,20 @@ import { queryKeys } from "@/lib/api/keys";
  * so a new outage (or the API itself going away) shows again. An API outage is keyed on "api" alone: the stale
  * reason still in the query cache must not split it into two banners.
  */
-export function HindsightBanner() {
+export function HindsightBanner({ slug }: { slug?: string | undefined } = {}) {
   const t = useTranslations("health");
   const { data, error } = useHealth();
+  // Part E, Task E2: the runtime problem is the organization's own, so it shows only inside the organization.
+  const company = useCompanyBySlug(slug ?? "", { enabled: Boolean(slug) });
+  const runtime = useRuntimeHealth(slug ? company.data?.id : undefined).data;
   const [dismissed, setDismissed] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const apiWasDown = useRef(false);
 
-  const kind = error ? "api" : data && !data.hindsight.ok ? "memory" : null;
+  // Part E, Task E2: a fault in the agents' own runtime is the server's problem, so it shows here and not as a card.
+  const kind = error ? "api" : data && !data.hindsight.ok ? "memory" : runtime && !runtime.ok ? "runtime" : null;
   const reason = data && !data.hindsight.ok ? data.hindsight.error : "";
-  const key = kind === "api" ? "api" : kind ? `memory:${reason}` : null;
+  const key = kind === "api" || kind === "runtime" ? kind : kind ? `memory:${reason}` : null;
 
   useEffect(() => {
     if (key === null) setDismissed(null);
@@ -43,8 +48,8 @@ export function HindsightBanner() {
   return (
     <AnnouncementBanner
       tone="warning"
-      title={kind === "api" ? t("apiDown") : t("memoryDown")}
-      description={kind === "api" ? t("apiDownHint") : t("memoryDownHint")}
+      title={kind === "api" ? t("apiDown") : kind === "runtime" ? t("runtimeDown") : t("memoryDown")}
+      description={kind === "api" ? t("apiDownHint") : kind === "runtime" ? t("runtimeDownHint") : t("memoryDownHint")}
       onDismiss={() => setDismissed(key)}
     />
   );

@@ -170,7 +170,9 @@
     "memoryDown": "Memory service unreachable",
     "memoryDownHint": "Agents can't learn or remember until it is back.",
     "apiDown": "Cannot reach the Hindsight OS server",
-    "apiDownHint": "This page tries again every 10 seconds. If it does not come back, run hindsight-os restart on the computer that runs Hindsight OS."
+    "apiDownHint": "This page tries again every 10 seconds. If it does not come back, run hindsight-os restart on the computer that runs Hindsight OS.",
+    "runtimeDown": "Agents cannot save files on this server.",
+    "runtimeDownHint": "Hindsight OS is retrying."
   },
   "updates": {
     "running": "You run Hindsight OS {version}.",
@@ -399,6 +401,7 @@
     "setup_invalid_default": "{agent}'s coding tool refused its setup: {detail}. Nothing on its agent page chose this, so it came from the coding tool's own defaults. Set what it should use there, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
     "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}.",
+    "runtime_fault": "{agent} could not save files or run commands on this server. The server handles this and starts the task again.",
     "coding_needs_local": "Coding work runs on the local environment for now.",
     "coding_needs_work_product": "This task names a repository and has no work product. Put it on a work product, then start it again.",
     "coding_other_repository": "This work product's clone holds another repository than the task names. Check the task, then start it again.",
@@ -563,7 +566,8 @@
       "orphaned": "The run lost its process, so nothing finished it.",
       "watchdog_killed": "The run went quiet, so the watchdog stopped it.",
       "max_turns": "The run used all its turns without finishing.",
-      "cancelled": "Somebody stopped this run."
+      "cancelled": "Somebody stopped this run.",
+      "runtime_fault": "The agent could not save files or run commands on this server."
     },
     "whyFailedUnknown": "The run failed and said nothing about why.",
     "whyFailedTitle": "Why it failed",

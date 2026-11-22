@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
-import type { Run, RunMarks, RunStatus, WakeReason } from "@hindsight-os/shared";
+import type { Run, RunMarks, RunStatus, RuntimeFault, WakeReason } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
 
@@ -80,6 +80,49 @@ export async function updateRun(db: Executor, id: string, changes: RunChanges): 
 /** `marks = marks || $partial`: concurrent writers (action routes, the watchdog, finish()) never clobber each other. */
 export async function mergeMarks(db: Executor, runId: string, partial: RunMarks): Promise<void> {
   await db.update(runs).set({ marks: sql`${runs.marks} || ${JSON.stringify(partial)}::jsonb` }).where(eq(runs.id, runId));
+}
+
+/**
+ * Part E, Task E2: the run's first runtime fault. A later fault of the same run does not replace it, so the record
+ * names what failed first. Answers whether this call wrote it.
+ */
+export async function recordRuntimeFault(db: Executor, runId: string, fault: RuntimeFault): Promise<boolean> {
+  const rows = await db
+    .update(runs)
+    .set({ marks: sql`${runs.marks} || jsonb_build_object('runtimeFault', ${JSON.stringify(fault)}::jsonb)` })
+    .where(and(eq(runs.id, runId), sql`not (${runs.marks} ? 'runtimeFault')`))
+    .returning({ id: runs.id });
+  return rows.length > 0;
+}
+
+/** One open runtime fault: the latest finished run of its agent ended on it. */
+export interface OpenRuntimeFault {
+  runId: string;
+  companyId: string;
+  agentId: string;
+  taskId: string | null;
+  fault: RuntimeFault;
+}
+
+/** How far back an open fault is looked for. An agent that has not run for a week has no open problem to show. */
+const OPEN_FAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Part E, Task E2: the runtime faults that are still open. A fault is open while the latest finished run of its agent
+ * ended on it, so a later run of the agent that ends without one closes it. A run that waits to retry counts as
+ * finished. `companyId` and `teamId` narrow the list.
+ */
+export async function listOpenRuntimeFaults(db: Executor, scope: { companyId?: string; teamId?: string; now?: Date } = {}): Promise<OpenRuntimeFault[]> {
+  const since = new Date((scope.now ?? new Date()).getTime() - OPEN_FAULT_WINDOW_MS);
+  const filters: SQL[] = [inArray(runs.status, ["completed", "failed", "scheduled_retry"]), sql`${runs.finishedAt} is not null`, gte(runs.finishedAt, since)];
+  if (scope.companyId) filters.push(eq(runs.companyId, scope.companyId));
+  if (scope.teamId) filters.push(sql`${runs.agentId} in (select ${agents.id} from ${agents} where ${agents.teamId} = ${scope.teamId})`);
+  const latest = await db
+    .selectDistinctOn([runs.agentId], { id: runs.id, companyId: runs.companyId, agentId: runs.agentId, taskId: runs.taskId, marks: runs.marks })
+    .from(runs)
+    .where(and(...filters))
+    .orderBy(runs.agentId, desc(runs.finishedAt));
+  return latest.flatMap((row) => (row.marks.runtimeFault ? [{ runId: row.id, companyId: row.companyId, agentId: row.agentId, taskId: row.taskId, fault: row.marks.runtimeFault }] : []));
 }
 
 export async function findRunningRunForTask(db: Executor, companyId: string, taskId: string): Promise<RunRow | null> {

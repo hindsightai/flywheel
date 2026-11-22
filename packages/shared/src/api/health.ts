@@ -26,3 +26,11 @@ export const HealthResponse = z
   .meta({ id: "HealthResponse" });
 
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/**
+ * Part E, Task E2: the runtime of one organization's agents. `cannot_save_files` while an agent's latest run ended on a
+ * runtime fault that has no known fix. It closes when a later run of that agent ends without one. Only a member of the
+ * organization reads it, so the public health check names no organization's faults.
+ */
+export const RuntimeHealth = z.object({ ok: z.boolean(), problem: z.enum(["cannot_save_files"]).nullable() }).meta({ id: "RuntimeHealth" });
+export type RuntimeHealth = z.infer<typeof RuntimeHealth>;

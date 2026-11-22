@@ -39,7 +39,7 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Above the outage banner: one is about the instance's plans, the other about its health right now. */}
           <AnnouncementsBanner />
-          <HindsightBanner />
+          <HindsightBanner slug={slug} />
           {/*
             Keep `relative`. Tailwind's `sr-only` is `position: absolute`, and the app uses it for the hidden labels
             on the comment boxes, the markdown fields and the rail counts. Without a positioned ancestor, a label far

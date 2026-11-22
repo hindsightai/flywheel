@@ -84,6 +84,12 @@ export const BLOCKED_REASON_CODES = [
    * `retry_exhausted` takes over and that one is the operator's.
    */
   "environment_unavailable",
+  /**
+   * Part E, Task E2: a fault in the agent's own runtime stopped the run, such as a failed file write or a shell that
+   * could not start. The task waits on the system. Deliberately not in `NEEDS_YOU_CODES`: the person cannot fix it,
+   * and the server shows the problem where it shows its own health.
+   */
+  "runtime_fault",
   /** The task names a repository, and the agent's environment is not `local`. The person changes the environment. */
   "coding_needs_local",
   /** The task names a repository and has no work product. The person or the lead puts it on one. */

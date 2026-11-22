@@ -194,6 +194,11 @@ export const FailureCode = z.enum([
   "watchdog_killed",
   "max_turns",
   "cancelled",
+  /**
+   * Part E, Task E2: the agent's own runtime failed under it. A file write or a shell start failed, so the run could
+   * not do its work. The server retries once in a fresh run. The fault is the system's, and the person is not asked.
+   */
+  "runtime_fault",
 ]);
 export type FailureCode = z.infer<typeof FailureCode>;
 
@@ -225,8 +230,23 @@ export const RunEffects = z
   .meta({ id: "RunEffects" });
 export type RunEffects = z.infer<typeof RunEffects>;
 
+/**
+ * Part E: the kinds of fault in the agent's own runtime. `file_write` and `shell_start` fail the run. The two browser
+ * kinds are faults the server handles while the run goes on. Each one stops the run from asking the person about it.
+ */
+export const RuntimeFaultKind = z.enum(["file_write", "shell_start", "browser_profile_locked", "browser_limit"]);
+export type RuntimeFaultKind = z.infer<typeof RuntimeFaultKind>;
+
+/** Part E, Task E3b: the one setting that clears a known fault. Only the shell's network access is known now. */
+export const RuntimeFaultFix = z.object({ agentId: Id, agentName: z.string(), setting: z.literal("networkAccess"), value: z.literal(true) });
+export type RuntimeFaultFix = z.infer<typeof RuntimeFaultFix>;
+
+/** Part E, Task E2: the first runtime fault of a run, read from the adapter's events. `path` is the path that failed, when the error names one. */
+export const RuntimeFault = z.object({ kind: RuntimeFaultKind, path: z.string().nullable(), error: z.string(), at: z.iso.datetime(), fix: RuntimeFaultFix.optional() });
+export type RuntimeFault = z.infer<typeof RuntimeFault>;
+
 /** Written during the run by the agent action routes, the watchdog, and the log writer; its own `runs.marks` column so finish() can never overwrite it. */
-export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), pullRequestOpened: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional() });
+export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), pullRequestOpened: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional(), runtimeFault: RuntimeFault.optional() });
 export type RunMarks = z.infer<typeof RunMarks>;
 
 export const Run = z

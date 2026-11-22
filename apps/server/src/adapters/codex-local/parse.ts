@@ -74,6 +74,27 @@ const nonNegInt = (v: unknown): number | null => (typeof v === "number" && Numbe
  * `pattern`, and `other` with an empty `query`. An `other` item is one browsing call that opened or clicked several
  * pages. The stream does not say which, so the parser records it as `web_browse` with its pages and no query.
  */
+/**
+ * Part E, Task E2: a fault of Codex itself in a failed item, or null.
+ *
+ * - Codex wraps each command in bwrap. When bwrap cannot start, the command never runs, and the output starts with
+ *   bwrap's own line. A command that runs and prints such a line later is the command's output, and it is not read.
+ * - A `file_change` is a write Codex makes itself. When it fails, no command of the agent is involved.
+ */
+function harnessFaultOf(item: CodexItem, output: unknown): { subtype: "sandbox_failed" | "write_failed"; message: string; path?: string } | null {
+  if (item.type === "command_execution" && typeof output === "string") {
+    const first = output.trimStart().split("\n", 1)[0] ?? "";
+    return /^bwrap: /.test(first) ? { subtype: "sandbox_failed", message: first } : null;
+  }
+  if (item.type === "file_change") {
+    const changes = Array.isArray(item.changes) ? (item.changes as Array<{ path?: unknown }>) : [];
+    const path = changes.map((change) => change.path).find((value): value is string => typeof value === "string");
+    const said = typeof output === "string" && output.trim() ? output.trim().split("\n", 1)[0]! : `Failed to write file ${path ?? ""}`.trim();
+    return { subtype: "write_failed", message: said, ...(path ? { path } : {}) };
+  }
+  return null;
+}
+
 interface CodexItem {
   type?: string;
   text?: string;
@@ -187,6 +208,9 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
         // Codex marks a tool that answered an error with `status: "failed"` and leaves `error` null.
         const failed = (item.error !== undefined && item.error !== null) || item.status === "failed";
         if (output !== undefined) emit("tool_result", { ...id, content: output, isError: failed });
+        // Part E, Task E2: the harness's own faults, named here so the server never reads them from a tool's output.
+        const own = failed ? harnessFaultOf(item, output) : null;
+        if (own) emit("system", { ...own, ...id });
       } else if (item.type === "web_search") {
         emit("tool_use", { ...webSearchCall(item), ...(item.id ? { id: item.id } : {}) });
         // Codex 0.166.0 prints the pages on the item. An older build left them for the rollout file.

@@ -7,6 +7,7 @@ import type { DocumentOwnerKind } from "@hindsight-os/shared";
  */
 export const queryKeys = {
   health: ["health"] as const,
+  runtimeHealth: (companyId: string) => ["company", companyId, "runtime-health"] as const,
   setupPrompt: ["setup-prompt"] as const,
   me: ["me"] as const,
   /** Prefix of every companies query (list and by-slug); invalidated when a company is deleted. */

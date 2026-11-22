@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { HealthResponse } from "@hindsight-os/shared";
+import { HealthResponse, RuntimeHealth } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -19,6 +19,17 @@ export function useHealth() {
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => fetchHealth(signal),
     refetchInterval: (query) => (query.state.status === "error" ? HEALTH_RETRY_MS : HEALTH_POLL_MS),
+    retry: false,
+  });
+}
+
+/** Part E, Task E2: whether this organization's agents can save files and run commands. Polled with the health check. */
+export function useRuntimeHealth(companyId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.runtimeHealth(companyId ?? ""),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/runtime-health`, { schema: RuntimeHealth, signal, timeoutMs: HEALTH_TIMEOUT_MS }),
+    enabled: Boolean(companyId),
+    refetchInterval: HEALTH_POLL_MS,
     retry: false,
   });
 }

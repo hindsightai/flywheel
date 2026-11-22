@@ -35,8 +35,8 @@ export function useCompanies() {
   return useQuery({ queryKey: queryKeys.companies, queryFn: ({ signal }) => fetchCompanies(signal) });
 }
 
-export function useCompanyBySlug(slug: string) {
-  return useQuery({ queryKey: queryKeys.companyBySlug(slug), queryFn: ({ signal }) => fetchCompanyBySlug(slug, signal) });
+export function useCompanyBySlug(slug: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.companyBySlug(slug), queryFn: ({ signal }) => fetchCompanyBySlug(slug, signal), enabled: options.enabled ?? true });
 }
 
 export function useCreateCompany() {

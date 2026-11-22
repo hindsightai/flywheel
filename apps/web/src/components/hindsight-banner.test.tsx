@@ -2,7 +2,7 @@ import { act, screen } from "@testing-library/react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import userEvent from "@testing-library/user-event";
-import { api, health, hindsightDown } from "@/test/fixtures";
+import { api, company, health, hindsightDown, ids } from "@/test/fixtures";
 import { failingFetch, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { HindsightBanner } from "./hindsight-banner";
@@ -25,6 +25,27 @@ describe("HindsightBanner", () => {
     expect(alert).not.toHaveTextContent("Hindsight");
     await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows one plain problem when the organization's agents cannot save files, and no technical reason", async () => {
+    const calls = mockFetch([
+      { path: api("/health"), body: health() },
+      { path: api(`/companies/by-slug/${company().slug}`), body: company() },
+      { path: api(`/companies/${ids.company}/runtime-health`), body: { ok: false, problem: "cannot_save_files" } },
+    ]);
+    renderWithProviders(<HindsightBanner slug={company().slug} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Agents cannot save files on this server.");
+    expect(alert).toHaveTextContent("Hindsight OS is retrying.");
+    expect(alert).not.toHaveTextContent("bwrap");
+    expect(calls.some((call) => call.url === api(`/companies/${ids.company}/runtime-health`))).toBe(true);
+  });
+
+  it("asks for no organization's runtime outside an organization", async () => {
+    const calls = mockFetch([{ path: api("/health"), body: health() }]);
+    renderWithProviders(<HindsightBanner />);
+    await screen.findByTestId("hindsight-banner-ok");
+    expect(calls.some((call) => call.url.includes("runtime-health"))).toBe(false);
   });
 
   it("explains when the API itself is unreachable", async () => {

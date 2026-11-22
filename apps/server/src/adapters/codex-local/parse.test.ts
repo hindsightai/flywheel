@@ -28,6 +28,21 @@ describe("codex JSONL parser", () => {
    * Battlecards run five: `hos_list_tasks` answered a validation error. Codex marked the item `status: "failed"`
    * with `error: null`, and the run event said isError false.
    */
+  /** Part E, Task E2: the server reads a runtime fault only from the harness's own events, which the parser names. */
+  it("names a sandbox that could not start a command, and a write Codex could not make, and nothing in a command's output", () => {
+    const events: [string, Record<string, unknown>][] = [];
+    const p = createCodexStreamParser((kind, data) => events.push([kind, data]));
+    p.feed('{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"npm run build","aggregated_output":"bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted\\n","exit_code":1,"status":"failed"}}\n');
+    p.feed('{"type":"item.completed","item":{"id":"c2","type":"file_change","changes":[{"path":"/w/_shared/a.png","kind":"add"}],"status":"failed"}}\n');
+    // A command that ran and printed the same text, and one that failed on its own.
+    p.feed('{"type":"item.completed","item":{"id":"c3","type":"command_execution","command":"cat notes.md","aggregated_output":"notes\\nbwrap: loopback: Failed RTM_NEWADDR\\n","exit_code":1,"status":"failed"}}\n');
+    p.feed('{"type":"item.completed","item":{"id":"c4","type":"command_execution","command":"cat log","aggregated_output":"bwrap: loopback: Failed RTM_NEWADDR\\n","exit_code":0,"status":"completed"}}\n');
+    expect(events.filter(([kind]) => kind === "system")).toEqual([
+      ["system", { subtype: "sandbox_failed", message: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", id: "c1" }],
+      ["system", { subtype: "write_failed", message: "Failed to write file /w/_shared/a.png", path: "/w/_shared/a.png", id: "c2" }],
+    ]);
+  });
+
   it("marks a failed MCP call as an error, and gives the call and its result the item's id", () => {
     const events: [string, Record<string, unknown>][] = [];
     const p = createCodexStreamParser((kind, data) => events.push([kind, data]));

@@ -77,6 +77,8 @@ import { outcomeRoutes } from "./routes/outcome";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
+import { listOpenRuntimeFaults } from "./repos/runs";
+import { failsTheRun } from "./runtime/runtime-faults";
 import { setupPageRoutes } from "./routes/setup-page";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
@@ -1007,7 +1009,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   const registered: { is?: (method: string, path: string) => boolean } = {};
   app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, tenancy: slots.TENANCY, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
 
-  app.route("/", healthRoutes(config, deps));
+  app.route("/", healthRoutes(config, { ...deps, runtimeProblem: async (companyId) => ((await listOpenRuntimeFaults(deps.db, { companyId })).some((open) => failsTheRun(open.fault) && !open.fault.fix) ? "cannot_save_files" : null) }));
   app.route("/", setupPageRoutes(config));
   app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides, version: config.version, log: deps.log }));
   app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));

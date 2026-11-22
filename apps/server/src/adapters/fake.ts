@@ -37,6 +37,8 @@ export interface FakeBehaviour {
   commit?: { file: string; text?: string };
   /** Print this variable of the child's environment to the log and to an event, as an agent that prints a secret does. */
   echoEnv?: string;
+  /** Part E: events to send through `onEvent` before the run does its work, as a real harness reports a tool result. */
+  events?: Array<{ kind: "tool_use" | "tool_result" | "assistant" | "system"; data: Record<string, unknown> }>;
 }
 
 export interface FakeCall {
@@ -148,6 +150,7 @@ export function createFakeAdapter(
         await ctx.onLog("stdout", `${b.echoEnv}=${ctx.env[b.echoEnv] ?? ""}\n`);
         await ctx.onEvent("assistant", { text: `My ${b.echoEnv} is ${ctx.env[b.echoEnv] ?? ""}.` });
       }
+      for (const event of b.events ?? []) await ctx.onEvent(event.kind, event.data);
       if (sleeping) {
         // The executor can abort the signal before `execute` or during the two awaits above. An abort listener added
         // after the abort never fires, so the run slept its full time and a cancel was lost.

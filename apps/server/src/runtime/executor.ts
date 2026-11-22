@@ -14,11 +14,11 @@ import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, workProductOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { findRunById, listPastDeadline, listRecentRunsForTask, updateRun, type RunRow } from "../repos/runs";
+import { findRunById, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
-import { findTask, listChildren, type TaskRow } from "../repos/tasks";
+import { findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
@@ -46,6 +46,7 @@ import { findFunction } from "../repos/business-functions";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
+import { failsTheRun, runtimeFaultOf } from "./runtime-faults";
 import type { Watchdog } from "./watchdog";
 
 /** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
@@ -158,7 +159,7 @@ export function decideOutcome(effects: RunEffects, taskStatus: string | null, fa
 }
 
 /** The sentence each retryable failure gets while it waits for its retry. */
-const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { orphaned: "orphaned", provider_quota: "provider_quota", deadline: "deadline", transient_upstream: "upstream_error", watchdog_killed: "stopped_inactive", adapter_failed: "adapter_failed", environment_unavailable: "environment_unavailable" };
+const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { orphaned: "orphaned", provider_quota: "provider_quota", deadline: "deadline", transient_upstream: "upstream_error", watchdog_killed: "stopped_inactive", adapter_failed: "adapter_failed", environment_unavailable: "environment_unavailable", runtime_fault: "runtime_fault" };
 
 const terminal = (code: "configuration", message: string) => ({ status: "failed" as const, exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: "failed" as const, effects: null, failureCode: code, failureMessage: message, result: {} });
 
@@ -334,9 +335,20 @@ export function createExecutor(deps: ExecutorDeps) {
           producedOutput = true;
           await deps.runs.appendLog(runId, stream, redactSecrets(chunk, role.secrets));
         },
+        /*
+         * The adapters call this without waiting, so a throw here would reach no catch and stop the whole server. On
+         * 2026-11-21 one tool result with a NUL byte did that. A write that fails costs one event, and the run goes on.
+         */
         onEvent: async (kind, data) => {
           producedOutput = true;
-          await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
+          try {
+            // Part E, Task E2: the first runtime fault is recorded at once, so a question the agent asks next is refused.
+            const fault = runtimeFaultOf(kind, data);
+            if (fault && (await recordRuntimeFault(db, runId, fault))) log.warn("a run hit a runtime fault", { runId, kind: fault.kind, path: fault.path });
+            await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
+          } catch (err) {
+            log.error("a run event was not recorded", { runId, kind, error: err instanceof Error ? err.message : String(err) });
+          }
         },
         onProcessStarted: (pid) => deps.runs.markProcessStarted(runId, pid),
         onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
@@ -610,7 +622,11 @@ export function createExecutor(deps: ExecutorDeps) {
     const harness = agent.harness;
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
     // A watchdog kill is an abort too, but it is retryable (Decisions) and gets its own sentence.
-    const failureCode = aborted ? (run.marks.watchdogKill ? "watchdog_killed" : "cancelled") : result.failureCode;
+    // Part E, Task E2: a run whose own runtime failed under it fails with `runtime_fault`, whatever the adapter said.
+    // The agent may have ended its turn cleanly after the failure, but its work could not be saved. A task it closed stays closed.
+    const fault = run.marks.runtimeFault && failsTheRun(run.marks.runtimeFault) && task?.status !== "done" ? run.marks.runtimeFault : null;
+    const failureCode = aborted ? (run.marks.watchdogKill ? "watchdog_killed" : "cancelled") : fault ? "runtime_fault" : result.failureCode;
+    if (fault && !aborted) result = { ...result, failureMessage: fault.path ? `${fault.error} (${fault.path})` : fault.error };
     if (task && failureCode === null) await landConversationReply(run, agent, task, result.summary);
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
@@ -675,6 +691,7 @@ export function createExecutor(deps: ExecutorDeps) {
     if (failureCode === null) {
       await deps.runs.finish(runId, { ...base, status: "completed", outcome, failureCode: null });
       if (task) await afterSuccess(run, agent, task, outcome);
+      await restartAfterRuntimeFault(run, agent);
     } else if (failureCode === "cancelled") {
       await deps.runs.finish(runId, { ...base, status: "cancelled", outcome: null, failureCode: "cancelled" });
       // A cancelled run leaves no stale watchdog sentence behind.
@@ -701,7 +718,7 @@ export function createExecutor(deps: ExecutorDeps) {
         // times in a row… change its setup", and neither clause is true of a restart: the agent did not fail and
         // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
         const cause: BlockedReasonCode =
-          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" || failureCode === "coding_other_repository" ? failureCode : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
+          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" || failureCode === "coding_other_repository" ? failureCode : failureCode === "runtime_fault" ? "runtime_fault" : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
@@ -766,6 +783,21 @@ export function createExecutor(deps: ExecutorDeps) {
     }
     await deps.tasks.addComment(run.companyId, task.id, { body: `I could not make progress on this task after ${continuations + 1} tries. Please add guidance in a comment, reassign it, or close it.` }, { kind: "agent", id: agent.id }, { silent: true });
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "stranded", params: { agent: agent.name }, runId: run.id });
+  }
+
+  /**
+   * Part E, Task E2: a run of this agent ended with no runtime fault, so its runtime works again. Each other task the
+   * fault stopped starts again in a fresh run, once for each fault in total. The wake's key names the task's fault and
+   * not the run that worked, so a later run that works queues nothing new. A wake that cannot be queued is logged, and
+   * the task keeps its sentence.
+   */
+  async function restartAfterRuntimeFault(run: RunRow, agent: AgentRow): Promise<void> {
+    for (const stopped of await listTasksBlockedByCodes(db, run.companyId, ["runtime_fault"])) {
+      if (stopped.id === run.taskId || stopped.assigneeKind !== "agent" || stopped.assigneeId !== agent.id) continue;
+      const fault = (await listRecentRunsForTask(db, stopped.id, 1))[0]?.marks.runtimeFault;
+      const key = createHash("sha256").update(`${fault?.kind ?? "unknown"}\n${fault?.error ?? ""}`).digest("hex").slice(0, 16);
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: agent.id, taskId: stopped.id, reason: "retry", detail: `runtime:${key}`, requestedBy: null, payload: { forceFreshSession: true } }).catch((err: unknown) => log.warn("a task stopped by a runtime fault was not started again", { runId: run.id, taskId: stopped.id, error: err instanceof Error ? err.message : String(err) }));
+    }
   }
 
   /** Deferred → pending once the run that held them ends. */

@@ -121,7 +121,7 @@ export function createScheduler(deps: SchedulerDeps) {
   async function promoteRetries(now: Date): Promise<number> {
     let n = 0;
     for (const run of await listDueRetries(db, now)) {
-      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: run.id, requestedBy: null, payload: { retryOfRunId: run.id, attempt: run.attempt + 1 } });
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: run.id, requestedBy: null, payload: { retryOfRunId: run.id, attempt: run.attempt + 1, ...(run.failureCode === "runtime_fault" ? { forceFreshSession: true } : {}) } });
       await deps.runs.finish(run.id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as never, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
       n += 1;
     }
