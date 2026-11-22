@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { InteractionService } from "../services/interactions";
@@ -82,6 +83,8 @@ const verdictsRoute = createRoute({
 export interface InteractionRouteDeps {
   interactions: InteractionService;
   currentActor: CurrentActorResolver;
+  /** A yes that allows a tool sets the tool's permission, so it needs `tools:configure`, as the Tools page does. */
+  capabilities: CapabilityDeps;
 }
 
 /**
@@ -104,7 +107,10 @@ export function interactionRoutes(deps: InteractionRouteDeps) {
   });
   app.openapi(acceptRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.interactions.accept(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+    const body = c.req.valid("json");
+    // The capability table gives this route `decisions:answer`. A yes that allows a tool also sets its permission.
+    if (body.allowTool === true || body.allowConnection === true || body.rememberForThisTool === true) await requireCapability(deps.capabilities, c, companyId, "tools:configure");
+    return c.json(await deps.interactions.accept(companyId, id, body, await deps.currentActor(c)), 200);
   });
   app.openapi(rejectRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, heldRequestFacts, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type Rule, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, heldSettingWords, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type Rule, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useCan } from "@/lib/api/me";
 import { useRuleHistory } from "@/lib/api/rules";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { useThread } from "@/lib/api/tasks";
@@ -127,7 +128,12 @@ export function stillHolds(rule: HoldingRule): boolean {
 }
 
 /** What a yes with `allowTool` writes, as the server recorded it when the request opened. */
-interface ToolCallAnswers {
+export interface ToolCallAnswers {
+  /**
+   * True when the tool's setting held the call: Ask me first. Then the card names the setting, and "Approve and
+   * allow this tool" sets the tool to Allow for the call's team.
+   */
+  setting: boolean;
   /** True when the server said a yes can write the allow rules. An old payload has no word, so it is false. */
   canAllow: boolean;
   /**
@@ -149,17 +155,77 @@ interface ToolCallAnswers {
  * check the yes runs, and the card reads its answer. A yes to a first use already stops the asking, so the card
  * offers no second answer that does the same.
  */
-export function toolCallAnswers(payload: unknown, facts: Extract<HeldRequestFacts, { kind: "tool_call" }>): ToolCallAnswers {
+export function toolCallAnswers(payload: unknown, facts: Extract<HeldRequestFacts, { kind: "tool_call" }>, mayConfigure: boolean): ToolCallAnswers {
   const parsed = ApprovePayload.safeParse(payload);
   const call = parsed.success ? parsed.data.call : undefined;
   const ruleId = parsed.success ? parsed.data.ruleId : undefined;
-  const settingAsks = facts.ruleAct === null || call?.ruleChangedDecision === false;
   const toolCount = call?.allowToolCount ?? 0;
   const scope = call?.scopeKey?.startsWith("function:") ? "function" : call?.scopeKey?.startsWith("team:") ? "team" : "organization";
-  const answerable = !settingAsks && ruleId !== undefined && !facts.remembers;
-  if (answerable && call?.canAllow === true && toolCount > 0) return { canAllow: true, everyTool: false, settingAsks, toolCount, ruleCount: call.allowRuleCount ?? toolCount, scope };
+  // The tool's setting held the call. An allow writes a row for the call's team only. A call of no team gets none.
+  if (facts.ruleAct === null && facts.setting !== undefined) {
+    const canAllow = mayConfigure && facts.setting.permission === "ask" && call?.canAllow === true && toolCount > 0 && scope !== "organization";
+    return { setting: true, canAllow, everyTool: false, settingAsks: false, toolCount, ruleCount: call?.allowRuleCount ?? toolCount, scope };
+  }
+  const settingAsks = facts.ruleAct === null || call?.ruleChangedDecision === false;
+  // A yes with an allow writes a permission row, so it needs the role that changes Tools.
+  const answerable = mayConfigure && !settingAsks && ruleId !== undefined && !facts.remembers;
+  if (answerable && call?.canAllow === true && toolCount > 0) return { setting: false, canAllow: true, everyTool: false, settingAsks, toolCount, ruleCount: call.allowRuleCount ?? toolCount, scope };
   const everyTool = answerable && call?.canAllowConnection === true;
-  return { canAllow: everyTool, everyTool, settingAsks, toolCount: everyTool ? 1 : toolCount, ruleCount: everyTool ? (call?.allowConnectionRuleCount ?? 1) : (call?.allowRuleCount ?? toolCount), scope };
+  return { setting: false, canAllow: everyTool, everyTool, settingAsks, toolCount: everyTool ? 1 : toolCount, ruleCount: everyTool ? (call?.allowConnectionRuleCount ?? 1) : (call?.allowRuleCount ?? toolCount), scope };
+}
+
+/** What a person can answer on a held tool call, with the person's role in this organization. */
+export function useToolCallAnswers(payload: unknown, facts: HeldRequestFacts | null, companyId: string): ToolCallAnswers | null {
+  const mayConfigure = useCan(companyId, "tools:configure");
+  return facts?.kind === "tool_call" ? toolCallAnswers(payload, facts, mayConfigure) : null;
+}
+
+/** The team a held call works for, and its Tools page. Null until the card knows the team, or for a call of no team. */
+function useCallTeam(companyId: string, scopeKey: string | null | undefined): { name: string; toolsHref: string } | null {
+  const slug = useCompanyMaybe()?.slug ?? null;
+  const functionId = scopeKey?.startsWith("function:") ? scopeKey.slice("function:".length) : null;
+  const teamId = scopeKey?.startsWith("team:") ? scopeKey.slice("team:".length) : null;
+  const functions = useBusinessFunctions(functionId ? companyId : "");
+  const teams = useTeams(companyId, { enabled: functionId !== null || teamId !== null });
+  const id = teamId ?? functions.data?.items.find((fn) => fn.id === functionId)?.teamId ?? null;
+  const team = id ? teams.data?.items.find((candidate) => candidate.id === id) : undefined;
+  if (!team || slug === null) return null;
+  return { name: team.name, toolsHref: teamHref(slug, team.slug, "settings/tools") };
+}
+
+/**
+ * Why a call waits when the tool's setting held it: the setting, where it came from, and where to change it. The
+ * link opens the team's Tools page, or the organization's for a call of no team.
+ */
+function SettingWords({ facts, team, slug }: { facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; team: { name: string; toolsHref: string } | null; slug: string | null }) {
+  const t = useTranslations("interactions.held");
+  const setting = facts.setting!;
+  const { tool, where } = heldSettingWords(facts);
+  const href = team?.toolsHref ?? (slug ? `/c/${slug}/settings/tools` : null);
+  return (
+    <>
+      <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-setting">
+        {t(`setting.${setting.permission}`, { tool, where })}
+      </p>
+      <p className="text-[13px] leading-[19px] text-foreground">{setting.source === "person" ? t("setting.byPerson") : t("setting.byDefault", { effect: setting.effect ?? "other" })}</p>
+      {href ? (
+        <Link href={href} className="self-start text-[12px] text-primary hover:underline">
+          {t("changeInTools")}
+        </Link>
+      ) : null}
+    </>
+  );
+}
+
+/** The words of "Approve and allow this tool": the call runs, and the tool is set to Allow for the call's team. */
+function AllowSettingWords({ facts, answers, team }: { facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; answers: ToolCallAnswers; team: { name: string } | null }) {
+  const t = useTranslations("interactions.held");
+  const { tool } = heldSettingWords(facts);
+  return (
+    <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-allow">
+      {t("allowSetting", { tool, count: answers.toolCount, team: team?.name ?? t("theTeam") })}
+    </p>
+  );
 }
 
 /** The words of "Approve and stop asking for this tool": who runs the call, the rules Hindsight OS adds, and where they go. */
@@ -250,7 +316,7 @@ export function RuleSection({ act, text, href, yours }: { act: ActKind; text: st
  * 3. What Approve does, and what Decline does.
  * 4. The thing itself: the call's values, with code in a code block, or the hire's charter.
  */
-export function HeldRequestBody({ interaction, facts, subject, agentName, companyId, rule }: { interaction: TaskInteraction; facts: HeldRequestFacts; subject: ApprovalSubject | undefined; agentName: string | null; companyId: string; rule: HoldingRule }) {
+export function HeldRequestBody({ interaction, facts, subject, agentName, companyId, rule, answers: given }: { interaction: TaskInteraction; facts: HeldRequestFacts; subject: ApprovalSubject | undefined; agentName: string | null; companyId: string; rule: HoldingRule; answers: ToolCallAnswers | null }) {
   const t = useTranslations("interactions.held");
   const slug = useCompanyMaybe()?.slug ?? null;
   const agent = agentName ?? t("anAgent");
@@ -258,7 +324,9 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
   const comments = (thread.data?.items ?? []).flatMap((item) => (item.type === "comment" ? [item.comment] : []));
   const explanation = explanationOf(comments, interaction, facts.kind === "tool_call" ? facts.agentId : null);
   const act: ActKind | null = facts.kind === "hire" ? "hire_agent" : facts.ruleAct;
-  const answers: ToolCallAnswers = facts.kind === "tool_call" ? toolCallAnswers(interaction.payload, facts) : { canAllow: false, everyTool: false, settingAsks: false, toolCount: 0, ruleCount: 0, scope: "function" };
+  const answers: ToolCallAnswers = given ?? { setting: false, canAllow: false, everyTool: false, settingAsks: false, toolCount: 0, ruleCount: 0, scope: "function" };
+  const parsed = ApprovePayload.safeParse(interaction.payload);
+  const team = useCallTeam(companyId, answers.setting && parsed.success ? parsed.data.call?.scopeKey : null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -286,7 +354,9 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
 
       <section className="flex flex-col gap-1.5" data-testid="held-why">
         <Heading>{t("whyHeldHeading")}</Heading>
-        {act ? (
+        {facts.kind === "tool_call" && answers.setting ? (
+          <SettingWords facts={facts} team={team} slug={slug} />
+        ) : act ? (
           <RuleWords act={act} text={rule.current?.text ?? facts.ruleText} href={rule.href} yours={isYours(rule)}>
             {facts.kind === "tool_call" ? <p className="text-[13px] leading-[19px] text-foreground">{t(matchKey(facts))}</p> : null}
           </RuleWords>
@@ -300,7 +370,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
         {facts.kind === "tool_call" ? (
           <>
             <p className="text-[13px] leading-[19px] text-foreground">{t(facts.remembers ? "approveRemembers" : facts.ruleAct === "delete_outside" ? "approveOnce" : "approveOnceOnly", { agent })}</p>
-            {answers.canAllow ? <AllowWords agent={agent} facts={facts} answers={answers} slug={slug} /> : null}
+            {answers.canAllow ? answers.setting ? <AllowSettingWords facts={facts} answers={answers} team={team} /> : <AllowWords agent={agent} facts={facts} answers={answers} slug={slug} /> : null}
             <p className="text-[13px] leading-[19px] text-foreground">{t("declineTool", { agent })}</p>
             {answers.settingAsks ? (
               <p className="text-[13px] leading-[19px] text-muted-foreground">

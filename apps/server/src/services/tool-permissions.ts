@@ -45,6 +45,8 @@ export interface EffectivePermission {
   source: "person" | "default";
   /** The tool names the setting was read for. A Composio execute call gives the slugs it names. */
   names: string[];
+  /** What the first tool that asks does, when the default asks first. The held card names it. */
+  effect?: ToolEffect;
 }
 
 /**
@@ -113,11 +115,14 @@ export async function effectivePermission(
   // Each team of the call gets its own setting, and the strictest one wins. So one team's row never hides the
   // setting of another team. A call of no known team reads only the rows for every team.
   const teams: Array<string | null> = input.functionIds.length > 0 ? [...input.functionIds] : [null];
+  let askedEffect: ToolEffect | undefined;
   const settings = names.flatMap((name) => {
     // The stored label and the annotations belong to the meta-tool, not to a slug that it runs.
-    const byDefault = slugs
-      ? defaultToolPermission({ provider, applicationKey: tool.applicationKey, toolName: name, composioSlug: true, toolkits })
-      : defaultToolPermission({ provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk });
+    const ofName = slugs
+      ? { provider, applicationKey: tool.applicationKey, toolName: name, composioSlug: true, toolkits }
+      : { provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk };
+    const byDefault = defaultToolPermission(ofName);
+    if (byDefault === "ask" && askedEffect === undefined) askedEffect = toolEffect({ ...ofName, name });
     return teams.map((team) => {
       const set = settingOfRows(name, team, rows);
       if (set !== null) {
@@ -129,7 +134,8 @@ export async function effectivePermission(
       return "allow" as const;
     });
   });
-  return { permission: strictest(settings), source: fromRow ? "person" : "default", names };
+  const permission = strictest(settings);
+  return { permission, source: fromRow ? "person" : "default", names, ...(!fromRow && permission === "ask" && askedEffect ? { effect: askedEffect } : {}) };
 }
 
 /** The policy types that a permission replaces for one tool. A rate limit stays a limit. */

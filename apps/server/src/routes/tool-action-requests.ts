@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { ToolActionApprove, ToolActionRequest, ToolActionRequestList } from "@hindsight-os/shared";
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ToolActionRequestService } from "../services/tool-action-requests";
@@ -45,7 +46,7 @@ const rejectRoute = createRoute({
   },
 });
 
-export function toolActionRequestRoutes(deps: { toolActionRequests: ToolActionRequestService; currentActor: CurrentActorResolver }) {
+export function toolActionRequestRoutes(deps: { toolActionRequests: ToolActionRequestService; currentActor: CurrentActorResolver; capabilities: CapabilityDeps }) {
   const app = new OpenAPIHono<AppEnv>();
 
   app.openapi(listRoute, async (c) => {
@@ -55,7 +56,10 @@ export function toolActionRequestRoutes(deps: { toolActionRequests: ToolActionRe
 
   app.openapi(approveRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.toolActionRequests.approve(companyId, id, await deps.currentActor(c), c.req.valid("json")), 200);
+    const body = c.req.valid("json");
+    // The capability table gives this route `approvals:decide`. A yes that allows a tool also sets its permission.
+    if (body.allowTool === true || body.allowConnection === true || body.rememberForThisTool === true) await requireCapability(deps.capabilities, c, companyId, "tools:configure");
+    return c.json(await deps.toolActionRequests.approve(companyId, id, await deps.currentActor(c), body), 200);
   });
 
   app.openapi(rejectRoute, async (c) => {

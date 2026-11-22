@@ -135,7 +135,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The stub's code runner reads as destructive, so its permission asks first by its default.
     const held = await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 12)');
     expect(held.status).toBe("awaiting_approval");
-    // The card of a permission hold is Part B of the plan. The answer goes through the same route the card uses.
+    // The answer goes through the route the card uses. The flow of trust-grows.spec.ts clicks the card.
     const asked = await onlyRequest(request, companyId);
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${asked.id}/accept`, { data: { allowTool: true } }));
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApprovePayload, type RequestEffect } from "./api/interactions";
 import type { ActKind } from "./domain/guardrails";
 import { ACTS_THAT_CANNOT_BE_UNDONE } from "./api/rules";
+import { TOOL_PERMISSIONS } from "./domain/tool-permission";
 import { DELETE_VERBS, PUBLISH_VERBS, READ_VERBS, SPEND_VERBS, WRITE_VERBS } from "./domain/tool-policy";
 import { isBuiltInToolPhrase, toolDisplayName } from "./tool-labels";
 
@@ -65,6 +66,11 @@ export const HeldToolCallFacts = z.object({
   ruleText: z.string().nullable(),
   /** True when a yes also stops the team asking about this tool. */
   remembers: z.boolean(),
+  /**
+   * The tool's setting, when the setting held the call: Ask me first, from the person or from the default. A call
+   * that a rule or a policy held does not have it, and neither does an old payload.
+   */
+  setting: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(["person", "default"]), effect: z.enum(["delete", "spend", "publish", "other"]).optional() }).optional(),
 });
 export type HeldToolCallFacts = z.infer<typeof HeldToolCallFacts>;
 
@@ -102,6 +108,7 @@ export function heldRequestFacts(rawPayload: unknown): HeldRequestFacts | null {
       ruleText: ruleTextOf(detail),
       // The same choice the server makes on a yes: guardrail 6 alone remembers the tool. Guardrail 3 never does.
       remembers: ruleAct === "new_kind_of_act" && call?.ruleChangedDecision === true,
+      ...(call?.permission ? { setting: call.permission } : {}),
     };
   }
   if (effect?.kind === "hire_agent" && subject?.kind === "hire") {
@@ -186,6 +193,18 @@ export function heldTitleShape(facts: HeldRequestFacts): HeldTitleShape {
     return { key: "useTool", tool: action, connection: where };
   }
   return { key: "useTool", tool: facts.tool, connection: facts.connectionName };
+}
+
+/**
+ * The tool and the place that the card names with the tool's setting: "delete page" in Notion. A built-in tool
+ * gives its phrase. A label with no single act gives the whole label and the connection.
+ */
+export function heldSettingWords(facts: HeldToolCallFacts): { tool: string; where: string } {
+  // A code runner has its own title, but its label names one tool as well: "Sandbox: run code".
+  const shape = heldTitleShape({ ...facts, runsCode: false });
+  if (shape.key === "toolAction") return { tool: shape.action, where: shape.where };
+  if (shape.key === "useTool") return { tool: shape.tool, where: shape.connection };
+  return { tool: facts.tool, where: facts.connectionName };
 }
 
 /** The title in words, as the server stores it. The web writes the same words from `en.json`. */

@@ -2,11 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { heldRequestFacts, heldRequestTitle, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
-import { agent, api, comment, company, ids, interaction } from "@/test/fixtures";
+import { agent, api, comment, company, ids, interaction, me } from "@/test/fixtures";
 import { mockFetch, type MockRoute, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { heldTitle } from "@/lib/held-request";
-import { businessFunction, rule, team } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, rule, team } from "@/components/teams/test-fixtures";
 import { InteractionCard } from "./interaction-card";
 
 const base = api(`/companies/${ids.company}`);
@@ -36,11 +36,13 @@ const WORKPR_46 = {
 const held = (payload: Record<string, unknown> = WORKPR_46): TaskInteraction => interaction({ kind: "approve", title: String(payload.title), payload, requestedByAgentId: ids.writer });
 
 function open(row: TaskInteraction, comments: TaskComment[] = [], more: MockRoute[] = []): RecordedCall[] {
+  // A route of the test comes first, so it can replace a default one, such as the person's role.
   const calls = mockFetch([
+    ...more,
     { path: `${base}/tasks/${ids.task1}/thread`, body: { items: comments.map((c) => ({ type: "comment", comment: c })) } },
     { path: `${base}/agents`, body: { items: [agent({ id: ids.writer, slug: "editor", name: "Editor" })] } },
+    { path: api("/me"), body: me() },
     { method: "POST", path: `${base}/interactions/${ids.interaction}/accept`, body: () => ({ ...row, status: "accepted" }) },
-    ...more,
   ]);
   renderWithProviders(<InteractionCard interaction={row} companyId={ids.company} />, { company: company() });
   return calls;
@@ -234,6 +236,115 @@ describe("a held tool call", () => {
     expect(screen.queryByText(/kept only the first 500 characters/u)).toBeNull();
     await userEvent.click(button);
     await waitFor(() => expect(screen.getByText("The request kept only the first 500 characters. The call sends the full text.")).toBeInTheDocument());
+  });
+});
+
+/** A call that the tool's setting held: Ask me first, by the default of a tool that deletes. No rule held it. */
+const ASKED = {
+  title: "Editor wants to delete page in Notion",
+  detail: "Notion: delete page needs your approval before it runs.",
+  effect: { kind: "run_tool_call", toolActionRequestId: ids.relation },
+  subject: { kind: "tool_call", toolName: "notion__delete_page", label: "Notion: delete page", riskLevel: "destructive", connectionName: "Notion", argumentsPreview: [{ key: "page_id", value: "p-1" }] },
+  call: {
+    agentId: ids.writer,
+    ruleAct: null,
+    scopeKey: `function:${functionIds.shorts}`,
+    scopeFunctionIds: [functionIds.shorts],
+    versionHash: "64865f2e",
+    connectionId: ids.project,
+    invocationId: ids.task2,
+    catalogEntryId: ids.task3,
+    ruleChangedDecision: false,
+    permission: { permission: "ask", source: "default", effect: "delete" },
+    canAllow: true,
+    allowRuleCount: 1,
+    allowToolCount: 1,
+  },
+  closesTask: true,
+};
+const asked = (call: Record<string, unknown> = {}) => held({ ...ASKED, call: { ...ASKED.call, ...call } });
+const teamRoutes: MockRoute[] = [
+  { path: `${base}/business-functions`, body: { items: [businessFunction()] } },
+  { path: `${base}/teams`, body: { items: [team()] } },
+];
+const asOperator: MockRoute = { path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "operator" }] } };
+
+describe("a call that the tool's setting held", () => {
+  it("names the setting, says it is the default, and links to the team's Tools page", async () => {
+    open(asked(), [], teamRoutes);
+    expect(await screen.findByRole("heading", { name: "Editor wants to delete page in Notion" })).toBeInTheDocument();
+    const why = screen.getByTestId("held-why");
+    expect(why).toHaveTextContent('Ask me first is set for "delete page" in Notion.');
+    expect(why).toHaveTextContent("This is the default for a tool that deletes.");
+    expect(await within(why).findByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/tools");
+    expect(screen.queryByTestId("held-rule-words")).toBeNull();
+    expect(why).not.toHaveTextContent("A tool setting asks");
+  });
+
+  it("says the default of a tool that spends or publishes, and says You set this for the person's setting", async () => {
+    open(asked({ permission: { permission: "ask", source: "default", effect: "spend" } }), [], teamRoutes);
+    expect(await screen.findByTestId("held-why")).toHaveTextContent("This is the default for a tool that spends money.");
+  });
+
+  it("says that the person set it", async () => {
+    open(asked({ permission: { permission: "ask", source: "person" } }), [], teamRoutes);
+    const why = await screen.findByTestId("held-why");
+    expect(why).toHaveTextContent("You set this.");
+    expect(why).not.toHaveTextContent("default");
+  });
+
+  it("says what Approve and allow this tool does, and offers Decline, Approve and allow this tool and Approve once", async () => {
+    const calls = open(asked(), [], teamRoutes);
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent('Approve and allow this tool: the call runs. "delete page" is set to Allow for Video Production. You can change it in Tools.');
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: Editor runs this call one time, with the values below.");
+    expect(screen.getByTestId("held-answer")).not.toHaveTextContent("The rule asks you again");
+    const buttons = within(screen.getByTestId("form-actions")).getAllByRole("button").map((button) => button.textContent);
+    expect(buttons).toEqual(["Decline", "Approve and allow this tool", "Approve once"]);
+    await userEvent.click(screen.getByRole("button", { name: "Approve and allow this tool" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/accept"))?.body).toEqual({ allowTool: true }));
+  });
+
+  it("offers no allow to a person whose role cannot change Tools", async () => {
+    open(asked(), [], [asOperator, ...teamRoutes]);
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("held-why")).toHaveTextContent('Ask me first is set for "delete page" in Notion.'));
+    expect(screen.queryByRole("button", { name: "Approve and allow this tool" })).toBeNull();
+    expect(screen.queryByTestId("held-allow")).toBeNull();
+  });
+
+  it("offers no allow on a call of no team, where the server would write no row", async () => {
+    open(asked({ scopeKey: null, scopeFunctionIds: [], canAllow: false, allowRuleCount: 0, allowToolCount: 0 }), [], teamRoutes);
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and allow this tool" })).toBeNull();
+    expect(screen.queryByTestId("held-allow")).toBeNull();
+    // A call of no team links to the organization's Tools page.
+    expect(within(screen.getByTestId("held-why")).getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", "/c/acme/settings/tools");
+  });
+
+  it("offers no allow when the setting of the call is not Ask me first", async () => {
+    open(asked({ permission: { permission: "off", source: "person" } }), [], teamRoutes);
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and allow this tool" })).toBeNull();
+  });
+
+  it("keeps the words of a call that a rule held", async () => {
+    open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: "new_kind_of_act", ruleChangedDecision: true, allowRuleCount: 1, allowToolCount: 1 } }));
+    expect(await screen.findByTestId("held-why")).toHaveTextContent("A rule asks you the first time the team uses each tool.");
+    expect(screen.queryByText(/Ask me first is set for/u)).toBeNull();
+  });
+
+  it("keeps the old words of an old card that delete_outside held", async () => {
+    open(held());
+    expect(await screen.findByTestId("held-rule-words")).toHaveTextContent("A rule holds every call of a tool that can delete or overwrite data.");
+    expect(screen.queryByText(/Ask me first is set for/u)).toBeNull();
+    expect(await screen.findByRole("button", { name: "Approve and stop asking for this tool" })).toBeInTheDocument();
+  });
+
+  it("offers the old allow to no person whose role cannot change Tools", async () => {
+    open(held(), [], [asOperator]);
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
+    expect(screen.queryByTestId("held-allow")).toBeNull();
   });
 });
 

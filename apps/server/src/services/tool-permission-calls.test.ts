@@ -6,6 +6,7 @@ import { LOCAL_BROWSER_URL } from "./browsers";
 import { PACING_DEFAULTS } from "@hindsight-os/shared";
 import { silentLog } from "../test/harness";
 import { recordDecisionWithin } from "./rule-holds";
+import { TOOL_IS_OFF } from "./tool-action-requests";
 import { setPermission } from "./tool-permissions";
 
 let ctx: TestContext;
@@ -151,7 +152,7 @@ describe("Approve and allow sets the permission", () => {
     const { company, connection, functionId, call } = await aTeam(["delete_page"]);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await call("delete_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
-    expect((await heldRequests(company.id))[0]!.payload).toMatchObject({ call: { permission: { permission: "ask", source: "default" }, canAllow: true } });
+    expect((await heldRequests(company.id))[0]!.payload).toMatchObject({ call: { permission: { permission: "ask", source: "default", effect: "delete" }, canAllow: true } });
     const res = await acceptHeld(company.id, { allowTool: true });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
@@ -173,6 +174,57 @@ describe("Approve and allow sets the permission", () => {
     expect(rows).toEqual([expect.objectContaining({ businessFunctionId: functionId, toolName: "delete_page", permission: "allow" })]);
     expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id))).filter((row) => row.policyType === "trust_rule")).toHaveLength(0);
     expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "ok" });
+  });
+});
+
+/** Part B: the card offers "Approve and allow this tool" only when the yes writes a row. The server refuses it in each other case. */
+describe("Approve and allow writes a row, or the server refuses it", () => {
+  const rowsOf = (companyId: string) => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
+
+  it("refuses allowTool to a person whose role cannot change Tools, runs nothing and writes no row", async () => {
+    const { company, call } = await aTeam(["delete_page"]);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await call("delete_page", { id: "p-1" });
+    const request = await onlyActionRequest(ctx, company.id);
+    const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
+    try {
+      const accepted = await acceptHeld(company.id, { allowTool: true });
+      expect(accepted.status).toBe(403);
+      expect((await accepted.json()).error.details).toMatchObject({ capability: "tools:configure", role: "operator" });
+      for (const body of [{ allowTool: true }, { rememberForThisTool: true }, { allowConnection: true }]) {
+        expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, body)).status).toBe(403);
+      }
+      expect(ctx.fakeMcp.calls).toHaveLength(0);
+      expect(await rowsOf(company.id)).toEqual([]);
+      // A plain yes needs no Tools role.
+      expect((await acceptHeld(company.id, {})).status).toBe(200);
+      expect(ctx.fakeMcp.calls).toHaveLength(1);
+      expect(await rowsOf(company.id)).toEqual([]);
+    } finally {
+      role.mockRestore();
+    }
+  });
+
+  it("offers no allow on a call of no team, and refuses allowTool on it", async () => {
+    const built = await aGrantedCatalog(ctx, ["delete_page"], { defaultAction: "allow", withRun: true });
+    const call = () => ctx.request("POST", "/api/v1/agents/me/tools/notion__delete_page/call", { arguments: { id: "p-1" } }, built.key);
+    expect(await (await call()).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await heldRequests(built.company.id))[0]!.payload).toMatchObject({ call: { permission: { permission: "ask" }, canAllow: false } });
+    const accepted = await acceptHeld(built.company.id, { allowTool: true });
+    expect(accepted.status).toBe(400);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await rowsOf(built.company.id)).toEqual([]);
+  });
+
+  it("refuses allowTool on a waiting call whose tool is Off now, runs nothing and writes no row", async () => {
+    const { company, set, call } = await aTeam(["delete_page"]);
+    await call("delete_page", { id: "p-1" });
+    await set("delete_page", "off", null);
+    const accepted = await acceptHeld(company.id, { allowTool: true });
+    expect(accepted.status).toBe(400);
+    expect((await accepted.json()).error.message).toBe(TOOL_IS_OFF);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect((await rowsOf(company.id)).filter((row) => row.permission === "allow")).toEqual([]);
   });
 });
 

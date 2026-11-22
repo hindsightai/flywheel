@@ -1,5 +1,5 @@
 import { newId, type Database } from "@hindsight-os/db";
-import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
+import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
 import { explainHoldInstruction } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { NotFoundError } from "../errors";
@@ -53,7 +53,7 @@ export interface OpenApprovalInput {
    */
   rule?: (ToolCallHold & { changedDecision: boolean; personAllowed: boolean }) | undefined;
   /** The tool's permission, when the permission held the call. The card names it, and a yes can set it to Allow. */
-  permission?: { permission: ToolPermission; source: "person" | "default" } | undefined;
+  permission?: { permission: ToolPermission; source: "person" | "default"; effect?: ToolEffect | undefined } | undefined;
   /** The scope of the call. A yes that allows the tool writes a row for each function of it. */
   scope?: CallScope | undefined;
 }
@@ -433,7 +433,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
             })
           : null;
       // The permission held the call, so the card names it. A call that a policy or a rule held does not carry it.
-      const permissionHeld = gate?.permission === "ask" && gate.askedBy.length === 0 ? { permission: gate.effective.permission, source: gate.effective.source } : null;
+      const permissionHeld = gate?.permission === "ask" && gate.askedBy.length === 0 ? { permission: gate.effective.permission, source: gate.effective.source, ...(gate.effective.effect ? { effect: gate.effective.effect } : {}) } : null;
       // The policy ids stay on the record, so the audit shows what the permission or the rule held.
       const { decision, reason, policyIds, profileIds } =
         gate === null

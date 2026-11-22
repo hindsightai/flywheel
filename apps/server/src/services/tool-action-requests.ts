@@ -22,7 +22,7 @@ import { holdsToolCall, placeOfRequest } from "./rule-holds";
 import type { HoldNow, HoldRead } from "./rule-release";
 import { sentences } from "./sentences";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
-import { permissionOfCall, permissionPolicies, type setPermission } from "./tool-permissions";
+import { effectivePermission, permissionOfCall, permissionPolicies, type setPermission } from "./tool-permissions";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { WakeService } from "./wakes";
 
@@ -60,6 +60,8 @@ export const TOOLS_NOT_READABLE = "The server cannot read which tools this call 
 export const TOOLS_ARE_NAMED = "This call names the tools it runs. Allow those tools, so the rule allows no other tool of the connection.";
 /** The 400 for an allow on a team that has no function now. A rule for every team would reach other teams. */
 export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
+/** The 400 for an allow on a call whose tool is Off now. An Off row wins over an Allow row, so the Allow would do nothing. */
+export const TOOL_IS_OFF = "This tool is Off, so it cannot be allowed here. Change it in Tools.";
 /** The 400 for an allow on a call whose function the server does not know. A row for every team would reach every team. */
 export const NO_FUNCTION_KNOWN = "The server does not know which team this call works for, so the tool cannot be allowed. Set it in Tools.";
 
@@ -272,7 +274,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             scopeFunctionIds: input.rule?.functionIds ?? callScope.functionIds,
             ruleChangedDecision: input.rule?.changedDecision ?? false,
             ...(input.rule ? { personAllowed: input.rule.personAllowed } : {}),
-            ...(input.permission ? { permission: { permission: input.permission.permission, source: input.permission.source } } : {}),
+            ...(input.permission ? { permission: { permission: input.permission.permission, source: input.permission.source, ...(input.permission.effect ? { effect: input.permission.effect } : {}) } } : {}),
           },
         };
         const facts = heldRequestFacts(payload);
@@ -484,6 +486,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     const businessFunctionIds = await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds);
     if (businessFunctionIds === null) return { ok: false, error: new ValidationError(TEAM_HAS_NO_FUNCTION, { scopeKey: call.scopeKey }) };
     if (businessFunctionIds === "unknown") return { ok: false, error: new ValidationError(NO_FUNCTION_KNOWN, { scopeKey: call.scopeKey }) };
+    const now = await effectivePermission(tx, { companyId, functionIds: businessFunctionIds, tool: { connectionId: call.connectionId, applicationKey, toolName: entry.row.toolName, storedRisk: entry.row.riskLevel as ToolRiskLevel, annotations: entry.row.annotations ?? null }, args });
+    if (now.permission === "off") return { ok: false, error: new ValidationError(TOOL_IS_OFF) };
     const facts = heldRequestFacts(payload);
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;

@@ -33,7 +33,7 @@ describe("effectivePermission", () => {
   it("gives the default of a tool with no row", async () => {
     const { read } = await setUp();
     expect(await read("update_page")).toEqual({ permission: "allow", source: "default", names: ["update_page"] });
-    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"] });
+    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
   });
 
   it("gives the permission of a row for every team", async () => {
@@ -168,6 +168,6 @@ describe("setPermission and clearPermission", () => {
     await set(null, "delete_page", "off");
     expect((await read("delete_page")).permission).toBe("off");
     await clearPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName: "delete_page" });
-    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"] });
+    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
   });
 });

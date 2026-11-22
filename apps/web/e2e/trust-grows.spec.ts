@@ -41,6 +41,22 @@ async function shot(page: Page, what: string) {
   await page.setViewportSize({ width: 1280, height: 720 });
 }
 
+/**
+ * The same screen in the light theme and in the dark theme. The page follows the system theme. It loads again in
+ * each theme, so no color is caught in its transition.
+ */
+async function shotBothThemes(page: Page, what: string, ready = "Approve once") {
+  if (!process.env.HOS_E2E_SHOTS) return;
+  await shot(page, `${what}-light`);
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.reload();
+    await page.getByRole("button", { name: "Decline" }).waitFor();
+    await page.getByRole("button", { name: ready }).waitFor();
+    if (colorScheme === "dark") await shot(page, `${what}-dark`);
+  }
+}
+
 interface Hired {
   id: string;
   apiKey: { token: string };
@@ -90,6 +106,8 @@ async function guardrailOf(request: APIRequestContext, companyId: string, functi
 
 test.describe.serial("trust grows: a person approves the same act until the rule offers to ask less, then takes the offer", () => {
   let companyId = "";
+  let functionId = "";
+  let connectionId = "";
   let writer: Hired;
   let lead: Hired;
   let wakes = 0;
@@ -106,7 +124,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${writer.id}`, { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
-    const functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
+    functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
     // The function starts with the standard guardrails. The server holds the act of its retire guardrail.
     expect((await guardrailOf(request, companyId, functionId, "retire_agent")).text).toBe(HOLD_TEXT);
     // The person's rule that holds every hire by an agent, in every team.
@@ -116,6 +134,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     const connection = await json<{ id: string }>(
       request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections`, { data: { applicationId: application.id, name: "Sandbox", transport: "mcp_http", config: { url: "https://sandbox.example/mcp" } } }),
     );
+    connectionId = connection.id;
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog/refresh`, { data: {} }));
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}`, { data: { enabled: true, status: "active" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { data: { kind: "agent", agentId: writer.id } }));
@@ -143,12 +162,37 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
     // No offer of a rule shows on the card of a tool call.
     await expect(card.getByTestId("rule-offer")).toHaveCount(0);
-    await shot(page, "card-held-tool");
+    // Part B: the card names the tool's setting, where it comes from, and where to change it.
+    const why = card.getByTestId("held-why");
+    await expect(why).toContainText('Ask me first is set for "run code" in Sandbox.');
+    await expect(why).toContainText("This is the default for a tool that deletes.");
+    await expect(why.getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", `/c/${company.slug}/teams/${team.slug}/settings/tools`);
+    await expect(card.getByTestId("held-allow")).toContainText('Approve and allow this tool: the call runs. "run code" is set to Allow for Sandbox team. You can change it in Tools.');
+    await expect(card.getByTestId("form-actions").getByRole("button")).toHaveText(["Decline", "Approve and allow this tool", "Approve once"]);
+    await shotBothThemes(page, "card-setting-default", "Approve and allow this tool");
 
-    // Part B: the plan builds the card of a permission hold. Then this step is a click on Approve and allow on the card.
-    // Until then, the yes goes through the route the card uses.
-    const asked = await onlyRequest(request, companyId);
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${asked.id}/accept`, { data: { allowTool: true } }));
+    // A person whose role cannot change Tools gets no allow on the card.
+    await page.route("**/api/v1/me", async (route) => {
+      const res = await route.fetch();
+      const me = (await res.json()) as { memberships: Array<{ companyId: string; role: string }> };
+      await route.fulfill({ response: res, json: { ...me, memberships: me.memberships.map((membership) => ({ ...membership, role: "operator" })) } });
+    });
+    const role = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/v1/me");
+    await page.reload();
+    await role;
+    await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Approve and allow this tool" })).toHaveCount(0);
+    await expect(card.getByTestId("held-allow")).toHaveCount(0);
+    await shotBothThemes(page, "card-setting-operator");
+    await page.unroute("**/api/v1/me");
+    await page.reload();
+
+    // One click on the card sets the tool to Allow for the team, and the call runs.
+    const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
+    await card.getByRole("button", { name: "Approve and allow this tool" }).click();
+    const answer = await accepted;
+    expect(answer.ok()).toBe(true);
+    expect(answer.request().postDataJSON()).toEqual({ allowTool: true });
 
     // The next call of the same tool runs, and no request waits.
     expect((await runCode(request, await asWriter(request), 'print("rows", 2)')).status).toBe("ok");
@@ -160,6 +204,17 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT })).toBeVisible();
     await expect(page.getByTestId("allowed-tool")).toHaveCount(0);
     await shot(page, "rules-after-allow");
+
+    // The person sets the tool to Ask me first for the team. The next card says that the person set it.
+    await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
+    expect((await runCode(request, await asWriter(request), 'print("rows", 3)')).status).toBe("awaiting_approval");
+    await page.goto(`/c/${company.slug}/waiting`);
+    await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
+    const again = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    await expect(again.getByTestId("held-why")).toContainText("You set this.");
+    await expect(again.getByRole("button", { name: "Approve and allow this tool" })).toBeVisible();
+    await shotBothThemes(page, "card-setting-person", "Approve and allow this tool");
+    await approve(request, companyId, (await onlyRequest(request, companyId)).id);
   });
 
   test("a held hire: after the default count of clean approvals, the person stops asking on the card of the next hire, and the hire after it starts at once", async ({ page, request }) => {

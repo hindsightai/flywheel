@@ -1,4 +1,4 @@
-import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, heldTitleShape, isCodeArgument, ruleTextOf } from "./held-request";
+import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, heldSettingWords, heldTitleShape, isCodeArgument, ruleTextOf, type HeldToolCallFacts } from "./held-request";
 
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is cut short here. */
 const WORKPR_46 = {
@@ -65,6 +65,14 @@ describe("held request facts", () => {
     const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: browser end", connectionName: "Hindsight Browser", argumentsPreview: [] } };
     expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "useTool", tool: "browser end", connection: "Hindsight Browser" });
     expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe('Team lead wants to use "browser end" in Hindsight Browser');
+  });
+
+  it("names the tool and its place for the card's setting, a code runner too", () => {
+    const facts = (subject: Record<string, unknown>) => heldRequestFacts({ ...WORKPR_46, subject: { ...WORKPR_46.subject, ...subject } }) as HeldToolCallFacts;
+    expect(heldSettingWords(facts({ label: "Hindsight Browser: close a browser window", argumentsPreview: [] }))).toEqual({ tool: "close a browser window", where: "Hindsight Browser" });
+    expect(heldSettingWords(facts({ label: "Sandbox: run code" }))).toEqual({ tool: "run code", where: "Sandbox" });
+    expect(heldSettingWords(facts({ label: "Gmail: send email; Slack: post message", argumentsPreview: [] }))).toEqual({ tool: "Gmail: send email; Slack: post message", where: "Composio" });
+    expect(heldRequestFacts({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: null, permission: { permission: "ask", source: "default", effect: "delete" } } })).toMatchObject({ setting: { permission: "ask", source: "default", effect: "delete" } });
   });
 
   it("quotes a tool with no label, and says an agent when the name is unknown", () => {

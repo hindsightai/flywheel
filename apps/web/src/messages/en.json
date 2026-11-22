@@ -1181,6 +1181,7 @@
     "stoppedAskingAct": "From now on, the team does this without asking you.",
     "approveOnce": "Approve once",
     "approveAndAllow": "Approve and stop asking for this tool",
+    "approveAndAllowTool": "Approve and allow this tool",
     "approveAndAllowConnection": "Approve and allow every tool of this connection",
     "allowEveryTool": {
       "question": "This rule lets every tool of {connection} run without asking, including tools that write, delete or run code.",
@@ -1283,6 +1284,15 @@
       "allowWhereOrganization": "{count, plural, one {The rule is} other {The rules are}} for every team. You can remove {count, plural, one {it} other {them}} in the organization's rules.",
       "organizationRules": "Open the organization's rules",
       "toolSettingAsks": "A tool setting asks first.",
+      "setting": {
+        "ask": "Ask me first is set for \"{tool}\" in {where}.",
+        "allow": "Allow is set for \"{tool}\" in {where}.",
+        "off": "Off is set for \"{tool}\" in {where}.",
+        "byDefault": "{effect, select, delete {This is the default for a tool that deletes.} spend {This is the default for a tool that spends money.} publish {This is the default for a tool that publishes.} other {This is the default for this tool.}}",
+        "byPerson": "You set this."
+      },
+      "allowSetting": "Approve and allow this tool: the call runs. {count, plural, one {\"{tool}\" is} other {Its # tools are}} set to Allow for {team}. You can change {count, plural, one {it} other {them}} in Tools.",
+      "theTeam": "the team",
       "changeInTools": "Change it in Tools",
       "declineTool": "Decline: the call does not run. {agent} is told, and this task closes.",
       "approveHire": "Approve: {name} joins the team and starts work at once.",

@@ -1015,7 +1015,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
   app.route("/", agentGovernanceRoutes({ principal, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", agentProjectRoutes({ principal, trust, projects }));
-  app.route("/", interactionRoutes({ interactions, currentActor }));
+  app.route("/", interactionRoutes({ interactions, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor }));
@@ -1083,7 +1083,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolPermissionRoutes({ toolPermissions: toolPermissionSettings, principal }));
   app.route("/", toolAuditRoutes({ toolInvocations }));
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
-  app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
+  app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", toolGatewayRoutes({ toolGateways }));
   app.route("/", publicMcpConnectionRoutes({ publicMcp, extras: publicMcpExtras }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, connectionReach, trust }));

@@ -13,7 +13,7 @@ import { AskOnce } from "@/components/teams/ask-once";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
-import { HeldRequestBody, RuleSection, isYours, stillHolds, toolCallAnswers, useHoldingRule, useRequestWords } from "@/components/tasks/held-request";
+import { HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { StopAskingConfirm, TrustOffer, type OfferedRule } from "@/components/teams/stop-asking";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
@@ -127,7 +127,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
   const act = heldActOf(interaction.payload);
   const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
-  const answers = held?.kind === "tool_call" ? toolCallAnswers(interaction.payload, held) : null;
+  const answers = useToolCallAnswers(interaction.payload, held, companyId);
   // A preview's detail goes on past the rule's words, so its rule is quoted from the rule itself.
   const ruleText = rule.current?.text ?? (act === "approve_preview" ? null : ruleTextOf(payload?.detail));
   const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
@@ -136,7 +136,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
     <Shell title={title}>
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
-      {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} /> : null}
+      {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
       {detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
@@ -187,7 +187,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
             )}
             {answers?.canAllow ? (
               <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => (answers.everyTool ? setConfirmEveryTool(true) : accept.mutate({ interactionId: interaction.id, body: { allowTool: true } }))}>
-                {t(answers.everyTool ? "approveAndAllowConnection" : "approveAndAllow")}
+                {t(answers.everyTool ? "approveAndAllowConnection" : answers.setting ? "approveAndAllowTool" : "approveAndAllow")}
               </Button>
             ) : null}
             <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
