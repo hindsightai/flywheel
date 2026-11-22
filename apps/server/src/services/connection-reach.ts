@@ -17,6 +17,7 @@ import {
 import {
   connectorIdentity,
   kindsOf,
+  slugParts as sharedSlugParts,
   type AgentConnections,
   type AgentToolSwitch,
   type ConnectorDefinition,
@@ -53,15 +54,19 @@ const COMPOSIO_EXECUTE = new Set(["COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_EXECU
 /** Composio's meta-tool that adds and removes the accounts of the toolkits its arguments name. */
 const COMPOSIO_MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
 
-/** One Composio toolkit: the prefix of its tool slugs, its key for a name match, and its catalogue identity. */
+/**
+ * One Composio toolkit: the prefix of its tool slugs, its key for a name match, its catalogue identity, and the
+ * name that `slugParts` in shared code gives.
+ */
 export interface ComposioToolkit {
   prefix: string;
   key: string;
   identity: string;
+  name: string;
 }
 
 const keyOf = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/gu, "");
-const toolkitOf = (slug: string, identity: string): ComposioToolkit => ({ prefix: `${slug.toUpperCase()}_`, key: keyOf(slug), identity });
+const toolkitOf = (slug: string, identity: string): ComposioToolkit => ({ prefix: `${slug.toUpperCase()}_`, key: keyOf(slug), identity, name: BY_IDENTITY.get(identity)?.name ?? identity });
 const longestFirst = (toolkits: ComposioToolkit[]) => toolkits.sort((a, b) => b.prefix.length - a.prefix.length);
 const CATALOGUE_TOOLKITS = longestFirst(ALL.flatMap((entry) => (entry.toolkits.composio ? [toolkitOf(entry.toolkits.composio, entry.identity)] : [])));
 
@@ -190,14 +195,8 @@ function manageActionsOf(args: unknown): string[] {
 /** The first word after the toolkit in a Composio tool slug that removes something. */
 const DELETE_VERBS = new Set(["DELETE", "REMOVE", "DESTROY", "TRASH", "PURGE", "ERASE", "CLEAR", "REVOKE"]);
 
-/** A Composio tool slug as its toolkit's name and its words. Null for a slug of no known toolkit. */
-function slugParts(slug: string): { toolkit: string; words: string[] } | null {
-  const upper = slug.toUpperCase();
-  const toolkit = CATALOGUE_TOOLKITS.find((entry) => upper.startsWith(entry.prefix));
-  if (!toolkit) return null;
-  const words = upper.slice(toolkit.prefix.length).split("_").filter(Boolean);
-  return words.length === 0 ? null : { toolkit: BY_IDENTITY.get(toolkit.identity)?.name ?? toolkit.identity, words };
-}
+/** A Composio tool slug of a catalogue toolkit as its toolkit's name and its words. Null for a slug of no known toolkit. */
+const slugParts = (slug: string) => sharedSlugParts(slug, CATALOGUE_TOOLKITS);
 
 /** One Composio tool slug in a person's words: "Gmail: delete message". Null for a slug of no known toolkit. */
 export function composioToolLabel(slug: string): string | null {

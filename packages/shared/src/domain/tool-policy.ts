@@ -86,8 +86,18 @@ export function toolClassOf(entry: { applicationKey: string; riskLevel: ToolRisk
  * one scale, and it is a guess the operator
  * can correct on the catalog row rather than a field they must fill in first.
  */
-const DESTRUCTIVE = /^(delete|remove|destroy|drop|purge|revoke|cancel|uninstall)([_-]|$)/i;
-const WRITE = /^(create|update|insert|add|set|post|put|patch|send|write|upload|publish|move|rename|archive|assign|merge|close|start|stop|run|execute|invite)([_-]|$)/i;
+export const DELETE_VERBS = ["delete", "remove", "destroy", "drop", "purge", "revoke", "cancel", "uninstall"] as const;
+export const WRITE_VERBS = ["create", "update", "insert", "add", "set", "post", "put", "patch", "send", "write", "upload", "publish", "move", "rename", "archive", "assign", "merge", "close", "start", "stop", "run", "execute", "invite"] as const;
+/** Verbs of a tool that spends money. `toolEffect` reads them. */
+export const SPEND_VERBS = ["buy", "purchase", "pay", "charge", "subscribe", "order", "checkout", "upgrade"] as const;
+/** Verbs of a tool that publishes to people outside the organization. `toolEffect` reads them. */
+export const PUBLISH_VERBS = ["publish", "post", "tweet", "share", "broadcast", "upload", "release"] as const;
+
+/** A pattern that matches a tool name whose first word is one of the verbs. */
+export const leadingVerb = (verbs: readonly string[]): RegExp => new RegExp(`^(${verbs.join("|")})([_-]|$)`, "i");
+
+const DESTRUCTIVE = leadingVerb(DELETE_VERBS);
+const WRITE = leadingVerb(WRITE_VERBS);
 
 export function classifyRisk(tool: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | undefined }): ToolRiskLevel {
   if (tool.annotations?.destructiveHint === true) return "destructive";

@@ -71,6 +71,8 @@ export * from "./domain/capabilities";
 export * from "./domain/claims";
 export * from "./domain/agent-abilities";
 export * from "./domain/tool-policy";
+export * from "./domain/tool-permission";
+export * from "./domain/composio-slugs";
 export * from "./domain/environments";
 export * from "./domain/browsers";
 export * from "./domain/web-access";
