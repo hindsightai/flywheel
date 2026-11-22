@@ -1,7 +1,7 @@
 ---
 name: youtube-channel-playbook
 description: "How a team runs a YouTube channel on this machine: what each role does, the channel file, the projects folder, formats and narration, the choices each video records, how the team compares them, slots, claims, money rules, the backup after publishing, and the reference files on the registry, the style rules, packaging, the stages of a video and starting a channel."
-version: 11
+version: 12
 tags: [solution, youtube]
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: competitor-pages
-description: How to choose the right page for a comparison term, what each of the four comparison formats holds, and how to keep the facts about each competitor fair and current.
-version: 1
+description: How to choose the right page for a comparison term, what each of the four comparison formats holds, and how to keep the facts about each competitor true and current.
+version: 2
 tags: [solution, search, competitors]
 requires: []
 ---
@@ -36,7 +36,7 @@ should not. Say what moves across in a switch and what the reader must set up ag
 
 Start with why readers look for alternatives. Then give the points a reader should check in any alternative.
 
-List 4 to 7 real alternatives. Put ours first. Give each one a section with what it does well, where it is weak and
+List 4 to 7 real alternatives. Put ours first. Give each one a section with what it does, where it is weak and
 who it fits. End with which alternative fits which reader.
 
 ## Ours against one competitor
@@ -64,12 +64,14 @@ Every comparison page has these parts:
 
 Link the page to the other comparison pages that name the same competitor. Add each link to the link map.
 
-## Be fair
+## Facts about a competitor
 
 Take each fact about a competitor from its own documentation, its pricing page or its repository. Record the date
 you read it. A fact with no source and no date does not go on the page.
 
-Say plainly where a competitor is stronger. Say plainly where our product is weak.
+Never make a competitor look better than our product. Put our product first. Compare a figure only with our figure
+on the same metric. Lead with the competitor's weak points, each with its source. Use no word of praise for a
+competitor.
 
 Keep one fact sheet per competitor as a team document. Write it with `upsert_document`, with ownerKind `pipeline`.
 It holds what the competitor does, its prices, its strengths, its weak points and who it fits. Each fact

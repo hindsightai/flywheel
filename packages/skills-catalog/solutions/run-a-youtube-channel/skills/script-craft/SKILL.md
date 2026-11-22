@@ -1,7 +1,7 @@
 ---
 name: script-craft
 description: "How to write and review the narration of a video: scope, the story, the hook, the turn, the middle, sentences for the ear and for a synthetic voice, numbers, pace and pauses, humour, hedging, endings, the script file and the line-by-line review."
-version: 4
+version: 5
 tags: [solution, youtube, writing]
 ---
 
@@ -111,13 +111,13 @@ A synthetic voice reads every line. The engine's local voice reads at no cost. A
 
 This is the one place that sets the narration pace. Other skills point here.
 
-- Pace: 2.2 to 2.6 spoken words a second. Count from the first spoken word to the last, with the pauses included. `calm` is about 2.2. `brisk` is about 2.6, and 2.6 is the cap.
-- Count the words from the planned length: planned seconds times the pace. A 40 second video at `brisk` holds about 105 words. At `calm` it holds about 90.
+- Pace: measure it. Count the spoken words a second in the channel's best videos and in 3 popular videos of the same format (`youtube-channel-playbook`, `references/style-rules.md`, Deciding them). Count from the first spoken word to the last, with the pauses included. Write the measured range in the style rules. The range is a start. No number in it is a limit that a plain line must fit.
+- The story sets the length. Write the story in plain words first. Then divide the spoken words by the pace to get the length. When the length falls outside the brief's band, cut a beat or write the new length and its reason in `short-facts.txt`. Never swap plain words for jargon to fit a length.
 - Leave air. Each beat is its own scene in `script.py`. The engine puts the format's pause at every beat break and after the hook line: about 0.5 and 0.3 seconds in a short video. `formats.json` in the engine holds the numbers for each format. `BEAT_PAUSE` and `HOOK_PAUSE` in `script.py` override them. Mark the beat breaks in the script with a blank line.
-- Never change the speed of the voice, slower or faster, to fit a length or a pace limit. When the narration runs long or too fast, cut words, or let the video run longer, up to the next length band.
+- Never change the speed of the voice, slower or faster, to fit a length or a pace limit. When the narration runs too fast, let the video run longer, or cut a beat. Keep the words that make each line plain.
 - `qc pace <project>/build/timeline.json` measures the pace, every beat gap and the sentence gaps on the build. It fails on a miss against the format's limits.
 
-Why: narration at about 3 words a second, read with no pause, sounded rushed. The joins and the context got lost, and the audio filled the whole length. These numbers are a first setting. The team changes them when the numbers of the videos made at this pace say so (`learning-from-results`).
+Why: narration at about 3 words a second, read with no pause, sounded rushed. The joins and the context got lost, and the audio filled the whole length. A fixed cap on the pace then made the scripts drop plain words for jargon. So the measured videos set the pace, and the story sets the length. These numbers are a first setting. The team changes them when the numbers of the videos made at this pace say so (`learning-from-results`).
 
 ## Humour
 

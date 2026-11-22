@@ -1,7 +1,7 @@
 ---
 name: writing-a-page
 description: How to write a search page that a reader stays on and acts on. The hook and the opening, the voice from the style guide, the sections and their lengths, the short stories, the calls to action, the sources, and the edit and score passes before review.
-version: 2
+version: 3
 tags: [solution, search, writing]
 requires: []
 ---
@@ -81,8 +81,8 @@ Write each section for its type:
 
 - A how-to section. Numbered steps, each one specific and possible to do. Name the common mistakes. 250 to 400
   words.
-- A comparison section. A table of the differences, specific prices and features, and who each option fits. Say
-  where the competitor is stronger. 300 to 400 words.
+- A comparison section. A table of the differences, specific prices and features, and who each option fits. Put
+  ours first. Never show the competitor ahead of ours. 300 to 400 words.
 - An explanation section. Start simple and go deeper. Use one comparison to something the reader knows for a hard
   idea. Give a concrete case. 250 to 400 words.
 

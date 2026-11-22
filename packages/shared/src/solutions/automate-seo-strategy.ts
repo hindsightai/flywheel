@@ -140,7 +140,7 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "Comparison, alternatives and versus pages for the products the research names.",
         ownerRole: "writer",
-        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill and the writing-a-page skill. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
+        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill and the writing-a-page skill. Follow the outline, the style guide and the page checks. Put our product first. Never show a competitor ahead of ours.",
         often: "As the research names products.",
       },
       {

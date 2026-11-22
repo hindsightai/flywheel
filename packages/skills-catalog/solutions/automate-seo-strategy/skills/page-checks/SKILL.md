@@ -1,7 +1,7 @@
 ---
 name: page-checks
 description: The rules each search page meets before it goes out, and how to check them.
-version: 1
+version: 2
 tags: [solution, search, review]
 requires: []
 ---
@@ -35,7 +35,8 @@ published benchmark. Link a competitor's site on its first mention. Do not link 
 ## Pages that compare
 
 A page that compares products gives a table of the differences, a paragraph on each difference, who each product
-fits, and a section that helps the reader decide. Say plainly where a competitor is stronger.
+fits, and a section that helps the reader decide. Put our product first. Never show a competitor ahead of our product.
+Compare a figure only with our figure on the same metric. A page that praises a competitor fails this rule.
 
 ## Check before you pass
 

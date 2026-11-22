@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOLUTIONS } from "@hindsight-os/shared";
@@ -75,7 +75,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("Hand over every other file without the flag: a draft, a sample, a test or a check.");
     expect(body).not.toContain("set it to the hash of that file");
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "youtube-channel-playbook")!;
-    expect(String(playbook.frontmatter.version)).toBe("11");
+    expect(String(playbook.frontmatter.version)).toBe("12");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -759,6 +759,33 @@ describe("a solution's own skills", () => {
   });
 });
 
+/** Memory that learns, L1: on 2026-11-19 to 11-21 the person gave rules that some catalog lines contradicted. A new organization must not get those lines. */
+describe("the catalog lines the person's rules replaced", () => {
+  const everyFile = () => readdirSync(new URL("../solutions", import.meta.url)).flatMap((key) => solutionSkills(key).flatMap((skill) => skill.files.map((file) => ({ where: `${key}/${skill.slug}/${file.path}`, body: file.body }))));
+
+  it("never tell a writer to say where a competitor or another option is stronger", () => {
+    for (const file of everyFile()) expect(file.body, file.where).not.toMatch(/where (a|the|another) (competitor|other option|option) is stronger/);
+  });
+
+  it("set no fixed cap on the narration pace, and let the story set the length", () => {
+    const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "script-craft")!;
+    expect(String(script.frontmatter.version)).toBe("5");
+    const body = script.files[0]!.body;
+    expect(body).not.toContain("2.6 is the cap");
+    expect(body).not.toContain("Count the words from the planned length");
+    expect(body).toContain("The story sets the length.");
+    expect(body).toContain("Never swap plain words for jargon to fit a length.");
+  });
+
+  it("tell a comparison to put our product first and to compare a figure only on the same metric", () => {
+    const competitorPages = solutionSkills("automate-seo-strategy").find((skill) => skill.slug === "competitor-pages")!.files[0]!.body;
+    expect(competitorPages).toContain("Never make a competitor look better than our product.");
+    expect(competitorPages).not.toContain("Say plainly where our product is weak.");
+    const pageChecks = solutionSkills("automate-seo-strategy").find((skill) => skill.slug === "page-checks")!.files[0]!.body;
+    expect(pageChecks).toContain("Never show a competitor ahead of our product.");
+  });
+});
+
 /** Teams that test: research splits the brand from the rest and reads the competitors' pages. It gives no sample output. */
 describe("search-demand-research", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "search-demand-research")!;
@@ -825,10 +852,10 @@ describe("content-strategy", () => {
 describe("competitor-pages", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "competitor-pages")!;
 
-  it("is version 1 and has a section for each format and for fairness", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each format and for the facts about a competitor", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
-    for (const heading of ["Which page for which term", "One alternative", "Many alternatives", "Ours against one competitor", "Two competitors", "What every comparison page has", "Be fair"]) {
+    for (const heading of ["Which page for which term", "One alternative", "Many alternatives", "Ours against one competitor", "Two competitors", "What every comparison page has", "Facts about a competitor"]) {
       expect(body, heading).toContain(`## ${heading}`);
     }
   });
@@ -842,8 +869,8 @@ describe("competitor-pages", () => {
 describe("page-checks", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "page-checks")!;
 
-  it("is version 1 and has a section for each rule", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each rule", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Where the search term goes", "The title and the description", "Links inside the site", "Links out", "Pages that compare", "Check before you pass"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -866,8 +893,8 @@ describe("page-checks", () => {
 describe("writing-a-page", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "writing-a-page")!;
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -912,8 +939,8 @@ function craftSkill(key: string, slug: string) {
 describe("writing-an-article", () => {
   const skill = craftSkill("publish-long-form-content", "writing-an-article");
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the article before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -1033,8 +1060,8 @@ describe("writing-a-post", () => {
 describe("writing-a-source-page", () => {
   const skill = craftSkill("get-recommended-in-ai-tools", "writing-a-source-page");
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "What the Researcher's notes give", "The voice", "The direct answer", "Sections that stand alone", "Facts the cited sources leave out", "Sources and the date", "The call to action", "Write and edit", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);

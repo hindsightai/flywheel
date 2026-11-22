@@ -1,7 +1,7 @@
 ---
 name: writing-a-source-page
 description: How to write a source page that an AI tool can quote in its answer and a buyer trusts. The cited sources to read first, the voice of the site, the direct answer at the top, sections that stand alone, the facts the cited sources leave out, the sources and the date, the call to action, and the edit and score passes before review.
-version: 1
+version: 2
 tags: [solution, ai-answers, writing]
 requires: []
 ---
@@ -47,7 +47,7 @@ Take the voice from the site's published pages. Then make it plain.
 
 - Lead with the answer. Put the answer before the background.
 - Write as an expert who explains. An AI tool lifts a fact and leaves out a sales line.
-- Take a position and give the reason. Say where another option is stronger.
+- Take a position and give the reason. Put our product first. Never show another option ahead of ours.
 - Name each thing the same way every time: the product, the category, the feature. One name for one thing.
 - Say what a thing does, with the number, the name and the version.
 
@@ -128,7 +128,8 @@ Score the whole page on these, in this order of weight:
 - Gain. The page gives at least one fact the cited sources leave out, with its evidence.
 - Evidence. Each fact has its number, its date and its source. The page shows its last change date.
 - Standing alone. Each section opens with its own answer and names its things again.
-- Balance. The page says where another option is stronger. Sales lines are only in the call to action.
+- Comparison. Our product comes first, and no other option shows ahead of it. A figure is compared only on the
+  same metric. Sales lines are only in the call to action.
 - Reading. Grade 8 to 10, short paragraphs, headings in the buyer's words.
 
 Fix the three to five worst faults and score again. After two rounds, send the page to review with the faults that
