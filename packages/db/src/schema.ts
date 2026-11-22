@@ -5335,6 +5335,33 @@ export const reviewChecks = hos.table(
 );
 
 /**
+ * Part D: one line of a skill that a person rule changes, for one organization. The server reads the current
+ * SKILL.md and puts `replacement` where `quote` is. The skill's versions stay as they are, so a catalog update still
+ * installs.
+ *
+ * `status`: `active` changes the line. `applied`: an agent's edit put the change into a version. `stale`: a catalog
+ * update removed the line. `removed`: the person removed the rule.
+ */
+export const skillAmendments = hos.table(
+  "skill_amendments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    /** The key of the person rule: the id of the first row of its chain. */
+    ruleKey: uuid("rule_key").notNull(),
+    /** The exact line in SKILL.md that conflicts with the rule. */
+    quote: text("quote").notNull(),
+    replacement: text("replacement").notNull(),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("skill_amendments_skill_idx").on(t.companyId, t.skillId), index("skill_amendments_rule_idx").on(t.companyId, t.ruleKey)],
+);
+
+/**
  * Part E1: how many acts of one kind the hold rules of one scope have seen. A rule with a sample of one in N holds the
  * Nth act. The count is per act and per scope, so the rules of one scope with that act share it. Only an act under a
  * rule with a sample adds one. The acts with a sequence of their own, such as a deliverable or a plan, count from their

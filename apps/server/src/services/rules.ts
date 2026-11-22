@@ -37,6 +37,8 @@ export interface PersonRuleHooks {
   forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void>;
   /** Every skill amendment of the rule is marked `removed`. */
   removeSkillAmendments(companyId: string, key: string): Promise<void>;
+  /** Every `removed` skill amendment of the rule whose quote is still in the skill is marked `active` again. */
+  restoreSkillAmendments(companyId: string, key: string): Promise<void>;
 }
 
 /** What a rule change hands its caller: the requests to approve, and the requests to refuse with the reason, after the commit. */
@@ -425,6 +427,14 @@ export function createRuleService(deps: RuleServiceDeps) {
     }
   }
 
+  /** After the commit of a restore: the skill amendments of the rule come back where their quote is still in the skill. */
+  async function afterPersonRestore(companyId: string, rule: Rule): Promise<void> {
+    const hooks = deps.personRules?.current;
+    if (!hooks || rule.source !== "person") return;
+    const key = await hooks.ruleKeyOf(companyId, rule.id).catch(() => null);
+    if (key) await hooks.restoreSkillAmendments(companyId, key);
+  }
+
   /** A person restores a removed person rule. It is retained again, and its directive is synced. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
     const { rule, droppedKey } = await db.transaction(async (tx) => {
@@ -433,6 +443,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     });
     log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
     await afterPersonEdit(companyId, rule, actor);
+    await afterPersonRestore(companyId, rule);
     // The older rule that the restored rule replaced goes again, and so does its directive.
     if (droppedKey) await deps.personRules?.current?.syncDirective(companyId, droppedKey);
     return liveRule(db, companyId, rule);

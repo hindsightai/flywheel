@@ -154,6 +154,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   runs: "runtime",
   secret_access_events: "runtime",
   secret_provider_configs: "secret",
+  /** Part D: a line of a skill that a person rule changed. It stays here, as the rule hits do. */
+  skill_amendments: "runtime",
   skill_comments: "runtime",
   skill_files: "exported",
   skill_policies: "runtime",

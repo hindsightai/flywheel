@@ -18,6 +18,7 @@ import { answerInWords } from "./interactions";
 import type { MemoryService } from "./memory";
 import { withOffers } from "./rule-holds";
 import { REPLACED_BY_NOTE, type RuleService } from "./rules";
+import { removeForRule, restoreForRule } from "./skill-amendments";
 import { speakerOf } from "./speaker";
 import { createTeamBanks } from "./team-banks";
 import { verdictSubject } from "./verdict-subject";
@@ -146,14 +147,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
 
   /** The current row of a chain, and how many rows the chain has. Null when no rule has this key. */
   async function currentOf(executor: Executor, companyId: string, key: string): Promise<{ row: repo.RuleRow; version: number } | null> {
-    let row = await repo.findRule(executor, companyId, key);
-    if (!row) return null;
-    let version = 1;
-    for (let next = await repo.findReplacement(executor, companyId, row.id); next; next = await repo.findReplacement(executor, companyId, next.id)) {
-      row = next;
-      version += 1;
-    }
-    return { row, version };
+    return repo.findCurrentOfKey(executor, companyId, key);
   }
 
   /** What the distiller reads besides the note: the stages, the roles and the active rules of the function. */
@@ -441,11 +435,26 @@ export function createPersonRules(deps: PersonRuleDeps) {
     }
   }
 
+  /** Plan Part D: a person removed the rule, so each active skill amendment of the rule becomes `removed`. This never throws. */
+  async function removeSkillAmendments(companyId: string, key: string): Promise<void> {
+    try {
+      await removeForRule(db, companyId, key);
+    } catch (err) {
+      log.warn("the skill amendments of a removed rule were not marked removed", { companyId, ruleKey: key, error: errorOf(err) });
+    }
+  }
+
   /**
-   * The seam for Part D. Part D adds skill amendments, and this marks every amendment of the rule `removed`. No
-   * table of skill amendments exists yet, so it does nothing.
+   * Plan Part D: a person restored the rule. Each `removed` skill amendment of the rule becomes `active` again when its
+   * quote is still in the skill's current SKILL.md. This never throws.
    */
-  async function removeSkillAmendments(_companyId: string, _key: string): Promise<void> {}
+  async function restoreSkillAmendments(companyId: string, key: string): Promise<void> {
+    try {
+      await restoreForRule(db, companyId, key);
+    } catch (err) {
+      log.warn("the skill amendments of a restored rule were not made active", { companyId, ruleKey: key, error: errorOf(err) });
+    }
+  }
 
   /**
    * What the team learned from the person: each active person rule that quotes a note, and each one the person
@@ -679,7 +688,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return distilled;
   }
 
-  return { fromNote, apply, readNote, sweep, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, learned };
+  return { fromNote, apply, readNote, sweep, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

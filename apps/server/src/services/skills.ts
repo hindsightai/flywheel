@@ -15,6 +15,7 @@ import {
   skillVersions,
   skills,
   tasks,
+  teams,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
@@ -47,6 +48,7 @@ import type {
   TeamSkillList,
   TeamSkillRead,
 } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR } from "@hindsight-os/shared";
 import { FrontmatterError, allSolutionSkills, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
@@ -60,6 +62,8 @@ import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
+import { findCurrentOfKey } from "../repos/rules";
+import { amendFiles, liveAmendmentsOf, settleWithin, withAmendments, type AmendmentRow } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -72,7 +76,7 @@ export interface SkillServiceDeps {
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
   /** The task service's own transactional create, for test runs. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. Injected so a test can ship two skills and prove an update is seen. */
   catalog?: () => CatalogSkill[];
   /** The skills every solution ships. A team's copy of one is updated from here. */
@@ -316,6 +320,11 @@ export function createSkillService(deps: SkillServiceDeps) {
     return rows.sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
   }
 
+  /** Part D: the files of a skill's current version, with the amendments in SKILL.md. */
+  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[]): Promise<SkillFile[]> {
+    return amendFiles(files, (await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []);
+  }
+
   async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
     const [row] = await exec.select().from(skillPolicies).where(eq(skillPolicies.companyId, companyId)).limit(1);
     if (!row) return { allowedOrigins: ["authored", "catalog", "source"], allowedSlugs: null, updatedAt: null };
@@ -372,6 +381,48 @@ export function createSkillService(deps: SkillServiceDeps) {
     return (current?.n ?? 0) > Number(upstream?.n ?? 0);
   }
 
+  /**
+   * Plan Part D, Task D1: after a catalog or source update, each active amendment whose quote is gone becomes `stale`.
+   * The lead of the team gets one task to check the new SKILL.md against the rules. A task that fails to open does
+   * not stop the update.
+   */
+  async function afterUpstreamWithin(tx: Executor, companyId: string, skill: SkillRow, files: SkillFile[]): Promise<void> {
+    const stale = await settleWithin(tx, companyId, skill.id, files, "stale");
+    if (stale.length === 0) return;
+    try {
+      await tx.transaction(async (inner) => {
+        await openStaleCheckWithin(inner, companyId, skill, stale);
+      });
+    } catch (err) {
+      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async function openStaleCheckWithin(tx: Executor, companyId: string, skill: SkillRow, stale: AmendmentRow[]): Promise<void> {
+    const ruled = await Promise.all(stale.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
+    const functionId = ruled.find((entry) => entry.rule?.businessFunctionId)?.rule?.businessFunctionId ?? null;
+    let teamId = skill.teamId;
+    if (!teamId && functionId) teamId = (await tx.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId)).limit(1))[0]?.teamId ?? null;
+    const [team] = teamId ? await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1) : [];
+    if (!team?.leadAgentId) {
+      log.warn("no task to check a stale skill amendment: the team has no lead", { companyId, skillId: skill.id, teamId });
+      return;
+    }
+    const lines = ruled.map(({ row, rule }) => [`The rule: ${rule?.text ?? "(the rule is gone)"}`, `The old line: ${row.quote}`, `The change the rule made: ${row.replacement}`].join("\n"));
+    const description = [
+      `A catalog update changed the skill ${skill.slug}. The update removed each line below, and a person rule had changed each one.`,
+      "Read the new SKILL.md with get_skill. Check it against each rule. When a line conflicts with a rule, change the skill with write_skill.",
+      ...lines,
+    ].join("\n\n");
+    await deps.tasks.createWithin(
+      tx,
+      companyId,
+      { title: `Check the skill ${skill.slug} against the person's rules`.slice(0, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: team.leadAgentId }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId },
+      null,
+      { createdBy: SYSTEM_ACTOR },
+    );
+  }
+
   async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean; teamId?: string | null } = {}): Promise<string> {
     const meta = checkFiles(entry.files);
     const teamId = options.teamId ?? null;
@@ -384,6 +435,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
       }
       await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
+      if (existing) await afterUpstreamWithin(tx, companyId, existing, entry.files);
       return skillId;
     });
   }
@@ -416,7 +468,10 @@ export function createSkillService(deps: SkillServiceDeps) {
       await writeVersion(tx, companyId, skillId, entry.files, meta, "Installed from catalog", actor);
     } else if (existing.origin !== "authored" && !(await editedNow(tx, existing.id))) {
       const [current] = existing.currentVersionId ? await tx.select({ declared: skillVersions.declaredVersion }).from(skillVersions).where(eq(skillVersions.id, existing.currentVersionId)).limit(1) : [];
-      if ((current?.declared ?? null) !== meta.declaredVersion) await writeVersion(tx, companyId, skillId, entry.files, meta, "Updated from catalog", actor);
+      if ((current?.declared ?? null) !== meta.declaredVersion) {
+        await writeVersion(tx, companyId, skillId, entry.files, meta, "Updated from catalog", actor);
+        await afterUpstreamWithin(tx, companyId, existing, entry.files);
+      }
     }
     const unique = [...new Set(agentIds)];
     // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
@@ -463,6 +518,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
     const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
+    // Part D: the agent read the amended SKILL.md. A quote that is gone from its version is now in the skill's own files.
+    if (existing) await settleWithin(tx, companyId, skillId, write.files, "applied");
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
@@ -498,6 +555,8 @@ export function createSkillService(deps: SkillServiceDeps) {
         : false;
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
       const bySlug = bySlugFor(all);
+      // Part D: the lines that the person's rules changed for this organization.
+      const amendments = await liveAmendmentsOf(db, companyId, all.map((row) => row.id));
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
       const bodies = new Map<string, { body: string; requires: string[] }>();
@@ -509,9 +568,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (main) {
           try {
             const result = parseSkillMarkdown(main.body);
-            parsed = { body: result.body.trim(), requires: result.frontmatter.requires };
+            parsed = { body: withAmendments(result.body, amendments.get(row.id) ?? []).trim(), requires: result.frontmatter.requires };
           } catch {
-            parsed = { body: main.body.trim(), requires: [] };
+            parsed = { body: withAmendments(main.body, amendments.get(row.id) ?? []).trim(), requires: [] };
           }
         }
         bodies.set(row.id, parsed);
@@ -551,7 +610,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       const row = await teamRow(db, companyId, teamId, slug);
       if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
-      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, versionNumber: detail.currentVersion };
+      // Part D: the current version has the amended lines. An earlier version is as it was written.
+      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files), versionNumber: detail.currentVersion };
       return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
     },
 
@@ -590,7 +650,8 @@ export function createSkillService(deps: SkillServiceDeps) {
         const who = agent?.name ?? "An agent";
         const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
         const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
-        const previousBody = existing ? filesAsText(await filesOf(existing.currentVersionId)) : null;
+        // The agent's edit starts from the amended SKILL.md, so the diff starts from it too.
+        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId))) : null;
         const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
         const open = waiting;
         let request: TaskInteraction;

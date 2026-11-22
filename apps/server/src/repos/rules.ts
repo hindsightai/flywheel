@@ -64,6 +64,18 @@ export async function findReplacement(db: Executor, companyId: string, id: strin
   return row ?? null;
 }
 
+/** The current row of the chain whose key is `key`, and how many rows the chain has. Null when no rule has this key. */
+export async function findCurrentOfKey(db: Executor, companyId: string, key: string): Promise<{ row: RuleRow; version: number } | null> {
+  let row = await findRule(db, companyId, key);
+  if (!row) return null;
+  let version = 1;
+  for (let next = await findReplacement(db, companyId, row.id); next; next = await findReplacement(db, companyId, next.id)) {
+    row = next;
+    version += 1;
+  }
+  return { row, version };
+}
+
 /**
  * The current rows that are active or proposed.
  *
