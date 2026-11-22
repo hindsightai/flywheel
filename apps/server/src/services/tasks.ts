@@ -565,6 +565,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (!task) return;
       const speaker = await speakerOf(db, companyId, actor);
       await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier), personId: actor.id, speaker });
+      // Task L3: the team's models read the person's words now. The gate keeps a burst of comments to one refresh.
+      await deps.memory.refreshModelsSoon(companyId, taskId, actor.id);
     } catch (err) {
       log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
     }

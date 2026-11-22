@@ -27,12 +27,15 @@ import { compareReading, comparisonText, offsetWords, unitSuffix } from "./resul
 import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksModelId } from "./bank-template";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
+import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
 
 export interface MemoryServiceDeps {
   db: Database;
   /** Task 7.1: the MEMORY slot gives each team its client and bank. */
   banks: OrganizationBanks;
   log: Logger;
+  /** Task L3: the least time between two refreshes of one team's models after comments and answers. */
+  modelRefreshGapMs?: number;
 }
 
 /**
@@ -510,6 +513,28 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
+  /** Task L3: one gate per team, so comments and answers refresh one team's models at most once in each gap. */
+  const refreshGate = createRefreshGate<{ companyId: string; taskId: string; personId: string | null }>({
+    gapMs: deps.modelRefreshGapMs ?? MODEL_REFRESH_GAP_MS,
+    run: ({ companyId, taskId, personId }) => refreshModelsOf(companyId, taskId, personId),
+  });
+
+  /**
+   * Memory that learns, Task L3: a person's comment or answer refreshes the team's models, like a verdict does. A burst
+   * of comments must not make a burst of LLM calls, so the gate allows one refresh per team in each 10 minutes. A
+   * later call in the gap makes one refresh at the end of the gap. This never throws.
+   */
+  async function refreshModelsSoon(companyId: string, taskId: string, personId: string | null = null): Promise<void> {
+    try {
+      const task = await findTask(db, companyId, taskId);
+      const teamId = task?.businessFunctionId ? await teamOfFunction(companyId, task.businessFunctionId) : null;
+      if (!teamId) return;
+      await refreshGate.request(teamId, { companyId, taskId, personId });
+    } catch (err) {
+      log.warn("the models were not refreshed", { companyId, taskId, error: errorOf(err) });
+    }
+  }
+
   /**
    * Plan Part D, Task D2: the models of one function, refreshed now: "What works" and the model of the person who
    * decides for the function. A model the bank does not hold yet is skipped. This never throws.
@@ -884,6 +909,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     refreshModelsOf,
+    refreshModelsSoon,
     refreshModelsOfFunction,
 
     /**
