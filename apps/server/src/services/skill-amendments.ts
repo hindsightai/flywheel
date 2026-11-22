@@ -215,3 +215,16 @@ export async function restoreForRule(exec: Executor, companyId: string, ruleKey:
   await exec.update(skillAmendments).set({ status: "active" }).where(inArray(skillAmendments.id, back));
   return back.length;
 }
+
+/**
+ * A person edited the text or the role of the rule: each active or applied amendment of the rule becomes `stale`,
+ * because it followed the old rule. A restore does not bring a stale amendment back. Answers how many changed.
+ */
+export async function staleForRule(exec: Executor, companyId: string, ruleKey: string): Promise<number> {
+  const changed = await exec
+    .update(skillAmendments)
+    .set({ status: "stale" })
+    .where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.ruleKey, ruleKey), inArray(skillAmendments.status, ["active", "applied"])))
+    .returning({ id: skillAmendments.id });
+  return changed.length;
+}

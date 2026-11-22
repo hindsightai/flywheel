@@ -39,6 +39,8 @@ export interface PersonRuleHooks {
   removeSkillAmendments(companyId: string, key: string): Promise<void>;
   /** Every `removed` skill amendment of the rule whose quote is still in the skill is marked `active` again. */
   restoreSkillAmendments(companyId: string, key: string): Promise<void>;
+  /** Plan Part D, Task D2: the old amendments of the rule become `stale`. Then the sweep checks the rule again, and the caller does not wait for it. */
+  resweepRule(companyId: string, key: string): Promise<void>;
 }
 
 /** What a rule change hands its caller: the requests to approve, and the requests to refuse with the reason, after the commit. */
@@ -413,8 +415,11 @@ export function createRuleService(deps: RuleServiceDeps) {
     return ahead;
   }
 
-  /** After the commit: a person rule that changed or came back is retained again, and its directive is synced. */
-  async function afterPersonEdit(companyId: string, rule: Rule, actor: Actor): Promise<void> {
+  /**
+   * After the commit: a person rule that changed or came back is retained again, and its directive is synced. When
+   * `resweep` is true, the old amendments of the rule become stale, and the sweep checks the skills and the plan again.
+   */
+  async function afterPersonEdit(companyId: string, rule: Rule, actor: Actor, resweep = false): Promise<void> {
     const hooks = deps.personRules?.current;
     if (!hooks || rule.source !== "person") return;
     try {
@@ -422,6 +427,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       if (!key) return;
       if (actor.kind === "user") await hooks.retainCurrent(companyId, key, actor.id);
       await hooks.syncDirective(companyId, key);
+      if (resweep) await hooks.resweepRule(companyId, key);
     } catch (err) {
       log.warn("a person rule did not reach Hindsight after a change", { companyId, ruleId: rule.id, error: err instanceof Error ? err.message : String(err) });
     }
@@ -563,15 +569,17 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** A person changes a rule. A change of effect, act or setting releases each request that no rule holds now. */
     async change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
-      const { rule, release } = await db.transaction(async (tx) => {
+      const { rule, release, resweep } = await db.transaction(async (tx) => {
         // The company lock makes two rule changes at once run one after the other, so each reads the other's rows.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const old = await repo.findRule(tx, companyId, id);
         const rule = await changeWithin(tx, companyId, id, change, actor);
-        return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
+        // Plan Part D, Task D2: a new text or a new role can change which skill lines conflict with the rule.
+        const resweep = !old || old.source !== "person" || old.text !== rule.text || old.roleKey !== rule.roleKey;
+        return { rule, resweep, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
-      await afterPersonEdit(companyId, rule, actor);
+      await afterPersonEdit(companyId, rule, actor, resweep);
       return liveRule(db, companyId, rule);
     },
 

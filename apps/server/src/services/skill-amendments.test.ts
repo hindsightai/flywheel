@@ -169,10 +169,21 @@ describe("a skill amendment", () => {
     expect(detail).toMatchObject({ edited: false, currentVersion: 1 });
   });
 
-  it("names the current text of the rule, so an edit of the rule changes the note", async () => {
+  it("names the current text of the rule, so an edit of the rule's check keeps the amendment and its note", async () => {
     const key = await aPersonRule();
     await anAmendment(key);
+    expect((await ctx.request("PATCH", `${rulesBase()}/${key}`, { checkQuestion: "Does the work praise a competitor?" })).status).toBe(200);
+    expect(await promptOf(writer.id)).toContain(amended(RULE));
+  });
+
+  it("becomes stale when the person edits the rule's text, and the sweep amends the line again with the new text", async () => {
+    const key = await aPersonRule();
+    const id = await anAmendment(key);
+    ctx.hindsight.setReflectAnswer("hos-acme-media-network", (query) => query.includes('"Never praise a rival."') && query.includes("The skill:"), { text: "", structured: { conflicts: [{ quote: OLD_LINE, replacement: NEW_LINE }] }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
     expect((await ctx.request("PATCH", `${rulesBase()}/${key}`, { text: "Never praise a rival." })).status).toBe(200);
+    expect(await statusOf(id)).toBe("stale");
+    const deadline = Date.now() + 5000;
+    while (!(await promptOf(writer.id)).includes(amended("Never praise a rival.")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(await promptOf(writer.id)).toContain(amended("Never praise a rival."));
   });
 
@@ -395,7 +406,8 @@ describe("the markers", () => {
     await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files: [{ path: "SKILL.md", body: raw }], reason: "The agent kept the change." });
     expect(await storedBody()).not.toContain("hos-amendment");
     expect(await storedBody()).not.toContain("Amended to follow");
-    expect(await statusOf(id)).toBe("applied");
+    // The edit of the text made the amendment stale. A save does not change a stale amendment.
+    expect(await statusOf(id)).toBe("stale");
   });
 });
 

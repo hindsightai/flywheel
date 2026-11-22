@@ -18,6 +18,7 @@ import { answerInWords } from "./interactions";
 import type { MemoryService } from "./memory";
 import { withOffers } from "./rule-holds";
 import { REPLACED_BY_NOTE, type RuleService } from "./rules";
+import type { RuleSweep } from "./rule-sweep";
 import { removeForRule, restoreForRule } from "./skill-amendments";
 import { speakerOf } from "./speaker";
 import { createTeamBanks } from "./team-banks";
@@ -51,6 +52,8 @@ export interface PersonRuleDeps {
   banks: OrganizationBanks;
   rules: Pick<RuleService, "createWithin" | "replaceWithin" | "dropWithin">;
   memory: Pick<MemoryService, "retainRule">;
+  /** Plan Part D, Task D2: checks the skills and the plan against a new rule, after the commit. */
+  sweep?: Pick<RuleSweep, "sweepRule" | "staleRule"> | undefined;
 }
 
 /** A sweep reads a note only when it is this old. The call after the commit had its chance. */
@@ -531,14 +534,15 @@ export function createPersonRules(deps: PersonRuleDeps) {
     const roleKey = result.role && note.sent.roles.some((role) => role.key === result.role) ? result.role : null;
     const actor: Actor = { kind: "user", id: note.personId };
     const quote: RuleQuote = { sourceId: note.sourceId, taskId: note.taskId, quote: note.sent.note, at: note.at.toISOString() };
-    const changed = await db.transaction(async (tx) => {
+    const none = { changed: [] as string[], made: null as string | null };
+    const { changed, made } = await db.transaction(async (tx) => {
       // The company lock makes two notes at once change the rules one after the other.
-      if (!(await lockCompany(tx, note.companyId))) return [];
+      if (!(await lockCompany(tx, note.companyId))) return none;
       // A slow reflect can outlive its claim. Then another call can write the outcome first, and this call writes nothing.
-      if (await hasOutcome(tx, note.companyId, note.sourceId)) return [];
+      if (await hasOutcome(tx, note.companyId, note.sourceId)) return none;
       if (!result.isRule) {
         await writeHit(tx, note, "none", null);
-        return [];
+        return none;
       }
       const keys: string[] = [];
       for (const key of repeats) {
@@ -555,7 +559,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
         await deps.rules.dropWithin(tx, note.companyId, found.row.id, actor, REPLACED_BY_NOTE);
         dropped.push(key);
       }
-      if (keys.length > 0 && dropped.length === 0) return keys;
+      if (keys.length > 0 && dropped.length === 0) return { changed: keys, made: null };
       const made = await deps.rules.createWithin(
         tx,
         note.companyId,
@@ -565,10 +569,13 @@ export function createPersonRules(deps: PersonRuleDeps) {
       // One `replaces` hit names each old rule. The new chain names the first old rule.
       if (dropped.length === 0) await writeHit(tx, note, "new", made.id);
       for (const key of dropped) await writeHit(tx, note, "replaces", key);
-      return [...keys, ...dropped, made.id];
+      return { changed: [...keys, ...dropped, made.id], made: made.id };
     });
     log.info("a note of the person was distilled", { companyId: note.companyId, sourceId: note.sourceId, isRule: result.isRule, changed: changed.length });
     await afterChange(note, changed);
+    // Plan Part D, Task D2: a new rule, or a rule that replaces one, is checked against the skills and the plan. A
+    // repeat keeps the text, so it is not checked again. The sweep never throws.
+    if (made) await deps.sweep?.sweepRule(note.companyId, made, note.taskId);
     return changed;
   }
 
@@ -688,7 +695,23 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return distilled;
   }
 
-  return { fromNote, apply, readNote, sweep, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
+  /**
+   * Plan Part D, Task D2: after an edit of the text or the role, the old amendments of the rule become `stale` before
+   * this returns. Then the sweep checks the rule again. The caller does not wait for the sweep, because its reflects
+   * take seconds. This never throws.
+   */
+  async function resweepRule(companyId: string, key: string): Promise<void> {
+    if (!deps.sweep) return;
+    await deps.sweep.staleRule(companyId, key);
+    void deps.sweep.sweepRule(companyId, key, null);
+  }
+
+  /** Plan Part D, Task D2: checks one rule against the skills and the plan. This never throws. */
+  async function sweepRule(companyId: string, key: string, taskId: string | null) {
+    return deps.sweep ? deps.sweep.sweepRule(companyId, key, taskId) : { amendments: 0, planTasks: 0, failed: 0 };
+  }
+
+  return { fromNote, apply, readNote, sweep, sweepRule, resweepRule, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

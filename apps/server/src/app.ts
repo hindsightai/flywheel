@@ -146,6 +146,7 @@ import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService, type PersonRuleHooks } from "./services/rules";
 import { createPersonRules, type NoteSeam } from "./services/person-rules";
+import { createRuleSweep } from "./services/rule-sweep";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
@@ -616,7 +617,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part C, Task C4: an edit, a remove and a restore of a person rule reach Hindsight through the person rules, built below.
   const personRuleHooksRef: { current: PersonRuleHooks | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory });
+  // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
+  const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep });
   personRuleHooksRef.current = personRules;
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
   banks.bankCreated = (companyId, teamId) => {
