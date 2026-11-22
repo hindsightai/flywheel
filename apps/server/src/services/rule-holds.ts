@@ -6,7 +6,6 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
-import { toolNamesAnAllowMustMatch } from "./connection-reach";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
@@ -123,7 +122,7 @@ export interface ToolCallHold {
   businessFunctionId: string | null;
   /** The key the "done once" record is filed under. See `CallScope`. */
   scopeKey: string;
-  /** The functions of the scope. An allow rule that a yes writes goes on each of them. */
+  /** The functions of the scope. An Allow row that a yes writes goes on each of them. */
   functionIds: string[];
   /** Part E1: where the call sits in the sample of the rule. */
   samplePlace: number | null;
@@ -132,18 +131,15 @@ export interface ToolCallHold {
 /**
  * Which rule holds this tool call, or null when no rule holds it.
  *
- * The order, first to last. A read tool is never held. An active allow rule that names the tool lets the call
- * through. An allow rule that names the tool comes before a hold rule that names a kind of act. A Composio execute
- * meta-tool passes only when allow rules name every tool its arguments name. Then the hold rules apply.
- * Guardrail 3 (`delete_outside`) holds every call of a destructive tool. A plain approval does not let the next call
- * through. A yes that allows the tool writes an allow rule, and the allow rule comes first.
+ * The call path reads this only when the tool's permission is Allow. The permission replaces the tool allow rules
+ * and guardrail 3 (`delete_outside`), so this reads neither. A read tool is never held.
  *
  * A rule of the act `new_kind_of_act` (once guardrail 6) holds the first write call of each tool for a team. Since
  * 2026-11-20 no guardrail writes it: a connection the person connected is the team's to use. Only a person's own rule
  * of this act holds. A destructive tool is a write too. The team has done the act once when a person approved a hold
  * of this act for the tool under the same scope key. The approved request is the record. An approved call that fails
- * upstream later still counts as done once: the person said yes to the kind of act. A person who wrote an explicit
- * allow or earned trust for the tool has already said yes, so the rule does not ask again.
+ * upstream later still counts as done once: the person said yes to the kind of act. A person who set the tool to
+ * Allow has already said yes, so the rule does not ask again. `personAllowed` says so.
  *
  * A scope with more than one function holds the call when any of its functions holds it.
  *
@@ -156,9 +152,8 @@ export async function holdsToolCall(
   input: {
     companyId: string;
     scope: CallScope;
-    tool: { catalogEntryId: string; applicationKey: string; connectionId: string; toolName: string; riskLevel: ToolRiskLevel };
-    /** The arguments of the call. A Composio execute meta-tool names the tools it runs in them. */
-    args: unknown;
+    tool: { catalogEntryId: string; riskLevel: ToolRiskLevel };
+    /** True when a row of the person, or an allow policy for the agent, set the tool to Allow. */
     personAllowed: boolean;
     /** Part E1: `NEW_ACT` for a new call. A rule change reads a waiting call at the place it holds. */
     place: SamplePlace;
@@ -169,31 +164,8 @@ export async function holdsToolCall(
   const { companyId, scope, tool } = input;
   const ignore = input.ignore ?? repo.NO_RULES;
   if (tool.riskLevel === "read") return null;
-  // A person's allow rule names this tool, so the person has said yes to it.
-  // An allow rule that names the tool comes before a hold rule that names a kind of act.
-  const names = toolNamesAnAllowMustMatch(tool.applicationKey, tool.toolName, input.args);
-  if (names.length > 0) {
-    let everyNameAllowed = true;
-    for (const toolName of names) {
-      const [allowing] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName }, ignore);
-      if (!allowing) {
-        everyNameAllowed = false;
-        break;
-      }
-    }
-    if (everyNameAllowed) return null;
-  } else {
-    // The server cannot read which tools a Composio execute call runs. Only a rule for every tool of the
-    // connection passes it. A rule that names a tool never does.
-    const [everyTool] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName: null }, ignore);
-    if (everyTool) return null;
-  }
-  const holdOf = (row: SampledRule, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds, samplePlace: row.samplePlace });
-  if (tool.riskLevel === "destructive") {
-    const deleting = await sampledHold(db, companyId, strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside", ignore)), input.place);
-    if (deleting) return holdOf(deleting, "delete_outside");
-  }
   if (input.personAllowed) return null;
+  const holdOf = (row: SampledRule, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds, samplePlace: row.samplePlace });
   const newKind = strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act", ignore));
   if (!newKind) return null;
   // Task 3.16: the record is an approved `approve` request of a held call, in the request store.

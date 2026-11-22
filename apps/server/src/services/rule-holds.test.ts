@@ -1133,7 +1133,7 @@ describe("allow rules", () => {
 });
 
 /** Part B, Task B2: a person's allow rule that names a tool lets its calls through, over a hold that names a kind of act. */
-describe("holdsToolCall with an allow rule", () => {
+describe("holdsToolCall with an allow rule, which the permission replaces", () => {
   const connA = newId();
   const connB = newId();
   const ASK_BEFORE_DELETE = "Ask me before you delete anything outside Hindsight OS.";
@@ -1160,13 +1160,16 @@ describe("holdsToolCall with an allow rule", () => {
   const guardrail = (businessFunctionId: string, act: "delete_outside" | "new_kind_of_act") => aRow({ businessFunctionId, act, source: "guardrail", text: `Guardrail ${act}.` });
 
   const scopeOf = (functionId: string) => ({ functionIds: [functionId], key: `function:${functionId}`, businessFunctionId: functionId });
+  // Task A4: the tool's permission replaces the allow rules and guardrail 3. The connection and the arguments of a
+  // call no longer reach this read, so each case names them only to show that they change nothing.
   const check = (
     functionId: string,
     tool: { applicationKey: string; connectionId: string; toolName: string; riskLevel: "read" | "write" | "destructive" },
-    args: Record<string, unknown> = {},
-  ) => holdsToolCall(ctx.db, { companyId, scope: scopeOf(functionId), tool: { catalogEntryId: newId(), ...tool }, args, personAllowed: false, place: NEW_ACT });
+    _args: Record<string, unknown> = {},
+    personAllowed = false,
+  ) => holdsToolCall(ctx.db, { companyId, scope: scopeOf(functionId), tool: { catalogEntryId: newId(), riskLevel: tool.riskLevel }, personAllowed, place: NEW_ACT });
 
-  it("passes a destructive call that an allow rule names, over the delete guardrail and a person's delete rule", async () => {
+  it("passes a destructive call: neither guardrail 3 nor a person's delete rule holds a tool call now", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "delete_outside");
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: ASK_BEFORE_DELETE, act: "delete_outside", setting: null }, person());
@@ -1174,84 +1177,67 @@ describe("holdsToolCall with an allow rule", () => {
     expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "run_code", riskLevel: "destructive" })).toBeNull();
   });
 
-  it("passes the first write of a tool that an allow rule names, with no new-kind ask", async () => {
+  it("holds the first write of a tool that an allow rule names, and passes it when the person set the tool to Allow", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "new_kind_of_act");
     const call = { applicationKey: "github", connectionId: connA, toolName: "merge_pr", riskLevel: "write" as const };
     expect(await check(functionId, call)).toMatchObject({ act: "new_kind_of_act" });
     await allow(functionId, { applicationKey: "github", connectionId: null, toolName: "merge_pr" });
-    expect(await check(functionId, call)).toBeNull();
+    expect(await check(functionId, call)).toMatchObject({ act: "new_kind_of_act" });
+    expect(await check(functionId, call, {}, true)).toBeNull();
   });
 
-  it("still holds a tool the allow rule does not name", async () => {
+  it("does not hold a destructive tool that no allow rule names, because its permission decides a delete", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "delete_outside");
     await allow(functionId, { applicationKey: "github", connectionId: null, toolName: "merge_pr" });
-    expect(await check(functionId, { applicationKey: "github", connectionId: connA, toolName: "delete_repo", riskLevel: "destructive" })).toMatchObject({ act: "delete_outside" });
+    expect(await check(functionId, { applicationKey: "github", connectionId: connA, toolName: "delete_repo", riskLevel: "destructive" })).toBeNull();
   });
 
-  it("still holds when the allow rule belongs to another function", async () => {
+  it("still holds a write by the new-kind rule when an allow rule of another function names the tool", async () => {
     const { functionId } = await theChannel();
     const other = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
-    await guardrail(functionId, "delete_outside");
+    await guardrail(functionId, "new_kind_of_act");
     await allow(other.id, { applicationKey: "composio", connectionId: connA, toolName: "run_code" });
-    expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "run_code", riskLevel: "destructive" })).toMatchObject({ act: "delete_outside" });
+    expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "run_code", riskLevel: "destructive" })).toMatchObject({ act: "new_kind_of_act" });
   });
 
-  it("still holds a call on another connection of the same application", async () => {
+  it("still holds a write by the new-kind rule on another connection of the same application", async () => {
     const { functionId } = await theChannel();
-    await guardrail(functionId, "delete_outside");
+    await guardrail(functionId, "new_kind_of_act");
     await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "run_code" });
-    expect(await check(functionId, { applicationKey: "composio", connectionId: connB, toolName: "run_code", riskLevel: "destructive" })).toMatchObject({ act: "delete_outside" });
+    expect(await check(functionId, { applicationKey: "composio", connectionId: connB, toolName: "run_code", riskLevel: "destructive" })).toMatchObject({ act: "new_kind_of_act" });
   });
 
-  /** A Composio execute meta-tool runs every tool its arguments name. An allow rule must name each of them. */
-  it("passes a Composio execute call only when the allow rules name every tool its arguments name", async () => {
+  /** A Composio execute meta-tool runs every tool its arguments name. The permission reads them now, and no allow rule does. */
+  it("holds a Composio execute call by the new-kind rule, whatever tools the allow rules name", async () => {
     const { functionId } = await theChannel();
-    await guardrail(functionId, "delete_outside");
+    await guardrail(functionId, "new_kind_of_act");
     await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "GMAIL_DELETE_MESSAGE" });
-    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE", arguments: {} }] })).toBeNull();
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] })).toMatchObject({ act: "delete_outside" });
     await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "SLACK_DELETE_MESSAGE" });
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] })).toBeNull();
+    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE", arguments: {} }] })).toMatchObject({ act: "new_kind_of_act" });
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] })).toMatchObject({ act: "new_kind_of_act" });
   });
 
-  it("matches a Composio tool name in any case, on the rule and on the call", async () => {
-    const { functionId } = await theChannel();
-    await guardrail(functionId, "delete_outside");
-    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "gmail_delete_message" });
-    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toBeNull();
-    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "SLACK_DELETE_MESSAGE" });
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "slack_delete_message" }] })).toBeNull();
-    expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "slack_delete_message", riskLevel: "destructive" })).toBeNull();
-  });
-
-  it("does not pass a Composio execute call on a rule that names the meta-tool, or a tool, when it cannot read the arguments", async () => {
+  it("does not hold a Composio execute call by guardrail 3, whatever its arguments", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "delete_outside");
     await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: EXECUTE });
-    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "GMAIL_DELETE_MESSAGE" });
     const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "SLACK_DELETE_MESSAGE" }] })).toMatchObject({ act: "delete_outside" });
-    expect(await check(functionId, meta, {})).toMatchObject({ act: "delete_outside" });
-    expect(await check(functionId, meta, { tools: "{not json" })).toMatchObject({ act: "delete_outside" });
-    expect(await check(functionId, meta, { tools: [{ tool_slug: 5 }] })).toMatchObject({ act: "delete_outside" });
-  });
-
-  it("passes a Composio execute call it cannot read only on a rule for every tool of the connection", async () => {
-    const { functionId } = await theChannel();
-    await guardrail(functionId, "delete_outside");
-    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
-    // A rule for every tool of another connection does not pass it.
-    await allow(functionId, { applicationKey: "composio", connectionId: connB, toolName: null });
-    expect(await check(functionId, meta, { tools: "{not json" })).toMatchObject({ act: "delete_outside" });
-    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: null });
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toBeNull();
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "SLACK_DELETE_MESSAGE" }] })).toBeNull();
     expect(await check(functionId, meta, {})).toBeNull();
     expect(await check(functionId, meta, { tools: "{not json" })).toBeNull();
     expect(await check(functionId, meta, { tools: [{ tool_slug: 5 }] })).toBeNull();
+  });
+
+  it("holds a Composio execute call by the new-kind rule over a rule for every tool of the connection", async () => {
+    const { functionId } = await theChannel();
+    await guardrail(functionId, "new_kind_of_act");
+    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
+    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: null });
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toMatchObject({ act: "new_kind_of_act" });
+    expect(await check(functionId, meta, { tools: "{not json" })).toMatchObject({ act: "new_kind_of_act" });
   });
 });
 

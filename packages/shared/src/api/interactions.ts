@@ -3,6 +3,7 @@ import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
+import { TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
 import { PacingChange } from "./pacing";
@@ -335,6 +336,11 @@ export const HeldCall = z.object({
   ruleChangedDecision: z.boolean(),
   /** True when a tool setting of the person allowed the call before the rule held it. Old payloads do not have it. */
   personAllowed: z.boolean().optional(),
+  /**
+   * The tool's permission, when the permission held the call: Ask me first, from a row of the person or from the
+   * default. The card names it. Old payloads do not have it, and a call that a rule or a policy held does not have it.
+   */
+  permission: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(["person", "default"]) }).optional(),
   /**
    * True when a yes with `allowTool` can write allow rules for this call. The server decides it when the request
    * opens, with the same check the yes runs. Old payloads do not have it, and the card then offers no allow.

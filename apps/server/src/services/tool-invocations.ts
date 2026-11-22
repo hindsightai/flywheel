@@ -1,5 +1,5 @@
 import { newId, type Database } from "@hindsight-os/db";
-import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
+import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
 import { explainHoldInstruction } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { NotFoundError } from "../errors";
@@ -8,13 +8,14 @@ import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
-import { holdScopeOfCall } from "../repos/function-of-task";
+import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, refusalOfCall, toolCallLabel } from "./connection-reach";
 import { evidenceOf } from "./reading-evidence";
 import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
+import { offTools, permissionOfCall, permissionPolicies } from "./tool-permissions";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { SecretsService } from "./secrets";
@@ -45,12 +46,15 @@ export interface OpenApprovalInput {
   label: string | null;
   arguments: Record<string, unknown>;
   /**
-   * The rule that holds the call, when a rule holds it. The approval names it.
-   * `changedDecision` is true when the policies allowed the call and only the rule asks. Then a yes to guardrail 6
-   * earns trust. When a policy already asks, the person's choice to remember decides, so a rule never weakens it.
-   * `personAllowed` is true when a tool setting of the person allowed the call. A rule change reads the hold again with it.
+   * The rule that holds the call, when a rule holds it. The approval names it. A rule reads a call only when its
+   * permission is Allow, so `changedDecision` is true: only the rule asks. `personAllowed` is false, because a
+   * person's Allow row passes the rule. Old payloads can hold other values.
    */
   rule?: (ToolCallHold & { changedDecision: boolean; personAllowed: boolean }) | undefined;
+  /** The tool's permission, when the permission held the call. The card names it, and a yes can set it to Allow. */
+  permission?: { permission: ToolPermission; source: "person" | "default" } | undefined;
+  /** The scope of the call. A yes that allows the tool writes a row for each function of it. */
+  scope?: CallScope | undefined;
 }
 
 /**
@@ -290,13 +294,16 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
      * very decision a call is decided by, so the list and the call cannot disagree: a tool that would be refused is
      * not offered, and a tool that would ask for approval *is* — hiding that one would make the agent work around a
      * fence it cannot see. Nothing here carries a credential; a connection's name is the most it says about one.
+     * A tool that the person set to Off for the agent's team is left out, because each call of it is refused.
      */
     async listForAgent(companyId: string, agentId: string): Promise<AgentTool[]> {
       // `effectiveTools` drops each tool out of the agent's scope, so this list drops them too.
-      const [allowed, catalog] = await Promise.all([deps.toolProfiles.effectiveTools(companyId, agentId), deps.toolConnections.callableCatalog(companyId)]);
+      const [allowed, catalog, scope] = await Promise.all([deps.toolProfiles.effectiveTools(companyId, agentId), deps.toolConnections.callableCatalog(companyId), scopeOfCall(db, companyId, { agentId, taskId: null })]);
       const ids = new Set(allowed.map((entry) => entry.id));
-      return catalog
-        .filter((item) => ids.has(item.entry.id))
+      const reached = catalog.filter((item) => ids.has(item.entry.id));
+      const off = await offTools(db, { companyId, functionIds: scope.functionIds, tools: reached.map((item) => item.entry) });
+      return reached
+        .filter((item) => !off.has(`${item.entry.connectionId}:${item.entry.toolName}`))
         .map((item) => ({
           name: item.entry.name,
           title: item.entry.title ?? item.entry.toolName,
@@ -384,30 +391,50 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
               : await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
             : null;
       const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
-      // 2b. The team's rules. The order, first to last:
-      //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
-      //   2. An allow rule that names the tool lets the call through. It comes before a hold rule that names a kind of
-      //      act.
-      //   3. A hold rule holds it. Guardrail 3 holds every call of a destructive tool. An explicit allow policy or a
-      //      trust rule is the person's yes, so guardrail 6 does not ask again. Else guardrail 6 holds the first
-      //      write call of each tool for the team.
-      //   4. Else the policy decision stands.
-      // A policy that asks first still asks, with or without an allow rule. A hold rule goes on the same approval.
-      const personAllowed = policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule";
-      const rule =
+      // 2b. The tool's permission and the team's rules. The order, first to last:
+      //   1. The reach check above comes first. A call the agent cannot reach is refused before any permission is read.
+      //   2. A policy that blocks or limits the call wins. A permission never opens a call a policy closed.
+      //   3. The tool's permission for the call's team: the person's rows, else an allow policy that names the agent,
+      //      else the default. A require_approval policy that matches the call makes an Allow into Ask me first.
+      //      A tool allow rule, guardrail 3 and a trust policy no longer change the call.
+      //   4. Off refuses the call. Ask me first holds it.
+      //   5. Allow lets the rules that hold an act read the call. A person's `new_kind_of_act` rule can still hold it.
+      const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
+      const gate =
         policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
+          ? await permissionOfCall(db, {
+              companyId: input.companyId,
+              functionIds: scope.functionIds,
+              tool: { connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, storedRisk: found.row.riskLevel as ToolRiskLevel, annotations: found.row.annotations ?? null },
+              args: input.arguments,
+              policies: permissionPolicies(context.snapshot.policies, target),
+            })
+          : null;
+      const rule =
+        gate?.permission === "allow"
           ? await holdsToolCall(db, {
               companyId: input.companyId,
-              scope: await holdScopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }, riskLevel),
-              tool: { catalogEntryId: found.row.id, applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, riskLevel },
-              args: input.arguments,
-              personAllowed,
+              scope,
+              tool: { catalogEntryId: found.row.id, riskLevel },
+              personAllowed: gate.effective.source === "person",
               place: NEW_ACT,
             })
           : null;
-      const heldByRule = rule !== null && policyDecision.decision === "allow";
-      // The policy ids stay on the record, so the audit shows the allow that the rule held.
-      const { decision, reason, policyIds, profileIds } = heldByRule ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const } : policyDecision;
+      // The permission held the call, so the card names it. A call that a policy or a rule held does not carry it.
+      const permissionHeld = gate?.permission === "ask" && gate.askedBy.length === 0 ? { permission: gate.effective.permission, source: gate.effective.source } : null;
+      // The policy ids stay on the record, so the audit shows what the permission or the rule held.
+      const { decision, reason, policyIds, profileIds } =
+        gate === null
+          ? policyDecision
+          : gate.permission === "off"
+            ? { ...policyDecision, decision: "deny" as const, reason: "permission_off" as const }
+            : gate.permission === "ask"
+              ? gate.askedBy.length > 0
+                ? { ...policyDecision, decision: "require_approval" as const, reason: "policy_approval" as const, policyIds: gate.askedBy }
+                : { ...policyDecision, decision: "require_approval" as const, reason: "permission_ask" as const }
+              : rule
+                ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const }
+                : { ...policyDecision, decision: "allow" as const };
       await updateInvocation(db, input.companyId, invocation.id, { decision, reason, policyIds, profileIds });
       await step(invocation.id, "decided", { decision, reason, policyIds, profileIds, ...(rule ? { ruleId: rule.ruleId } : {}) });
       await audit({
@@ -435,7 +462,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
             ? sentences.toolClassNotAllowed(input.name)
             : reason === "connection_out_of_scope"
               ? sentences.connectionOutOfScope(input.name, refusal ?? "scope")
-              : sentences.toolDenied(input.name);
+              : reason === "permission_off"
+                ? sentences.toolTurnedOff(input.name)
+                : sentences.toolDenied(input.name);
         await finish({ status: "denied" });
         await step(invocation.id, "denied", { reason });
         await audit({ companyId: input.companyId, type: "call_denied", outcome: "denied", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });
@@ -473,7 +502,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           riskLevel,
           label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName),
           arguments: input.arguments,
-          rule: rule ? { ...rule, changedDecision: heldByRule, personAllowed } : undefined,
+          rule: rule ? { ...rule, changedDecision: true, personAllowed: false } : undefined,
+          permission: permissionHeld ?? undefined,
+          scope,
         }).catch(async (err: unknown) => {
           await giveBack();
           throw err;

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { toolConnections, type Executor } from "@hindsight-os/db";
-import { defaultToolPermission, strictest, type ToolEffectAnnotations, type ToolPermission, type ToolRiskLevel } from "@hindsight-os/shared";
+import { defaultToolPermission, matchesSelector, strictest, type ToolCallTarget, type ToolEffectAnnotations, type ToolPermission, type ToolPolicyInput, type ToolRiskLevel } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import * as repo from "../repos/tool-permissions";
 import { providerOf } from "./browsers";
@@ -53,7 +53,17 @@ function settingOfRows(name: string, functionId: string | null, rows: readonly r
  */
 export async function effectivePermission(
   db: Executor,
-  input: { companyId: string; functionIds: readonly string[]; tool: PermissionTool; args: unknown },
+  input: {
+    companyId: string;
+    functionIds: readonly string[];
+    tool: PermissionTool;
+    args: unknown;
+    /**
+     * True when an allow policy that names the calling agent matches the call. It counts as a row of the person for
+     * that agent: below each row of the person, and above the default.
+     */
+    agentAllowed?: boolean | undefined;
+  },
 ): Promise<EffectivePermission> {
   const { companyId, tool } = input;
   const names = toolNamesAnAllowMustMatch(tool.applicationKey, tool.toolName, input.args);
@@ -80,12 +90,74 @@ export async function effectivePermission(
       : defaultToolPermission({ provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk });
     return teams.map((team) => {
       const set = settingOfRows(name, team, rows);
-      if (set === null) return byDefault;
+      if (set !== null) {
+        fromRow = true;
+        return set;
+      }
+      if (!input.agentAllowed) return byDefault;
       fromRow = true;
-      return set;
+      return "allow" as const;
     });
   });
   return { permission: strictest(settings), source: fromRow ? "person" : "default", names };
+}
+
+/** The policies that still change a permission, by their ids. Task A5 turns the other policies into rows or limits. */
+export interface PermissionPolicies {
+  /** Each require_approval policy that matches the call. One makes the setting at least Ask me first. */
+  asks: string[];
+  /** Each allow policy that matches the call and names an agent. See `agentAllowed` above. */
+  agentAllows: string[];
+}
+
+/** Which enabled policies change the permission of this call. A block and a rate limit are read by the decision. */
+export function permissionPolicies(policies: readonly ToolPolicyInput[], target: ToolCallTarget): PermissionPolicies {
+  const matching = policies.filter((policy) => policy.enabled && matchesSelector(policy.selector, target));
+  return {
+    asks: matching.filter((policy) => policy.type === "require_approval").map((policy) => policy.id),
+    agentAllows: matching.filter((policy) => policy.type === "allow" && policy.selector.agentId !== undefined).map((policy) => policy.id),
+  };
+}
+
+/** The permission of one call, after the policies that remain. */
+export interface CallPermission {
+  /** The setting of the tool: the person's rows, an allow policy for the agent, or the default. */
+  effective: EffectivePermission;
+  /** The setting that decides the call. A require_approval policy makes an Allow into Ask me first. */
+  permission: ToolPermission;
+  /** The require_approval policies that made an Allow into Ask me first. Empty when the tool's setting decided. */
+  askedBy: string[];
+}
+
+/**
+ * The permission that decides one call. The order: an Off setting refuses the call. A setting of Ask me first holds
+ * it. A require_approval policy that matches the call holds an Allow. Else the call is allowed.
+ */
+export async function permissionOfCall(
+  db: Executor,
+  input: { companyId: string; functionIds: readonly string[]; tool: PermissionTool; args: unknown; policies: PermissionPolicies },
+): Promise<CallPermission> {
+  const effective = await effectivePermission(db, { ...input, agentAllowed: input.policies.agentAllows.length > 0 });
+  if (effective.permission !== "allow") return { effective, permission: effective.permission, askedBy: [] };
+  if (input.policies.asks.length > 0) return { effective, permission: "ask", askedBy: input.policies.asks };
+  return { effective, permission: "allow", askedBy: [] };
+}
+
+/**
+ * The tools that are Off for a caller of these teams, keyed `connectionId:toolName`. A default is never Off, so only
+ * the rows of the person decide. One query for the organization, whatever the count of tools. A Composio meta-tool
+ * reads the row of its own name and the `*` row. A row for one slug does not turn the meta-tool off.
+ */
+export async function offTools(db: Executor, input: { companyId: string; functionIds: readonly string[]; tools: ReadonlyArray<{ connectionId: string; toolName: string }> }): Promise<Set<string>> {
+  const rows = await repo.listRows(db, input.companyId);
+  const off = new Set<string>();
+  if (rows.length === 0) return off;
+  const teams: Array<string | null> = input.functionIds.length > 0 ? [...input.functionIds] : [null];
+  for (const tool of input.tools) {
+    const own = rows.filter((row) => row.connectionId === tool.connectionId);
+    if (teams.some((team) => settingOfRows(tool.toolName, team, own) === "off")) off.add(`${tool.connectionId}:${tool.toolName}`);
+  }
+  return off;
 }
 
 /** Writes the person's setting for one tool, or replaces it. A null team means every team. */

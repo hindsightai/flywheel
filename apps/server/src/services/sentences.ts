@@ -29,6 +29,8 @@ export const sentences = {
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
   toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
+  /** The tool's permission is Off for the agent's team. The agent is the reader. */
+  toolTurnedOff: (tool: string) => `The person turned this tool off for your team, so ${tool} was refused. Do the work another way, or ask the person to turn the tool on.`,
   /** §5.3: the person turned the agent off for the tool, the tool is for other teams, or the server cannot tell what the call reaches. */
   connectionOutOfScope: (tool: string, cause: ReachRefusal) =>
     cause === "off"

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
-import { findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type MeasureUnit, type ToolRiskLevel } from "@hindsight-os/shared";
+import { findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
 export interface FunctionOfTask {
@@ -427,14 +427,6 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
     filedBy: findSolution(row.solutionKey)?.produces.find((type) => type.key === row.key)?.filedBy ?? null,
     fields: row.fields.map((f) => ({ name: f.name, required: f.required === true })),
   }));
-}
-
-/**
- * The scope a hold rule reads for one tool call. A read call is never held, so it reads the organization scope and
- * spends no query. Every other call reads `scopeOfCall`. The hold and a later check of the same hold both use this.
- */
-export async function holdScopeOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }, riskLevel: ToolRiskLevel): Promise<CallScope> {
-  return riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : scopeOfCall(db, companyId, call);
 }
 
 /** One open task of the agent's team, as a run with no task lists it. */

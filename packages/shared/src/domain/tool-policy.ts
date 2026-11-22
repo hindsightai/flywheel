@@ -18,6 +18,8 @@ export const TOOL_DECISION_REASONS = [
   // The agent is not in the tool's scope, or the person turned the agent off for it. `decide` gives it for a direct
   // or Arcade tool, before `decideToolAccess`. The invocation path gives it for a Composio call.
   "connection_out_of_scope",
+  // The tool's permission decides. Off refuses the call. Ask me first holds it. Only the invocation path gives them.
+  "permission_off", "permission_ask",
 ] as const;
 export type ToolDecisionReason = (typeof TOOL_DECISION_REASONS)[number];
 

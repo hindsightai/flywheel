@@ -1,0 +1,142 @@
+import { eq } from "drizzle-orm";
+import { agents, rules, taskInteractions, toolCatalogEntries, toolConnections, toolPermissions, toolPolicies } from "@hindsight-os/db";
+import { aGateway, aGrantedCatalog, aPolicy, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createTeam, onlyActionRequest, onlyInvocation, rpc, rpcResult } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+import { LOCAL_BROWSER_URL } from "./browsers";
+import { setPermission } from "./tool-permissions";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+afterAll(() => ctx.close());
+beforeEach(() => ctx.reset());
+
+const person = { kind: "person" as const, id: null };
+
+/** One agent on a team with one function, and a catalog the agent's profile reaches in full. */
+async function aTeam(toolNames: string[], over: { applicationKey?: string; guardrails?: boolean } = {}) {
+  const built = await aGrantedCatalog(ctx, toolNames, { defaultAction: "allow", withRun: true, ...(over.applicationKey ? { applicationKey: over.applicationKey } : {}) });
+  const team = await createTeam(ctx, built.company.id);
+  const makeFunction = over.guardrails ? createBusinessFunction : createBusinessFunctionWithNoGuardrails;
+  const fn = await makeFunction(ctx, built.company.id, { teamId: team.id, name: "docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+  await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+  const set = (toolName: string, permission: "allow" | "ask" | "off", businessFunctionId: string | null = fn.id) =>
+    setPermission(ctx.db, { companyId: built.company.id, businessFunctionId, connectionId: built.connection.id, toolName, permission, setBy: person });
+  const prefix = over.applicationKey ?? "notion";
+  const call = (name: string, args: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/agents/me/tools/${prefix}__${name}/call`, { arguments: args }, built.key);
+  return { ...built, functionId: fn.id, set, call };
+}
+
+const heldRequests = async (companyId: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => row.kind === "approve");
+const acceptHeld = async (companyId: string, body: Record<string, unknown>) => {
+  const [held] = await heldRequests(companyId);
+  return ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, body);
+};
+
+describe("a call reads the permission of its tool", () => {
+  it("runs browser_end of Hindsight Browser with no request, though its stored label is destructive and the guardrails exist", async () => {
+    const { company, connection, call } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser", guardrails: true });
+    await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.connectionId, connection.id));
+    // The test machine has no Chromium, so the call fails upstream. It was let through: that is what this test reads.
+    expect((await (await call("browser_end", { sessionId: "s1" })).json()).status).not.toBe("awaiting_approval");
+    expect(await onlyInvocation(ctx, company.id)).toMatchObject({ decision: "allow" });
+    expect(await heldRequests(company.id)).toHaveLength(0);
+  });
+
+  it("makes one approval request for a tool set to Ask me first, and the payload names the setting", async () => {
+    const { company, set, call } = await aTeam(["create_page"]);
+    await set("create_page", "ask");
+    expect(await (await call("create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const held = await heldRequests(company.id);
+    expect(held).toHaveLength(1);
+    expect(held[0]!.payload).toMatchObject({ call: { permission: { permission: "ask", source: "person" } } });
+    expect(await onlyActionRequest(ctx, company.id)).toMatchObject({ status: "pending" });
+  });
+
+  it("refuses a tool set to Off, says that the person turned it off, and makes no request", async () => {
+    const { company, set, call } = await aTeam(["create_page"]);
+    await set("create_page", "off");
+    const answer = (await (await call("create_page")).json()) as { status: string; message: string };
+    expect(answer).toMatchObject({ status: "denied", message: expect.stringContaining("turned this tool off") });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await heldRequests(company.id)).toHaveLength(0);
+  });
+
+  it("leaves a tool set to Off out of the agent's list and out of the MCP gateway's list", async () => {
+    const { company, agent, key, set } = await aTeam(["create_page", "search_pages"]);
+    await set("create_page", "off");
+    const listed = (await (await ctx.request("GET", "/api/v1/agents/me/tools", undefined, key)).json()) as { items: Array<{ name: string }> };
+    expect(listed.items.map((t) => t.name)).toEqual(["notion__search_pages"]);
+    const gw = await aGateway(ctx, company.id, agent.id);
+    const result = await rpcResult(await rpc(ctx, gw, "tools/list"));
+    expect((result.tools as Array<{ name: string }>).map((t) => t.name)).toEqual(["notion__search_pages"]);
+  });
+
+  it("still refuses a call that a policy blocks, and still limits a call by a rate limit", async () => {
+    const { company, set, call } = await aTeam(["create_page", "search_pages"]);
+    await set("create_page", "allow");
+    await aPolicy(ctx, company.id, { name: "No pages", policyType: "block", selector: { toolName: "create_page" } });
+    expect(await (await call("create_page")).json()).toMatchObject({ status: "denied" });
+    await aPolicy(ctx, company.id, { name: "One search", policyType: "rate_limit", selector: { toolName: "search_pages" }, config: { limit: 1, windowKind: "hour", scope: "agent" } });
+    ctx.fakeMcp.answer("search_pages", { ok: true });
+    expect(await (await call("search_pages")).json()).toMatchObject({ status: "ok" });
+    expect(await (await call("search_pages")).json()).toMatchObject({ status: "rate_limited" });
+  });
+
+  it("holds a call that a require_approval policy for a risk level matches, though the permission is Allow", async () => {
+    const { company, set, call } = await aTeam(["create_page"]);
+    await set("create_page", "allow");
+    await aPolicy(ctx, company.id, { name: "Ask before writing", policyType: "require_approval", selector: { riskLevel: "write" } });
+    expect(await (await call("create_page")).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
+  it("lets an allow policy that names one agent run a tool whose default asks, and a person's tool row Ask still holds it", async () => {
+    const { company, agent, set, call } = await aTeam(["delete_page"]);
+    await aPolicy(ctx, company.id, { name: "The CTO may delete", policyType: "allow", selector: { agentId: agent.id, toolName: "delete_page" } });
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await call("delete_page", { id: "p-1" })).json()).toMatchObject({ status: "ok" });
+    await set("delete_page", "ask");
+    expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "awaiting_approval" });
+  });
+
+  it("holds a read tool that a team row sets to Ask me first", async () => {
+    const { set, call } = await aTeam(["search_pages"]);
+    await set("search_pages", "ask");
+    expect(await (await call("search_pages")).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+});
+
+describe("Approve and allow sets the permission", () => {
+  it("sets Allow for the call's team, writes no rule and no trust policy, and the next call runs with no request", async () => {
+    const { company, connection, functionId, call } = await aTeam(["delete_page"]);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await call("delete_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await heldRequests(company.id))[0]!.payload).toMatchObject({ call: { permission: { permission: "ask", source: "default" }, canAllow: true } });
+    const res = await acceptHeld(company.id, { allowTool: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    const rows = await ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, company.id));
+    expect(rows).toEqual([expect.objectContaining({ businessFunctionId: functionId, connectionId: connection.id, toolName: "delete_page", permission: "allow", setByKind: "person", setById: ctx.operator.id })]);
+    expect((await ctx.db.select().from(rules).where(eq(rules.companyId, company.id))).filter((row) => row.effect === "allow")).toHaveLength(0);
+    expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id))).filter((row) => row.policyType === "trust_rule")).toHaveLength(0);
+    expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "ok" });
+    expect(await heldRequests(company.id)).toHaveLength(1);
+  });
+
+  it("with Don't ask again ticked, writes the same Allow row and no trust policy", async () => {
+    const { company, functionId, call } = await aTeam(["delete_page"]);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await call("delete_page", { id: "p-1" });
+    const request = await onlyActionRequest(ctx, company.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, { rememberForThisTool: true })).status).toBe(200);
+    const rows = await ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, company.id));
+    expect(rows).toEqual([expect.objectContaining({ businessFunctionId: functionId, toolName: "delete_page", permission: "allow" })]);
+    expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id))).filter((row) => row.policyType === "trust_rule")).toHaveLength(0);
+    expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "ok" });
+  });
+});
