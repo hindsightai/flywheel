@@ -246,6 +246,15 @@ describe("an agent cannot change a rule", () => {
     expect((await ctx.request("POST", `${base()}/${rule.id}/accept`, undefined, asAgent(token))).status).toBe(403);
     expect((await history(rule.id)).map((row) => row.text)).toEqual(["Never post on a Sunday."]);
   });
+
+  it("gets 403 on restore", async () => {
+    const rule = await created({ text: "Never post on a Sunday." });
+    const dropped = await ctx.request("POST", `${base()}/${rule.id}/drop`);
+    expect(dropped.status).toBe(200);
+    const token = await anAgentKey();
+    expect((await ctx.request("POST", `${base()}/${rule.id}/restore`, undefined, asAgent(token))).status).toBe(403);
+    expect((await history(rule.id)).map((row) => row.status)).toEqual(["active", "dropped"]);
+  });
 });
 
 describe("another organization's rule", () => {
@@ -462,6 +471,33 @@ describe("a person rule", () => {
     expect(rows.map((row) => row.status)).toEqual(["active", "dropped", "active"]);
     expect(rows.slice(0, 2).every((row) => row.retiredAt !== null)).toBe(true);
     expect((await bankOfTeam()).directives.get(`rule:${key}`)).toMatchObject({ content: "Never praise a competitor." });
+    expect(await documentIds()).toContain(`rule:${key}:v3`);
+  });
+
+  it("on Restore of a rule that replaced an older rule drops the older rule again, so one directive is left", async () => {
+    const older = await aPersonRule("Never praise a competitor.");
+    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, older, person(), REPLACED_BY_NOTE));
+    await ctx.services.personRules.syncDirective(companyId, older);
+    const newer = await aPersonRule("Never name a competitor.", { supersedesRuleKey: older });
+    // The Remove brings the older rule back.
+    expect((await ctx.request("POST", `${base()}/${newer}/drop`)).status).toBe(200);
+    expect((await currentOf(older)).status).toBe("active");
+    const res = await ctx.request("POST", `${base()}/${newer}/restore`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await currentOf(older)).toMatchObject({ status: "dropped", reason: REPLACED_BY_NOTE });
+    expect((await currentOf(newer)).status).toBe("active");
+    const directives = (await bankOfTeam()).directives;
+    expect(directives.has(`rule:${newer}`)).toBe(true);
+    expect(directives.has(`rule:${older}`)).toBe(false);
+  });
+
+  it("keeps a version that a Restore retained when the forget of the Remove runs late", async () => {
+    const key = await aPersonRule();
+    await ctx.request("POST", `${base()}/${key}/drop`);
+    expect((await ctx.request("POST", `${base()}/${key}/restore`)).status).toBe(200);
+    expect(await documentIds()).toContain(`rule:${key}:v3`);
+    // The forget of the Remove, for the dropped row at version 2, runs only now.
+    await ctx.services.personRules.forgetRule(companyId, key, 2);
     expect(await documentIds()).toContain(`rule:${key}:v3`);
   });
 

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LearnedRule, LearnedRuleList } from "@hindsight-os/shared";
 import { api, company, ids } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { apiError, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rule } from "@/components/teams/test-fixtures";
 import { LearnedFromYou } from "./learned-from-you";
@@ -100,6 +100,14 @@ describe("LearnedFromYou", () => {
     expect(within(removed).getByText("Post at noon.")).toBeInTheDocument();
     await user.click(within(removed).getByRole("button", { name: "Restore the rule: Post at noon." }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === api(`/companies/${ids.company}/rules/${keys.removed}/restore`))).toBe(true));
+  });
+
+  it("says the rules did not load when the read fails", async () => {
+    mockFetch([{ path: learnedUrl, status: 500, body: apiError("internal", "Internal server error") }]);
+    renderWithProviders(<LearnedFromYou teamId={TEAM} />, { company: company() });
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent(/^The rules from you did not load\./);
+    expect(within(screen.getByTestId("learned-from-you")).getByRole("heading", { name: /Learned from you/ })).toBeInTheDocument();
   });
 
   it("shows nothing when the team learned no rule from the person", async () => {

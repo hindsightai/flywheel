@@ -17,7 +17,7 @@ import { distill, type DistillAnswer, type DistillInput } from "./distill";
 import { answerInWords } from "./interactions";
 import type { MemoryService } from "./memory";
 import { withOffers } from "./rule-holds";
-import type { RuleService } from "./rules";
+import { REPLACED_BY_NOTE, type RuleService } from "./rules";
 import { speakerOf } from "./speaker";
 import { createTeamBanks } from "./team-banks";
 import { verdictSubject } from "./verdict-subject";
@@ -66,7 +66,7 @@ export const RETRY_AFTER_MS = [60 * 60_000, 6 * 60 * 60_000] as const;
 /** The hits that are no outcome of a note: a claim, and a reflect that failed. */
 const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
-export const REPLACED_BY_NOTE = "A later note of the person replaced this rule.";
+export { REPLACED_BY_NOTE } from "./rules";
 
 /** Every team bank gets this untagged directive. It ranks the person's rules above what the bank learned. */
 export const PERSON_OUTRANKS: Omit<Directive, "id"> = {
@@ -419,19 +419,22 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
-   * The bank of the rule's team deletes every `rule:<key>:v<n>` document. It deletes each version of the chain by
-   * name, and each document the bank lists under the tag `rule:<key>`. This never throws.
+   * The bank of the rule's team deletes each `rule:<key>:v<n>` document up to `droppedVersion`, the version of the
+   * dropped row. It deletes each version by name, and each document the bank lists under the tag `rule:<key>`. A
+   * rule that is active again, such as after a restore, keeps every document. This never throws.
    */
-  async function forgetRule(companyId: string, key: string): Promise<void> {
+  async function forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void> {
     try {
       const company = await findCompanyById(db, companyId);
       const found = company ? await currentOf(db, companyId, key) : null;
-      const fn = found?.row.businessFunctionId ? await findFunction(db, companyId, found.row.businessFunctionId) : null;
+      if (!found || found.row.status === "active") return;
+      const fn = found.row.businessFunctionId ? await findFunction(db, companyId, found.row.businessFunctionId) : null;
       const target = company && fn ? await teamBanks.existing(company, fn.teamId) : null;
-      if (!found || !target) return;
+      if (!target) return;
       const prefix = `rule:${key}:v`;
+      const upTo = (id: string) => id.startsWith(prefix) && Number(id.slice(prefix.length)) <= droppedVersion;
       const listed = await target.hindsight.listDocumentIds(target.bankId, [`rule:${key}`]);
-      const ids = new Set([...Array.from({ length: found.version }, (_, n) => `${prefix}${n + 1}`), ...listed.filter((id) => id.startsWith(prefix))]);
+      const ids = new Set([...Array.from({ length: droppedVersion }, (_, n) => `${prefix}${n + 1}`), ...listed.filter(upTo)]);
       for (const id of ids) await target.hindsight.deleteDocument(target.bankId, id);
     } catch (err) {
       log.warn("the retained versions of a removed rule were not deleted", { companyId, ruleKey: key, error: errorOf(err) });
@@ -462,14 +465,21 @@ export function createPersonRules(deps: PersonRuleDeps) {
     const since = now.getTime() - REMOVED_SHOWN_MS;
     const shown = rows.filter((row) => row.quotes.length > 0 && (row.status === "active" || (row.createdAt.getTime() >= since && row.reason !== REPLACED_BY_NOTE)));
     const apiRows = await withOffers(db, companyId, shown);
-    const entries: LearnedRule[] = [];
-    for (const [index, row] of shown.entries()) {
-      const key = await keyOf(db, companyId, row);
-      const first = key === row.id ? row : await repo.findRule(db, companyId, key);
+    // One read of the chains and one of the tasks, so the list makes no query for each row.
+    const links = await db.select({ id: rules.id, replacesRuleId: rules.replacesRuleId, createdAt: rules.createdAt }).from(rules).where(eq(rules.companyId, companyId));
+    const linkOf = new Map(links.map((link) => [link.id, link]));
+    const firstOf = (id: string) => {
+      let first = linkOf.get(id)!;
+      for (let earlier = first.replacesRuleId ? linkOf.get(first.replacesRuleId) : undefined; earlier; earlier = earlier.replacesRuleId ? linkOf.get(earlier.replacesRuleId) : undefined) first = earlier;
+      return first;
+    };
+    const taskIds = [...new Set(shown.flatMap((row) => (row.quotes.at(-1)?.taskId ? [row.quotes.at(-1)!.taskId!] : [])))];
+    const identifiers = new Map(taskIds.length === 0 ? [] : (await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)))).map((task) => [task.id, task.identifier]));
+    const entries: LearnedRule[] = shown.map((row, index) => {
+      const first = firstOf(row.id);
       const newest = row.quotes.at(-1)!;
-      const task = newest.taskId ? await findTask(db, companyId, newest.taskId) : null;
-      entries.push({ key, createdAt: (first ?? row).createdAt.toISOString(), rule: apiRows[index]!, newestQuote: { quote: newest.quote, taskId: newest.taskId, taskIdentifier: task?.identifier ?? null, at: newest.at } });
-    }
+      return { key: first.id, createdAt: first.createdAt.toISOString(), rule: apiRows[index]!, newestQuote: { quote: newest.quote, taskId: newest.taskId, taskIdentifier: (newest.taskId && identifiers.get(newest.taskId)) || null, at: newest.at } };
+    });
     const newestFirst = (a: LearnedRule, b: LearnedRule) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
     // The stages and the roles an edit can choose, as the distiller reads them.
     const stages = new Map<string, string>();

@@ -25,8 +25,20 @@ const SELECT = "h-9 w-full rounded-[10px] border border-border bg-card px-3 text
 export function LearnedFromYou({ teamId }: { teamId: string }) {
   const company = useCompany();
   const t = useTranslations("teams.learnedFromYou");
+  const errorMessage = useApiErrorMessage();
   const learned = useLearnedRules(company.id, teamId);
   const data = learned.data;
+  if (learned.error) {
+    return (
+      <section data-testid="learned-from-you" aria-labelledby="learned-from-you-title" className="flex min-w-0 flex-col gap-3">
+        <SectionLabel id="learned-from-you-title">{t("title")}</SectionLabel>
+        <p role="alert" className="text-[13px] text-danger-text">
+          {t("loadFailed", { reason: errorMessage(learned.error) })}
+        </p>
+      </section>
+    );
+  }
+  // While the list loads, the panel shows nothing. A team with no rule from the person shows nothing too.
   if (!data || (data.items.length === 0 && data.removed.length === 0)) return null;
   const now = Date.now();
 

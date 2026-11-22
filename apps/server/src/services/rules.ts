@@ -33,8 +33,8 @@ export interface PersonRuleHooks {
   syncDirective(companyId: string, key: string): Promise<void>;
   /** The current row of a person rule is retained as `rule:<key>:v<n>`. */
   retainCurrent(companyId: string, key: string, personId: string): Promise<void>;
-  /** The bank deletes every `rule:<key>:v<n>` document. */
-  forgetRule(companyId: string, key: string): Promise<void>;
+  /** The bank deletes each `rule:<key>:v<n>` document up to the version of the dropped row. A rule that is active again keeps them. */
+  forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void>;
   /** Every skill amendment of the rule is marked `removed`. */
   removeSkillAmendments(companyId: string, key: string): Promise<void>;
 }
@@ -44,6 +44,9 @@ interface Release {
   approve: string[];
   refuse: Array<{ id: string; reason: string }>;
 }
+
+/** The reason on a rule that a later note replaced. */
+export const REPLACED_BY_NOTE = "A later note of the person replaced this rule.";
 
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
@@ -275,11 +278,20 @@ export function createRuleService(deps: RuleServiceDeps) {
     });
   }
 
-  /** A person restores a removed person rule: a new active row under the same key, on the caller's transaction. */
-  async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
+  /**
+   * A person restores a removed person rule: a new active row under the same key, on the caller's transaction. When
+   * the chain replaced an older rule that is active now, the older rule is dropped again. Answers the restored row and
+   * the key of the older rule it dropped.
+   */
+  async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<{ rule: Rule; droppedKey: string | null }> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
     if (current.source !== "person" || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person can be restored.", { ruleId: id, status: current.status, source: current.source });
-    return replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
+    const rule = await replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
+    if (!rule.supersedesRuleKey) return { rule, droppedKey: null };
+    const older = (await historyWithin(tx, companyId, rule.supersedesRuleKey).catch(() => [])).at(-1);
+    if (older?.source !== "person" || older.status !== "active") return { rule, droppedKey: null };
+    await dropWithin(tx, companyId, older.id, actor, REPLACED_BY_NOTE);
+    return { rule, droppedKey: rule.supersedesRuleKey };
   }
 
   async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
@@ -415,12 +427,14 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /** A person restores a removed person rule. It is retained again, and its directive is synced. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
-    const rule = await db.transaction(async (tx) => {
+    const { rule, droppedKey } = await db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       return restoreWithin(tx, companyId, id, actor);
     });
-    log.info("a person restored a rule", { companyId, ruleId: rule.id });
+    log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
     await afterPersonEdit(companyId, rule, actor);
+    // The older rule that the restored rule replaced goes again, and so does its directive.
+    if (droppedKey) await deps.personRules?.current?.syncDirective(companyId, droppedKey);
     return liveRule(db, companyId, rule);
   }
 
@@ -433,8 +447,10 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (!hooks || rule.source !== "person") return;
     const key = await hooks.ruleKeyOf(companyId, rule.id).catch(() => null);
     if (!key) return;
+    // The version of the dropped row. A restore after the drop retains a later version, and the forget keeps it.
+    const version = (await historyWithin(db, companyId, rule.id).catch(() => [])).findIndex((row) => row.id === rule.id) + 1;
     await hooks.syncDirective(companyId, key);
-    await hooks.forgetRule(companyId, key);
+    if (version > 0) await hooks.forgetRule(companyId, key, version);
     await hooks.removeSkillAmendments(companyId, key);
     if (!rule.supersedesRuleKey) return;
     try {

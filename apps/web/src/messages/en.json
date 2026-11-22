@@ -3764,7 +3764,8 @@
       "checkHint": "A yes or no question. A review answers it to see if the work follows the rule.",
       "save": "Save",
       "cancel": "Cancel",
-      "quote": "“{quote}”"
+      "quote": "“{quote}”",
+      "loadFailed": "The rules from you did not load. {reason}"
     },
     "handedOver": "Handed over",
     "state": {
