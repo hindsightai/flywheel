@@ -522,6 +522,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     const target = taskRows.find((row) => row.id === revision?.taskId && holds(row)) ?? taskRows.find((row) => row.assigneeKind === "agent" && row.assigneeId === makerId) ?? null;
     if (!target) return;
     const outcomes = await badOutcomesOf(tx, companyId, workProduct.id, taskRows.map((row) => row.id));
+    // Only a person's stop speaks for the person. An agent's stop names the agent, so its words never become the person's rule.
+    const stopper = by.kind === "agent" ? await findAgent(tx, companyId, by.id) : null;
+    const endedBy = by.kind === "user" ? { kind: "person" } : stopper ? { kind: "agent", name: stopper.name, title: stopper.title } : { kind: "server" };
     await deps.wakes.enqueue(tx, {
       companyId,
       agentId: makerId,
@@ -533,6 +536,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         lookBack: {
           identifier: target.identifier,
           ended: end.ended,
+          endedBy,
           endNote: end.note.trim().slice(0, 2000),
           sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
           failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,

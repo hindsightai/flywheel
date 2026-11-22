@@ -513,7 +513,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
-  /** Task L3: one gate per team, so comments and answers refresh one team's models at most once in each gap. */
+  /**
+   * Task L3: one gate for each set of models a refresh picks: the function and the person. Two functions of one team
+   * have their own models, so a comment on one never replaces the waiting refresh of the other.
+   */
   const refreshGate = createRefreshGate<{ companyId: string; taskId: string; personId: string | null }>({
     gapMs: deps.modelRefreshGapMs ?? MODEL_REFRESH_GAP_MS,
     run: ({ companyId, taskId, personId }) => refreshModelsOf(companyId, taskId, personId),
@@ -521,15 +524,14 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
   /**
    * Memory that learns, Task L3: a person's comment or answer refreshes the team's models, like a verdict does. A burst
-   * of comments must not make a burst of LLM calls, so the gate allows one refresh per team in each 10 minutes. A
-   * later call in the gap makes one refresh at the end of the gap. This never throws.
+   * of comments must not make a burst of LLM calls, so the gate allows one refresh of one function's models, for one
+   * person, in each 10 minutes. A later call in the gap makes one refresh at the end of the gap. This never throws.
    */
   async function refreshModelsSoon(companyId: string, taskId: string, personId: string | null = null): Promise<void> {
     try {
       const task = await findTask(db, companyId, taskId);
-      const teamId = task?.businessFunctionId ? await teamOfFunction(companyId, task.businessFunctionId) : null;
-      if (!teamId) return;
-      await refreshGate.request(teamId, { companyId, taskId, personId });
+      if (!task?.businessFunctionId) return;
+      await refreshGate.request(`${task.businessFunctionId}:${personId ?? "-"}`, { companyId, taskId, personId });
     } catch (err) {
       log.warn("the models were not refreshed", { companyId, taskId, error: errorOf(err) });
     }

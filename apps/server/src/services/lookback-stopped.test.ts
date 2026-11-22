@@ -78,7 +78,7 @@ describe("a person stops the work", () => {
 
     const woken = await lookBacks();
     expect(woken.map((w) => [w.agentId, w.taskId])).toEqual([[writer.id, draftTaskId]]);
-    expect(woken[0]!.payload).toMatchObject({ lookBack: { ended: "stopped", endNote: "The card praises Mem0. Never make a competitor look better." } });
+    expect(woken[0]!.payload).toMatchObject({ lookBack: { ended: "stopped", endedBy: { kind: "person" }, endNote: "The card praises Mem0. Never make a competitor look better." } });
 
     // A second stop is refused, and it wakes nobody again.
     expect((await ctx.request("POST", `${base()}/work-products/${workProductId}/stop`, { reason: "Again." })).status).toBe(409);
@@ -86,6 +86,8 @@ describe("a person stops the work", () => {
 
     const prompt = await lookBackPrompt();
     expect(prompt).toContain("A person stopped");
+    expect(prompt).toContain("The person gave this reason:");
+    expect(prompt).not.toContain("These are not the person's words.");
     expect(prompt).toContain("The card praises Mem0. Never make a competitor look better.");
   });
 
@@ -101,6 +103,22 @@ describe("a person stops the work", () => {
     expect((await lookBacks()).map((w) => [w.agentId, w.taskId])).toEqual([[analyst.id, reviewTaskId]]);
     const prompt = await lookBackPrompt();
     expect(prompt).toContain("Do not say a competitor is faster.");
+  });
+
+  it("names the agent that stopped the work, and never calls its words the person's", async () => {
+    const { workProductId, draftTaskId } = await aCardTheWriterWrote();
+    // The Analyst stops the Writer's card, as the stop_work_product tool does for a lead.
+    await ctx.db.transaction((tx) => ctx.services.workProducts.stopWithin(tx, { companyId, workProductId, reason: "Mem0 has no card in our deals.", by: { kind: "agent", id: analyst.id }, taskId: null }));
+    const woken = await lookBacks();
+    expect(woken.map((w) => [w.agentId, w.taskId])).toEqual([[writer.id, draftTaskId]]);
+    expect(woken[0]!.payload).toMatchObject({ lookBack: { ended: "stopped", endedBy: { kind: "agent", name: "Analyst", title: "A" } } });
+
+    const prompt = await lookBackPrompt();
+    expect(prompt).toContain('The agent "Analyst" (A) stopped the work');
+    expect(prompt).toContain("That agent gave this reason:");
+    expect(prompt).toContain("These are not the person's words.");
+    expect(prompt).not.toContain("A person stopped");
+    expect(prompt).not.toContain("The person gave this reason:");
   });
 
   it("wakes no look-back when the maker stops its own work", async () => {

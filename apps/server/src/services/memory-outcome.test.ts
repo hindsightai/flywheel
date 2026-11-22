@@ -108,6 +108,26 @@ describe("a comment and an answer refresh the team's models", () => {
     expect(refreshesOfWhatWorks()).toBe(before + 1);
   });
 
+  /** The review of L3: a team holds two functions. A comment on A, then B, then A must refresh the models of both. */
+  it("comments on two functions of one team, in the order A, B, A, refresh the models of both", async () => {
+    const [fn] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    const other = await createBusinessFunction(ctx, companyId, { teamId: fn!.teamId, name: "Docs", slug: "docs", deliverableTypes: [{ key: "doc", label: "Doc", isDeliverable: true, fields: [{ name: "topic", kind: "text", required: true, identity: true }] }] });
+    await ctx.services.memory.createWhatWorks(companyId, functionId);
+    await ctx.services.memory.createWhatWorks(companyId, other.id);
+    const refreshesOf = (id: string) => ctx.hindsight.banks.get(BANK)?.models.get(`what-works-${id}`)?.refreshes ?? 0;
+    const onA = await aTask();
+    const onB = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "A docs task", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: other.id }, null, { silentAssign: true }),
+    );
+    const before = { a: refreshesOf(functionId), b: refreshesOf(other.id) };
+    const comment = (taskId: string, body: string) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${taskId}/comments`, { body });
+    for (const [taskId, body] of [[onA.id, "Put ours first."], [onB.id, "Name the version."], [onA.id, "Same metric only."]] as const) expect((await comment(taskId, body)).status).toBe(201);
+    const deadline = Date.now() + 5000;
+    while ((refreshesOf(functionId) === before.a || refreshesOf(other.id) === before.b) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    expect(refreshesOf(functionId)).toBe(before.a + 1);
+    expect(refreshesOf(other.id)).toBe(before.b + 1);
+  });
+
   it("a person's answer to an agent's question refreshes What works", async () => {
     await ctx.services.memory.createWhatWorks(companyId, functionId);
     const task = await aTask();
