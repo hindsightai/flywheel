@@ -48,6 +48,16 @@ describe("a call reads the permission of its tool", () => {
     expect(await heldRequests(company.id)).toHaveLength(0);
   });
 
+  it("titles a held call of a built-in tool with its phrase", async () => {
+    const { company, connection, set, call } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser" });
+    await ctx.db.update(toolConnections).set({ name: "Hindsight Browser", config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
+    await set("browser_end", "ask");
+    expect(await (await call("browser_end", { sessionId: "s1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const [held] = await heldRequests(company.id);
+    expect(held!.title).toMatch(/ wants to close a browser window in Hindsight Browser$/u);
+    expect(held!.payload).toMatchObject({ subject: { label: "Hindsight Browser: close a browser window" } });
+  });
+
   it("makes one approval request for a tool set to Ask me first, and the payload names the setting", async () => {
     const { company, set, call } = await aTeam(["create_page"]);
     await set("create_page", "ask");

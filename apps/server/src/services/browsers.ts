@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
+import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -130,6 +130,11 @@ export function providerOf(row: Pick<ToolConnectionRow, "config">): BrowserProvi
   if (url.startsWith("https://api.browser-use.com")) return "browser_use_cloud";
   if (url === LOCAL_BROWSER_URL) return "self_hosted";
   return null;
+}
+/** Which browser one connection is, by its id. Null for a connection that is not a browser, or that is gone. */
+export async function providerOfConnection(db: Executor, companyId: string, connectionId: string): Promise<BrowserProvider | null> {
+  const [row] = await db.select({ config: toolConnections.config }).from(toolConnections).where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, connectionId))).limit(1);
+  return row ? providerOf(row) : null;
 }
 /** One URL as its origin, or null for text that is not a URL. Two origins are compared through this. */
 export function originOrNull(url: string): string | null {

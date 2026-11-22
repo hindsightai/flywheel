@@ -163,6 +163,11 @@ const BROWSER_PHRASES: Record<LocalBrowserToolName | HostedBrowserToolName, stri
   browser_profiles: "list the saved logins",
 };
 
+const BUILT_IN_PHRASES: ReadonlySet<string> = new Set(Object.values(BROWSER_PHRASES));
+
+/** True when this phrase is the phrase of a built-in tool. The title of a held call names such a tool by it. */
+export const isBuiltInToolPhrase = (phrase: string): boolean => BUILT_IN_PHRASES.has(phrase);
+
 /** The phrase of the `*` row of a connection on the Tools page. The row holds every tool that has no row of its own. */
 export const EVERY_OTHER_TOOL = "Every other tool";
 

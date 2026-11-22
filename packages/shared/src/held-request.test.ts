@@ -1,4 +1,4 @@
-import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, isCodeArgument, ruleTextOf } from "./held-request";
+import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, heldTitleShape, isCodeArgument, ruleTextOf } from "./held-request";
 
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is cut short here. */
 const WORKPR_46 = {
@@ -48,6 +48,23 @@ describe("held request facts", () => {
   it("names the act of a labelled tool call in the title", () => {
     const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "composio__GOOGLE_SEARCH_CONSOLE_LIST_SITES", label: "Google Search Console: list sites", argumentsPreview: [] } };
     expect(heldRequestTitle(heldRequestFacts(payload)!, "Editor")).toBe("Editor wants to list sites in Google Search Console");
+  });
+
+  it("names a built-in tool by its phrase", () => {
+    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: close a browser window", connectionName: "Hindsight Browser", argumentsPreview: [] } };
+    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "toolAction", action: "close a browser window", where: "Hindsight Browser" });
+    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe("Team lead wants to close a browser window in Hindsight Browser");
+  });
+
+  it("keeps the act of a label whose first word is a verb", () => {
+    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", label: "Gmail: send email", argumentsPreview: [] } };
+    expect(heldRequestTitle(heldRequestFacts(payload)!, "Editor")).toBe("Editor wants to send email in Gmail");
+  });
+
+  it("quotes the label of a tool whose first word is not a verb", () => {
+    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: browser end", connectionName: "Hindsight Browser", argumentsPreview: [] } };
+    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "useTool", tool: "browser end", connection: "Hindsight Browser" });
+    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe('Team lead wants to use "browser end" in Hindsight Browser');
   });
 
   it("quotes a tool with no label, and says an agent when the name is unknown", () => {

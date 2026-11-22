@@ -159,6 +159,8 @@ describe("the risk and the words of one Composio call", () => {
   it("says what the call does in words", () => {
     expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", listSites, "Composio")).toBe("Google Search Console: list sites");
     expect(toolCallLabel("notion__create_page", {}, "Notion")).toBe("Notion: create page");
+    expect(toolCallLabel("hindsight_browser__browser_end", {}, "Hindsight Browser", true)).toBe("Hindsight Browser: close a browser window");
+    expect(toolCallLabel("browser_end", {}, "Hindsight Browser")).toBe("Hindsight Browser: browser end");
     expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", {}, "Composio")).toBeNull();
   });
 });

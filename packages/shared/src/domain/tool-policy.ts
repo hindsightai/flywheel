@@ -96,6 +96,8 @@ export const WRITE_VERBS = ["create", "update", "insert", "add", "set", "post", 
 export const SPEND_VERBS = ["buy", "purchase", "pay", "charge", "subscribe", "order", "checkout", "upgrade"] as const;
 /** Verbs of a tool that publishes to people outside the organization. `toolEffect` reads them. */
 export const PUBLISH_VERBS = ["publish", "post", "tweet", "share", "broadcast", "upload", "release"] as const;
+/** Verbs of a tool that only reads. The risk of a Composio call and the title of a held call read them. */
+export const READ_VERBS = ["list", "get", "fetch", "search", "read", "query", "retrieve", "find", "describe", "count", "lookup", "view", "explore"] as const;
 
 /** A pattern that matches a tool name whose first word is one of the verbs. */
 export const leadingVerb = (verbs: readonly string[]): RegExp => new RegExp(`^(${verbs.join("|")})([_-]|$)`, "i");

@@ -17,7 +17,9 @@ import {
 import {
   connectorIdentity,
   kindsOf,
+  READ_VERBS as SHARED_READ_VERBS,
   slugParts as sharedSlugParts,
+  toolPermissionPhrase,
   type AgentConnections,
   type AgentToolSwitch,
   type ConnectorDefinition,
@@ -173,7 +175,7 @@ export function composioSlugsOf(args: unknown): { slugs: string[]; unparseable: 
 }
 
 /** The first word after the toolkit in a Composio tool slug that only reads: `GOOGLE_SEARCH_CONSOLE_LIST_SITES`. */
-const READ_VERBS = new Set(["LIST", "GET", "FETCH", "SEARCH", "READ", "QUERY", "RETRIEVE", "FIND", "DESCRIBE", "COUNT", "LOOKUP", "VIEW", "EXPLORE"]);
+const READ_VERBS = new Set(SHARED_READ_VERBS.map((verb) => verb.toUpperCase()));
 /** Every value under a key named `action` in a manage call, at any depth, lower-cased. A string that holds JSON is read too. */
 function manageActionsOf(args: unknown): string[] {
   const actions: string[] = [];
@@ -267,13 +269,14 @@ export function toolNamesAnAllowMustMatch(applicationKey: string, toolName: stri
 /**
  * What one tool call does, in words a person reads: "Google Search Console: list sites".
  *
- * A Composio execute call names the tools it runs. Each one becomes its toolkit and its words. Any other tool
- * gives its connection and its own name, without the connection prefix. Null when the call names no tool this
- * can read.
+ * A Composio execute call names the tools it runs. Each one becomes its toolkit and its words. A built-in tool
+ * gives its connection and its phrase: "Hindsight Browser: close a browser window". Any other tool gives its
+ * connection and its own name, without the connection prefix. Null when the call names no tool this can read.
  */
-export function toolCallLabel(toolName: string, args: unknown, connectionName: string): string | null {
+export function toolCallLabel(toolName: string, args: unknown, connectionName: string, builtIn = false): string | null {
   const bare = toolName.includes("__") ? toolName.slice(toolName.lastIndexOf("__") + 2) : toolName;
   const words = (value: string[]) => value.join(" ").toLowerCase();
+  if (builtIn) return `${connectionName}: ${toolPermissionPhrase(bare, true)}`.slice(0, 200);
   if (COMPOSIO_EXECUTE.has(bare.toUpperCase())) {
     const { slugs, unparseable } = composioSlugsOf(args);
     if (unparseable || slugs.length === 0) return null;

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { ApprovePayload, type RequestEffect } from "./api/interactions";
 import type { ActKind } from "./domain/guardrails";
 import { ACTS_THAT_CANNOT_BE_UNDONE } from "./api/rules";
-import { toolDisplayName } from "./tool-labels";
+import { DELETE_VERBS, PUBLISH_VERBS, READ_VERBS, SPEND_VERBS, WRITE_VERBS } from "./domain/tool-policy";
+import { isBuiltInToolPhrase, toolDisplayName } from "./tool-labels";
 
 /**
  * What a person must know about a held tool call or a held hire, read from the request's payload.
@@ -165,12 +166,25 @@ export type HeldTitleShape =
   | { key: "useTool"; tool: string; connection: string }
   | { key: "hire"; name: string; title: string };
 
+/** The verbs that can start the act of a title: "wants to send email". The tool lists of the server read the same words. */
+const TITLE_VERBS: ReadonlySet<string> = new Set([...DELETE_VERBS, ...WRITE_VERBS, ...SPEND_VERBS, ...PUBLISH_VERBS, ...READ_VERBS]);
+
+/** True when the act starts with a verb, such as "send email" or "add, remove connections for Gmail". */
+const startsWithVerb = (action: string): boolean => TITLE_VERBS.has((action.split(/\s+/u)[0] ?? "").replace(/[^a-z]/giu, "").toLowerCase());
+
 export function heldTitleShape(facts: HeldRequestFacts): HeldTitleShape {
   if (facts.kind === "hire") return { key: "hire", name: facts.name, title: facts.title };
   if (facts.runsCode) return { key: "runCode", connection: facts.connectionName };
-  // A label such as "Google Search Console: list sites" names one tool and its act.
+  // A label such as "Google Search Console: list sites" names one tool and its act. A built-in tool's label gives
+  // its phrase: "Hindsight Browser: close a browser window". An act that starts with no verb, such as
+  // "browser end", does not read after "wants to", so the title quotes it.
   const parts = facts.tool.split(": ");
-  if (parts.length === 2 && !facts.tool.includes(";") && parts[0]!.trim() && parts[1]!.trim()) return { key: "toolAction", action: parts[1]!.trim(), where: parts[0]!.trim() };
+  if (parts.length === 2 && !facts.tool.includes(";") && parts[0]!.trim() && parts[1]!.trim()) {
+    const action = parts[1]!.trim();
+    const where = parts[0]!.trim();
+    if (isBuiltInToolPhrase(action) || startsWithVerb(action)) return { key: "toolAction", action, where };
+    return { key: "useTool", tool: action, connection: where };
+  }
   return { key: "useTool", tool: facts.tool, connection: facts.connectionName };
 }
 

@@ -281,9 +281,13 @@ describe("the title in words", () => {
     const payloads = [
       WORKPR_46,
       { ...WORKPR_46, subject: { ...WORKPR_46.subject, label: "Gmail: send email", argumentsPreview: [] } },
+      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: close a browser window", connectionName: "Hindsight Browser", argumentsPreview: [] } },
+      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: browser end", connectionName: "Hindsight Browser", argumentsPreview: [] } },
       { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "notion__delete_page", connectionName: "Notion", argumentsPreview: [] } },
       { title: "x", effect: { kind: "hire_agent", agentId: ids.task2 }, subject: { kind: "hire", name: "Ana", role: "general", title: "Writer", charter: "" } },
     ];
+    expect(heldTitle(t, heldRequestFacts(payloads[2]!)!, "Team lead")).toBe("Team lead wants to close a browser window in Hindsight Browser");
+    expect(heldTitle(t, heldRequestFacts(payloads[3]!)!, "Team lead")).toBe('Team lead wants to use "browser end" in Hindsight Browser');
     for (const payload of payloads) {
       const facts = heldRequestFacts(payload)!;
       expect(heldTitle(t, facts, "Editor")).toBe(heldRequestTitle(facts, "Editor"));

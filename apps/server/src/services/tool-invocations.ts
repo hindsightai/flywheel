@@ -12,6 +12,7 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
+import { providerOfConnection } from "./browsers";
 import { evidenceOf } from "./reading-evidence";
 import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
@@ -515,7 +516,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           versionHash: found.row.versionHash,
           upstreamToolName: found.row.toolName,
           riskLevel,
-          label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName),
+          // A built-in tool's label gives its phrase, so the title reads "wants to close a browser window".
+          label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName, (await providerOfConnection(db, input.companyId, found.row.connectionId)) !== null),
           arguments: input.arguments,
           rule: rule ? { ...rule, changedDecision: true, personAllowed: false } : undefined,
           permission: permissionHeld ?? undefined,
