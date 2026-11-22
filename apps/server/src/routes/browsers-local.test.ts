@@ -2,10 +2,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, browserIdentities, browserSessions, costEvents, documentRevisions, environmentLeases, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
+import { accessRequests, browserIdentities, browserInstances, browserSessions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
-import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
+import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../services/browser-launcher";
+import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD } from "../services/browsers";
+import { BROWSER_FAULT_QUESTION } from "./agent-governance";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../services/browser-local";
 import type { CdpConnect, CdpEvent } from "../services/cdp";
 import { aProfile, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -44,6 +46,10 @@ function fakeChromium() {
     navigateFails: false,
     /** When set, a click opens a file dialog, as Select files in YouTube Studio does. */
     chooserOnClick: false,
+    /** Part E, Task E5: when set, a launch fails as a real launcher does once it could not free the profile. */
+    profileInUse: false,
+    /** Part E, Task E5: each call to look for left-over Chromium processes, with the folders it named. */
+    reaps: [] as Array<{ profileIds?: readonly string[] | undefined; sessionIds?: readonly string[] | undefined } | null>,
   };
   const keptCookies = new Map<string, typeof state.cookies>();
   const launcher: BrowserLauncher = {
@@ -51,6 +57,7 @@ function fakeChromium() {
     async launch(options) {
       state.launches.push(options);
       if (state.holdLaunch) await state.holdLaunch;
+      if (state.profileInUse) throw new ProfileInUseError();
       // A kept profile keeps its cookies on disk between browsers, as Chrome's does.
       const kept = options.profileId ? keptCookies.get(options.profileId) : undefined;
       if (kept) state.cookies = kept.filter((cookie) => typeof cookie.expires !== "number" || cookie.expires <= 0 || cookie.expires * 1000 > Date.now());
@@ -59,6 +66,10 @@ function fakeChromium() {
         if (options.profileId) keptCookies.set(options.profileId, [...state.cookies]);
       };
       return { endpoint: { launcher: "local", wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", portable: false }, kill };
+    },
+    async reapLeftovers(only) {
+      state.reaps.push(only ?? null);
+      return 0;
     },
     // A kept profile exists once a browser ran in it, as its directory does on disk.
     async profiles() {
@@ -134,9 +145,11 @@ let connection: ToolConnection;
 let agent: { id: string; apiKey: { token: string } };
 let task: { id: string };
 let key: Record<string, string>;
+let runId: string;
 
+let host: ReturnType<typeof createLocalBrowserHost>;
 beforeAll(async () => {
-  const host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
+  host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
   ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
 }, 120_000);
 afterAll(async () => {
@@ -153,6 +166,8 @@ beforeEach(async () => {
   chromium.state.loginWall = false;
   chromium.state.holdLaunch = null;
   chromium.state.navigateFails = false;
+  chromium.state.profileInUse = false;
+  chromium.state.reaps.length = 0;
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -164,6 +179,7 @@ beforeEach(async () => {
   const project = (await createProject(ctx, companyId, { key: "WEB", name: "Web" })) as { id: string };
   task = (await createTask(ctx, companyId, { title: "Read the example page", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, companyId, agent.id, task.id);
+  runId = run.id;
   key = boundAgent(agent.apiKey.token, run.id);
 });
 
@@ -469,7 +485,9 @@ describe("the company's cap on open browsers", () => {
     expect(first.status, first.message).toBe("ok");
     const refused = await call("browser_start", { url: "https://example.com/" });
     expect(refused.status).toBe("failed");
-    expect(refused.message).toContain("Acme already has 1 browser open, which is its limit; close one or raise the limit in Settings.");
+    // Part E, Task E5: the agent is not told to ask the person to close one or raise the limit.
+    expect(refused.message).toContain(BROWSER_LIMIT_REACHED);
+    expect(refused.message).not.toContain("raise the limit");
     // Nothing was launched or recorded for the refusal.
     expect(chromium.state.launches).toHaveLength(1);
     expect(await list()).toHaveLength(1);
@@ -479,7 +497,7 @@ describe("the company's cap on open browsers", () => {
     expect(second.status, second.message).toBe("ok");
     const third = await call("browser_start", { url: "https://example.com/" });
     expect(third.status).toBe("failed");
-    expect(third.message).toContain("already has 2 browsers open");
+    expect(third.message).toContain(BROWSER_LIMIT_REACHED);
     // Closing one makes room again.
     await call("browser_end", { sessionId: first.result!.sessionId as string });
     expect((await call("browser_start")).status).toBe("ok");
@@ -1300,5 +1318,112 @@ describe("the person watches and takes over", () => {
     expect((await list())[0]!.status).toBe("running");
     expect((await ctx.request("DELETE", `/api/v1/companies/${companyId}/tool-connections/${connection.id}`)).status).toBe(204);
     expect(chromium.state.killed).toBe(1);
+  });
+});
+
+/**
+ * Part E, Task E5. On 2026-11-21 a server crash left an agent's Chromium running on a connection's profile, and the
+ * new server lost track of it. 35 starts failed with "Chromium exited with 21", and the Producer asked the person to
+ * close a browser they had not opened. On 2026-11-19 and 2026-11-21 agents at the limit asked the person to close one.
+ */
+describe("a browser the agents cannot start", () => {
+  const settings = (maxOpen: number) => ({ disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen } });
+  const setCap = async (maxOpen: number) => expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}`, { settings: settings(maxOpen) })).status).toBe(200);
+  const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "questions", title: "Close a browser?", payload: { questions: [{ id: "q1", prompt: "Please close one open browser or raise the limit.", options: [{ id: "a", label: "Done" }] }] } }, key);
+  /**
+   * The browser was last used fifteen minutes ago, and it opened before that. A tab last watched it fifteen minutes ago.
+   * With `runEnded`, it belongs to a task where the agent has no live run. Answers the browser's task.
+   */
+  const age = async (sessionId: string, { runEnded = true, watchedAt = new Date(Date.now() - 15 * 60_000) as Date | null } = {}) => {
+    const long = new Date(Date.now() - 15 * 60_000);
+    const earlier = runEnded ? ((await createTask(ctx, companyId, { title: "Read an older page", assignee: { kind: "agent", id: agent.id } })) as { id: string }).id : task.id;
+    await ctx.db.update(browserSessions).set({ taskId: earlier, createdAt: long, updatedAt: long, idleDeadline: new Date(Date.now() - 5 * 60_000), watchedAt }).where(eq(browserSessions.id, sessionId));
+    return earlier;
+  };
+  const isOpen = async (sessionId: string) => (await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId)))[0]!.status;
+
+  it("at the limit, closes a browser nobody uses and no tab watches, then starts", async () => {
+    await setCap(1);
+    const first = await call("browser_start", { url: "https://example.com/" });
+    expect(first.status, first.message).toBe("ok");
+    await age(first.result!.sessionId as string);
+    const second = await call("browser_start", { url: "https://example.com/" });
+    expect(second.status, second.message).toBe("ok");
+    const [closed] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, first.result!.sessionId as string));
+    expect(closed).toMatchObject({ status: "closed", error: "Closed to make room for another browser" });
+  });
+
+  it("at the limit, never closes the browser of a live run, however long since its last call", async () => {
+    await setCap(1);
+    const first = await call("browser_start", { url: "https://example.com/" });
+    await age(first.result!.sessionId as string, { runEnded: false });
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
+    expect(await isOpen(first.result!.sessionId as string)).toBe("running");
+  });
+
+  it("at the limit, counts a browser with no stored watch time as watched for ten minutes after the server starts", async () => {
+    await setCap(1);
+    const first = await call("browser_start", { url: "https://example.com/" });
+    await age(first.result!.sessionId as string, { watchedAt: null });
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
+    expect(await isOpen(first.result!.sessionId as string)).toBe("running");
+  });
+
+  it("at the limit with a watched browser, says the server starts it when one closes, and the run cannot ask the person", async () => {
+    await setCap(1);
+    const first = await call("browser_start", { url: "https://example.com/" });
+    const watched = (await list())[0]!;
+    const earlier = await age(first.result!.sessionId as string);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${earlier}/browsers/${watched.id}/presence`)).status).toBe(200);
+    // The watch is on the row, so a restarted server and every replica see it.
+    expect((await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, first.result!.sessionId as string)))[0]!.watchedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
+    const [run] = await ctx.db.select().from(runs).where(eq(runs.id, runId));
+    expect(run!.marks.runtimeFault).toMatchObject({ kind: "browser_limit" });
+    const asked = await ask();
+    expect(asked.status).toBe(409);
+    expect((await asked.json()).error.message).toBe(BROWSER_FAULT_QUESTION);
+  });
+
+  it("names what holds the profile, and the agent never reads the exit code", async () => {
+    chromium.state.profileInUse = true;
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(PROFILE_HELD) });
+    expect(refused.message).not.toMatch(/\b21\b/);
+    expect((await ask()).status).toBe(409);
+  });
+
+  it("says the person has the browser open when a person's watched browser holds the profile", async () => {
+    // The person's sign-in browser runs on this connection, in a process this server does not hold, and a tab watches it.
+    const sessionId = newId();
+    await ctx.db.insert(browserSessions).values({ id: sessionId, companyId, taskId: task.id, agentId: null, connectionId: connection.id, identityId: null, provider: "self_hosted", providerSessionId: null, status: "running", idleDeadline: null, nextPollAt: new Date(Date.now() + 3_600_000) });
+    // With no watch time on the row, the profile is not said to be the person's.
+    chromium.state.profileInUse = true;
+    expect((await call("browser_start", { url: "https://example.com/" })).message).toContain(PROFILE_HELD);
+    chromium.state.profileInUse = false;
+    const instanceId = newId();
+    await ctx.db.insert(browserInstances).values({ id: instanceId, companyId, sessionId, providerBrowserId: `local:${sessionId}`, status: "active", expiresAt: null });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${instanceId}/presence`)).status).toBe(200);
+    chromium.state.profileInUse = true;
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(PERSON_HOLDS_PROFILE) });
+  });
+
+  it("checks a row marked no longer running against its process, on the session's own folders", async () => {
+    const started = await call("browser_start", { url: "https://example.com/" });
+    const sessionId = started.result!.sessionId as string;
+    // The server lost its handle, as a new server has none for the old one's browser.
+    await host.get(sessionId)!.close();
+    const status = await call("browser_status", { sessionId });
+    expect(status.status).toBe("failed");
+    expect(chromium.state.reaps).toContainEqual({ profileIds: [`connection-${connection.id}`], sessionIds: [sessionId] });
+  });
+
+  it("looks for left-over browsers that started before this server, at start", async () => {
+    await ctx.services.browsers.reapLeftovers(1_000);
+    expect(chromium.state.reaps).toContainEqual({ startedBefore: 1_000 });
   });
 });

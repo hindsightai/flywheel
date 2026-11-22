@@ -71,6 +71,8 @@ const askQuestionRoute = createRoute({
 
 /** Part E, Task E3: the answer to a run that asks the person about a fault in its own runtime. */
 export const RUNTIME_FAULT_QUESTION = "The server records this runtime fault and retries the run. Do not ask the person about it. Stop this run.";
+/** Part E, Task E5: the answer to a run that asks the person about a browser fault the server handles. */
+export const BROWSER_FAULT_QUESTION = "The server handles this browser fault. Do not ask the person about a browser profile, a lock, a session or the browser limit. Call browser_start again later, or carry on with other work.";
 /** Part E: the answer to a run that asks the person about a call that already waits on its own card. */
 export const HELD_CALL_QUESTION = "This call already waits for the person on its own card. Do not ask about it again. Stop this run.";
 
@@ -143,7 +145,8 @@ export interface AgentGovernanceRouteDeps {
  */
 async function refuseSystemQuestion(db: Database, companyId: string, agentId: string, runId: string | null, taskId: string): Promise<void> {
   const run = runId ? await findRunById(db, runId) : null;
-  if (run && run.companyId === companyId && run.marks.runtimeFault) throw new ConflictError(RUNTIME_FAULT_QUESTION, { code: "runtime_fault", runId });
+  const fault = run && run.companyId === companyId ? run.marks.runtimeFault : undefined;
+  if (fault) throw new ConflictError(fault.kind === "browser_profile_locked" || fault.kind === "browser_limit" ? BROWSER_FAULT_QUESTION : RUNTIME_FAULT_QUESTION, { code: "runtime_fault", runId });
   // Only a held call of this agent on this task. Another agent's call, or this agent's call on another task, is no reason.
   const [held] = await db
     .select({ id: toolActionRequests.id })

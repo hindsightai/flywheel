@@ -2,6 +2,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProviderLease } from "../environments/contract";
 import type { ChromiumLauncher } from "./chromium";
+import { killLeftovers, type KillProcess, type ListProcesses } from "./chromium-leftovers";
 
 /**
  * Where a browser process is started, said once. A launcher answers an endpoint the host attaches to over CDP
@@ -66,29 +67,96 @@ export interface BrowserLauncher {
   reattach?(endpoint: BrowserEndpoint): LaunchedBrowser;
   /** The kept profiles where this launcher's browsers run, by id. Absent where a launcher keeps none. */
   profiles?(): Promise<string[]>;
+  /**
+   * Part E, Task E5: kill each Chromium on this launcher's own folders that it did not launch, as a crashed server
+   * leaves one. `only` narrows it to the folders of these profiles and sessions. Answers how many it killed. Absent
+   * where a launcher's browsers do not run on this machine.
+   */
+  reapLeftovers?(only?: { profileIds?: readonly string[]; sessionIds?: readonly string[]; startedBefore?: number }): Promise<number>;
 }
+
+/**
+ * Part E, Task E5: Chromium exits with 21 when another process holds its profile. The server frees a left-over
+ * process itself. When it cannot, the launch fails with this, and the message names no exit code.
+ */
+export class ProfileInUseError extends Error {
+  constructor() {
+    super("Another process holds this browser profile.");
+    this.name = "ProfileInUseError";
+  }
+}
+
+const isProfileInUse = (err: unknown): boolean => err instanceof Error && /exited with 21\b/.test(err.message);
 
 /** Sessions' user-data-dirs are thrown away with the session; profiles' are kept, named by the profile. */
 export function localBrowserDirs(dataDir: string): { profilesDir: string; sessionsDir: string } {
   return { profilesDir: join(dataDir, "browsers", "profiles"), sessionsDir: join(dataDir, "browsers", "sessions") };
 }
 
-export function createLocalChromiumLauncher({ chromium, dataDir }: { chromium: ChromiumLauncher; dataDir: string }): BrowserLauncher {
+export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill, settleMs = 500 }: { chromium: ChromiumLauncher; dataDir: string; processes?: ListProcesses; kill?: KillProcess; settleMs?: number }): BrowserLauncher {
   const { profilesDir, sessionsDir } = localBrowserDirs(dataDir);
+  const profileDir = (profileId: string) => join(profilesDir, profileId.replace(/[^A-Za-z0-9_-]/g, "_"));
+  /**
+   * The Chromium processes this launcher started, from the moment each was spawned, so a browser that is still starting
+   * is never taken for a left-over. Every other Chromium on its folders is a left-over.
+   */
+  const ownPids = new Set<number>();
+  const reap = (only?: readonly string[], startedBefore?: number) =>
+    killLeftovers({ browsersDir: join(dataDir, "browsers"), ownPids, ...(only ? { only } : {}), ...(startedBefore !== undefined ? { startedBefore } : {}), ...(processes ? { list: processes } : {}), ...(kill ? { kill } : {}) });
   return {
     kind: "local",
     async launch(options) {
-      const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, options.sessionId);
+      const userDataDir = options.profileId ? profileDir(options.profileId) : join(sessionsDir, options.sessionId);
       await mkdir(userDataDir, { recursive: true });
-      const process = await chromium({ userDataDir, width: options.width, height: options.height, proxyServer: options.proxyServer });
+      const spawned: number[] = [];
+      const start = () =>
+        chromium({
+          userDataDir,
+          width: options.width,
+          height: options.height,
+          proxyServer: options.proxyServer,
+          onSpawn: (pid) => {
+            ownPids.add(pid);
+            spawned.push(pid);
+          },
+        });
+      /** A start that failed lets go of the pids it spawned, since those processes have exited or were killed. */
+      const release = () => {
+        for (const pid of spawned.splice(0)) ownPids.delete(pid);
+      };
+      let process;
+      try {
+        process = await start();
+      } catch (err) {
+        release();
+        if (!isProfileInUse(err)) throw err;
+        // A left-over Chromium holds the profile. It is killed, and the start is tried once more.
+        if ((await reap([userDataDir])).length === 0) throw new ProfileInUseError();
+        await new Promise((done) => setTimeout(done, settleMs));
+        try {
+          process = await start();
+        } catch (again) {
+          release();
+          throw isProfileInUse(again) ? new ProfileInUseError() : again;
+        }
+      }
+      const pid = process.pid;
+      ownPids.add(pid);
+      const launched = process;
       return {
         // The debugging socket is loopback only: nothing but this process reaches it.
-        endpoint: { launcher: "local", wsUrl: process.wsUrl, portable: false },
+        endpoint: { launcher: "local", wsUrl: launched.wsUrl, portable: false },
         async kill() {
-          process.kill();
+          launched.kill();
+          ownPids.delete(pid);
           if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
         },
       };
+    },
+    async reapLeftovers(only) {
+      const dirs = only?.profileIds || only?.sessionIds ? [...(only.profileIds ?? []).map(profileDir), ...(only.sessionIds ?? []).map((id) => join(sessionsDir, id))] : undefined;
+      if (dirs && dirs.length === 0) return 0;
+      return (await reap(dirs, only?.startedBefore)).length;
     },
     async profiles() {
       try {

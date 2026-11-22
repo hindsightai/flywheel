@@ -708,6 +708,13 @@
       "when": 1795383608001,
       "tag": "0100_memory_lessons",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795388536897,
+      "tag": "0101_browser_watched_at",
+      "breakpoints": true
     }
   ]
 }

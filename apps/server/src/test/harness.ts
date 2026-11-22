@@ -330,6 +330,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     browserCdp: options.browserCdp,
     browserLocal: options.browserLocal === undefined ? null : options.browserLocal,
     browserRelayFetch: options.browserRelayFetch,
+    // A start at the browser limit does not wait in a test. A suite that needs the wait builds its own service.
+    browserLimitWaitMs: 0,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",

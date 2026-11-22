@@ -244,8 +244,13 @@ export function createRunService(deps: RunServiceDeps) {
        * status frame names a task by id, and an id is neither a sentence nor a link. One lookup, once per run
        * finishing rather than once per event, turns that into "Wren Ito stopped on ACME-1" with somewhere to go.
        */
-      const subject = await repo.findRunSubject(db, row.companyId, id);
-      await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode, ...subject }));
+      // Part E, Task E5: the row is final now. A status frame that cannot be written must not stop what the run does next.
+      try {
+        const subject = await repo.findRunSubject(db, row.companyId, id);
+        await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode, ...subject }));
+      } catch (err) {
+        log.error("the final status event of a run was not recorded", { runId: id, error: err instanceof Error ? err.message : String(err) });
+      }
       log.info("run finished", { runId: id, status: input.status, outcome: input.outcome, failureCode: input.failureCode });
       return (await withBilling([row]))[0]!;
     },
@@ -447,12 +452,19 @@ function concat(parts: Uint8Array[]): Uint8Array {
 /** Event-payload bounds: strings 16 KiB, arrays 50, objects 100 keys, depth 6. */
 export function boundPayload(value: unknown, depth = 0): Record<string, unknown> {
   const bound = (v: unknown, d: number): unknown => {
-    if (typeof v === "string") return v.length > 16 * 1024 ? `${v.slice(0, 16 * 1024)}\n[truncated ${v.length - 16 * 1024} chars]` : v;
+    /*
+     * Postgres refuses `\u0000` in jsonb with 22P05. On 2026-11-21 a fetched PDF put raw bytes in a tool result, the
+     * write failed, and the server stopped. The NUL goes from every string and every key before the write.
+     */
+    if (typeof v === "string") {
+      const clean = withoutNul(v);
+      return clean.length > 16 * 1024 ? `${clean.slice(0, 16 * 1024)}\n[truncated ${clean.length - 16 * 1024} chars]` : clean;
+    }
     if (Array.isArray(v)) return d >= 6 ? { _truncated: true, type: "array", originalLength: v.length } : [...v.slice(0, 50).map((x) => bound(x, d + 1)), ...(v.length > 50 ? [{ _truncated: true, omittedItems: v.length - 50 }] : [])];
     if (v && typeof v === "object") {
       if (d >= 6) return { _truncated: true, type: "object", keys: Object.keys(v).slice(0, 20) };
       const entries = Object.entries(v as Record<string, unknown>);
-      const out: Record<string, unknown> = Object.fromEntries(entries.slice(0, 100).map(([k, x]) => [k, bound(x, d + 1)]));
+      const out: Record<string, unknown> = Object.fromEntries(entries.slice(0, 100).map(([k, x]) => [withoutNul(k), bound(x, d + 1)]));
       if (entries.length > 100) out._truncated = true;
       return out;
     }

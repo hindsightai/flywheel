@@ -18,7 +18,11 @@ export interface ChromiumLaunch {
   pid: number;
   kill(): void;
 }
-export type ChromiumLauncher = (options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined }) => Promise<ChromiumLaunch>;
+/**
+ * `onSpawn` is called with the pid as soon as the process exists, before Chromium is ready. Part E, Task E5: a reap
+ * that runs while a browser starts must know the pid is this server's own.
+ */
+export type ChromiumLauncher = (options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined; onSpawn?: ((pid: number) => void) | undefined }) => Promise<ChromiumLaunch>;
 
 const exists = (path: string) => {
   try {
@@ -121,10 +125,11 @@ export function chromiumArgs(options: { userDataDir: string; width: number; heig
 export const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
 
 export function createChromiumLauncher(binary: string, options: { noSandbox?: boolean | undefined } = {}): ChromiumLauncher {
-  return ({ userDataDir, width, height, proxyServer }) =>
+  return ({ userDataDir, width, height, proxyServer, onSpawn }) =>
     new Promise<ChromiumLaunch>((resolve, reject) => {
       // Port 0: an ephemeral loopback port, read back from the line below, that nothing but this server reaches.
       const child = spawn(binary, chromiumArgs({ userDataDir, width, height, proxyServer, remoteDebuggingPort: 0, noSandbox: options.noSandbox }), { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } });
+      if (child.pid) onSpawn?.(child.pid);
       let stderr = "";
       let settled = false;
       const timer = setTimeout(() => {

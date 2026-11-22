@@ -4377,6 +4377,11 @@ export const browserSessions = hos.table(
     stopRequested: text("stop_requested"),
     idleDeadline: tz("idle_deadline"),
     keepOpen: boolean("keep_open").notNull().default(false),
+    /**
+     * Part E, Task E5: when a tab last said that a person watches this browser. On the row, so a restarted server and
+     * every replica see it. A start at the browser limit never closes a browser that a person watches.
+     */
+    watchedAt: tz("watched_at"),
     error: text("error"),
     nextPollAt: tz("next_poll_at").notNull().defaultNow(),
     createdAt: createdAt(),

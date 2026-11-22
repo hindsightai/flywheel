@@ -270,6 +270,8 @@ export type AppDeps = HealthDeps & {
   browserLocal?: LocalBrowserHost | null | undefined;
   /** P4b D4: how a replica reaches a relay it did not start a browser through; a suite records the calls. Defaults to `fetch`. */
   browserRelayFetch?: RelayFetch | undefined;
+  /** Part E, Task E5: how long an agent's start at the browser limit waits for a browser to close. Defaults to a minute. */
+  browserLimitWaitMs?: number | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -524,7 +526,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // A check that finds a saved login signed in answers the asks for its sites. The access requests come later.
   const browserSignedIn: NonNullable<Parameters<typeof createBrowserService>[0]["signedIn"]> = {};
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, signedIn: browserSignedIn, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, signedIn: browserSignedIn, limitWaitMs: deps.browserLimitWaitMs, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*

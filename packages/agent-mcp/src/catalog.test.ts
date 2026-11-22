@@ -13,7 +13,8 @@ describe("tool catalog", () => {
   it("tells an agent to ask the person only about their own work, never about its own runtime", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
     expect(description).toContain("Ask the person only about their own work: content, priorities, accounts they own, or choices they can make in Hindsight OS.");
-    expect(description).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections. The server handles those.");
+    expect(description).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections.");
+    expect(description).toContain("Never ask about a browser profile, a lock, a session or the browser limit. The server handles those.");
   });
 
   /** P18: an agent reads every tool description. None of them calls the person "the Boss". */

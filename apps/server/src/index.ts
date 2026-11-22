@@ -128,6 +128,10 @@ export async function main() {
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
   // company's data and its agents' keys to lose.
+  // Part E, Task E5: a Chromium an older server left running holds its profile's lock. Each one on the instance's own
+  // browser folders that started before this server is killed, before HTTP listens and before the scheduler starts.
+  const bootedAt = Date.now() - Math.ceil(process.uptime() * 1000);
+  await app.browsers.reapLeftovers(bootedAt).catch((err: unknown) => log.error("left-over browsers could not be killed", { error: describeError(err) }));
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });

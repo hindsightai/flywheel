@@ -525,7 +525,8 @@ describe("the shipped skills", () => {
   /** Part E, Task E3: an agent asked the person to restore its workspace. The skill says what a person can answer. */
   it("teach that an agent asks the person only about the person's own work", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "asking-the-operator")!.files[0]!.body;
-    expect(body).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections. The server handles those.");
+    expect(body).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections.");
+    expect(body).toContain("Never ask about a browser profile, a lock, a session or the browser limit. The server handles those.");
     expect(body).toContain("When a held tool call waits on the person, its card already asks.");
   });
 

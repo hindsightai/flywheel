@@ -1,3 +1,5 @@
+import { agentWakeupRequests } from "@hindsight-os/db";
+import { and, eq, sql } from "drizzle-orm";
 import { isNeedsYou } from "@hindsight-os/shared";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -123,5 +125,42 @@ describe("a fault in the agent's own runtime", () => {
     await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
     expect((await health())).toEqual({ ok: true, problem: null });
+  });
+});
+
+/**
+ * Part E, Task E5. On 2026-11-21 a fetched PDF put raw bytes in a tool result. Postgres refused the NUL in jsonb, nothing
+ * caught the error, and the whole server stopped. One bad tool result must not do that.
+ */
+describe("a tool result that holds a NUL byte", () => {
+  it("is written without the NUL, and the run goes on", async () => {
+    const t = await createTask(ctx, companyId, { title: "Read the PDF", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ events: [{ kind: "tool_result", data: { id: "c1", content: "%PDF-1.7\u0000\u0001binary", isError: false, ["key\u0000"]: "v" } }] });
+    await run();
+    const [done] = await runsOf(t.id);
+    expect(done.status).toBe("completed");
+    const events = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${done.id}/events`)).json();
+    const result = events.items.find((event: { kind: string }) => event.kind === "tool_result");
+    expect(result.data).toEqual({ id: "c1", content: "%PDF-1.7\u0001binary", isError: false, key: "v" });
+  });
+
+  it("a run whose last event cannot be written still reaches its final state", async () => {
+    const t = await createTask(ctx, companyId, { title: "Read the PDF", assignee: me(), status: "todo" });
+    // Another task of the agent that a runtime fault stopped. A run that works starts it again after its row is final.
+    const stopped = await createTask(ctx, companyId, { title: "Export the images", status: "todo" });
+    await ctx.db.execute(sql`update hindsight_os.tasks set assignee_kind = 'agent', assignee_id = ${agentId}, blocked_reason_code = 'runtime_fault', blocked_reason_params = '{"agent":"Writer"}'::jsonb, blocked_since = now() where id = ${stopped.id}`);
+    // The database refuses the run's final status event, as it refused the NUL on 2026-11-21.
+    await ctx.db.execute(sql`create or replace function hindsight_os.refuse_status_event() returns trigger language plpgsql as $$ begin if new.kind = 'status' and new.data->>'status' = 'completed' then raise exception 'refused for the test'; end if; return new; end $$`);
+    await ctx.db.execute(sql`create trigger refuse_status_event before insert on hindsight_os.run_events for each row execute function hindsight_os.refuse_status_event()`);
+    try {
+      await run();
+    } finally {
+      await ctx.db.execute(sql`drop trigger if exists refuse_status_event on hindsight_os.run_events`);
+      await ctx.db.execute(sql`drop function if exists hindsight_os.refuse_status_event()`);
+    }
+    const [done] = await runsOf(t.id);
+    expect(done.status).toBe("completed");
+    const restarts = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, stopped.id), eq(agentWakeupRequests.reason, "retry")));
+    expect(restarts).toHaveLength(1);
   });
 });

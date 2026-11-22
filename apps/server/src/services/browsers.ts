@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -13,7 +13,8 @@ import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
 import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
-import { createRelayLauncher, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
+import { createRelayLauncher, ProfileInUseError, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
+import { recordRuntimeFault } from "../repos/runs";
 import { assertPublicHttpUrl } from "./browser-local";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
@@ -87,7 +88,28 @@ export interface BrowserServiceDeps {
    * requests are built after this service, so app.ts sets `note` once both exist.
    */
   signedIn?: { note?: (companyId: string, connectionId: string, origins: readonly string[]) => Promise<unknown> } | undefined;
+  /** Part E, Task E5: how long a start at the browser limit waits for a browser to close. Tests set 0. */
+  limitWaitMs?: number | undefined;
 }
+
+/** Part E, Task E5: what an agent reads when a person's watched browser holds the profile. */
+export const PERSON_HOLDS_PROFILE = "The person has this browser open now. Wait for them to close it.";
+/** Part E, Task E5: what an agent reads when the organization's browser limit is reached and no browser is idle. */
+export const BROWSER_LIMIT_REACHED = "The browser limit is reached. The server starts this browser when one closes. Do not ask the person.";
+/** Part E, Task E5: what an agent reads when a process the server could not free holds the profile. */
+export const PROFILE_HELD = "Another process holds this browser profile, and the server could not free it. The server records this fault. Do not ask the person.";
+
+/** A tab that pinged within this time watches the browser. The web pings once a minute. */
+const WATCH_MS = 3 * 60_000;
+/** A browser with no stored watch time counts as watched for this long after the server starts. */
+const UNKNOWN_WATCH_MS = 10 * 60_000;
+/** A browser nobody used for this long is idle, and a start at the limit may close it. */
+const IDLE_FOR_LIMIT_MS = 2 * 60_000;
+/** How often a start at the limit looks again for a free place. */
+const LIMIT_POLL_MS = 2_000;
+
+/** The organization's browser limit is reached. Thrown inside the start's transaction and caught outside it. */
+class AtTheLimit extends Error {}
 
 /**
  * How often a person's sign-in browser saves its login and looks for a finished sign-in. A restart kills the browser before a close can save it.
@@ -237,6 +259,49 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   const clientFor = (apiKey: string): BrowserUseClient => createBrowserUseClient(apiKey, deps.request, deps.apiBaseUrl);
   /** Keys resolved at session open, kept for the life of the server by session id, never on a row. */
   const keys = new Map<string, string>();
+  /**
+   * Part E, Task E5: a person watches a browser when a tab pinged it in the last three minutes. The time is on the row,
+   * so a restarted server and every replica see it. A row with no time may have a tab that has not pinged this server
+   * yet, so it counts as watched for ten minutes after the server starts.
+   */
+  const startedAt = Date.now();
+  const watched = (row: Pick<SessionRow, "watchedAt">, now = Date.now()): boolean => (row.watchedAt ? now - row.watchedAt.getTime() < WATCH_MS : now - startedAt < UNKNOWN_WATCH_MS);
+  /**
+   * Part E, Task E5: a row is marked "no longer running", so its Chromium is checked too. A process that still runs on
+   * the session's folders is a left-over, and the launcher kills it. Only a Chromium on this instance's own folders.
+   */
+  async function reapFor(s: Pick<SessionRow, "id" | "connectionId" | "provider">): Promise<void> {
+    if (s.provider !== "self_hosted") return;
+    const killed = await deps.local?.launcher?.reapLeftovers?.({ profileIds: [`connection-${s.connectionId}`], sessionIds: [s.id] }).catch(() => 0);
+    if (killed) log.warn("a browser marked no longer running still ran; the server killed it", { sessionId: s.id, killed });
+  }
+  /** Part E, Task E5: the run learns of a browser fault the server handles, so it cannot ask the person about it. */
+  async function noteBrowserFault(runId: string | null | undefined, kind: "browser_profile_locked" | "browser_limit", error: string): Promise<void> {
+    if (!runId) return;
+    await recordRuntimeFault(db, runId, { kind, path: null, error, at: new Date().toISOString() }).catch(() => false);
+  }
+  /**
+   * Part E, Task E5: at the limit, close one browser that nobody uses now and no tab watches. A browser a person chose
+   * to keep open stays. A browser of an agent whose run on that task is live stays too, however long since its last
+   * call. Answers whether one closed.
+   */
+  async function closeAnIdleBrowser(companyId: string, now = new Date()): Promise<boolean> {
+    const live = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, ["running", "idle"]))).orderBy(asc(browserSessions.updatedAt));
+    for (const s of live) {
+      if (s.keepOpen || watched(s, now.getTime())) continue;
+      if (s.agentId) {
+        const [run] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.agentId, s.agentId), eq(runs.taskId, s.taskId), inArray(runs.status, ["queued", "running"]))).limit(1);
+        if (run) continue;
+      }
+      const lastUse = s.idleDeadline ? s.idleDeadline.getTime() - BROWSER_IDLE_MS : s.updatedAt.getTime();
+      if (now.getTime() - lastUse < IDLE_FOR_LIMIT_MS || now.getTime() - s.createdAt.getTime() < IDLE_FOR_LIMIT_MS) continue;
+      await closeLocal(s, now);
+      await db.update(browserSessions).set(touch({ error: "Closed to make room for another browser" })).where(eq(browserSessions.id, s.id));
+      log.info("a browser nobody used was closed to make room at the limit", { companyId, sessionId: s.id });
+      return true;
+    }
+    return false;
+  }
   /** The full browser view's frame streams (D8), one per session however many tabs this instance serves on it. */
   const desktopStreams = createDesktopStreams();
 
@@ -662,7 +727,30 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     throw err;
   }
 
-  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+    /*
+     * Part E, Task E5: on 2026-11-19 and 2026-11-21 an agent at the limit asked the person to close a browser or raise
+     * the limit. Now the server closes a browser nobody uses and starts this one. With none to close, it waits for one
+     * to close. After the wait an agent reads that the server handles it, and a person's own start reads the limit.
+     */
+    const deadline = Date.now() + (input.agentId ? (deps.limitWaitMs ?? 60_000) : 0);
+    for (;;) {
+      try {
+        return await openLocalOnce(connection, input);
+      } catch (err) {
+        if (!(err instanceof AtTheLimit)) throw err;
+        if (await closeAnIdleBrowser(connection.companyId)) continue;
+        if (Date.now() >= deadline) {
+          if (!input.agentId) throw new ConflictError(err.message);
+          await noteBrowserFault(input.runId, "browser_limit", err.message);
+          throw new ConflictError(BROWSER_LIMIT_REACHED, { code: "browser_limit" });
+        }
+        await new Promise((done) => setTimeout(done, LIMIT_POLL_MS));
+      }
+    }
+  }
+
+  async function openLocalOnce(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
     const now = new Date();
@@ -680,7 +768,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // throwaway check browser has no row and is neither counted nor capped: it is over in seconds and nobody
       // chose to open it.
       if (maxOpen === 0) throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen });
-      if (n >= maxOpen) throw new ConflictError(`${company.name} already has ${n === 1 ? "1 browser" : `${n} browsers`} open, which is its limit; close one or raise the limit in Settings.`, { maxOpen, open: n });
+      if (n >= maxOpen) throw new AtTheLimit(`${company.name} already has ${n === 1 ? "1 browser" : `${n} browsers`} open, which is its limit; close one or raise the limit in Settings.`);
       /*
        * A browser a person opened has no idle clock.
        *
@@ -732,6 +820,14 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // a browser that launched and then could not be reached was killed by the host and is released here.
       await endLease(ended);
       await failed(err);
+      // Part E, Task E5: the launcher has already killed a left-over and tried again. What holds the profile now is
+      // named, and the agent never reads an exit code.
+      if (err instanceof ProfileInUseError) {
+        const holder = await watchedPersonBrowser(connection.id, id);
+        const said = holder ? PERSON_HOLDS_PROFILE : PROFILE_HELD;
+        await noteBrowserFault(input.runId, "browser_profile_locked", said);
+        throw new ConflictError(said, { code: "browser_profile_locked" });
+      }
       asRefusal(err);
     }
     let inserted: SessionRow | undefined;
@@ -772,6 +868,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       throw new ValidationError(err instanceof Error ? err.message : "The page could not be opened", { sessionId: id });
     }
     return { session: inserted, handle, page };
+  }
+  /** Part E, Task E5: a live browser a person opened on this connection, which a tab watches now. Null when none. */
+  async function watchedPersonBrowser(connectionId: string, exceptId: string): Promise<SessionRow | null> {
+    const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.connectionId, connectionId), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE), isNull(browserSessions.agentId), ne(browserSessions.id, exceptId)));
+    return rows.find((row) => row.watchedAt !== null && watched(row)) ?? null;
   }
   /**
    * Close a self-hosted browser: its login written back first, then the process, then the rows. From any replica
@@ -1004,7 +1105,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         return;
       }
       if (!handle) {
-        // The host already lost the process; what is left to end is the lease.
+        // The host already lost the process; what is left to end is the lease. A Chromium that still runs on the
+        // session's folders is a left-over of an older server, and it is killed (Part E, Task E5).
+        await reapFor(s);
         await gone("The browser is no longer running", "gone");
         recheckSignIn(s);
         return;
@@ -1208,6 +1311,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         const handle = live ? await reach(s) : null;
         if (!handle) {
           if (live) {
+            await reapFor(s);
             await db.update(browserSessions).set(touch({ status: "closed", error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
             await endLease(s);
           }
@@ -1241,7 +1345,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             identity = await requireIdentity(connection.companyId, connection.id, identityId);
             if (identity.status === "needs_sign_in") throw new ConflictError(`The saved login "${identity.name}" needs a person to sign in again; say so in a comment and carry on without it`, { identityId });
           }
-          const { session, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, url: args.url });
+          const { session, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, url: args.url, runId: caller.runId });
           return pageOf(session, page);
         }
         case "browser_status": {
@@ -1579,6 +1683,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async presence(companyId: string, taskId: string, browserId: string): Promise<{ accepted: boolean }> {
       const { s, instance } = await humanBrowser(companyId, taskId, browserId);
       if (!instance || instance.status !== "active" || !["running", "idle"].includes(s.status) || s.stopRequested === "end") throw new ConflictError("This browser is not open any more");
+      // Not `touch`: a watch is not a use, and the idle clock reads `updatedAt`.
+      await db.update(browserSessions).set({ watchedAt: new Date() }).where(eq(browserSessions.id, s.id));
       if (s.provider === "self_hosted") {
         if (!s.keepOpen) await touchLocal(s);
         return { accepted: true };
@@ -1888,6 +1994,19 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           await endLease(s);
         }
       }
+    },
+
+    /**
+     * Part E, Task E5: at start each Chromium on this instance's own folders that started before this server did is a
+     * left-over of an older server. Each is killed. A process on any other folder, or a newer one, is never touched.
+     */
+    async reapLeftovers(startedBefore: number): Promise<number> {
+      const killed = (await deps.local?.launcher?.reapLeftovers?.({ startedBefore }).catch((err: unknown) => {
+        log.warn("left-over browsers could not be looked for", { message: messageOf(err) });
+        return 0;
+      })) ?? 0;
+      if (killed > 0) log.warn("left-over browsers of an older server were killed at start", { killed });
+      return killed;
     },
 
     /**

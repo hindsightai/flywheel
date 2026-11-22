@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { createLocalChromiumLauncher, createRelayLauncher, relayWsUrl, type BrowserEndpoint, type RelayFetch } from "./browser-launcher";
+import { createLocalChromiumLauncher, createRelayLauncher, ProfileInUseError, relayWsUrl, type BrowserEndpoint, type RelayFetch } from "./browser-launcher";
 import type { ChromiumLauncher } from "./chromium";
 
 /**
@@ -47,7 +47,7 @@ describe("a Chromium on this machine", () => {
     expect(launcher.reattach).toBeUndefined();
     const launched = await launcher.launch({ sessionId: "sess-1", width: 1280, height: 800, proxyServer: "http://egress.example.net:8080" });
     const userDataDir = join(dataDir, "browsers", "sessions", "sess-1");
-    expect(fake.state.launches[0]).toEqual({ userDataDir, width: 1280, height: 800, proxyServer: "http://egress.example.net:8080" });
+    expect(fake.state.launches[0]).toEqual({ userDataDir, width: 1280, height: 800, proxyServer: "http://egress.example.net:8080", onSpawn: expect.any(Function) });
     expect(existsSync(userDataDir)).toBe(true);
     expect(launched.endpoint).toEqual({ launcher: "local", wsUrl: "ws://127.0.0.1:9222/devtools/browser/abc", portable: false });
     await launched.kill();
@@ -67,6 +67,78 @@ describe("a Chromium on this machine", () => {
     expect(fake.state.killed).toBe(1);
     expect(existsSync(userDataDir)).toBe(true);
     expect(await launcher.profiles!()).toEqual(["___etc_passwd"]);
+  });
+});
+
+/**
+ * Part E, Task E5: a crashed server left a Chromium on a profile, and every start on it failed with exit 21. The
+ * launcher kills the left-over and tries once more. When nothing it may kill holds the profile, the error names no code.
+ */
+describe("a profile another process holds", () => {
+  const profileDir = join(dataDir, "browsers", "profiles", "connection-7");
+  const leftOver = { pid: 4242, startedAt: 1_000, args: `/usr/bin/chromium --headless=new --remote-debugging-port=0 --user-data-dir=${profileDir} --window-size=1280,800 about:blank` };
+  const busyOnce = () => {
+    let calls = 0;
+    const chromium: ChromiumLauncher = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("Chromium exited with 21 before it was ready");
+      return { wsUrl: "ws://127.0.0.1:9222/devtools/browser/abc", pid: 77, kill: () => undefined };
+    };
+    return { chromium, calls: () => calls };
+  };
+
+  it("kills the left-over Chromium on the profile and starts on the second try", async () => {
+    const killed: number[] = [];
+    const busy = busyOnce();
+    const launcher = createLocalChromiumLauncher({ chromium: busy.chromium, dataDir, processes: async () => [leftOver], kill: (pid) => void killed.push(pid), settleMs: 0 });
+    const launched = await launcher.launch({ sessionId: "s1", width: 1280, height: 800, profileId: "connection-7" });
+    expect(launched.endpoint.wsUrl).toContain("devtools");
+    expect(killed).toEqual([4242]);
+    expect(busy.calls()).toBe(2);
+  });
+
+  it("fails with no exit code when nothing it may kill holds the profile", async () => {
+    const killed: number[] = [];
+    const launcher = createLocalChromiumLauncher({ chromium: busyOnce().chromium, dataDir, processes: async () => [{ pid: 5, startedAt: 1_000, args: "/usr/bin/chromium --remote-debugging-port=0 --user-data-dir=/tmp/elsewhere" }], kill: (pid) => void killed.push(pid), settleMs: 0 });
+    const failed = launcher.launch({ sessionId: "s2", width: 1280, height: 800, profileId: "connection-7" });
+    await expect(failed).rejects.toBeInstanceOf(ProfileInUseError);
+    await expect(failed).rejects.toThrow(/^Another process holds this browser profile\.$/);
+    expect(killed).toEqual([]);
+  });
+
+  it("at start, kills each Chromium on its folders and spares the ones it launched", async () => {
+    const killed: number[] = [];
+    const launcher = createLocalChromiumLauncher({ chromium: async () => ({ wsUrl: "ws://127.0.0.1:1/devtools/browser/x", pid: 900, kill: () => undefined }), dataDir, processes: async () => [leftOver, { pid: 900, startedAt: 1_000, args: leftOver.args }], kill: (pid) => void killed.push(pid) });
+    await launcher.launch({ sessionId: "s3", width: 1280, height: 800, profileId: "connection-8" });
+    expect(await launcher.reapLeftovers!()).toBe(1);
+    expect(killed).toEqual([4242]);
+  });
+
+  it("never kills a browser that is still starting", async () => {
+    const killed: number[] = [];
+    let ready = () => {};
+    const chromium: ChromiumLauncher = async ({ onSpawn }) => {
+      // The process exists and its DevTools line has not come yet.
+      onSpawn?.(4242);
+      await new Promise<void>((done) => (ready = done));
+      return { wsUrl: "ws://127.0.0.1:1/devtools/browser/x", pid: 4242, kill: () => undefined };
+    };
+    const launcher = createLocalChromiumLauncher({ chromium, dataDir, processes: async () => [leftOver], kill: (pid) => void killed.push(pid) });
+    const starting = launcher.launch({ sessionId: "s4", width: 1280, height: 800, profileId: "connection-7" });
+    await new Promise((done) => setTimeout(done, 10));
+    expect(await launcher.reapLeftovers!()).toBe(0);
+    expect(await launcher.reapLeftovers!({ profileIds: ["connection-7"] })).toBe(0);
+    ready();
+    await starting;
+    expect(killed).toEqual([]);
+  });
+
+  it("at start, spares a Chromium that started after the server", async () => {
+    const killed: number[] = [];
+    const launcher = createLocalChromiumLauncher({ chromium: busyOnce().chromium, dataDir, processes: async () => [{ ...leftOver, startedAt: 5_000 }], kill: (pid) => void killed.push(pid) });
+    expect(await launcher.reapLeftovers!({ startedBefore: 5_000 })).toBe(0);
+    expect(await launcher.reapLeftovers!({ startedBefore: 5_001 })).toBe(1);
+    expect(killed).toEqual([4242]);
   });
 });
 

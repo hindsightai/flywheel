@@ -419,7 +419,8 @@ export function createExecutor(deps: ExecutorDeps) {
       const faults: TeamRuntimeFault[] = [];
       for (const teamId of await teamsLedBy(db, companyId, agentId)) {
         for (const open of await listOpenRuntimeFaults(db, { companyId, teamId })) {
-          if (open.agentId === agentId) continue;
+          // A browser fault is the browser service's to clear while the run goes on, so the lead reads only the others.
+          if (open.agentId === agentId || !failsTheRun(open.fault)) continue;
           const teammate = await findAgent(db, companyId, open.agentId);
           const onTask = open.taskId ? await findTask(db, companyId, open.taskId) : null;
           const fix = open.fault.fix ? { setting: NETWORK_ACCESS_LABEL, value: "on" } : null;
