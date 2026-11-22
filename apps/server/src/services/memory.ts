@@ -19,6 +19,7 @@ import { findHypothesis } from "./hypotheses";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
+import { createBriefs, type BriefInput } from "./brief";
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
@@ -204,6 +205,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   const teamBanks = createTeamBanks({ db, banks, log });
   /** PRD 4.15.3: the pages Hindsight writes from the facts. Each retain of an outcome event makes the pages it needs. */
   const pages = createMemoryPages({ db, log, teamBanks });
+  /** Plan Part E, Task E2: the brief before work on a deliverable. */
+  const briefs = createBriefs({ db, banks, log });
 
   async function scopeFor(companyId: string, agentId: string) {
     const chart = (await listAgents(db, companyId)).map((a) => ({ id: a.id, slug: a.slug, reportsToAgentId: a.reportsToAgentId, status: toApiStatus(a.status) }));
@@ -797,6 +800,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * timeout of the models of the run. A page with no body yet, or one that fails to load, is left out and logged.
      * This never throws.
      */
+    /** Plan Part E, Task E2: the brief before work on a deliverable, or null. This never throws. */
+    briefForRun: (input: BriefInput) => briefs.forRun(input),
+
     readPagesForRun: (company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>) => readPagesOf(company, rows),
 
     /**

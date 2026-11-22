@@ -5079,7 +5079,8 @@
       "outcomePromptChars": "Most characters of the north star and the goals in a prompt",
       "outcomePagesChars": "Most characters of outcome pages in a prompt",
       "learnedPromptChars": "Most characters of what the team learned in a prompt",
-      "pageMaxTokens": "Most tokens in one page"
+      "pageMaxTokens": "Most tokens in one page",
+      "briefTimeoutMs": "Most milliseconds a run waits for its brief"
     },
     "pacingDefault": "Default: {value}",
     "pacingDefaultPercent": "Default: {value}%",

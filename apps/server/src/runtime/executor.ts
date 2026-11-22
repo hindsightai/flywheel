@@ -31,6 +31,7 @@ import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { CloneOfOtherRepository, prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import type { BriefInput } from "../services/brief";
 import { outcomeOfRun } from "../services/outcome-of-run";
 import { isPlanTask } from "../services/setup";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
@@ -54,6 +55,8 @@ export interface RunMemory {
   recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
   /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
   learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
+  /** Plan Part E, Task E2: the brief before work on a deliverable, or null. It never throws and never waits past `timeoutMs`. */
+  briefForRun?(input: BriefInput): Promise<string | null>;
   /** PRD 4.15.5: the bodies of the pages a run reads, by row id. A page that fails to load is left out. */
   readPagesForRun?(company: CompanyRow, rows: readonly MemoryPageRow[]): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>>;
 }
@@ -547,6 +550,12 @@ export function createExecutor(deps: ExecutorDeps) {
     // The settings of the run's function. A run with no function uses the organization's settings.
     const pacingFunction = learnedFunctionId ? await findFunction(db, run.companyId, learnedFunctionId) : null;
     const pacing = pacingOf(pacingFunction?.pacing, company.pacing);
+    const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
+    // Plan Part E, Task E2: only a task on a work product gets a brief. It waits at most `briefTimeoutMs`.
+    const brief =
+      task && workProduct && learnedFunctionId && deps.memory?.briefForRun
+        ? await deps.memory.briefForRun({ company, functionId: learnedFunctionId, task: { title: task.title }, workProduct: { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.label }, stage: workProduct.servedStage ?? workProduct.stage, timeoutMs: pacing.briefTimeoutMs })
+        : null;
     const input: PromptInput = {
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -559,7 +568,7 @@ export function createExecutor(deps: ExecutorDeps) {
             priority: task.priority,
             parent: parent ? { identifier: parent.identifier, title: parent.title } : null,
             children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
-            workProduct: await workProductOfTask(db, run.companyId, task.id),
+            workProduct,
             childResults,
             inputResults,
           }
@@ -579,6 +588,7 @@ export function createExecutor(deps: ExecutorDeps) {
       outcome,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
+      brief,
       pacing,
       memory,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
