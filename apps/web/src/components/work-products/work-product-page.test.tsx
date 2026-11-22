@@ -5,7 +5,7 @@ import { stageIds } from "@/components/pipelines/test-fixtures";
 import { api, artifact, company, documentDetail, documentRow, ids, me, revision } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, deliverableTaskId, sendOutRequest, teamRoutes } from "@/components/teams/test-fixtures";
+import { approvalId, deliverableTaskId, sendOutRequest, teamRoutes, videoArtifact } from "@/components/teams/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "./test-fixtures";
 import { WorkProductPage } from "./work-product-page";
 
@@ -265,6 +265,36 @@ describe("WorkProductPage", () => {
         expect(within(box).getByRole("link", { name: "MEDA-402" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-402");
         // The task documents are not read: the document is the deliverable.
         expect(calls.some((call) => call.url.includes("documents?ownerKind=task"))).toBe(false);
+      });
+
+      /**
+       * 2026-11-22, Short 6, MYORGA-801: the Editor recorded a version and uploaded no video for it. The page played
+       * the video of an older version under the new text. A version shows only the video uploaded for it.
+       */
+      it("says a version has no video yet instead of playing an older one, and plays each older version's own video", async () => {
+        const video = videoArtifact();
+        const own = { id: video.id, kind: "video" as const, title: video.title, createdAt: "2026-10-28T12:00:00.000Z", taskId: null };
+        render(workProductDetail({ deliverable, artifacts: [own] }), [{ path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }, revisionRoute(2, "The second draft says more."), revisionRoute(1, "The first draft says less.")]);
+        const box = await screen.findByTestId("deliverable");
+        expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
+        expect(within(box).queryByTestId("deliverable-video")).toBeNull();
+
+        await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+        expect(await within(box).findByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
+        expect(within(box).queryByTestId("deliverable-no-media")).toBeNull();
+
+        await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+        expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
+        expect(within(box).queryByTestId("deliverable-video")).toBeNull();
+      });
+
+      it("shows no notice for a deliverable that has no picture or video", async () => {
+        render(workProductDetail({ deliverable, artifacts: [newer, older] }), artifactRoutes);
+        const box = await screen.findByTestId("deliverable");
+        expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
+        expect(within(box).queryByTestId("deliverable-no-media")).toBeNull();
       });
 
       it("shows no switch for a deliverable with one version", async () => {

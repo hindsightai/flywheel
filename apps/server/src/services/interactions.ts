@@ -38,6 +38,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
 import { verdictSubject, type VerdictSubject } from "./verdict-subject";
+import { assertVersionMediaWithin } from "./version-media";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -724,6 +725,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * pending writes the new words into it, so the person reads the current version and a retry asks once.
      */
     async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput): Promise<TaskInteraction> {
+      // A request about the deliverable shows the newest version. That version must carry its own video (MYORGA-801).
+      const kind = input.effect?.kind;
+      if (kind === undefined || kind === "complete_task" || kind === "send_out") await assertVersionMediaWithin(db, companyId, taskId);
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
         if (open?.status === "change_requested") {

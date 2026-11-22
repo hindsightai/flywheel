@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, stop it, add a step, say who outside the organization holds the work, and send it out."
-version: 15
+version: 16
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -37,6 +37,8 @@ Write your stage's result with `write_deliverable`. Send the whole text, not onl
 The owner of the stage, the team lead, or an agent with an open task of the work product writes the deliverable. The server refuses anybody else.
 
 A file is not text. Hand it over with `hand_over` and the path. A text you hand over on a task of a work product becomes a new version of its deliverable.
+
+When a version comes with a file, hand the file over first, then write the version. Do this for every draft and for the final. The page shows each version with the file handed over for it. A version with no file of its own shows no file. When the work product holds a file, the server refuses a request to the person on a newest version with no file of its own. The refusal names the version. Hand the file over, then ask again.
 
 Create one work product per piece. Read what your function already holds with `list_work_products` before you create one. A check that found no change creates nothing. Say so on your own task.
 

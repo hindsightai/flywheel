@@ -34,6 +34,7 @@ import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
+import { assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
 export type BoundAgent = AgentPrincipal & { runId: string };
@@ -765,6 +766,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // A yes on this request would close the task with no look at the finished page, or with no merge.
       const refusal = await deps.tasks.reviewRefusalWithin(db, p.companyId, taskId);
       if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
+      // Before the comment and the move to in review: the newest version must carry its own video (MYORGA-801).
+      await assertVersionMediaWithin(db, p.companyId, taskId);
       // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
       const run = await findRunById(db, p.runId);
       const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;

@@ -53,6 +53,7 @@ Wait for a render without polling.
 - Review rounds use drafts: `$VIDEO_ENGINE/build.sh <project> --draft`. It renders the frames at half size with DRAFT on every frame, about 2.3 times faster, as `out/<name>-draft.mp4`. Give the Reviewer a draft for every round, with the self-checks run on it.
 - When the Reviewer gives you a "Final render" task, render the full video once: `$VIDEO_ENGINE/build.sh <project>` with no `--draft`. Run the self-checks on the final MP4. Quote the `final:` line the build prints: it says whether the final came from the same script, scenes and narration as the last draft, or names what changed.
 - Only a final MP4 goes to the Producer's sign-off and the Publisher. A `-draft.mp4` never goes out.
+- Hand over each MP4 you build, every draft and the final, with `hand_over` and its path in the shared directory. Do it before you write the version with `write_deliverable`. `hand_over` uploads the file and hangs it on the work product. The review page shows each version with the video handed over for it, and no older video. A version with no video of its own shows no video, and the server refuses a request to approve it.
 
 ## Your self-checks
 
@@ -91,7 +92,7 @@ When a build is done, delete its frame dumps (`build/footage/` and other dumps),
 
 ## Revisions
 
-The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
+The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new MP4, then write the new version. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
 
 A video you started stays yours to the end.
 

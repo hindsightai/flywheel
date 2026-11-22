@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { agents, artifacts, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, mediaKindOf, mediaOfVersion, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -163,6 +163,53 @@ export async function artifactsOfWorkProduct(db: Executor, companyId: string, wo
     .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
 }
 
+/** The words a refusal uses for each kind of media. */
+const MEDIA_NOUN = { video: "video", image: "picture" } as const;
+
+/**
+ * Why an agent may not yet ask a person to approve this work product, or null when it may.
+ *
+ * A type with a file field delivers a file. When the work product holds a video or a picture, the newest version of
+ * its deliverable must have one of its own: one uploaded after the version before it (`mediaOfVersion`). On
+ * 2026-11-22 the Editor recorded version 10 of Short 6 and uploaded no video for it. The person was asked to approve
+ * version 10 and saw the older video (MYORGA-801).
+ */
+export async function versionMediaRefusal(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
+  const [type] = await db
+    .select({ fields: deliverableTypes.fields })
+    .from(workProducts)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)))
+    .limit(1);
+  if (!(type?.fields ?? []).some((field) => (field as { kind?: string }).kind === "file")) return null;
+  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
+  const [revisions, media] = await Promise.all([
+    db
+      .select({ number: documentRevisions.revisionNumber, createdAt: documentRevisions.createdAt })
+      .from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))),
+    db
+      .select({ id: artifacts.id, kind: artifacts.kind, createdAt: artifacts.createdAt })
+      .from(artifacts)
+      .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), inArray(artifacts.kind, ["image", "video"]))),
+  ]);
+  const kind = mediaKindOf(media);
+  const newest = Math.max(0, ...revisions.map((revision) => revision.number));
+  if (!kind || newest === 0 || mediaOfVersion(revisions, media, newest)) return null;
+  const noun = MEDIA_NOUN[kind];
+  const latest = media.filter((row) => row.kind === kind).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]!;
+  const at = latest.createdAt.toISOString();
+  return [
+    `Version ${newest} of the deliverable has no ${noun} of its own.`,
+    `No ${noun} was uploaded after version ${newest - 1}.`,
+    `The newest ${noun} is from ${at.slice(0, 10)} ${at.slice(11, 16)} UTC, so the person would see an older ${noun} under version ${newest}.`,
+    "Upload the file with hand_over and its path, or attach it with attach_file to a task of this work product.",
+    "Then ask again.",
+    "If another agent made the file, send the work product back to its stage with move_work_product.",
+  ].join(" ");
+}
+
 /** How much of a text a card preview carries: enough for a heading and a first paragraph. */
 const PREVIEW_CHARS = 2000;
 
@@ -175,15 +222,15 @@ export interface WorkProductPreviewRow {
 
 /**
  * What a gallery card draws for each work product: the opening of its deliverable document and who wrote its current
- * version, and its newest picture or video.
+ * version, and the picture or video of that version.
  *
  * A work product from before the deliverable document has none. Its newest text or document artifact stands in, so an
- * old card still shows its words. Three queries for any number of work products.
+ * old card still shows its words. Four queries for any number of work products.
  */
 export async function previewsOfWorkProducts(db: Executor, companyId: string, ids: readonly string[]): Promise<Map<string, WorkProductPreviewRow>> {
   const previews = new Map<string, WorkProductPreviewRow>();
   if (ids.length === 0) return previews;
-  const [docs, media, older] = await Promise.all([
+  const [docs, media, older, revisions] = await Promise.all([
     db
       .select({ ownerId: documents.ownerId, title: documents.title, text: sql<string>`left(${documentRevisions.body}, ${PREVIEW_CHARS})`, by: agents.name })
       .from(documents)
@@ -191,7 +238,7 @@ export async function previewsOfWorkProducts(db: Executor, companyId: string, id
       .leftJoin(agents, and(eq(documentRevisions.authorKind, "agent"), eq(agents.id, documentRevisions.authorId)))
       .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), inArray(documents.ownerId, [...ids]), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))),
     db
-      .select({ id: artifacts.id, workProductId: artifacts.workProductId, by: agents.name })
+      .select({ id: artifacts.id, kind: artifacts.kind, createdAt: artifacts.createdAt, workProductId: artifacts.workProductId, by: agents.name })
       .from(artifacts)
       .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.workProductId, [...ids]), inArray(artifacts.kind, ["image", "video"])))
@@ -204,10 +251,22 @@ export async function previewsOfWorkProducts(db: Executor, companyId: string, id
       .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.workProductId, [...ids]), inArray(artifacts.kind, ["text", "document"])))
       .orderBy(desc(artifacts.createdAt), desc(artifacts.id)),
+    db
+      .select({ ownerId: documents.ownerId, number: documentRevisions.revisionNumber, createdAt: documentRevisions.createdAt })
+      .from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), inArray(documents.ownerId, [...ids]), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))),
   ]);
   for (const id of ids) {
     const doc = docs.find((row) => row.ownerId === id);
-    const picture = media.find((row) => row.workProductId === id);
+    const files = media.filter((row) => row.workProductId === id);
+    /*
+     * A card shows the newest version. With a deliverable document, its picture or video is the one of that version,
+     * and none when that version has none (MYORGA-801). A work product without the document shows its newest file.
+     */
+    const versions = revisions.filter((row) => row.ownerId === id);
+    const newest = Math.max(0, ...versions.map((row) => row.number));
+    const picture = doc && newest > 0 ? mediaOfVersion(versions, files, newest) : files[0];
     const old = doc ? undefined : older.find((row) => row.workProductId === id && row.text);
     if (!doc && !picture && !old) continue;
     previews.set(id, {

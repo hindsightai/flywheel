@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { ApprovePayload, mediaKindOf, mediaOfVersion, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
@@ -220,12 +220,13 @@ export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail
   return <GuessedDeliverable item={item} companyId={companyId} slug={slug} />;
 }
 
-/** The newest picture or video of the work product. Null when it has none. */
-const newestMedia = (item: WorkProductDetail) => item.artifacts.find((artifact) => artifact.kind === "video" || artifact.kind === "image") ?? null;
-
 /**
  * The work product's deliverable document. The switch walks its revisions, newest first. Each version names who
- * wrote it, when, for which task, and its note. A picture or video of the work product shows above the text.
+ * wrote it, when, for which task, and its note. The picture or video of the version on screen shows above the text.
+ *
+ * On 2026-11-22 the Editor recorded version 10 of Short 6 and uploaded no video for it. The page played the older
+ * video under the text of version 10, and the person was asked to approve it (MYORGA-801). A version now shows only
+ * its own file (`mediaOfVersion`). A version with none says so where the player would be.
  */
 function DeliverableDocument({ item, deliverable, companyId, slug }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string }) {
   const t = useTranslations("workProduct.deliverable");
@@ -236,7 +237,8 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
   const shown = revisions[at] ?? null;
   // The detail carries the current body. An older version reads its body by its number.
   const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
-  const mediaId = newestMedia(item)?.id ?? null;
+  const mediaKind = mediaKindOf(item.artifacts);
+  const mediaId = shown ? (mediaOfVersion(revisions, item.artifacts, shown.number)?.id ?? null) : null;
   const media = useArtifact(companyId, mediaId);
   const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
   const loading = (at > 0 && older.isPending) || (mediaId !== null && media.isPending);
@@ -289,7 +291,14 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
-          {media.data && isMedia(media.data) ? <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} /> : null}
+          {mediaId !== null && media.data && isMedia(media.data) ? (
+            <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} />
+          ) : mediaId === null && mediaKind !== null ? (
+            <p data-testid="deliverable-no-media" className="flex items-center gap-3 rounded-lg border border-dashed border-border bg-card p-4 text-[13px] text-muted-foreground">
+              {mediaKind === "video" ? <Film className="size-4 shrink-0" aria-hidden /> : <ImageIcon className="size-4 shrink-0" aria-hidden />}
+              {mediaKind === "video" ? t("noVideo") : t("noPicture")}
+            </p>
+          ) : null}
           {text.trim() ? <DeliverableText text={text} slug={slug} /> : null}
         </>
       )}
