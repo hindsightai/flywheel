@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, TASK_STATUSES, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -598,6 +598,19 @@ describe("0006 one stop table, and rules in its place", () => {
     expect(await labelsOf("rule_effect")).toEqual([...RULE_EFFECTS]);
     expect(await labelsOf("rule_source")).toEqual([...RULE_SOURCES]);
     expect(await labelsOf("rule_status")).toEqual([...RULE_STATUSES]);
+  });
+
+  /** A person's setting for one tool is a Postgres type. It holds the same labels as the shared list. */
+  it("carries the tool permissions the code can store, and a column for the annotations of a catalog tool", async () => {
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'tool_permission'
+      order by e.enumsortorder`;
+    expect(labels.map((row) => row.enumlabel)).toEqual([...TOOL_PERMISSIONS]);
+    expect(await columnNames("tool_permissions")).toEqual(expect.arrayContaining(["company_id", "business_function_id", "connection_id", "tool_name", "permission", "set_by_kind", "set_by_id"]));
+    expect(await columnNames("tool_catalog_entries")).toContain("annotations");
   });
 
   /** P5 leaves one approval mechanism on an act. The per-edge flag nothing consulted is gone. */

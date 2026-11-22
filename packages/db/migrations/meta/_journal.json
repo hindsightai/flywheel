@@ -680,6 +680,13 @@
       "when": 1795334239716,
       "tag": "0096_funny_surge",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795343835562,
+      "tag": "0097_tool_permissions",
+      "breakpoints": true
     }
   ]
 }

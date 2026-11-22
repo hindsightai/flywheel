@@ -200,6 +200,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   tool_mcp_gateway_sessions: "secret",
   tool_mcp_gateway_tokens: "secret",
   tool_mcp_gateways: "runtime",
+  /** The person's setting for each tool of a connection. A connection does not travel, so its settings stay too. */
+  tool_permissions: "runtime",
   tool_policies: "runtime",
   tool_profile_bindings: "runtime",
   tool_profile_entries: "runtime",

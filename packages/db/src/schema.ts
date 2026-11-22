@@ -129,6 +129,8 @@ export const secretVersionStatus = hos.enum("secret_version_status", ["current",
 export const secretProposalStatus = hos.enum("secret_proposal_status", ["pending", "approved", "rejected", "expired"]);
 export const toolRiskLevel = hos.enum("tool_risk_level", ["read", "write", "destructive"]);
 export const toolPolicyType = hos.enum("tool_policy_type", ["allow", "block", "require_approval", "rate_limit", "trust_rule"]);
+/** Kept in step with TOOL_PERMISSIONS in packages/shared/src/domain/tool-permission.ts. The migrate test checks it. */
+export const toolPermission = hos.enum("tool_permission", ["allow", "ask", "off"]);
 export const toolInvocationStatus = hos.enum("tool_invocation_status", ["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
 
 // ---- P6b W2 instance ----
@@ -1559,6 +1561,8 @@ export const toolCatalogEntries = hos.table(
     description: text("description").notNull().default(""),
     inputSchema: jsonb("input_schema").$type<Record<string, unknown>>().notNull().default({}),
     riskLevel: toolRiskLevel("risk_level").notNull().default("read"),
+    /** The MCP annotations of the tool, as the server last listed them. Null until a refresh stores them. */
+    annotations: jsonb("annotations").$type<{ readOnlyHint?: boolean; destructiveHint?: boolean }>(),
     status: text("status").notNull().default("active"),
     /** sha256 over name + description + input schema. A trust rule pins it; a change re-asks. */
     versionHash: text("version_hash").notNull(),
@@ -1657,6 +1661,38 @@ export const toolPolicies = hos.table(
     uniqueIndex("tool_policies_company_name_uq").on(t.companyId, t.name),
     index("tool_policies_company_enabled_idx").on(t.companyId, t.enabled, t.priority),
     actorPair("tool_policies_actor_pair", t.createdByKind, t.createdBy),
+  ],
+);
+
+/**
+ * The person's permission for one tool: Allow, Ask me first or Off. A tool with no row takes the default that
+ * `defaultToolPermission` in shared code gives. So a row holds only a choice.
+ *
+ * `business_function_id` scopes a row to a team the same way `rules` does. Null means every team of the
+ * organization, and a team's row wins over it. `tool_name` is the catalog tool name, a Composio slug, or `*` for
+ * every tool of the connection. `set_by_kind` is `person` or `migration`. A row that a migration wrote has no
+ * `set_by_id`.
+ */
+export const toolPermissions = hos.table(
+  "tool_permissions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    permission: toolPermission("permission").notNull(),
+    setByKind: text("set_by_kind").notNull(),
+    setById: uuid("set_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_permissions_set_by_kind", sql`${t.setByKind} in ('person', 'migration')`),
+    uniqueIndex("tool_permissions_scope_uq").on(t.companyId, t.connectionId, t.toolName, sql`coalesce(${t.businessFunctionId}, '00000000-0000-0000-0000-000000000000'::uuid)`),
+    index("tool_permissions_company_idx").on(t.companyId),
   ],
 );
 
