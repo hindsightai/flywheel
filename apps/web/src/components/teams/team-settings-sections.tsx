@@ -19,6 +19,7 @@ import { agentsHref, functionHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
 import { FunctionPacing } from "@/components/teams/function-pacing";
 import { Field, fieldControlProps } from "@/components/field";
+import { PermissionTable } from "@/components/tools/permission-table";
 
 const CARD = "divide-y divide-border rounded-lg border border-border bg-card";
 const ROW = "flex flex-wrap items-center justify-between gap-3 px-4 py-2.5";
@@ -397,16 +398,33 @@ export function TeamSpend({ team, members }: { team: Team; members: readonly Age
   );
 }
 
-/** Tools are connected once, for the organization. This says so, and where to choose which teams use each one. */
-export function TeamTools() {
+/**
+ * Task C1: the team's Tools page is one table of each tool's permission. Tools are connected once, for the
+ * organization, so the page also says where to choose which teams can use each one. A team with more than one
+ * function gets one table per function, under the function's name, because each function has its own permissions.
+ */
+export function TeamTools({ functions }: { functions: readonly BusinessFunction[] }) {
   const company = useCompany();
-  const t = useTranslations("teamSettings");
+  const t = useTranslations("tools.permissions");
   return (
-    <p className="text-[13px] text-muted-foreground">
-      {t("toolsHint")}{" "}
-      <Link href={`/c/${company.slug}/connectors`} className="text-primary hover:underline">
-        {t("openConnectors")}
-      </Link>
-    </p>
+    <section id="tools" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-tools">
+      <SectionLabel>{t("title")}</SectionLabel>
+      <div className="-mt-1 flex max-w-[72ch] flex-col gap-1 text-[12.5px] leading-[18px] text-muted-foreground">
+        <p>{t("lead")}</p>
+        <p>
+          {t("reach")}{" "}
+          <Link href={`/c/${company.slug}/connectors`} className="text-primary hover:underline">
+            {t("openConnectors")}
+          </Link>
+        </p>
+      </div>
+      {functions.length === 0 ? <p className="text-[13px] text-muted-foreground">{t("noneForTeam")}</p> : null}
+      {functions.map((fn) => (
+        <div key={fn.id} className="flex flex-col gap-2">
+          {functions.length > 1 ? <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3> : null}
+          <PermissionTable businessFunctionId={fn.id} />
+        </div>
+      ))}
+    </section>
   );
 }

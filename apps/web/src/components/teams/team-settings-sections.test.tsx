@@ -6,7 +6,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { aNorthStar } from "./outcome-fixtures";
 import { businessFunction, functionIds, youtubeMeasures } from "./test-fixtures";
-import { FunctionNorthStar } from "./team-settings-sections";
+import { FunctionNorthStar, TeamTools } from "./team-settings-sections";
 
 const fnPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`);
 const progress = (northStar: ReturnType<typeof aNorthStar> | null) => ({ businessFunctionId: functionIds.shorts, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [], northStar, goals: [], hypotheses: [], nextStartsAt: null });
@@ -54,5 +54,33 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
     expect(screen.getByRole("textbox", { name: "Statement" })).toHaveValue("");
     // Save waits for a statement and a measure.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
+describe("TeamTools (Task C1)", () => {
+  const permissions = api(`/companies/${ids.company}/tool-permissions`);
+  const list = (functionId: string, name: string) => ({
+    businessFunctionId: functionId,
+    items: [{ connectionId: functionIds.invoices, name, applicationKey: "notion", enabled: true, tools: [{ toolName: "update_page", phrase: "update page", note: null, effect: "other", permission: "allow", source: "default", scope: null, defaultPermission: "allow" }] }],
+  });
+
+  it("reads one table for each function of the team, under the function's name, and links to Connectors", async () => {
+    mockFetch([
+      { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion of shorts") },
+      { path: `${permissions}?businessFunctionId=${functionIds.sre}`, body: list(functionIds.sre, "Notion of SRE") },
+    ]);
+    renderWithProviders(<TeamTools functions={[businessFunction(), businessFunction({ id: functionIds.sre, name: "SRE" })]} />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Notion of shorts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Notion of SRE" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Example channel" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "SRE" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Connectors" })).toHaveAttribute("href", "/c/acme/connectors");
+  });
+
+  it("with one function, shows no function heading", async () => {
+    mockFetch([{ path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion") }]);
+    renderWithProviders(<TeamTools functions={[businessFunction()]} />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Notion" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Example channel" })).toBeNull();
   });
 });
