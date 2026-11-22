@@ -165,7 +165,8 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
     await maintenance.end({ timeout: 2 });
   }
 
-  const sql = postgres(withDatabase(baseUrl, name), { max: 4, onnotice: () => {} });
+  // Each pool names its sessions, so a test can count its own sessions in `pg_stat_activity` and no others.
+  const sql = postgres(withDatabase(baseUrl, name), { max: 4, onnotice: () => {}, connection: { application_name: `hos-test-${process.pid}-${name}`.slice(0, 63) } });
   const db = createDatabase(sql);
   // A copy of the template is migrated already, and this finds nothing to apply. A suffixed database may be older.
   await migrate(db);

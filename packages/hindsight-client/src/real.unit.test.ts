@@ -512,6 +512,22 @@ describe("createRealHindsight", () => {
     expect(calls[0]?.body).toEqual({ name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] });
     expect(result).toMatchObject({ id: "d1", content: "New." });
   });
+  it("writeDirective lists again after a 404 on the PATCH, and writes once more by the id of the name", async () => {
+    const now = { id: "d2", bank_id: "hos-acme", name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 404, body: { detail: "gone" } }, { status: 200, body: { items: [now], total: 1 } }, { status: 200, body: now }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).writeDirective("hos-acme", { name: "rule:a", content: "New.", priority: 4, isActive: true, tags: [] }, "d1");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PATCH /v1/default/banks/hos-acme/directives/d1", "GET /v1/default/banks/hos-acme/directives", "PATCH /v1/default/banks/hos-acme/directives/d2"]);
+    expect(result).toMatchObject({ id: "d2" });
+  });
+  it("writeDirective POSTs after a 404 on the PATCH when the list holds no directive of the name, and tries once only", async () => {
+    const made = { id: "d9", bank_id: "hos-acme", name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 404, body: { detail: "gone" } }, { status: 200, body: { items: [], total: 0 } }, { status: 201, body: made }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).writeDirective("hos-acme", { name: "rule:a", content: "New.", priority: 4, isActive: true, tags: [] }, "d1");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PATCH /v1/default/banks/hos-acme/directives/d1", "GET /v1/default/banks/hos-acme/directives", "POST /v1/default/banks/hos-acme/directives"]);
+    const second = scriptedFetch([{ status: 404, body: { detail: "gone" } }, { status: 200, body: { items: [{ ...made, id: "d2" }], total: 1 } }, { status: 404, body: { detail: "gone" } }]);
+    await expect(createRealHindsight({ baseUrl: "http://hs.test", fetch: second.fetch }).writeDirective("hos-acme", { name: "rule:a", content: "New.", priority: 4, isActive: true, tags: [] }, "d1")).rejects.toMatchObject({ status: 404 });
+    expect(second.calls).toHaveLength(3);
+  });
   it("writeDirective POSTs a directive with no id and lists nothing", async () => {
     const made = { id: "d9", bank_id: "hos-acme", name: "rule:a", content: "Be short.", priority: 3, is_active: true, tags: [] };
     const { fetch, calls } = scriptedFetch([{ status: 201, body: made }]);

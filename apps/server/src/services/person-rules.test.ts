@@ -3,7 +3,9 @@ import type { ReflectResult, RetainItem } from "@hindsight-os/hindsight-client";
 import { agents, newId, ruleHits, rules, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { findCompanyById } from "../repos/companies";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { createTeamBanks } from "./team-banks";
 
 // A test waits up to 5 s for work that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
@@ -437,8 +439,8 @@ describe("the directive of a person rule", () => {
       // The slow sync reads the rule as active, then waits in its write.
       const slow = ctx.services.personRules.syncDirective(companyId, key);
       await inWrite;
-      // The slow sync holds no transaction open while it waits on Hindsight.
-      const open = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and state like 'idle in transaction%'`);
+      // The slow sync holds no transaction open while it waits on Hindsight. Only the sessions of this test's pool count.
+      const open = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and application_name = current_setting('application_name') and state like 'idle in transaction%'`);
       expect(Number((open as unknown as { rows?: { n: number }[] }).rows?.[0]?.n ?? (open as unknown as { n: number }[])[0]?.n)).toBe(0);
       await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
       // The retire's sync does not wait for the slow sync.
@@ -461,6 +463,19 @@ describe("the directive of a person rule", () => {
     while (!bank.directives.has(`rule:${made.id}`) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     expect(bank.directives.get(`rule:${made.id}`)).toMatchObject({ content: "Write in plain words.", tags: [] });
     expect(bank.directives.get("person-outranks")).toMatchObject({ priority: 1000, tags: [] });
+  });
+
+  it("is asked for by a new bank only when the bank id reached a team row", async () => {
+    const bankCreated = vi.fn();
+    const teamBanks = createTeamBanks({ db: ctx.db, log: silentLog, banks: { for: async (_organization, team) => ({ hindsight: ctx.hindsight, bankId: `hos-acme-${team.slug}` }), bankCreated } });
+    const company = (await findCompanyById(ctx.db, companyId))!;
+    // A team that the caller has not inserted yet. Its caller fires the call after its insert.
+    await teamBanks.ensure(company, { id: newId(), slug: "not-yet", hindsightBankId: null });
+    expect(bankCreated).not.toHaveBeenCalled();
+    const team = await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [] });
+    await ctx.db.update(teams).set({ hindsightBankId: null }).where(eq(teams.id, team.id));
+    await teamBanks.ensure(company, { id: team.id, slug: "shorts-team", hindsightBankId: null });
+    expect(bankCreated.mock.calls).toEqual([[companyId, team.id]]);
   });
 
   it("is resynced at boot with one list for each bank, and no write or delete it does not need", async () => {

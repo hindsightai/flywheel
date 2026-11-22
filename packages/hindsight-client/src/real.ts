@@ -421,9 +421,17 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
 
     async writeDirective(bankId, directive, id) {
       const fields = { name: directive.name, content: directive.content, priority: directive.priority, is_active: directive.isActive, tags: [...directive.tags] };
-      const body = id
-        ? await call("writeDirective", bankId, (signal) => sdk.updateDirective({ client, signal, path: { bank_id: bankId, directive_id: id }, body: fields }))
-        : await call("writeDirective", bankId, (signal) => sdk.createDirective({ client, signal, path: path(bankId), body: fields }));
+      const update = (directiveId: string) => call("writeDirective", bankId, (signal) => sdk.updateDirective({ client, signal, path: { bank_id: bankId, directive_id: directiveId }, body: fields }));
+      const create = () => call("writeDirective", bankId, (signal) => sdk.createDirective({ client, signal, path: path(bankId), body: fields }));
+      let body: unknown;
+      try {
+        body = id ? await update(id) : await create();
+      } catch (err) {
+        if (!id || !(err instanceof HindsightError) || err.status !== 404) throw err;
+        // The listed directive went before the write. The client lists again and writes once more, by the name.
+        const found = (await listAllDirectives("writeDirective", bankId)).find((d) => d.name === directive.name);
+        body = found ? await update(found.id) : await create();
+      }
       return toDirective(parse("writeDirective", bankId, DirectiveBody, body));
     },
 
