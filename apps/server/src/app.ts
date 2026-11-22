@@ -680,7 +680,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const annotations = createAnnotationService({ db: deps.db });
   // P2: the team an agent works in, and the business functions that team owns. The work is tasks, so these
   // sit beside the pipeline service and own no table of work.
-  const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks });
+  const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, directives: personRules });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
   const waiting = createWaitingService({ db: deps.db });

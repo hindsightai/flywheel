@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { ReflectResult, RetainItem } from "@hindsight-os/hindsight-client";
-import { agents, newId, ruleHits, rules, tasks } from "@hindsight-os/db";
+import { agents, newId, ruleHits, rules, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -404,5 +404,89 @@ describe("the directive of a person rule", () => {
       upsert.mockRestore();
     }
     expect((await hitsOf((await personRules())[0]!.quotes[0]!.sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new"]);
+  });
+
+  /** A rule of the function, made from a note. Answers its key when its directive is in the bank. */
+  async function aRule(): Promise<string> {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
+    return key;
+  }
+  const callsOf = (operation: string, bankId = BANK) => ctx.hindsight.calls.filter((call) => call.operation === operation && call.bankId === bankId);
+
+  it("is not written back by a sync that read the rule before a retire and finished after it", async () => {
+    const key = await aRule();
+    const real = ctx.hindsight.upsertDirective.bind(ctx.hindsight);
+    let entered!: () => void;
+    const inUpsert = new Promise<void>((r) => (entered = r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const upsert = vi.spyOn(ctx.hindsight, "upsertDirective").mockImplementation(async (bankId, directive) => {
+      if (directive.name === `rule:${key}`) {
+        entered();
+        await gate;
+      }
+      return real(bankId, directive);
+    });
+    try {
+      // The slow sync reads the rule as active, then waits in its upsert.
+      const slow = ctx.services.personRules.syncDirective(companyId, key);
+      await inUpsert;
+      await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
+      const retire = ctx.services.personRules.syncDirective(companyId, key);
+      await new Promise((r) => setTimeout(r, 100));
+      release();
+      await Promise.all([slow, retire]);
+    } finally {
+      upsert.mockRestore();
+    }
+    expect(directivesOf().has(`rule:${key}`)).toBe(false);
+  });
+
+  it("goes into the bank of a new team when it is an organization rule, with person-outranks", async () => {
+    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: null, text: "Write in plain words.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [], supersedesRuleKey: null }, { kind: "user", id: ctx.operator.id });
+    const team = await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [] });
+    const [row] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
+    const bank = ctx.hindsight.banks.get(row!.hindsightBankId!)!;
+    expect(bank.directives.get(`rule:${made.id}`)).toMatchObject({ content: "Write in plain words.", tags: [] });
+    expect(bank.directives.get("person-outranks")).toMatchObject({ priority: 1000, tags: [] });
+  });
+
+  it("is resynced at boot with one person-outranks upsert and one list for each bank, and no delete it does not need", async () => {
+    const key = await aRule();
+    await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
+    await ctx.services.personRules.syncDirective(companyId, key);
+    expect(directivesOf().has(`rule:${key}`)).toBe(false);
+    ctx.hindsight.calls.length = 0;
+    await ctx.services.personRules.syncAllDirectives();
+    expect(callsOf("upsertDirective").filter((call) => (call.input as { name: string }).name === "person-outranks")).toHaveLength(1);
+    expect(callsOf("listDirectives")).toHaveLength(1);
+    expect(callsOf("deleteDirectiveByName")).toHaveLength(0);
+  });
+
+  it("is deleted at boot from a bank where no active rule belongs", async () => {
+    const key = await aRule();
+    const other = await createTeam(ctx, companyId, { name: "Shorts", slug: "shorts-team", agentIds: [] });
+    const [row] = await ctx.db.select().from(teams).where(eq(teams.id, other.id));
+    const otherBank = row!.hindsightBankId!;
+    // A function that moved left its directive in the old bank. A deleted rule left one too.
+    await ctx.hindsight.upsertDirective(otherBank, { name: `rule:${key}`, content: "Never praise a competitor.", priority: 101, isActive: true, tags: ["fn:videos"] });
+    const gone = newId();
+    await ctx.hindsight.upsertDirective(BANK, { name: `rule:${gone}`, content: "An old rule.", priority: 101, isActive: true, tags: [] });
+    await ctx.services.personRules.syncAllDirectives();
+    expect(ctx.hindsight.banks.get(otherBank)!.directives.has(`rule:${key}`)).toBe(false);
+    expect(directivesOf().has(`rule:${gone}`)).toBe(false);
+    expect(directivesOf().has(`rule:${key}`)).toBe(true);
+  });
+
+  it("names its rule by the key of the chain, from any row of the chain", async () => {
+    const key = await aRule();
+    const changed = await ctx.services.rules.change(companyId, key, { text: "Never praise a competitor by name." }, { kind: "user", id: ctx.operator.id });
+    expect(changed.id).not.toBe(key);
+    expect(await ctx.services.personRules.ruleKeyOf(companyId, changed.id)).toBe(key);
+    expect(await ctx.services.personRules.ruleKeyOf(companyId, newId())).toBeNull();
   });
 });
