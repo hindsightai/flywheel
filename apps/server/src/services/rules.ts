@@ -295,13 +295,16 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * A person restores a removed person rule: a new active row under the same key, on the caller's transaction. When
-   * the chain replaced an older rule that is active now, the older rule is dropped again. Answers the restored row and
-   * the key of the older rule it dropped.
+   * A person restores a removed person rule or a removed guardrail: a new active row under the same key, on the
+   * caller's transaction. When the chain replaced an older rule that is active now, the older rule is dropped again.
+   * Answers the restored row and the key of the older rule it dropped.
+   *
+   * Task C2: Ask me first on an act of the "Hindsight OS" group of the Tools page restores the team's guardrail.
+   * A restore adds a hold, so no waiting request goes ahead.
    */
   async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<{ rule: Rule; droppedKey: string | null }> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
-    if (current.source !== "person" || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person can be restored.", { ruleId: id, status: current.status, source: current.source });
+    if ((current.source !== "person" && current.source !== "guardrail") || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person or a removed guardrail can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     const rule = await replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
     if (!rule.supersedesRuleKey) return { rule, droppedKey: null };

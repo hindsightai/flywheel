@@ -1080,7 +1080,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
   app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", toolPolicyRoutes({ toolPolicies, currentActor }));
-  app.route("/", toolPermissionRoutes({ toolPermissions: toolPermissionSettings, principal }));
+  app.route("/", toolPermissionRoutes({ db: deps.db, toolPermissions: toolPermissionSettings, principal }));
   app.route("/", toolAuditRoutes({ toolInvocations }));
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));

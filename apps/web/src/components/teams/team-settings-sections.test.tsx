@@ -69,7 +69,7 @@ describe("TeamTools (Task C1)", () => {
       { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion of shorts") },
       { path: `${permissions}?businessFunctionId=${functionIds.sre}`, body: list(functionIds.sre, "Notion of SRE") },
     ]);
-    renderWithProviders(<TeamTools functions={[businessFunction(), businessFunction({ id: functionIds.sre, name: "SRE" })]} />, { company: company() });
+    renderWithProviders(<TeamTools team={{ slug: "video-production" }} functions={[businessFunction(), businessFunction({ id: functionIds.sre, name: "SRE" })]} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Notion of shorts" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Notion of SRE" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Example channel" })).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe("TeamTools (Task C1)", () => {
 
   it("with one function, shows no function heading", async () => {
     mockFetch([{ path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion") }]);
-    renderWithProviders(<TeamTools functions={[businessFunction()]} />, { company: company() });
+    renderWithProviders(<TeamTools team={{ slug: "video-production" }} functions={[businessFunction()]} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Notion" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Example channel" })).toBeNull();
   });

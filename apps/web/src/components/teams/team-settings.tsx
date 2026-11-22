@@ -164,7 +164,7 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
     case "tools":
       return (
         <section className="flex flex-col gap-4">
-          <TeamTools functions={team.functions} />
+          <TeamTools team={team.team} functions={team.functions} />
           <TeamDelivery functions={team.functions} leadAgentId={team.team.leadAgentId} />
         </section>
       );

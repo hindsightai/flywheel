@@ -1,7 +1,7 @@
-import { and, asc, eq } from "drizzle-orm";
-import { agents, connectorScopes, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { agents, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
 import { ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, EVERY_OTHER_TOOL_INCLUDES_RISKY } from "@hindsight-os/shared";
-import { aGrantedCatalog, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
+import { aGrantedCatalog, asAgent, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { LOCAL_BROWSER_URL } from "../services/browsers";
 import { toolsOfConnection } from "../services/connection-reach";
@@ -302,5 +302,85 @@ describe("the slugs that a past call stores", () => {
     const tools = ["gmail_fetch_emails", "GMAIL DROP TABLE", "slack-delete", "A".repeat(101), "x';--"].map((tool_slug) => ({ tool_slug, arguments: {} }));
     await call("COMPOSIO_MULTI_EXECUTE_TOOL", { tools });
     expect(await stored(company.id)).toEqual(["GMAIL_FETCH_EMAILS"]);
+  });
+});
+
+/** Task C2: Hindsight OS's own acts, in the same table, backed by the team's guardrails. */
+describe("the group Hindsight OS", () => {
+  interface Act {
+    act: string;
+    phrase: string;
+    text: string;
+    permission: "ask" | "allow";
+    scope: "team" | "everyTeam" | null;
+    holdingRuleIds: string[];
+    restoreRuleId: string | null;
+  }
+  const INSIDE = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
+
+  /** A team with one function and its standard guardrails. */
+  async function aGuardedTeam() {
+    const company = await createCompany(ctx);
+    const team = await createTeam(ctx, company.id);
+    const fn = await createBusinessFunction(ctx, company.id, { teamId: team.id, name: "docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    const group = async (functionId: string | null = fn.id): Promise<{ name: string; acts: Act[] } | null> => {
+      const res = await ctx.request("GET", `/api/v1/companies/${company.id}/tool-permissions${functionId ? `?businessFunctionId=${functionId}` : ""}`);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ((await res.json()) as { hindsightOs: { name: string; acts: Act[] } | null }).hindsightOs;
+    };
+    const actOf = async (act: string) => (await group())!.acts.find((one) => one.act === act)!;
+    const rulesBase = `/api/v1/companies/${company.id}/rules`;
+    return { companyId: company.id, functionId: fn.id, group, actOf, rulesBase };
+  }
+
+  it("lists one row for each guardrail on an act inside Hindsight OS, in order, each with a verb phrase, and Ask me first while the guardrail is active", async () => {
+    const { group, companyId, functionId } = await aGuardedTeam();
+    const found = (await group())!;
+    expect(found.name).toBe("Hindsight OS");
+    expect(found.acts.map((one) => one.act)).toEqual(INSIDE);
+    expect(found.acts.find((one) => one.act === "merge_pull_request")).toMatchObject({ phrase: "merge a pull request", text: "Ask me before a pull request is merged.", permission: "ask", scope: "team", restoreRuleId: null });
+    expect(found.acts.find((one) => one.act === "cancel_task")?.phrase).toBe("cancel a task it did not create");
+    // Each phrase is a verb phrase in lower case, and no phrase asks.
+    for (const one of found.acts) expect(one.phrase, one.act).toMatch(/^[a-z][^.?]*$/);
+    // Each row names the team's guardrail that holds it.
+    const guardrails = await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.businessFunctionId, functionId), eq(rules.source, "guardrail"), isNull(rules.retiredAt)));
+    for (const one of found.acts) expect(one.holdingRuleIds, one.act).toEqual([guardrails.find((row) => row.act === one.act)!.id]);
+  });
+
+  it("leaves the outside acts on the Rules page", async () => {
+    const { group } = await aGuardedTeam();
+    const acts = (await group())!.acts.map((one) => one.act);
+    for (const act of ["message_many", "spend", "account_change", "accept_terms"]) expect(acts).not.toContain(act);
+  });
+
+  it("is Allow after the rules route drops the guardrail, and Ask me first again after the rules route restores it", async () => {
+    const { actOf, rulesBase } = await aGuardedTeam();
+    const before = await actOf("merge_pull_request");
+    const drop = await ctx.request("POST", `${rulesBase}/${before.holdingRuleIds[0]}/drop`, {});
+    expect(drop.status, await drop.clone().text()).toBe(200);
+    const dropped = (await drop.json()) as { id: string };
+    const allowed = await actOf("merge_pull_request");
+    expect(allowed).toMatchObject({ permission: "allow", scope: null, holdingRuleIds: [], restoreRuleId: dropped.id });
+
+    const restore = await ctx.request("POST", `${rulesBase}/${allowed.restoreRuleId}/restore`, {});
+    expect(restore.status, await restore.clone().text()).toBe(200);
+    expect(await restore.json()).toMatchObject({ status: "active", source: "guardrail", act: "merge_pull_request", text: "Ask me before a pull request is merged." });
+    const back = await actOf("merge_pull_request");
+    expect(back).toMatchObject({ permission: "ask", scope: "team", restoreRuleId: null });
+    expect(back.holdingRuleIds).toHaveLength(1);
+  });
+
+  it("asks for every team when a rule for every team holds the act, and lists only the team's rules to drop", async () => {
+    const { actOf, rulesBase } = await aGuardedTeam();
+    const own = await actOf("cancel_task");
+    await ctx.request("POST", `${rulesBase}/${own.holdingRuleIds[0]}/drop`, {});
+    const made = await ctx.request("POST", rulesBase, { businessFunctionId: null, text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task", effect: "hold" });
+    expect(made.status, await made.clone().text()).toBe(201);
+    expect(await actOf("cancel_task")).toMatchObject({ permission: "ask", scope: "everyTeam", holdingRuleIds: [] });
+  });
+
+  it("is null on the page for every team", async () => {
+    const { group } = await aGuardedTeam();
+    expect(await group(null)).toBeNull();
   });
 });

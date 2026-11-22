@@ -1936,7 +1936,15 @@
       "confirmEveryOtherAct": "Allow every other tool",
       "keep": "Keep as it is",
       "overriddenBy": "{count, plural, one {One team keeps its own setting: {teams}.} other {# teams keep their own setting: {teams}.}}",
-      "aTeam": "A team"
+      "aTeam": "A team",
+      "hindsightOs": {
+        "lead": "Acts inside Hindsight OS. A standard guardrail backs each one. Ask me first keeps the guardrail. Allow removes it for this team.",
+        "backedBy": "Rule: {rule}",
+        "everyTeam": "Asks for every team",
+        "changeForEveryTeam": "Change it on the organization's Rules page",
+        "outside": "Messages to many people, spending, account changes and terms stay on the Rules page.",
+        "openRules": "Open Rules"
+      }
     }
   },
   "environments": {

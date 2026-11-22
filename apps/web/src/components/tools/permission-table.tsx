@@ -1,12 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { TOOL_PERMISSIONS, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult } from "@hindsight-os/shared";
+import { TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult } from "@hindsight-os/shared";
 import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
+import { queryKeys } from "@/lib/api/keys";
 import { useCan } from "@/lib/api/me";
+import { useCreateRule, useRemoveRule, useRestoreRule } from "@/lib/api/rules";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { useResetToolPermission, useSetToolPermission, useToolPermissions } from "@/lib/api/tool-permissions";
 import { useCompany } from "@/components/company-context";
@@ -27,12 +30,16 @@ const upperFirst = (words: string) => words.charAt(0).toUpperCase() + words.slic
  * With a `businessFunctionId`, the table is the page of that team. A choice there writes the team's row. With no
  * `businessFunctionId`, the table is for every team. A person without `tools:configure` reads the permissions and gets
  * no menu.
+ *
+ * Task C2: a team's page ends with the group "Hindsight OS", Hindsight OS's own acts. `rulesHref` is the team's Rules
+ * page, where the outside acts stay.
  */
-export function PermissionTable({ businessFunctionId }: { businessFunctionId: string | null }) {
+export function PermissionTable({ businessFunctionId, rulesHref }: { businessFunctionId: string | null; rulesHref?: string }) {
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const list = useToolPermissions(company.id, businessFunctionId);
   const canChange = useCan(company.id, "tools:configure");
+  const canChangeRules = useCan(company.id, "approvals:decide");
   const errorMessage = useApiErrorMessage();
 
   if (list.isPending) return <p className="text-[13px] text-muted-foreground">{t("loading")}</p>;
@@ -57,7 +64,135 @@ export function PermissionTable({ businessFunctionId }: { businessFunctionId: st
       {items.map((connection) => (
         <ConnectionGroup key={connection.connectionId} connection={connection} businessFunctionId={businessFunctionId} canChange={canChange} />
       ))}
+      {businessFunctionId && list.data.hindsightOs ? <HindsightOsGroupTable group={list.data.hindsightOs} businessFunctionId={businessFunctionId} canChange={canChangeRules} rulesHref={rulesHref ?? `/c/${company.slug}/settings#rules`} /> : null}
       {!canChange && items.length > 0 ? <p className="text-[12px] text-muted-foreground">{t("readOnly")}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Task C2: Hindsight OS's own acts. The team's standard guardrail backs each row. Ask me first means the guardrail is
+ * active, and Allow means the person removed it. There is no Off: an act inside Hindsight OS cannot be refused here.
+ *
+ * Each change goes through the rules routes. Allow drops each rule of the team that holds the act. Ask me first
+ * restores the team's removed guardrail, or writes the guardrail's sentence again when the team has none. The outside
+ * acts stay on the Rules page, and the group ends with one line that links there.
+ */
+function HindsightOsGroupTable({ group, businessFunctionId, canChange, rulesHref }: { group: HindsightOsGroup; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
+  const t = useTranslations("tools.permissions");
+  return (
+    <section className={CARD} aria-labelledby={`hindsight-os-${businessFunctionId}`} data-testid="hindsight-os-group">
+      <header className="flex flex-col gap-0.5 px-4 py-2.5">
+        <h3 id={`hindsight-os-${businessFunctionId}`} className="text-[13px] font-semibold text-foreground">
+          {group.name}
+        </h3>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.lead")}</p>
+      </header>
+      {group.acts.map((act) => (
+        <ActRow key={act.act} act={act} businessFunctionId={businessFunctionId} canChange={canChange} />
+      ))}
+      <p className="border-t border-border px-4 py-2.5 text-[12px] leading-[17px] text-muted-foreground" data-testid="hindsight-os-outside">
+        {t("hindsightOs.outside")}{" "}
+        <Link href={rulesHref} className="text-primary hover:underline">
+          {t("hindsightOs.openRules")}
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+/** The permissions an act of Hindsight OS offers, in the order of the tool menu. */
+const ACT_PERMISSIONS = ["allow", "ask"] as const;
+
+/** One act of Hindsight OS: what it is, the guardrail that backs it, and Ask me first or Allow. */
+function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean }) {
+  const company = useCompany();
+  const t = useTranslations("tools.permissions");
+  const errorMessage = useApiErrorMessage();
+  const remove = useRemoveRule(company.id);
+  const restore = useRestoreRule(company.id);
+  const create = useCreateRule(company.id);
+  const queryClient = useQueryClient();
+  const [chosen, setChosen] = useState<"allow" | "ask" | null>(null);
+  const phrase = upperFirst(act.phrase);
+  const busy = chosen !== null;
+  const shown = chosen ?? act.permission;
+
+  // The menu shows the choice until the table reads the rules again, so the old value does not come back for a moment.
+  const change = async (permission: "allow" | "ask") => {
+    if (permission === "allow") {
+      for (const ruleId of act.holdingRuleIds) await remove.mutateAsync(ruleId);
+    } else if (act.restoreRuleId) {
+      await restore.mutateAsync(act.restoreRuleId);
+    } else {
+      await create.mutateAsync({ businessFunctionId, text: act.text, act: act.act, setting: act.setting, effect: "hold" });
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.toolPermissions(company.id, businessFunctionId) });
+  };
+  const choose = (value: string) => {
+    const permission = ACT_PERMISSIONS.find((one) => one === value);
+    if (!permission || permission === act.permission) return;
+    setChosen(permission);
+    change(permission)
+      .catch(() => undefined)
+      .finally(() => setChosen(null));
+  };
+
+  return (
+    <div className={ROW} data-testid="hindsight-os-row" data-act={act.act}>
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.backedBy", { rule: act.text })}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+        {act.scope === "everyTeam" ? (
+          <p className="text-[12px] text-muted-foreground" data-testid="asks-for-every-team">
+            <span className="font-medium text-foreground">{t("hindsightOs.everyTeam")}</span>{" "}
+            <Link href={`/c/${company.slug}/settings#rules`} className="text-primary hover:underline">
+              {t("hindsightOs.changeForEveryTeam")}
+            </Link>
+          </p>
+        ) : (
+          <>
+            {act.permission === "ask" ? (
+              <span className="text-[12px] text-muted-foreground">{t("default")}</span>
+            ) : canChange ? (
+              <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                <span>{t("thisTeam")}</span>
+                <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={busy} onClick={() => choose("ask")} aria-label={t("resetLabel", { tool: phrase })}>
+                  {t("reset")}
+                </button>
+              </span>
+            ) : (
+              <span className="text-[12px] text-muted-foreground">{t("thisTeam")}</span>
+            )}
+            {canChange ? (
+              <Select value={shown} onValueChange={choose} disabled={busy}>
+                <SelectTrigger aria-label={t("menuLabel", { tool: phrase })} className="h-8 w-[172px] max-sm:order-first">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACT_PERMISSIONS.map((permission) => (
+                    <SelectItem key={permission} value={permission}>
+                      {t(`permission.${permission}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
+                {t(`permission.${act.permission}`)}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+      {/* A drop and a restore show their error in a toast. A create shows its error here. */}
+      {create.error ? (
+        <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">
+          {errorMessage(create.error)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -156,7 +291,7 @@ function ToolRow({ connection, tool, businessFunctionId, canChange }: { connecti
             <RowSource t={t} tool={tool} resettable={resettable && canChange} busy={busy} phrase={phrase} onReset={() => reset.mutate(key, { onSuccess: () => setOverridden([]) })} />
             {canChange ? (
               <Select value={shown ?? ""} onValueChange={choose} disabled={busy || confirming}>
-                <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className={cn("h-8 w-[152px]", shown === null && "text-muted-foreground")}>
+                <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className={cn("h-8 w-[172px] max-sm:order-first", shown === null && "text-muted-foreground")}>
                   <SelectValue placeholder={t("eachTool")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -168,7 +303,7 @@ function ToolRow({ connection, tool, businessFunctionId, canChange }: { connecti
                 </SelectContent>
               </Select>
             ) : (
-              <span className="text-[13px] font-medium text-foreground" data-testid="permission-value">
+              <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
                 {permissionWords(t, tool.permission)}
               </span>
             )}

@@ -107,15 +107,16 @@ const replayRoute = createRoute({
 
 /**
  * Plan Part C, Task C4: a person restores a removed person rule. The server writes a new active row under the same
- * key. Any row of the chain names the rule.
+ * key. Any row of the chain names the rule. Tool permissions, Task C2: a removed guardrail can be restored too. The
+ * Tools page does this when the person sets an act of Hindsight OS to Ask me first.
  */
 const restoreRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{key}/restore",
   tags,
-  summary: "A person restores a removed rule from the person; the server writes a new active row under the same key",
+  summary: "A person restores a removed rule from the person or a removed guardrail; the server writes a new active row under the same key",
   request: { params: KeyParam },
-  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the person") },
+  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the person or a removed guardrail") },
 });
 
 /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */

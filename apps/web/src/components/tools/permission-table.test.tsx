@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
+import type { HindsightOsActSetting, ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { rule } from "@/components/teams/test-fixtures";
 import { PermissionTable } from "./permission-table";
 
 const fnId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90";
@@ -43,7 +44,7 @@ function serve(items: ToolPermissionConnection[], over: { role?: "owner" | "memb
   });
   const calls = mockFetch([
     withRole(over.role ?? "owner"),
-    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: state }) },
+    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: state, hindsightOs: null }) },
     {
       method: "PUT",
       path: base,
@@ -197,5 +198,113 @@ describe("PermissionTable (Task C1)", () => {
     const empty = await screen.findByTestId("permission-table-empty");
     expect(empty).toHaveTextContent("This team has no connected tools.");
     expect(within(empty).getByRole("link", { name: "Open Connectors" })).toHaveAttribute("href", "/c/acme/connectors");
+  });
+});
+
+describe("the group Hindsight OS (Task C2)", () => {
+  const rules = api(`/companies/${ids.company}/rules`);
+  const mergeRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
+  const droppedPreview = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa2";
+  const act = (over: Partial<HindsightOsActSetting> & Pick<HindsightOsActSetting, "act" | "phrase">): HindsightOsActSetting => ({
+    text: `Ask me before you ${over.phrase}.`,
+    setting: null,
+    permission: "ask",
+    scope: "team",
+    holdingRuleIds: [],
+    restoreRuleId: null,
+    ...over,
+  });
+  const acts = (): HindsightOsActSetting[] => [
+    act({ act: "merge_pull_request", phrase: "merge a pull request", text: "Ask me before a pull request is merged.", holdingRuleIds: [mergeRule] }),
+    act({ act: "approve_preview", phrase: "approve the preview of a pull request", permission: "allow", scope: null, restoreRuleId: droppedPreview }),
+    act({ act: "cancel_task", phrase: "cancel a task it did not create", permission: "allow", scope: null }),
+    act({ act: "set_goal", phrase: "set or change a goal", scope: "everyTeam" }),
+  ];
+
+  /** A stateful server: a drop, a restore and a create of a rule change what the next GET answers. */
+  function serveGroup(role: "owner" | "member" = "owner") {
+    const state = acts();
+    const find = (name: string) => state.find((one) => one.act === name)!;
+    const set = (name: string, permission: "ask" | "allow") => Object.assign(find(name), { permission, scope: permission === "ask" ? "team" : null });
+    return mockFetch([
+      withRole(role),
+      { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: [], hindsightOs: { name: "Hindsight OS", acts: state } }) },
+      { method: "POST", path: `${rules}/${mergeRule}/drop`, status: 200, body: () => (set("merge_pull_request", "allow"), rule({ id: mergeRule, status: "dropped", source: "guardrail" })) },
+      { method: "POST", path: `${rules}/${droppedPreview}/restore`, status: 200, body: () => (set("approve_preview", "ask"), rule({ source: "guardrail" })) },
+      { method: "POST", path: rules, body: () => (set("cancel_task", "ask"), rule({ source: "person" })) },
+    ]);
+  }
+  const renderGroup = () => renderWithProviders(<PermissionTable businessFunctionId={fnId} rulesHref="/c/acme/teams/video-production/settings/rules" />, { company: company() });
+  const actRow = async (name: string) => {
+    await screen.findAllByTestId("hindsight-os-row");
+    return screen.getAllByTestId("hindsight-os-row").find((row) => row.getAttribute("data-act") === name)!;
+  };
+
+  it("shows one row for each act, with its phrase and its rule, and a menu with Allow and Ask me first and no Off", async () => {
+    const user = userEvent.setup();
+    serveGroup();
+    renderGroup();
+    const group = await screen.findByTestId("hindsight-os-group");
+    expect(within(group).getByRole("heading", { name: "Hindsight OS" })).toBeInTheDocument();
+    const row = await actRow("merge_pull_request");
+    expect(row).toHaveTextContent("Merge a pull request");
+    expect(row).toHaveTextContent("Rule: Ask me before a pull request is merged.");
+    expect(row).toHaveTextContent("Default");
+    await user.click(within(row).getByRole("combobox", { name: "Permission of Merge a pull request" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Allow", "Ask me first"]);
+  });
+
+  it("Allow drops the team's rule through the rules route and shows Allow", async () => {
+    const user = userEvent.setup();
+    const calls = serveGroup();
+    renderGroup();
+    await user.click(within(await actRow("merge_pull_request")).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Allow" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${mergeRule}/drop`)).toBe(true));
+    await waitFor(async () => expect(within(await actRow("merge_pull_request")).getByRole("combobox")).toHaveTextContent("Allow"));
+    expect(await actRow("merge_pull_request")).toHaveTextContent("Reset to default");
+  });
+
+  it("Ask me first restores the team's removed guardrail through the rules route", async () => {
+    const user = userEvent.setup();
+    const calls = serveGroup();
+    renderGroup();
+    await user.click(within(await actRow("approve_preview")).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Ask me first" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${droppedPreview}/restore`)).toBe(true));
+    await waitFor(async () => expect(within(await actRow("approve_preview")).getByRole("combobox")).toHaveTextContent("Ask me first"));
+  });
+
+  it("Reset to default on an act with no removed guardrail writes the guardrail's rule again", async () => {
+    const user = userEvent.setup();
+    const calls = serveGroup();
+    renderGroup();
+    await user.click(within(await actRow("cancel_task")).getByRole("button", { name: "Reset Cancel a task it did not create to its default" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rules)?.body).toEqual({ businessFunctionId: fnId, text: "Ask me before you cancel a task it did not create.", act: "cancel_task", setting: null, effect: "hold" }));
+  });
+
+  it("an act that a rule for every team holds has no menu and links to the organization's rules", async () => {
+    serveGroup();
+    renderGroup();
+    const row = await actRow("set_goal");
+    expect(row).toHaveTextContent("Asks for every team");
+    expect(within(row).queryByRole("combobox")).toBeNull();
+    expect(within(row).getByRole("link", { name: "Change it on the organization's Rules page" })).toHaveAttribute("href", "/c/acme/settings#rules");
+  });
+
+  it("ends with one line that links to the team's Rules page for the outside acts", async () => {
+    serveGroup();
+    renderGroup();
+    const line = await screen.findByTestId("hindsight-os-outside");
+    expect(line).toHaveTextContent("Messages to many people, spending, account changes and terms stay on the Rules page.");
+    expect(within(line).getByRole("link", { name: "Open Rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
+  });
+
+  it("gives a member who cannot change rules the setting of each act and no menu", async () => {
+    serveGroup("member");
+    renderGroup();
+    const row = await actRow("merge_pull_request");
+    expect(within(row).queryByRole("combobox")).toBeNull();
+    expect(within(row).getByTestId("permission-value")).toHaveTextContent("Ask me first");
   });
 });

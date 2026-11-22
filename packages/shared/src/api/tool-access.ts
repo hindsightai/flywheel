@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ActKind, RuleSetting } from "../domain/guardrails";
 import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
 import { TOOL_PERMISSIONS } from "../domain/tool-permission";
@@ -385,9 +386,42 @@ export const ToolPermissionConnection = z
   .meta({ id: "ToolPermissionConnection" });
 export type ToolPermissionConnection = z.infer<typeof ToolPermissionConnection>;
 
-/** The Tools page of one team, or of every team when `businessFunctionId` is null. */
+/**
+ * Task C2: one act inside Hindsight OS on a team's Tools page. The team's standard guardrail backs it, and the rules
+ * routes change it.
+ *
+ * `permission` is `ask` while a rule that holds the act for the team is active, and `allow` when none is. `scope`
+ * names where the holding rule is: `team` for a rule of the team, `everyTeam` for a rule for every team, and null
+ * when no rule holds the act. A rule for every team changes on the organization's Rules page.
+ *
+ * Allow drops each rule of `holdingRuleIds`. Ask me first restores `restoreRuleId`, the team's removed guardrail.
+ * When the team has no removed guardrail, Ask me first writes the rule again from `text` and `setting`.
+ */
+export const HindsightOsActSetting = z
+  .object({
+    act: ActKind,
+    phrase: z.string(),
+    text: z.string(),
+    setting: RuleSetting.nullable(),
+    permission: z.enum(["ask", "allow"]),
+    scope: z.enum(["team", "everyTeam"]).nullable(),
+    holdingRuleIds: z.array(Id),
+    restoreRuleId: Id.nullable(),
+  })
+  .meta({ id: "HindsightOsActSetting" });
+export type HindsightOsActSetting = z.infer<typeof HindsightOsActSetting>;
+
+/** Task C2: the group "Hindsight OS" on a team's Tools page: the acts inside Hindsight OS that a guardrail holds. */
+export const HindsightOsGroup = z.object({ name: z.string(), acts: z.array(HindsightOsActSetting) }).meta({ id: "HindsightOsGroup" });
+export type HindsightOsGroup = z.infer<typeof HindsightOsGroup>;
+
+/**
+ * The Tools page of one team, or of every team when `businessFunctionId` is null. `hindsightOs` is the group of
+ * Hindsight OS's own acts on a team's page, and null on the page for every team. A server older than Task C2 sends
+ * no group, and the page shows none.
+ */
 export const ToolPermissionList = z
-  .object({ businessFunctionId: Id.nullable(), items: z.array(ToolPermissionConnection) })
+  .object({ businessFunctionId: Id.nullable(), items: z.array(ToolPermissionConnection), hindsightOs: HindsightOsGroup.nullable().default(null) })
   .meta({ id: "ToolPermissionList" });
 export type ToolPermissionList = z.infer<typeof ToolPermissionList>;
 

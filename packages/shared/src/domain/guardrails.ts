@@ -67,6 +67,11 @@ export interface StandardGuardrail {
   readonly text: string;
   readonly act: ActKind;
   readonly setting?: RuleSetting;
+  /**
+   * Task C2: what the act is, as a verb phrase, for the "Hindsight OS" group of the Tools page. Only a guardrail on an
+   * act inside Hindsight OS has one. The guardrails on outside acts stay on the Rules page.
+   */
+  readonly phrase?: string;
 }
 
 /**
@@ -89,17 +94,17 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "spend", text: "Ask me before you spend money or start a paid plan.", act: "spend" },
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
-  { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview" },
-  { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request" },
-  { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request" },
-  { key: "accept-plan", text: "Ask me before the team's plan is accepted.", act: "accept_plan" },
-  { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task" },
-  { key: "change-testing", text: "Ask me before the lead turns testing on or off.", act: "change_testing" },
-  { key: "choose-repository", text: "Ask me before the lead picks the repository.", act: "choose_repository" },
-  { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent" },
-  { key: "change-pacing", text: "Ask me before the lead changes how often the team plans and reviews.", act: "change_pacing" },
-  { key: "change-north-star", text: "Ask me before the lead changes the north star.", act: "change_north_star" },
-  { key: "set-goal", text: "Ask me before the lead sets or changes a goal.", act: "set_goal" },
+  { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview", phrase: "approve the preview of a pull request" },
+  { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request", phrase: "merge a pull request" },
+  { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request", phrase: "close a pull request with no merge" },
+  { key: "accept-plan", text: "Ask me before the team's plan is accepted.", act: "accept_plan", phrase: "accept the team's plan" },
+  { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task", phrase: "cancel a task it did not create" },
+  { key: "change-testing", text: "Ask me before the lead turns testing on or off.", act: "change_testing", phrase: "turn testing on or off" },
+  { key: "choose-repository", text: "Ask me before the lead picks the repository.", act: "choose_repository", phrase: "pick the repository" },
+  { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent", phrase: "retire another agent" },
+  { key: "change-pacing", text: "Ask me before the lead changes how often the team plans and reviews.", act: "change_pacing", phrase: "change how often the team plans and reviews" },
+  { key: "change-north-star", text: "Ask me before the lead changes the north star.", act: "change_north_star", phrase: "change the north star" },
+  { key: "set-goal", text: "Ask me before the lead sets or changes a goal.", act: "set_goal", phrase: "set or change a goal" },
 ] as const;
 
 /**
@@ -138,3 +143,12 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "schedule_work",
   "keep_page",
 ] as const;
+
+/**
+ * Task C2: the standard guardrails on acts inside Hindsight OS, in guardrail order. Each one is a row of the
+ * "Hindsight OS" group on a team's Tools page. Ask me first means the team's guardrail is active. Allow means the
+ * person removed it. The guardrails on outside acts stay on the Rules page.
+ */
+export const HINDSIGHT_OS_GUARDRAILS: ReadonlyArray<StandardGuardrail & { readonly phrase: string }> = STANDARD_GUARDRAILS.filter(
+  (guardrail): guardrail is StandardGuardrail & { readonly phrase: string } => SERVER_HELD_ACTS.includes(guardrail.act) && guardrail.phrase !== undefined,
+);

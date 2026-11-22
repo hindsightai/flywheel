@@ -795,6 +795,8 @@ describe("OpenAPI document", () => {
       "HeartbeatPolicy",
       "HeartbeatPolicyPatch",
       "HeldRequestFacts",
+      "HindsightOsActSetting",
+      "HindsightOsGroup",
       "ImportJob",
       "ImportJobList",
       "ImportOutcome",

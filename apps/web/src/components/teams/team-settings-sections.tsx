@@ -15,7 +15,7 @@ import { formatMeasureValue, formatMoney } from "@/lib/format";
 import { useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
-import { agentsHref, functionHref } from "@/components/nav-items";
+import { agentsHref, functionHref, teamHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
 import { FunctionPacing } from "@/components/teams/function-pacing";
 import { Field, fieldControlProps } from "@/components/field";
@@ -403,9 +403,10 @@ export function TeamSpend({ team, members }: { team: Team; members: readonly Age
  * organization, so the page also says where to choose which teams can use each one. A team with more than one
  * function gets one table per function, under the function's name, because each function has its own permissions.
  */
-export function TeamTools({ functions }: { functions: readonly BusinessFunction[] }) {
+export function TeamTools({ team, functions }: { team: Pick<Team, "slug">; functions: readonly BusinessFunction[] }) {
   const company = useCompany();
   const t = useTranslations("tools.permissions");
+  const rulesHref = teamHref(company.slug, team.slug, "settings/rules");
   return (
     <section id="tools" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-tools">
       <SectionLabel>{t("title")}</SectionLabel>
@@ -422,7 +423,7 @@ export function TeamTools({ functions }: { functions: readonly BusinessFunction[
       {functions.map((fn) => (
         <div key={fn.id} className="flex flex-col gap-2">
           {functions.length > 1 ? <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3> : null}
-          <PermissionTable businessFunctionId={fn.id} />
+          <PermissionTable businessFunctionId={fn.id} rulesHref={rulesHref} />
         </div>
       ))}
     </section>

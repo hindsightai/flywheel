@@ -372,7 +372,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }
-    return { businessFunctionId, items };
+    return { businessFunctionId, items, hindsightOs: null };
   }
 
   /**

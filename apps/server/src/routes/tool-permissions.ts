@@ -1,5 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ToolPermissionClear, ToolPermissionList, ToolPermissionWrite, ToolPermissionWriteResult } from "@hindsight-os/shared";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { rules, type Executor } from "@hindsight-os/db";
+import { HINDSIGHT_OS_GUARDRAILS, ToolPermissionClear, ToolPermissionList, ToolPermissionWrite, ToolPermissionWriteResult, type HindsightOsGroup } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ToolPermissionService } from "../services/tool-permissions";
@@ -53,16 +55,61 @@ const deleteRoute = createRoute({
   responses: { 200: json("The cleared setting", ToolPermissionWriteResult), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound },
 });
 
+/** The name of the group of Hindsight OS's own acts. It is the product's name. */
+export const HINDSIGHT_OS_GROUP = "Hindsight OS";
+
+/**
+ * Task C2: the group "Hindsight OS" of one team. One row for each standard guardrail on an act inside Hindsight OS,
+ * in guardrail order. The rules decide each row: an active hold of the act for the team, or for every team, is Ask me
+ * first. Else the row is Allow. One query, whatever the count of acts.
+ *
+ * The page changes a row through the rules routes only: a drop of each holding rule of the team, or a restore of
+ * the team's removed guardrail. This route writes nothing.
+ */
+export async function hindsightOsGroup(db: Executor, companyId: string, businessFunctionId: string): Promise<HindsightOsGroup> {
+  const acts = HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act);
+  const rows = await db
+    .select({ id: rules.id, businessFunctionId: rules.businessFunctionId, act: rules.act, effect: rules.effect, source: rules.source, status: rules.status })
+    .from(rules)
+    .where(and(eq(rules.companyId, companyId), isNull(rules.retiredAt), inArray(rules.act, acts), or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId))))
+    .orderBy(asc(rules.createdAt), asc(rules.id));
+  return {
+    name: HINDSIGHT_OS_GROUP,
+    acts: HINDSIGHT_OS_GUARDRAILS.map((guardrail) => {
+      const own = rows.filter((row) => row.act === guardrail.act);
+      const holding = own.filter((row) => row.status === "active" && row.effect === "hold");
+      const ofTeam = holding.filter((row) => row.businessFunctionId === businessFunctionId);
+      const everyTeam = holding.some((row) => row.businessFunctionId === null);
+      // The newest removed guardrail of the team. A restore brings back its text and its setting.
+      const removed = own.filter((row) => row.businessFunctionId === businessFunctionId && row.status === "dropped" && row.source === "guardrail").at(-1);
+      const scope = everyTeam ? "everyTeam" : ofTeam.length > 0 ? "team" : null;
+      return {
+        act: guardrail.act,
+        phrase: guardrail.phrase,
+        text: guardrail.text,
+        setting: guardrail.setting ?? null,
+        permission: scope === null ? "allow" : "ask",
+        scope,
+        holdingRuleIds: ofTeam.map((row) => row.id),
+        restoreRuleId: removed?.id ?? null,
+      };
+    }),
+  };
+}
+
 /**
  * The capability table gives each write `tools:configure`. The route also reads the principal: only a person writes
  * a setting. An agent's token gets 403 from the agent surface before the route runs.
  */
-export function toolPermissionRoutes(deps: { toolPermissions: ToolPermissionService; principal: PrincipalResolver }) {
+export function toolPermissionRoutes(deps: { db: Executor; toolPermissions: ToolPermissionService; principal: PrincipalResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   const person = async (c: Parameters<typeof requireUser>[1]) => ({ kind: "user" as const, id: (await requireUser(deps.principal, c)).id });
   app.openapi(listRoute, async (c) => {
     const { companyId } = c.req.valid("param");
-    return c.json(await deps.toolPermissions.list(companyId, c.req.valid("query").businessFunctionId ?? null), 200);
+    const businessFunctionId = c.req.valid("query").businessFunctionId ?? null;
+    // The list checks the team first, so a team of another organization gets 404 before the rules are read.
+    const list = await deps.toolPermissions.list(companyId, businessFunctionId);
+    return c.json({ ...list, hindsightOs: businessFunctionId ? await hindsightOsGroup(deps.db, companyId, businessFunctionId) : null }, 200);
   });
   app.openapi(putRoute, async (c) => {
     const by = await person(c);

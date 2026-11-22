@@ -1,4 +1,4 @@
-import { ACT_KINDS, ActKind, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "./guardrails";
+import { ACT_KINDS, ActKind, HINDSIGHT_OS_GUARDRAILS, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "./guardrails";
 
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
@@ -134,5 +134,12 @@ describe("standard guardrails", () => {
   it("rejects unknown setting keys", () => {
     expect(RuleSetting.safeParse({ sampleOneIn: 1 }).success).toBe(false);
     expect(RuleSetting.safeParse({ other: 1 }).success).toBe(false);
+  });
+});
+
+describe("the guardrails of the Hindsight OS group (Task C2)", () => {
+  it("are the standard guardrails on acts inside Hindsight OS, in order, each with a phrase", () => {
+    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
+    for (const guardrail of STANDARD_GUARDRAILS) expect(guardrail.phrase !== undefined, guardrail.key).toBe(SERVER_HELD_ACTS.includes(guardrail.act));
   });
 });
