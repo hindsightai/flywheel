@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
-import { agentSkills, agents, businessFunctions, newId, ruleHits, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, rules, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -220,17 +220,16 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return revision?.body ?? null;
   }
 
-  /** The open task that asks the lead to change the plan of the function for the rule. A `plan_task` hit names it. */
-  async function openPlanTask(exec: Executor, companyId: string, key: string, fn: FunctionRow): Promise<{ id: string; description: string } | null> {
-    const hits = await exec.select({ sourceId: ruleHits.sourceId }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), eq(ruleHits.businessFunctionId, fn.id), eq(ruleHits.kind, "plan_task")));
-    const ids = hits.map((hit) => hit.sourceId.slice("task:".length));
-    if (ids.length === 0) return null;
-    const [open] = await exec.select({ id: tasks.id, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, ids), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+  /** The open task that asks the lead to change the plan for the rule. The first row of the rule names it. */
+  async function openPlanTask(exec: Executor, companyId: string, key: string): Promise<{ id: string; description: string } | null> {
+    const [first] = await exec.select({ planTaskId: rules.planTaskId }).from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, key))).limit(1);
+    if (!first?.planTaskId) return null;
+    const [open] = await exec.select({ id: tasks.id, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, first.planTaskId), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
     return open ?? null;
   }
 
   /**
-   * The rule has one open task for the lead of the function, at most. With lines that conflict, an open task gets the
+   * The rule has one open task for the lead of its function, at most. `rules.plan_task_id` names it. With lines that conflict, an open task gets the
    * new description in place, and else a new task opens. With no line, an edit closes the open task. Answers 1 when it
    * opened or changed a task.
    */
@@ -241,7 +240,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       if (!(await lockCompany(tx, companyId))) return 0;
       const body = await planBody(tx, companyId, fn);
       const lines = body === null ? [] : keepOnce(body, found);
-      const open = await openPlanTask(tx, companyId, key, fn);
+      const open = await openPlanTask(tx, companyId, key);
       if (lines.length === 0) {
         if (edit && open) await deps.tasks.cancelWithin(tx, companyId, open.id, SYSTEM_ACTOR, PLAN_FITS_NOW);
         return 0;
@@ -261,7 +260,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
         null,
         { createdBy: SYSTEM_ACTOR },
       );
-      await tx.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: fn.id, ruleKey: key, sourceId: `task:${task.id}`, kind: "plan_task" });
+      await tx.update(rules).set({ planTaskId: task.id }).where(and(eq(rules.companyId, companyId), eq(rules.id, key)));
       return 1;
     });
   }
@@ -294,6 +293,8 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       result.amendments += made;
       if (made + staled > 0) pass.changed.add(fn.id);
     }
+    // The rule holds one plan task. An organization rule would need one for each function, so it checks no plan.
+    if (rule.businessFunctionId === null) return;
     const plan = await planBody(db, companyId, fn);
     if (plan === null) return;
     const found = await conflictsIn(target, rule, "plan", plan, { companyId, ruleKey: key, businessFunctionId: fn.id });
@@ -314,7 +315,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   }
 
   /**
-   * Checks each skill in the rule's scope and the plan of each of its functions against the rule. With `edit`, the
+   * Checks each skill in the rule's scope, and the plan of a function rule, against the rule. With `edit`, the
    * rule's old amendments of a skill become `stale` when the new reflect on that skill answers, and an open plan task
    * gets the new lines. Then the models of each function the sweep changed are refreshed. Only an active person rule
    * that holds no act and names no tool is swept. This never throws.

@@ -1,11 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleHits, rules, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { CHANGE_THE_PLAN, keepOnce, sweepQuery } from "./rule-sweep";
+import { functionsOfAgents } from "./skill-amendments";
 
 // A test waits up to 5 s for work that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
@@ -373,5 +374,73 @@ describe("the mental models", () => {
     const other = await aPersonRule("Never name a rival.");
     await ctx.services.personRules.sweepRule(companyId, other);
     expect(refreshes().map((call) => call.bankId)).toContain(BANK);
+  });
+});
+
+describe("a save of an amended skill", () => {
+  const storedBody = async () => (await ctx.services.skills.get(companyId, skillId, null)).files.find((file) => file.path === "SKILL.md")!.body;
+  const checkTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, lead.id), eq(tasks.title, "Check the skill hook-craft against the person's rules")));
+  /** The writer saves what it read with get_skill, with `change` applied, plus one line. */
+  async function writerSaves(change: (body: string) => string = (body) => body) {
+    const read = await getSkillOf(writer.id);
+    const files = [{ path: "SKILL.md", body: `${change(read).trimEnd()}\nClose with a question.\n` }];
+    return ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files, reason: "The best videos closed with a question." });
+  }
+
+  it("puts the original line back for a function rule, so an agent of another function reads it, and the amendment stays live", async () => {
+    const other = await anotherFunctionAndAgent();
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    await writerSaves();
+    const saved = await storedBody();
+    expect(saved).toContain(OLD_LINE);
+    expect(saved).not.toContain(NEW_LINE);
+    expect(saved).toContain("Close with a question.");
+    expect(await promptOf(other.agentId)).toContain(OLD_LINE);
+    expect(await promptOf(other.agentId)).not.toContain(NEW_LINE);
+    expect(await promptBody()).toContain(`${NEW_LINE}<!--hos-amendment:`);
+    expect((await amendmentsOf()).map((row) => row.status)).toEqual(["active"]);
+  });
+
+  it("keeps the line of an organization rule in the file, and the amendment becomes applied", async () => {
+    const key = await aPersonRule(RULE, { businessFunctionId: null });
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    await writerSaves();
+    expect(await storedBody()).toContain(NEW_LINE);
+    expect((await amendmentsOf()).map((row) => row.status)).toEqual(["applied"]);
+  });
+
+  it("keeps the agent's own change of the replaced line, and the amendment becomes stale with a task for the lead", async () => {
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    await writerSaves((body) => body.replace(NEW_LINE, "Name no rival at all."));
+    expect(await storedBody()).toContain("Name no rival at all.");
+    expect((await amendmentsOf()).map((row) => row.status)).toEqual(["stale"]);
+    expect(await checkTasks()).toHaveLength(1);
+  });
+});
+
+describe("the functions of an agent", () => {
+  it("count each function of the team an agent leads, also when the agent has no team", async () => {
+    const chief = (await hireAgent(ctx, companyId, { name: "Chief", title: "Chief" })) as { id: string };
+    await ctx.db.update(agents).set({ teamId: null, businessFunctionId: null }).where(eq(agents.id, chief.id));
+    await ctx.db.update(teams).set({ leadAgentId: chief.id }).where(eq(teams.id, teamId));
+    expect([...((await functionsOfAgents(ctx.db, companyId, [chief.id])).get(chief.id) ?? [])]).toEqual([functionId]);
+  });
+});
+
+describe("the link to the plan task", () => {
+  it("is on the first row of the rule, and no hit holds it", async () => {
+    const key = await aPersonRule();
+    await aPlan(`# Plan\n\n${PLAN_LINE}\n`);
+    planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
+    await ctx.services.personRules.sweepRule(companyId, key);
+    const [opened] = await leadTasks();
+    const [row] = await ctx.db.select().from(rules).where(eq(rules.id, key));
+    expect(row!.planTaskId).toBe(opened!.id);
+    expect(await ctx.db.select().from(ruleHits).where(eq(ruleHits.kind, "plan_task"))).toEqual([]);
   });
 });

@@ -5275,6 +5275,8 @@ export const rules = hos.table(
     quotes: jsonb("quotes").$type<RuleQuote[]>().notNull().default([]),
     /** The key of the rule a later note replaced with this chain. The first row gets it, and each later row copies it. */
     supersedesRuleKey: uuid("supersedes_rule_key"),
+    /** Plan Part D: on the first row of a function rule, the task that asks the lead to change the plan for the rule. */
+    planTaskId: uuid("plan_task_id"),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
     /** When a later row replaced this row. Null on the current row. */
@@ -5294,10 +5296,8 @@ export const rules = hos.table(
 /**
  * Part C: what each note of the person did to the rules. The key of a rule is the id of the first row of its chain.
  *
- * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed`, `check_failed` or `plan_task`. A claim
- * marks a note that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a
- * note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or
- * `review:<id>`. A `plan_task` hit names the task that asks the lead to change the plan for the rule: `task:<id>`.
+ * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed` or `check_failed`. A claim marks a note
+ * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
  */
 export const ruleHits = hos.table(
   "rule_hits",

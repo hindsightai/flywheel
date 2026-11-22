@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, or } from "drizzle-orm";
-import { agents, businessFunctions, newId, skillAmendments, skillFiles, skills, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, skillAmendments, skillFiles, skills, teams, type Executor } from "@hindsight-os/db";
 import type { SkillFile } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { findCurrentOfKey, findReplacement, findRule } from "../repos/rules";
@@ -23,19 +23,23 @@ export interface LiveAmendment {
 
 /**
  * The functions each agent works for. An agent of a function works for that function. An agent with no function
- * works for each function of its team, and for each function it leads. The sweep and the reads use this one scope.
+ * works for each function of its team, each function it leads, and each function of a team it leads. A team's lead
+ * can have no team of its own, as `teamOfAgent` in the memory reads it. The sweep and the reads use this one scope.
  */
 export async function functionsOfAgents(exec: Executor, companyId: string, agentIds: readonly string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   if (agentIds.length === 0) return out;
-  const rows = await exec.select({ id: agents.id, teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, [...new Set(agentIds)])));
-  const teamIds = [...new Set(rows.map((row) => row.teamId).filter((id): id is string => !!id))];
+  const ids = [...new Set(agentIds)];
+  const rows = await exec.select({ id: agents.id, teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, ids)));
+  const led = await exec.select({ id: teams.id, leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), inArray(teams.leadAgentId, ids)));
+  const teamIds = [...new Set([...rows.map((row) => row.teamId), ...led.map((team) => team.id)].filter((id): id is string => !!id))];
   const fns = await exec
     .select({ id: businessFunctions.id, teamId: businessFunctions.teamId, leadAgentId: businessFunctions.leadAgentId })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), teamIds.length > 0 ? or(inArray(businessFunctions.teamId, teamIds), inArray(businessFunctions.leadAgentId, rows.map((row) => row.id))) : inArray(businessFunctions.leadAgentId, rows.map((row) => row.id))));
+    .where(and(eq(businessFunctions.companyId, companyId), teamIds.length > 0 ? or(inArray(businessFunctions.teamId, teamIds), inArray(businessFunctions.leadAgentId, ids)) : inArray(businessFunctions.leadAgentId, ids)));
   for (const row of rows) {
-    const own = row.businessFunctionId ? [row.businessFunctionId] : fns.filter((fn) => fn.teamId === row.teamId || fn.leadAgentId === row.id).map((fn) => fn.id);
+    const teamsOf = new Set([row.teamId, ...led.filter((team) => team.leadAgentId === row.id).map((team) => team.id)]);
+    const own = row.businessFunctionId ? [row.businessFunctionId] : fns.filter((fn) => teamsOf.has(fn.teamId) || fn.leadAgentId === row.id).map((fn) => fn.id);
     out.set(row.id, new Set(own));
   }
   return out;
@@ -151,7 +155,9 @@ export function amendFiles(files: SkillFile[], amendments: readonly Omit<LiveAme
 }
 
 /**
- * The active amendments of each skill, oldest first. An amendment counts only while the current row of its rule is
+ * The active amendments of each skill, oldest first. The order decides which of two overlapping amendments applies:
+ * the older one. A known limit: two functions can amend one quote in different ways. An agent that works for both,
+ * such as the lead, then reads only the older amendment. An amendment counts only while the current row of its rule is
  * active. The note names the text of that current row, so an edit of the rule changes the note.
  */
 export async function liveAmendmentsOf(exec: Executor, companyId: string, skillIds: readonly string[]): Promise<Map<string, LiveAmendment[]>> {
@@ -221,6 +227,27 @@ export function staleCheckDescription(input: { slug: string; cause: StaleCause; 
     next,
     ...input.lines.map((line) => [`The rule: ${line.rule ?? "The rule is gone."}`, `The old line: ${line.quote}`, `The change the rule made: ${line.replacement}`].join("\n")),
   ].join("\n\n");
+}
+
+/**
+ * Only an amendment of an organization rule may stay in the file. A save puts the quote back where the replacement of
+ * each live function amendment stands, when the read applied it: the previous SKILL.md held the quote once and not the
+ * replacement, and the saved SKILL.md holds the replacement once and not the quote. Then an agent of another function
+ * reads the line as it was. The amendment stays `active`, and the save does not settle it. A replacement the agent
+ * changed is not the exact replacement, so it stays as the agent wrote it, and the settle marks the amendment `stale`.
+ */
+export async function revertScopedWithin(exec: Executor, companyId: string, skillId: string, previous: string, files: readonly SkillFile[]): Promise<SkillFile[]> {
+  const scoped = ((await liveAmendmentsOf(exec, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => amendment.businessFunctionId !== null);
+  if (scoped.length === 0) return [...files];
+  const applied = keptIn(previous, scoped).map((match) => match.amendment);
+  return files.map((file) => {
+    if (file.path !== "SKILL.md") return file;
+    let body = file.body;
+    for (const amendment of applied) {
+      if (occurrences(body, amendment.replacement) === 1 && occurrences(body, amendment.quote) === 0) body = body.replace(amendment.replacement, () => amendment.quote);
+    }
+    return { ...file, body };
+  });
 }
 
 /** A person removed the rule: each active amendment of the rule becomes `removed`. Answers how many changed. */
