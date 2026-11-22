@@ -5167,5 +5167,61 @@
     "resultReaderGone": "This agent is no longer on the team.",
     "resultReaderGoneName": "An agent no longer on the team",
     "resultReaderHint": "This agent gets the task to read the result of each work product after it goes out."
+  },
+  "lessons": {
+    "title": "Lessons",
+    "skillNote": "Each agent with this skill reads these lessons under the skill, on every run.",
+    "agentNote": "{name} does not read these lessons in a run yet. The lessons of each skill of {name} reach it with the skill.",
+    "version": "Version {n}",
+    "empty": "No lessons yet",
+    "emptySkill": "A lesson comes from what a person says about the work, what a reviewer finds, or what the results show. The lessons of this skill show here.",
+    "emptyAgent": "A lesson that names no skill belongs to the agent. The lessons of {name} show here.",
+    "loadFailed": "The lessons did not load: {reason}",
+    "authority": {
+      "evidence": "From the results",
+      "person": "From a person",
+      "agent": "From a reviewer",
+      "self": "From the agent's own run"
+    },
+    "kind": {
+      "note": "A person said",
+      "finding": "A reviewer found",
+      "reflection": "The agent saw",
+      "evidence": "The results showed"
+    },
+    "sources": "{count, plural, =0 {No sources} one {# source} other {# sources}}",
+    "sourcesLabel": "Show the sources of the lesson: {lesson}",
+    "openTask": "Open {identifier}",
+    "openRun": "Open the run",
+    "repeated": "{count, plural, one {Said again # time} other {Said again # times}}",
+    "missed": "{count, plural, one {Missed in # review} other {Missed in # reviews}}",
+    "edit": "Edit",
+    "editLabel": "Edit the lesson: {lesson}",
+    "remove": "Remove",
+    "removeLabel": "Remove the lesson: {lesson}",
+    "lessonLabel": "Lesson",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Saved as version {n}.",
+    "removed": "Removed. Version {n} has the other lessons.",
+    "versions": "{count, plural, one {# version} other {# versions}}",
+    "versionStatus": {
+      "proposed": "Proposed",
+      "active": "In use",
+      "inactive": "Earlier",
+      "reverted": "No longer in use"
+    },
+    "byPerson": "{name} changed it",
+    "lessonCount": "{count, plural, =0 {No lessons} one {# lesson} other {# lessons}}",
+    "goBack": "Go back to version {n}",
+    "wentBack": "Version {n} is in use again.",
+    "replacedBy": "Replaced by version {n}",
+    "wentBackBy": "{name} went back to version {n}",
+    "wentBackTo": "Went back to version {n}",
+    "goBackHeading": "Go back to version {n}?",
+    "goBackDescription": "When you go back, these lessons are in use again in a new version. The lessons in use now stay in their version.",
+    "previewFailed": "The lessons of the version did not load: {reason}",
+    "removedBy": "{name} removed it",
+    "useVersion": "Use version {n}"
   }
 }

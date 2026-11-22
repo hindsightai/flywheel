@@ -92,6 +92,13 @@ describe("revert", () => {
     await expect(lessons().revert(companyId, skill, 9)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("refuses to go to a proposed version, which was never in use", async () => {
+    await lessons().activate(companyId, (await lessons().propose(companyId, skill, [one("Lesson A")], "inputs")).setId);
+    await lessons().propose(companyId, skill, [one("Lesson B")], "inputs");
+    await expect(lessons().revert(companyId, skill, 2)).rejects.toMatchObject({ status: 409 });
+    expect(await texts(skill)).toEqual(["Lesson A"]);
+  });
+
   it("refuses when there is no earlier version", async () => {
     await expect(lessons().revert(companyId, skill)).rejects.toMatchObject({ status: 409 });
     await lessons().activate(companyId, (await lessons().propose(companyId, skill, [one("Lesson A")], "inputs")).setId);

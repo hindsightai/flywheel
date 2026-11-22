@@ -26,6 +26,7 @@ import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { SkillLessons } from "@/components/skills/skill-lessons";
 import { formatDateTime } from "@/lib/format";
 
 /**
@@ -51,6 +52,8 @@ export function SkillStudioPage({ skillId }: { skillId: string }) {
           </Button>
         }
       />
+      {/* Plan Task B3: what the agents learned about this work, above the files they read it with. */}
+      <SkillLessons owner="skills" id={skill.data.id} name={skill.data.slug} />
       <Files skill={skill.data} />
       <Agents skill={skill.data} />
       <TryIt skill={skill.data} />

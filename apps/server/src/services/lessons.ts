@@ -310,6 +310,8 @@ export function createLessonService(deps: LessonServiceDeps) {
           [earlier] = await tx.select().from(lessonSets).where(and(setsOf(companyId, target), eq(lessonSets.versionNumber, versionNumber))).limit(1);
           if (!earlier) throw new NotFoundError(`There is no version ${versionNumber}`, { versionNumber });
           if (earlier.id === active?.id) throw new ConflictError(`Version ${versionNumber} is the active version`, { versionNumber });
+          // A proposed set was never active. Its checks decide whether it becomes active, so a revert cannot skip them.
+          if (earlier.status === "proposed") throw new ConflictError(`Version ${versionNumber} is a proposal. It was never in use.`, { versionNumber });
         } else {
           if (!active) throw new ConflictError("No version is active, so there is no version before it", {});
           [earlier] = await tx
