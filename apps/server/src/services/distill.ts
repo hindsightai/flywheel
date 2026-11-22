@@ -26,6 +26,16 @@ export interface DistillAnswer {
   check: string | null;
 }
 
+/**
+ * The plan's cost section: each reflect of the distill and the sweep uses `budget: "low"` and this many tokens. With
+ * no budget, Hindsight runs a long tool loop, and the reflect passes the client's 30-second limit on a full bank.
+ */
+export const REFLECT_MAX_TOKENS = 1200;
+
+/** The property types Hindsight accepts in a response schema. A list of types, such as `["string", "null"]`, gets HTTP 500. */
+export const HINDSIGHT_SCHEMA_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
+
+/** An empty string means null. `readAnswer` reads it so, because Hindsight accepts no `null` type. */
 export const DISTILL_SCHEMA: Record<string, unknown> = {
   type: "object",
   required: ["isRule", "rule", "repeats", "replaces", "stage", "role", "check"],
@@ -34,9 +44,9 @@ export const DISTILL_SCHEMA: Record<string, unknown> = {
     rule: { type: "string" },
     repeats: { type: "array", items: { type: "string" }, description: "ids of rules the note says again" },
     replaces: { type: "array", items: { type: "string" }, description: "ids of rules the note changes or reverses" },
-    stage: { type: ["string", "null"], description: "one of the stage keys, or null for every stage" },
-    role: { type: ["string", "null"], description: "one of the role keys, or null for every role" },
-    check: { type: ["string", "null"], description: "a yes or no question a reviewer can answer to see if work follows the rule" },
+    stage: { type: "string", description: "one of the stage keys, or an empty string for every stage" },
+    role: { type: "string", description: "one of the role keys, or an empty string for every role" },
+    check: { type: "string", description: "a yes or no question a reviewer can answer to see if work follows the rule, or an empty string" },
   },
 };
 
@@ -73,6 +83,6 @@ export function readAnswer(structured: unknown): DistillAnswer {
 
 /** Reflects on the team's bank and reads the answer. Throws on a reflect error and on an answer it cannot read. */
 export async function distill(hindsight: Pick<HindsightBanks, "reflect">, bankId: string, input: DistillInput): Promise<DistillAnswer> {
-  const result = await hindsight.reflect(bankId, { query: distillQuery(input), responseSchema: DISTILL_SCHEMA });
+  const result = await hindsight.reflect(bankId, { query: distillQuery(input), responseSchema: DISTILL_SCHEMA, budget: "low", maxTokens: REFLECT_MAX_TOKENS });
   return readAnswer(result.structured);
 }

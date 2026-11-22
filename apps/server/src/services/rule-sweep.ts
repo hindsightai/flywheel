@@ -12,6 +12,7 @@ import { updateTask } from "../repos/tasks";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import type { MemoryService } from "./memory";
 import { createAmendmentWithin, functionsOfAgents, markWithin, occurrences, scopesOverlap } from "./skill-amendments";
+import { REFLECT_MAX_TOKENS } from "./distill";
 import { createTeamBanks } from "./team-banks";
 
 /**
@@ -145,7 +146,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   /** The conflicts that reflect finds in one text. Null when the reflect fails or its answer cannot be read. */
   async function conflictsIn(target: OrganizationBank, rule: RuleRow, kind: "skill" | "plan", body: string, at: Record<string, unknown>): Promise<Conflict[] | null> {
     try {
-      const result = await target.hindsight.reflect(target.bankId, { query: sweepQuery(rule.text, kind, body), responseSchema: SWEEP_SCHEMA });
+      const result = await target.hindsight.reflect(target.bankId, { query: sweepQuery(rule.text, kind, body), responseSchema: SWEEP_SCHEMA, budget: "low", maxTokens: REFLECT_MAX_TOKENS });
       return keepOnce(body, readConflicts(result.structured));
     } catch (err) {
       log.warn(`the ${kind} was not checked against a person rule`, { ...at, error: errorOf(err) });
