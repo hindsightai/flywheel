@@ -151,10 +151,10 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * Plan Part F, Task F1: the Rules section of the run shows a check for some rules of the person. A review answers
    * each check of its stage for the current version. A done and a send-back of a review need the answers.
    */
-  define({ name: "record_review", title: "Record a review", description: "Answer the checks of the person's rules for the current version of a work product, from your own open task of it. The Rules section of your run shows each check and its rule key. Give each check its rule key and passed true or false. A check you cannot answer is a failed check. Say why in its note. A new answer to a check replaces your old answer. Mark your review done only when each check of your stage passed. Send the work back when a check failed.", input: { workProductId: Id, checks: z.array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).min(1).max(50) }, claims: [], sideEffect: "write", call: async (a, api) => {
-    const { workProductId, checks } = setOnly(a);
+  define({ name: "record_review", title: "Record a review", description: "Answer the checks of the person's rules for the current version of a work product, from your own open task of it. The Rules section of your run shows each check and its rule key. Give each check its rule key and passed true or false. A check you cannot answer is a failed check. Say why in its note. A new answer to a check replaces your old answer. Mark your review done only when each check of your stage passed. Send the work back when a check failed. The Lessons to check section of your run shows each lesson of the skill that made the version, with its lesson id. Give each lesson in lessonChecks: its lesson id, and passed true when the work follows the lesson, else false. Say why in the note of a lesson that failed. A lesson that fails does not hold your review.", input: { workProductId: Id, checks: z.array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).max(50).nullish(), lessonChecks: z.array(z.object({ lessonId: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).max(50).nullish() }, claims: [], sideEffect: "write", call: async (a, api) => {
+    const { workProductId, checks, lessonChecks } = setOnly(a);
     try {
-      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/review`, { checks });
+      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/review`, { ...(checks ? { checks } : {}), ...(lessonChecks ? { lessonChecks } : {}) });
     } catch (err) {
       const sentence = refusalSentence(err);
       if (sentence) throw new Error(sentence);

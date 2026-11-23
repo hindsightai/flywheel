@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
-import { ruleHits } from "@hindsight-os/db";
+import { agentWakeupRequests, decisions, lessonChecks, lessonInputs, lessons, ruleHits, tasks } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { createDecideService } from "../services/decide";
+import { createReviewService } from "../services/reviews";
 
 /**
  * Plan Part F, Task F1: a review answers each check of the person's rules with `record_review`. A reviewer's done
@@ -274,5 +276,116 @@ describe("a review answers each check", () => {
     const { review, key } = await aCardInReview();
     const res = await done(review.id, key);
     expect(res.status, await res.clone().text()).toBe(200);
+  });
+});
+
+/**
+ * Plan Task F2: a review answers each lesson of the skill that made the version, with lessonChecks. A miss adds one
+ * to the lesson's misses. A pass ends a run of misses. Three misses in a row are one input for the skill loop.
+ */
+describe("a review answers each lesson", () => {
+  const recordLessons = (id: string, body: Record<string, unknown>, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/review`, body, key);
+
+  /** A skill of the writer, with two active lessons, on the writer's drafting task. Answers the skill and its lessons. */
+  async function lessonsOnTheDraft(card: WorkProductDetail): Promise<{ skillId: string; lessonIds: string[] }> {
+    const res = await ctx.request("POST", `${base()}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: doing-a\ndescription: The skill doing-a.\n---\n\n# Body\n" }] });
+    const skillId = ((await res.json()) as { id: string }).id;
+    const set = await ctx.services.lessons.propose(companyId, { skillId }, [{ text: "Lesson one.", authority: "person" }, { text: "Lesson two.", authority: "agent" }], "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    const drafting = card.tasks.items.find((task) => task.assignee?.id === writer.id)!;
+    await ctx.db.update(tasks).set({ skillId }).where(eq(tasks.id, drafting.id));
+    const rows = await ctx.services.lessons.activeFor(companyId, { skillId });
+    return { skillId, lessonIds: rows.map((row) => row.id) };
+  }
+  const lessonRow = async (id: string) => (await ctx.db.select().from(lessons).where(eq(lessons.id, id)))[0]!;
+
+  it("the old call with checks only still records the review, and lists the lessons with no answer", async () => {
+    const ruleKey = await aCheck("review");
+    const { card, key } = await aCardInReview();
+    const { lessonIds } = await lessonsOnTheDraft(card);
+    const res = await recordReview(card.id, [{ ruleKey, passed: true }], key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as { lessonChecks: Array<{ lessonId: string; text: string; passed: boolean | null }> };
+    expect(body.lessonChecks).toEqual([
+      { lessonId: lessonIds[0], text: "Lesson one.", passed: null, note: null },
+      { lessonId: lessonIds[1], text: "Lesson two.", passed: null, note: null },
+    ]);
+    expect(await ctx.db.select().from(lessonChecks).where(eq(lessonChecks.companyId, companyId))).toEqual([]);
+  });
+
+  it("a miss and a pass go to lesson_checks; the miss counts, and the pass ends the run of misses", async () => {
+    const { card, key } = await aCardInReview();
+    const { lessonIds } = await lessonsOnTheDraft(card);
+    await ctx.db.update(lessons).set({ missedInARow: 1, timesMissed: 1 }).where(eq(lessons.id, lessonIds[1]!));
+    const res = await recordLessons(card.id, { lessonChecks: [{ lessonId: lessonIds[0], passed: false, note: "The first line breaks it." }, { lessonId: lessonIds[1], passed: true }] }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const rows = await ctx.db.select().from(lessonChecks).where(eq(lessonChecks.companyId, companyId));
+    const byLesson = new Map(rows.map((row) => [row.lessonId, [row.passed, row.note, row.agentId, row.workProductId]]));
+    expect(byLesson.get(lessonIds[0]!)).toEqual([false, "The first line breaks it.", analyst.id, card.id]);
+    expect(byLesson.get(lessonIds[1]!)).toEqual([true, null, analyst.id, card.id]);
+    expect(await lessonRow(lessonIds[0]!)).toMatchObject({ timesMissed: 1, missedInARow: 1 });
+    expect(await lessonRow(lessonIds[1]!)).toMatchObject({ timesMissed: 1, missedInARow: 0 });
+  });
+
+  it("a new answer on the same version replaces the old one in the counts", async () => {
+    const { card, key } = await aCardInReview();
+    const { lessonIds } = await lessonsOnTheDraft(card);
+    expect((await recordLessons(card.id, { lessonChecks: [{ lessonId: lessonIds[0], passed: false }] }, key)).status).toBe(200);
+    expect((await recordLessons(card.id, { lessonChecks: [{ lessonId: lessonIds[0], passed: false }] }, key)).status).toBe(200);
+    expect(await lessonRow(lessonIds[0]!)).toMatchObject({ timesMissed: 1, missedInARow: 1 });
+    expect((await recordLessons(card.id, { lessonChecks: [{ lessonId: lessonIds[0], passed: true }] }, key)).status).toBe(200);
+    expect(await lessonRow(lessonIds[0]!)).toMatchObject({ timesMissed: 0, missedInARow: 0 });
+  });
+
+  it("the third miss in a row writes one finding for the skill, and starts no run", async () => {
+    const { card, key } = await aCardInReview();
+    const { skillId, lessonIds } = await lessonsOnTheDraft(card);
+    await ctx.db.update(lessons).set({ missedInARow: 2, timesMissed: 2 }).where(eq(lessons.id, lessonIds[0]!));
+    const wakesBefore = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId))).length;
+    expect((await recordLessons(card.id, { lessonChecks: [{ lessonId: lessonIds[0], passed: false, note: "Missed again." }] }, key)).status).toBe(200);
+    const inputs = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
+    expect(inputs.map((row) => ({ skillId: row.skillId, kind: row.kind, authority: row.authority }))).toEqual([{ skillId, kind: "finding", authority: "agent" }]);
+    expect(inputs[0]!.text).toContain("Lesson one.");
+    expect(inputs[0]!.text).toContain("Missed again.");
+    expect(await lessonRow(lessonIds[0]!)).toMatchObject({ timesMissed: 3, missedInARow: 3 });
+    // lessonRefresh is off, so the input starts no refresh and no wake.
+    expect((await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId))).length).toBe(wakesBefore);
+  });
+
+  it("a lesson id that is no lesson of this review gives 422 and lists the lessons", async () => {
+    const { card, key } = await aCardInReview();
+    await lessonsOnTheDraft(card);
+    const res = await recordLessons(card.id, { lessonChecks: [{ lessonId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", passed: true }] }, key);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("Lesson one.");
+  });
+
+  it("a call with no checks and no lessonChecks gives 400", async () => {
+    const { card, key } = await aCardInReview();
+    expect((await recordLessons(card.id, {}, key)).status).toBe(400);
+  });
+
+  it("D5 runs only on a lesson with no answer, and only when a calibration opened it", async () => {
+    const { card, review } = await aCardInReview();
+    const { lessonIds } = await lessonsOnTheDraft(card);
+    const run = await startRun(ctx, companyId, analyst.id, review.id);
+    const p = { kind: "agent", companyId, agentId: analyst.id, keyId: "k", claims: [], runId: run.id, taskId: review.id } as unknown as Parameters<ReturnType<typeof createReviewService>["record"]>[0];
+    const config = { decideUrl: "http://decide.test", decideApiKey: undefined, decideMode: "fake" as const, decideThresholdsFile: undefined };
+    // Closed: no decision row.
+    const closed = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide: createDecideService({ db: ctx.db, log: silentLog, config, thresholds: { decisions: {} } }) });
+    await closed.record(p, card.id, { lessonChecks: [{ lessonId: lessonIds[0]!, passed: true }] });
+    await closed.idle();
+    expect(await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId))).toEqual([]);
+    // Open: D5 answers the lesson with no answer, and only that one.
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config, thresholds: { decisions: { d5: { threshold: 0.8, noulMeans: "yes" } } } });
+    decide.fake.set("d5", { type: "noul", noul: 0.05 });
+    const open = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide });
+    await open.record(p, card.id, { lessonChecks: [{ lessonId: lessonIds[0]!, passed: true }] });
+    await open.idle();
+    const asked = await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId));
+    expect(asked.map((row) => [row.decision, row.subjectRef])).toEqual([["d5", `lesson:${lessonIds[1]}`]]);
+    const answered = await ctx.db.select().from(lessonChecks).where(and(eq(lessonChecks.companyId, companyId), eq(lessonChecks.lessonId, lessonIds[1]!)));
+    expect(answered.map((row) => [row.passed, row.agentId])).toEqual([[false, null]]);
+    expect(await lessonRow(lessonIds[1]!)).toMatchObject({ timesMissed: 1, missedInARow: 1 });
   });
 });
