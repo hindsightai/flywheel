@@ -250,7 +250,7 @@ const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">>
   browser_screenshot: { description: "A screenshot of the page, as an image, for when the tree is not enough.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_end: { description: "Close the browser when the site is no longer needed. Ending the browser is not ending your run.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_sessions: { description: "The browser sessions you own on this task.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
-  browser_profiles: { description: "The saved logins this connection lets you open, by id, with whether each still holds. A login that needs_sign_in is for a person to renew from the connection page; say so in a comment rather than trying to sign in yourself.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
+  browser_profiles: { description: "The saved logins this connection lets you open, by id, with whether each still holds. A login that needs_sign_in still opens: the person may have signed in since. If the page asks for a sign-in, ask the person to sign in in the task's Browser tab rather than trying to sign in yourself.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
 };
 export const LOCAL_BROWSER_TOOLS: McpToolDescriptor[] = LOCAL_BROWSER_TOOL_NAMES.map((name) => ({ name, ...LOCAL_TOOLS[name] }));
 
@@ -710,6 +710,23 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const looksSignedIn = /- (link|button|img|menuitem) "[^"]*(sign out|log out|logout|your account|account menu|profile|avatar|create)[^"]*"/i.test(top);
     if (asksToSignIn && !looksSignedIn) return { status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" };
     return { status: "signed_in", detail: looksSignedIn ? "The page shows an account" : "The page did not ask for a sign-in" };
+  }
+  /**
+   * A browser of the connection shows a site signed in: each saved login of that site that says it needs a sign-in
+   * holds again. On 2026-11-23 a person signed in to YouTube Studio in a task's browser. The saved login kept
+   * "needs sign-in" from the morning check, and browser_start refused it, so the agent asked the person again.
+   */
+  async function noteSignedInSeen(s: SessionRow, handle: LocalBrowserSession, url: string): Promise<void> {
+    const origin = originOrNull(url);
+    if (!origin) return;
+    const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, s.companyId), eq(browserIdentities.connectionId, s.connectionId), ne(browserIdentities.status, "signed_in")));
+    const now = new Date();
+    for (const row of rows.filter((r) => r.origins.some((o) => originOrNull(o) === origin))) {
+      await writeBack(s, handle, row);
+      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id)).returning();
+      if (updated) await deps.signedIn?.note?.(s.companyId, s.connectionId, updated.origins);
+      log.info("a saved login holds again: a browser showed its site signed in", { companyId: s.companyId, identityId: row.id, origin });
+    }
   }
   /**
    * Open a self-hosted browser on a task: for an agent (its session) or for a person (the sign-in task). The
@@ -1343,14 +1360,25 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             const settings = await settingsFor(connection.companyId, connection.id);
             if (!settings.allowedProfileIds.includes(identityId)) throw new ForbiddenError("That saved login is not one this connection allows", { code: "browser_profile_not_allowed" });
             identity = await requireIdentity(connection.companyId, connection.id, identityId);
-            if (identity.status === "needs_sign_in") throw new ConflictError(`The saved login "${identity.name}" needs a person to sign in again; say so in a comment and carry on without it`, { identityId });
           }
-          const { session, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, url: args.url, runId: caller.runId });
-          return pageOf(session, page);
+          // A login that says it needs a sign-in still opens. Its status comes from the last check, and the person
+          // may have signed in since in a browser of this connection. The page decides.
+          const lapsed = identity !== null && identity.status !== "signed_in";
+          const url = args.url ?? (lapsed ? identity!.checkUrl : undefined);
+          const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, url, runId: caller.runId });
+          if (!lapsed || !page.url || page.url === "about:blank") return pageOf(session, page);
+          if (judge(page.url, page.tree).status === "signed_in") {
+            await noteSignedInSeen(session, handle, page.url);
+            return pageOf(session, page);
+          }
+          return { ...(await pageOf(session, page)), login: `The saved login "${identity!.name}" is not signed in on this page. Ask the person to sign in in this task's Browser tab, then call browser_status.` };
         }
         case "browser_status": {
           const { s, handle } = await liveHandle(SessionArgs.parse(raw).sessionId);
-          return pageOf(s, await handle.snapshot());
+          const snapshot = await handle.snapshot();
+          // The agent looks again after the person signed in in the Browser tab. A page signed in now renews the login.
+          if (snapshot.url && snapshot.url !== "about:blank" && judge(snapshot.url, snapshot.tree).status === "signed_in") await noteSignedInSeen(s, handle, snapshot.url);
+          return pageOf(s, snapshot);
         }
         case "browser_navigate": {
           const args = NavigateArgs.parse(raw);
@@ -1467,11 +1495,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
      * so was a button on another task.
      */
     async page(companyId: string, taskId: string, browserId: string): Promise<{ url: string; title: string; signedIn: boolean; signedInDetail: string }> {
-      const handle = await personHandle(companyId, taskId, browserId);
+      const { s, handle } = await personBrowser(companyId, taskId, browserId);
       const snapshot = await handle.snapshot();
       // A blank browser is neither signed in nor signed out; it is not anywhere yet.
       if (!snapshot.url || snapshot.url === "about:blank") return { url: snapshot.url, title: snapshot.title, signedIn: false, signedInDetail: "" };
       const verdict = judge(snapshot.url, snapshot.tree);
+      if (verdict.status === "signed_in") await noteSignedInSeen(s, handle, snapshot.url);
       return { url: snapshot.url, title: snapshot.title, signedIn: verdict.status === "signed_in", signedInDetail: verdict.detail };
     },
 
@@ -1483,10 +1512,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       } catch (err) {
         throw new ValidationError(messageOf(err), { url });
       }
-      const handle = await personHandle(companyId, taskId, browserId);
+      const { s, handle } = await personBrowser(companyId, taskId, browserId);
       const snapshot = await handle.navigate(url);
       // The same reading `page` gives. Typing an address is how a person reaches the site they sign in on.
       const verdict = snapshot.url && snapshot.url !== "about:blank" ? judge(snapshot.url, snapshot.tree) : null;
+      if (verdict?.status === "signed_in") await noteSignedInSeen(s, handle, snapshot.url);
       return { url: snapshot.url, title: snapshot.title, signedIn: verdict?.status === "signed_in", signedInDetail: verdict?.detail ?? "" };
     },
 
@@ -1797,13 +1827,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, connectionId)).limit(1);
       if (settings?.allowedProfileIds.includes(id)) await db.update(browserSettings).set({ allowedProfileIds: settings.allowedProfileIds.filter((p) => p !== id), updatedAt: new Date() }).where(eq(browserSettings.connectionId, connectionId));
     },
-    /** Does the login still hold? A throwaway browser opens with it, loads the check URL, and the page answers. */
+    /**
+     * Does the login still hold? A throwaway browser opens with it and with the connection's cookie jar, as every
+     * browser of the connection does. It loads the check URL, and the page answers.
+     */
     async checkIdentity(companyId: string, connectionId: string, id: string): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
       requireLocal();
       type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
-      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row) }, async (handle): Promise<Verdict> => {
+      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId) }, async (handle): Promise<Verdict> => {
         let page: PageSnapshot;
         try {
           page = await handle.navigate(row.checkUrl);
@@ -2114,12 +2147,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
   /** The open handle of a browser a person is looking at, or a sentence saying why there is none. */
   async function personHandle(companyId: string, taskId: string, browserId: string): Promise<LocalBrowserSession> {
+    return (await personBrowser(companyId, taskId, browserId)).handle;
+  }
+  async function personBrowser(companyId: string, taskId: string, browserId: string): Promise<{ s: SessionRow; handle: LocalBrowserSession }> {
     const { s } = await humanBrowser(companyId, taskId, browserId);
     if (s.provider !== "self_hosted") throw new ConflictError("This browser is driven at the provider; use its live view");
     requireLocal();
     const handle = LIVE.includes(s.status as BrowserSessionStatus) ? await reach(s) : null;
     if (!handle) throw new ConflictError("This browser is not open any more");
-    return handle;
+    return { s, handle };
   }
 
   async function humanBrowser(companyId: string, taskId: string, browserId: string): Promise<{ s: SessionRow; instance: InstanceRow | null }> {

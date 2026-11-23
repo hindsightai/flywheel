@@ -574,21 +574,41 @@ describe("saved logins", () => {
     expect((await identities())[0]!.lastSavedAt).toBeTruthy();
   });
 
+  it("opens a login that says it needs a sign-in, and a page signed in on its site makes it hold again", async () => {
+    const created = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "YouTube Channel", origins: ["https://studio.youtube.com"] });
+    const identity = await created.json();
+    expect(identity.status).toBe("needs_sign_in");
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [identity.id], maxCostUsd: null });
+    const opened = await call("browser_start", { identityId: identity.id });
+    expect(opened.status, JSON.stringify(opened)).toBe("ok");
+    expect(opened.result).toMatchObject({ url: "https://studio.youtube.com/" });
+    expect((opened.result as { login?: string }).login).toBeUndefined();
+    const rows = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`)).json()).items;
+    expect(rows.find((r: { id: string }) => r.id === identity.id)).toMatchObject({ status: "signed_in" });
+    const attention = await (await ctx.request("GET", `/api/v1/companies/${companyId}/attention`)).json();
+    expect(attention.items.some((i: { kind: string; id: string }) => i.kind === "sign_in_needed" && i.id === identity.id)).toBe(false);
+  });
+
   it("is named on the connection page, signed in through the company's sign-in task, checked, flagged for attention when it lapses, and forgotten with its secrets", async () => {
     const created = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "LinkedIn page", origins: ["https://www.linkedin.com"], proxyUrl: "http://proxy-user:proxy-pass@egress.example.net:8080" });
     expect(created.status, await created.clone().text()).toBe(201);
     const identity = await created.json();
     expect(identity).toMatchObject({ status: "needs_sign_in", hasProxy: true, hasState: false, checkUrl: "https://www.linkedin.com/" });
     expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "PROXY"))).toBe("http://proxy-user:proxy-pass@egress.example.net:8080");
-    // Not signed in yet: the attention feed says so, and the agent is refused it even when allowed.
+    // Not signed in yet: the attention feed says so. The agent's browser still opens, and it says the page asks for a sign-in.
     const attention = await (await ctx.request("GET", `/api/v1/companies/${companyId}/attention`)).json();
     expect(attention.items).toContainEqual(expect.objectContaining({ kind: "sign_in_needed", id: identity.id, title: "LinkedIn page", href: `connectors/${connection.id}` }));
     await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [identity.id], maxCostUsd: null });
-    const refused = await call("browser_start", { identityId: identity.id });
-    expect(refused.status).toBe("failed");
-    expect(refused.message).toContain("needs a person to sign in again");
+    chromium.state.loginWall = true;
+    const opened = await call("browser_start", { identityId: identity.id });
+    expect(opened.status, JSON.stringify(opened)).toBe("ok");
+    expect((opened.result as { login?: string }).login).toContain("is not signed in on this page");
+    await call("browser_end", { sessionId: (opened.result as { sessionId: string }).sessionId });
+    chromium.state.loginWall = false;
+    chromium.state.url = "about:blank";
 
     // Sign in: a browser on the sign-in task, already at the site, through the proxy, with no credential on the command line.
+    const enabledBefore = sent("Fetch.enable").length;
     const brief = vi.spyOn(ctx.services.memory, "retainBrief");
     const where = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/sign-in`);
     expect(where.status, await where.clone().text()).toBe(200);
@@ -598,7 +618,7 @@ describe("saved logins", () => {
     brief.mockRestore();
     expect(go.taskIdentifier).toMatch(/^[A-Z]+-\d+$/);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
-    expect(sent("Fetch.enable").length).toBe(1);
+    expect(sent("Fetch.enable").length).toBe(enabledBefore + 1);
     const browsers = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${go.taskId}/browsers`)).json()).items;
     expect(browsers[0]).toMatchObject({ id: go.browserId, agentId: null, identityId: identity.id, status: "running" });
     chromium.state.cookies = [{ name: "li_at", value: "li-secret", domain: ".linkedin.com", path: "/" }];
