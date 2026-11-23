@@ -92,12 +92,20 @@ describe("the trace summary", () => {
     expect(text).not.toMatch(/tool lesson|skill input/);
     expect(text).toContain("One tool, the mistake you made with it, and what to do in its place.");
   });
+
+  /** Plan Task F1: the items go to record_reflection, so the server reads them. The resolution is not read. */
+  it("asks for the items in record_reflection, then a close with update_task", async () => {
+    const { workProduct } = await aPiece();
+    const text = traceSummaryText("Piece one", await traceSummaryOf(ctx.db, companyId, workProduct.id, writer.id));
+    expect(text).toContain("Record the items with record_reflection.");
+    expect(text).not.toContain("Give the items in the resolution.");
+  });
 });
 
 describe("the reflection tasks", () => {
   const reflections = () => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.openedWith, "reflection")));
   const wakesOf = () => ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.reason, "reflection")));
-  /** A look-back starts a paid run, and no step reads its items until plan Task F1. The setting is off by default. */
+  /** A look-back starts a paid run. The setting is off by default. */
   const lookBacksOn = async () => {
     const [row] = await ctx.db.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId));
     await ctx.db.update(companies).set({ settings: { ...row!.settings, lookBacks: true } }).where(eq(companies.id, companyId));

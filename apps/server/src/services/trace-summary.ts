@@ -124,7 +124,7 @@ export function traceSummaryText(workProductTitle: string, summary: TraceSummary
     "- One tool, the mistake you made with it, and what to do in its place.",
     "- One thing to do differently the next time you do this kind of work.",
     "Put correctness first. An item about speed only is allowed. Write an item only when the trace or the person's words support it.",
-    "Close this task with update_task. Give the items in the resolution.",
+    "Record the items with record_reflection. Then close this task with update_task.",
   ].join("\n");
 }
 
@@ -146,7 +146,7 @@ export function createReflectionService(deps: ReflectionDeps) {
   const { db, log } = deps;
 
   async function open(companyId: string, workProductId: string, trigger: "approved" | "failed_twice"): Promise<number> {
-    // A look-back starts a paid run, and no step reads its items until Task F1. The organization turns it on.
+    // A look-back starts a paid run, so the organization turns it on. Task F1 records its items with record_reflection.
     const [company] = await db.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId)).limit(1);
     if (!company || settingsOf(company).lookBacks !== true) return 0;
     const [work] = await db.select().from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId))).limit(1);

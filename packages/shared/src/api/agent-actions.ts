@@ -79,6 +79,8 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/projects": "createProject",
   "POST /agents/me/facts": "recordFact",
   "POST /agents/me/lookbacks": "recordLookback",
+  "POST /agents/me/tasks/{id}/skill": "useSkill",
+  "POST /agents/me/tasks/{id}/reflection": "recordReflection",
   "POST /companies/{id}/business-functions/{id}/deliverable-types": "declareDeliverableType",
   "POST /companies/{id}/routines": "createRoutine",
   "PATCH /companies/{id}/routines/{id}": "updateRoutine",

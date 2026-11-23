@@ -82,6 +82,9 @@ describe("tool catalog", () => {
       "record_reading",
       "record_lookback",
       "recall",
+      "search_library",
+      "use_skill",
+      "record_reflection",
       "read_progress",
       "list_deliverable_types",
       "declare_deliverable_type",
@@ -1450,5 +1453,56 @@ describe("the recall tool", () => {
     expect(text).toContain("routine:");
     expect(text).toContain("kind:");
     expect(text).not.toMatch(/video|channel|subscriber|follower|YouTube/i);
+  });
+});
+
+/** Plan Task F1: the library of the team, the skill of a task, and the items of a reflection. */
+describe("use_skill, record_reflection and search_library", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const record = () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    return { calls, api };
+  };
+
+  it("use_skill names the skill of the bound task at the agent door", async () => {
+    const { calls, api } = record();
+    const t = tool("use_skill");
+    expect(t.sideEffect).toBe("write");
+    await t.call(z.object(t.input).parse({ skill: "doing-a" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/skill", body: { skill: "doing-a" } }]);
+  });
+
+  it("record_reflection takes at most three items, each a tool lesson or a text", async () => {
+    const t = tool("record_reflection");
+    const parse = (items: unknown[]) => z.object(t.input).safeParse({ items });
+    expect(parse([{ tool: "x", mistake: "m", fix: "f" }, { text: "t" }]).success).toBe(true);
+    expect(parse([{ text: "1" }, { text: "2" }, { text: "3" }, { text: "4" }]).success).toBe(false);
+    expect(parse([]).success).toBe(false);
+    expect(parse([{ tool: "x", mistake: "m" }]).success).toBe(false);
+    const { calls, api } = record();
+    await t.call(z.object(t.input).parse({ items: [{ text: "t" }] }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/reflection", body: { items: [{ text: "t" }] } }]);
+    expect(t.description).toContain("only on a reflection task");
+  });
+
+  it("search_library reads the team's library by the words given", async () => {
+    const t = tool("search_library");
+    expect(t.sideEffect).toBe("read");
+    const { calls, api } = record();
+    await t.call(z.object(t.input).parse({ query: "two words" }), api, env);
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/library?q=two+words", body: undefined }]);
+  });
+
+  it("names no domain and gives no example output", () => {
+    for (const name of ["use_skill", "record_reflection", "search_library"]) {
+      const words = tool(name).description;
+      expect(words, name).not.toMatch(/\b(video|channel|subscriber|follower|profile|views?)\b/i);
+      expect(words, name).not.toMatch(/e\.g\.|for example|such as "/i);
+    }
   });
 });

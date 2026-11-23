@@ -2998,6 +2998,14 @@
         "done": "{agent} looked back on a task",
         "tried": "{agent} tried to look back on a task"
       },
+      "useSkill": {
+        "done": "{agent} named the skill of a task",
+        "tried": "{agent} tried to name the skill of a task"
+      },
+      "recordReflection": {
+        "done": "{agent} recorded a reflection",
+        "tried": "{agent} tried to record a reflection"
+      },
       "declareDeliverableType": {
         "done": "{agent} declared a deliverable type",
         "tried": "{agent} tried to declare a deliverable type"

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -65,6 +65,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
+import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -187,13 +188,8 @@ export function createSkillService(deps: SkillServiceDeps) {
   /** The skills of one team, or the organization skills when the team is null. */
   const inTeam = (teamId: string | null): SQL => (teamId ? eq(skills.teamId, teamId) : isNull(skills.teamId));
 
-  /** What an agent reads: the skills of its team, and the organization skills. A team skill wins on a slug. */
-  const readableBy = (teamId: string | null): SQL => (teamId ? (or(eq(skills.teamId, teamId), isNull(skills.teamId)) as SQL) : isNull(skills.teamId));
-
-  async function teamOfAgent(exec: Executor, companyId: string, agentId: string): Promise<string | null> {
-    const [row] = await exec.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
-    return row?.teamId ?? null;
-  }
+  // What an agent reads, and the choice on a slug, come from `repos/skill-scope`. The agent's tools use the same.
+  const teamOfAgent = skillTeamOfAgent;
 
   /** A team skill goes only to the agents of its team. An organization skill goes to any agent. */
   async function requireTeamAgents(companyId: string, row: SkillRow, agentIds: string[]): Promise<void> {
@@ -203,14 +199,6 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** The skills by slug, with a team skill in place of an organization skill of the same slug. */
-  function bySlugFor(rows: SkillRow[]): Map<string, SkillRow> {
-    const out = new Map<string, SkillRow>();
-    for (const row of rows) {
-      const have = out.get(row.slug);
-      if (!have || (have.teamId === null && row.teamId !== null)) out.set(row.slug, row);
-    }
-    return out;
-  }
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });

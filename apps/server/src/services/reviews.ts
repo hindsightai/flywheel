@@ -13,6 +13,8 @@ import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf,
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
 import type { BoundAgent } from "./agent-api";
+import type { DecideService } from "./decide";
+import type { LessonInputSeam } from "./skill-loop";
 
 /**
  * Part 5: an agent other than the one that filed the deliverable reviews it. The filer is the agent that created
@@ -219,6 +221,10 @@ export interface ReviewServiceDeps {
     createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
+  /** Plan Task F2: D5 answers a lesson that the reviewer left with no answer, once a calibration opens D5. */
+  decide?: Pick<DecideService, "decide" | "isCalibrated"> | undefined;
+  /** Plan Task F2: a lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
+  lessonInputs?: LessonInputSeam | undefined;
 }
 
 /** The title of the task that asks the team lead to change the method. A task title is at most 200 characters. */

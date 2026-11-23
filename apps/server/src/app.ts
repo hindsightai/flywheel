@@ -72,6 +72,7 @@ import { lookbackRoutes } from "./routes/lookbacks";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentRecallRoutes } from "./routes/agent-recall";
 import { agentReviewRoutes } from "./routes/agent-reviews";
+import { agentMemoryRoutes } from "./routes/agent-memory";
 import { experimentRoutes } from "./routes/experiments";
 import { outcomeRoutes } from "./routes/outcome";
 import { kpiRoutes } from "./routes/kpis";
@@ -156,6 +157,7 @@ import { createDecideService } from "./services/decide";
 import { createLessonService } from "./services/lessons";
 import { createTeamInstructionService } from "./services/team-instructions";
 import { createLibraryService, type LibraryDeps } from "./services/library";
+import { createAgentMemoryService } from "./services/agent-memory";
 import { createFeedbackRouter } from "./services/feedback-router";
 import { createSkillLoop, type LessonInputSeam } from "./services/skill-loop";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
@@ -460,8 +462,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
-  // Plan Part F: a review answers each check of the person's rules.
-  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks });
+  // Spec §5: the decision model. It reads its thresholds once, here. Below a threshold, the caller asks the person.
+  // Built before the reviews, because a review runs D5 on a lesson that the reviewer left with no answer.
+  const decide = createDecideService({ db: deps.db, log: deps.log, config });
+  // Plan Part F: a review answers each check of the person's rules, and each lesson of the skill that made the work.
+  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, decide, lessonInputs: lessonInputsRef });
+  // Plan Task F1: an agent names the skill of its task, records its reflection and searches the team's library.
+  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions, library });
   outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
@@ -652,8 +659,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
-  // Spec §5: the decision model. It reads its thresholds once, here. Below a threshold, the caller asks the person.
-  const decide = createDecideService({ db: deps.db, log: deps.log, config });
   const lessons = createLessonService({ db: deps.db });
   const teamInstructions = createTeamInstructionService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
@@ -972,7 +977,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, skillLoop, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1061,6 +1066,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", agentRecallRoutes({ memory, principal }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
+  app.route("/", agentMemoryRoutes({ principal, trust, agentMemory: services.agentMemory }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));
