@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, runs, taskComments, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, facts, goalPaces, goals, hypotheses, measures, northStarDays, runs, taskComments, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -14,6 +14,7 @@ import { numberWords, paceWords } from "./pace";
 import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 import type { DecisionService } from "./decisions";
+import type { LibraryMatch, LibraryService } from "./library";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 
@@ -116,12 +117,33 @@ export function planDescription(reasons: readonly PlanReason[], named: ReadonlyA
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
 export type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
 
+/** Plan Task E3: an open hypothesis of a goal, and the team's library documents that share words with it. */
+export type HypothesisReports = { title: string; slug: string; reports: ReadonlyArray<Pick<LibraryMatch, "kind" | "title" | "createdAt">> };
+
+/** The most past reports a goal review lists for one hypothesis. */
+export const PAST_REPORTS_MAX = 5;
+
+const LIBRARY_KIND_WORDS: Record<LibraryMatch["kind"], string> = { research: "research", lookback: "look-back", source: "attached file" };
+
+/** The past reports of each hypothesis that has one, each dated in the function's time zone. A hypothesis with no report adds no line. */
+function pastReportLines(past: readonly HypothesisReports[], zone: string): string[] {
+  return past
+    .filter((entry) => entry.reports.length > 0)
+    .flatMap((entry) => [
+      "",
+      `Past reports in the team's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug}):`,
+      ...entry.reports.map((doc) => `- ${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]})`),
+    ]);
+}
+
 /** The description of "Review the goal" (PRD 4.3): the pace, the results of the goal's work and its work not started. */
 export function goalReviewDescription(
   goal: Pick<Goal, "id" | "measureKey" | "startValue" | "target" | "startOn" | "endOn" | "approach">,
   pace: GoalPace,
   results: readonly GoalWorkResult[],
   notStarted: ReadonlyArray<{ id: string; title: string; day: string }>,
+  past: readonly HypothesisReports[] = [],
+  zone = "UTC",
 ): string {
   return [
     `Goal ${goal.id} reached its end day, ${goal.endOn}. Review it.`,
@@ -137,6 +159,7 @@ export function goalReviewDescription(
     "",
     "The scheduled work of the goal that has not started:",
     ...(notStarted.length > 0 ? notStarted.map((task) => `- ${task.day}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : ["- None."]),
+    ...pastReportLines(past, zone),
     "",
     "What to do:",
     "- Mark the goal met or missed with decide_goal. Give the reason with the numbers.",
@@ -274,6 +297,8 @@ export interface OutcomeLoopDeps {
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
   /** PRD AC 28: the daily job retains the measured effect of each settled decision. */
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
+  /** Plan Task E3: a goal review lists the team's past reports on the goal's open hypothesis. */
+  library?: Pick<LibraryService, "search"> | undefined;
 }
 
 /** The day of a function lives in `schedule.ts`. Other modules import it from here. */
@@ -377,6 +402,24 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     return { paces, changed, northStar, values, before: before ?? null, first: first ?? null };
   }
 
+  /**
+   * Spec §8.4 and plan Task E3: before a goal review opens, the server searches the team's library for the goal's
+   * hypothesis while it is open. A match shares a word with the hypothesis's title or statement. A failed search is
+   * logged, and the review opens with no past report.
+   */
+  async function pastReportsOf(tx: Executor, companyId: string, hypothesisId: string): Promise<HypothesisReports[]> {
+    if (!deps.library) return [];
+    const [hypothesis] = await tx.select().from(hypotheses).where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.id, hypothesisId))).limit(1);
+    if (!hypothesis || (hypothesis.status !== "proposed" && hypothesis.status !== "testing")) return [];
+    try {
+      const reports = await deps.library.search(companyId, hypothesis.teamId, `${hypothesis.title} ${hypothesis.statement}`, PAST_REPORTS_MAX, { anyWords: true });
+      return [{ title: hypothesis.title, slug: hypothesis.slug, reports }];
+    } catch (err) {
+      log.warn("a goal review opens with no past report: the library search failed", { companyId, hypothesisId, error: err instanceof Error ? err.message : String(err) });
+      return [];
+    }
+  }
+
   /** PRD 4.3: on its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
   async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
     for (const goal of active) {
@@ -398,7 +441,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       });
       const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
       const pace = paces.get(goal.id)!;
-      const description = goalReviewDescription(toGoal(goal), pace, results, notStarted.map((task) => ({ id: task.id, title: task.title, day: task.startsAt ? dayIn(zone, task.startsAt) : "no day" })));
+      const past = await pastReportsOf(tx, companyId, goal.hypothesisId);
+      const description = goalReviewDescription(toGoal(goal), pace, results, notStarted.map((task) => ({ id: task.id, title: task.title, day: task.startsAt ? dayIn(zone, task.startsAt) : "no day" })), past, zone);
       const made = await openForLead(tx, companyId, businessFunctionId, { title: GOAL_REVIEW_TITLE, description, goalId: goal.id }, "goal_ended");
       if (made) log.info("goal review opened", { companyId, businessFunctionId, goalId: goal.id, taskId: made.id });
     }

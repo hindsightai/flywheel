@@ -462,7 +462,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const decisions = createDecisionService({ db: deps.db, memory });
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks });
-  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions, library });
   outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory, instanceDir: config.instanceDir });
