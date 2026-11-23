@@ -952,34 +952,42 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     refreshModelsOfFunction,
 
     /**
-     * Part A: the recall reads the bank of the task's team, else the bank of the agent's team. With no team, it reads nothing.
+     * Part A: the recall reads the bank of the agent's team. With no team, it reads nothing.
      *
-     * Part D2: a run with no task, such as a check-in, has no title to search by. It searches by the purpose of the
-     * plan of the agent's function, else by the purposes of the plans of the agent's team.
+     * Part D2: a run with no task, such as a check-in, searches by the purpose of the plan of the agent's function,
+     * else by the purposes of the plans of the agent's team.
+     *
+     * Plan 2026-11-22, Task F3 (spec §8.5): a run on a task no longer recalls by the task's title. The lessons of its
+     * skills, its own lessons and the team's instructions reach the prompt with no recall. The goal recall of a task
+     * is `recallForGoal`.
      */
     async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
+      if (input.task) return [];
       const scope = await scopeFor(input.company.id, input.agent.id);
       const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
-      const teamId = input.task ? await teamOfTask(input.company.id, input.task, input.agent) : await teamOfAgent(input.company.id, input.agent);
-      const query = input.task ? [input.task.title, input.task.description.slice(0, 500)].filter(Boolean).join("\n") : await purposeForCheckIn(input.company.id, input.agent, teamId);
+      const teamId = await teamOfAgent(input.company.id, input.agent);
+      const query = await purposeForCheckIn(input.company.id, input.agent, teamId);
       if (!query) return [];
       const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
       if (!target) return [];
-      // PRD 4.15.5: a task with a goal adds a second recall, by the goal's approach and the hypothesis title, with the
-      // tag of the hypothesis. The two share the token budget of one.
-      const second = input.task?.goalId ? await goalRecallOf(input.company.id, input.task.goalId) : null;
-      const tokens = second ? RUN_RECALL_TOKENS / 2 : RUN_RECALL_TOKENS;
-      // Task B4: the prompt already holds the task, so the run leaves out the task's own brief.
-      const own = input.task ? briefTag(input.task.id) : null;
-      const notOwnBrief = (hit: { tags: string[] }) => !own || !hit.tags.includes(own);
-      const hits = (await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: tokens })).filter(notOwnBrief);
-      if (!second) return hits.map((h) => h.text);
-      // A failure of the second recall keeps the hits of the first.
-      const more = await target.hindsight.recall(target.bankId, { query: second.query, tagGroups: [...groups, { tags: [hypothesisTag(second.slug)], match: "all_strict" as const }], maxTokens: tokens }).catch((err: unknown) => {
-        log.warn("the goal recall of a run failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: err instanceof Error ? err.message : String(err) });
-        return [];
-      });
-      return [...new Set([...hits, ...more.filter(notOwnBrief)].map((h) => h.text))];
+      return (await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: RUN_RECALL_TOKENS })).map((h) => h.text);
+    },
+
+    /**
+     * PRD 4.15.5 and plan Task F3: the recall of a run on a task with a goal, by the goal's approach and the hypothesis
+     * title, with the tag of the hypothesis. It keeps the token budget it had beside the title recall. The task's own
+     * brief is left out, because the prompt already holds the task. A task with no goal recalls nothing.
+     */
+    async recallForGoal(input: { company: CompanyRow; agent: AgentRow; task: TaskRow }): Promise<string[]> {
+      const goal = input.task.goalId ? await goalRecallOf(input.company.id, input.task.goalId) : null;
+      if (!goal) return [];
+      const scope = await scopeFor(input.company.id, input.agent.id);
+      const teamId = await teamOfTask(input.company.id, input.task, input.agent);
+      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
+      if (!target) return [];
+      const own = briefTag(input.task.id);
+      const hits = await target.hindsight.recall(target.bankId, { query: goal.query, tagGroups: [{ tags: scope.readTags, match: "any_strict" as const }, { tags: [hypothesisTag(goal.slug)], match: "all_strict" as const }], maxTokens: RUN_RECALL_TOKENS / 2 });
+      return [...new Set(hits.filter((hit) => !hit.tags.includes(own)).map((h) => h.text))];
     },
 
     /**

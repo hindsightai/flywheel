@@ -1,4 +1,6 @@
+import { lessons } from "@hindsight-os/db";
 import type { LessonBoard } from "@hindsight-os/shared";
+import { eq } from "drizzle-orm";
 import { asAgent, createCompany, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -139,3 +141,28 @@ for (const owner of ["skills", "agents"] as const) {
     });
   });
 }
+
+/**
+ * Review of Part F: the run prompt holds as many lessons as fit in its cap. Each lesson on the board says if a run
+ * reads it. A skill keeps its lessons in the order of the set. An agent's own lessons put the most repeated first.
+ */
+describe("the lessons a run reads", () => {
+  // Five lessons of 495 characters. Three fit under a skill, and three fit in the agent's own section.
+  const long = (n: number) => `Lesson ${n} ${"x".repeat(486)}`;
+  const five = [1, 2, 3, 4, 5].map((n) => ({ text: long(n), authority: "agent" as const }));
+  const readOf = (b: LessonBoard) => b.active!.items.map((lesson) => [lesson.text.slice(0, 8), lesson.read]);
+
+  it("marks the lessons of a skill that fit under the skill, in the order of the set", async () => {
+    const set = await ctx.services.lessons.propose(companyId, { skillId }, five, "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    expect(readOf(await board("skills", skillId))).toEqual([["Lesson 1", true], ["Lesson 2", true], ["Lesson 3", true], ["Lesson 4", false], ["Lesson 5", false]]);
+  });
+
+  it("marks the agent's own lessons that fit, the most repeated first", async () => {
+    const set = await ctx.services.lessons.propose(companyId, { agentId }, five, "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    const fifth = (await board("agents", agentId)).active!.items[4]!;
+    await ctx.db.update(lessons).set({ timesRepeated: 4 }).where(eq(lessons.id, fifth.id));
+    expect(readOf(await board("agents", agentId))).toEqual([["Lesson 1", true], ["Lesson 2", true], ["Lesson 3", false], ["Lesson 4", false], ["Lesson 5", true]]);
+  });
+});

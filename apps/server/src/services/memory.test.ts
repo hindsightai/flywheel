@@ -72,18 +72,20 @@ async function modelAs(id: string) {
 const createdModels = () => ctx.hindsight.calls.filter((c) => c.operation === "createMentalModel").length;
 
 describe("memory underneath", () => {
-  it("a run's prompt carries what was retained in the agent's read scope, and the run log records only the count", async () => {
+  /** Plan 2026-11-22, Task F3 (spec §8.5): the recall by the task's title goes away. */
+  it("a run on a task with no goal does not recall by the task's title, and the run log counts no memory", async () => {
     await ctx.hindsight.retain(bankId, [{ content: "The ICP dislikes jargon.", tags: ["agent:writer", "company", "kind:feedback"], scopes: [["agent:writer"], ["company"]], documentId: null }]);
     const t = await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: me(), status: "todo" });
+    ctx.hindsight.calls.length = 0;
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.prompt).toContain("## What you and your team already know");
-    expect(call.prompt).toContain("- The ICP dislikes jargon.");
+    expect(call.prompt).not.toContain("## What you and your team already know");
+    expect(call.prompt).not.toContain("The ICP dislikes jargon.");
+    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall")).toEqual([]);
     const runRow = (await (await ctx.request("GET", `${base()}/runs?taskId=${t.id}`)).json()).items[0];
     const events = await (await ctx.request("GET", `${base()}/runs/${runRow.id}/events`)).json();
     const built = events.items.find((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "prompt built");
-    expect(built.data.memories).toBe(1);
-    expect(JSON.stringify(built.data)).not.toContain("jargon");
+    expect(built.data.memories).toBe(0);
   });
 
   it("a run leaves its own task's brief out of the recall, so the prompt holds the task once", async () => {
@@ -906,7 +908,8 @@ describe("one bank for each team", () => {
     await run();
     expect(ctx.fakeAdapter.calls).toHaveLength(1);
     expect(ctx.fakeAdapter.calls[0]!.prompt).not.toContain("The jargon-free hook works.");
-    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall").map((c) => c.bankId)).toEqual(["hos-acme-search"]);
+    // Plan Task F3: a run on a task with no goal makes no recall.
+    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall").map((c) => c.bankId)).toEqual([]);
   });
 
   it("a team made before the team banks gets its bank on its first memory", async () => {

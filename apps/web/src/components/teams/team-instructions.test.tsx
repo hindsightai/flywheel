@@ -13,8 +13,8 @@ const base = api(`/companies/${ids.company}/teams/${TEAM}/instructions`);
 
 const list = (): TeamInstructionList => ({
   items: [
-    { id: LINE.one, teamId: TEAM, text: "Line one", quote: null, personName: "Local Operator", link: null, createdAt: "2026-11-20T10:00:00.000Z" },
-    { id: LINE.two, teamId: TEAM, text: "Line two", quote: "The words of the person", personName: "Local Operator", link: { kind: "task", identifier: "ACME-12" }, createdAt: "2026-11-21T10:00:00.000Z" },
+    { id: LINE.one, teamId: TEAM, text: "Line one", quote: null, personName: "Local Operator", link: null, createdAt: "2026-11-20T10:00:00.000Z", read: false },
+    { id: LINE.two, teamId: TEAM, text: "Line two", quote: "The words of the person", personName: "Local Operator", link: { kind: "task", identifier: "ACME-12" }, createdAt: "2026-11-21T10:00:00.000Z", read: true },
   ],
 });
 
@@ -45,9 +45,9 @@ describe("TeamInstructions", () => {
     // A line the person typed has no quote, so the row gives the date it was added and claims no words.
     expect(within(one).getByText("Local Operator added it on Nov 20, 2026")).toBeInTheDocument();
     expect(within(one).queryByText(/said it/)).toBeNull();
-    // No prompt holds a team instruction until plan Task F3, so each line says so.
-    expect(within(one).getByText("No agent reads this line yet.")).toBeInTheDocument();
-    expect(within(two).getByText("No agent reads this line yet.")).toBeInTheDocument();
+    // Plan Task F3: the run prompt holds the newest lines that fit. Each line says if an agent reads it.
+    expect(within(two).getByText("An agent reads this line on every run of this team's work.")).toBeInTheDocument();
+    expect(within(one).getByText("Agents do not read this line. The newer lines fill the 3,000 characters that a run reads.")).toBeInTheDocument();
   });
 
   it("adds, edits and removes a line", async () => {

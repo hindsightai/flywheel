@@ -27,8 +27,8 @@ import { createTeamBanks } from "./team-banks";
  * 4. Apply. With every D3 answer "no", the set becomes active. Else it waits for the person on one card.
  * 5. Revert. After 5 work products on a new set, a set that made reviews fail more goes back.
  *
- * The loop runs the same way for an agent's own lessons. No run reads those until Task F3, so until then only the
- * lessons of a skill refresh.
+ * Task F3 puts an agent's own lessons in the run prompt. The loop still refreshes only the lessons of a skill. A
+ * refresh of an agent's lessons would read the inputs that waited before the update, so it waits for its own task.
  *
  * A refresh calls reflect, can open a card and can wake the lead. So the organization setting `lessonRefresh` turns
  * the loop on. It is off by default.
@@ -495,8 +495,8 @@ export function createSkillLoop(deps: SkillLoopDeps) {
 
   /** Spec §7 steps 2 to 4 for one target. It never throws. */
   async function refresh(companyId: string, target: LessonTarget, now: Date = new Date()): Promise<RefreshOutcome> {
-    // No run reads an agent's own lessons until Task F3 puts them in the prompt. A refresh for no reader is a paid
-    // reflect for nothing, so the inputs of an agent wait.
+    // The inputs of an agent wait. A refresh of them would run over the inputs that waited before the update, so it
+    // waits for its own task. The outcome keeps its name for the callers.
     if ("agentId" in target) return "no_reader";
     const key = targetKey(companyId, target);
     if (running.has(key)) return "busy";
@@ -637,7 +637,7 @@ export function createSkillLoop(deps: SkillLoopDeps) {
     const on = (await db.select({ id: companies.id, settings: companies.settings }).from(companies)).filter((row) => settingsOf(row).lessonRefresh === true).map((row) => row.id);
     const due: { companyId: string; target: LessonTarget; oldest: Date }[] = [];
     for (const companyId of on) {
-      // Only a skill refreshes until Task F3, so the inputs of an agent are not due.
+      // Only a skill refreshes, so the inputs of an agent are not due. See `refresh`.
       const pending = await db
         .select({ skillId: lessonInputs.skillId, oldest: sql<string>`min(${lessonInputs.createdAt})` })
         .from(lessonInputs)

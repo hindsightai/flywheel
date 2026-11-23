@@ -2,6 +2,7 @@ import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, typ
 import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
 import type { TeamOpenTask } from "../repos/function-of-task";
+import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructionsSection, toolLessonsLines, type LibraryListItem, type ToolLessonsOfTool } from "./memory-sections";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -116,6 +117,16 @@ export interface PromptInput {
   skills: { slug: string; description: string; body: string }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
+  /** Plan Task F3: what earlier runs learned about the tools this agent can reach, the most written first. */
+  toolLessons?: readonly ToolLessonsOfTool[] | undefined;
+  /** Plan Task F3: the agent's own lessons, the most repeated first, then in the order of the active set. */
+  ownLessons?: readonly string[] | undefined;
+  /** Plan Task F3: the lines of the team's instructions, newest first. */
+  teamInstructions?: readonly string[] | undefined;
+  /** Plan Task F3: the library documents of a task on a skill that reads the library. Titles and dates only. */
+  library?: readonly LibraryListItem[] | undefined;
+  /** Plan Task F2: the lessons a reviewer answers with record_review, each with its id. */
+  lessonsToCheck?: ReadonlyArray<{ id: string; text: string }> | undefined;
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *
@@ -669,7 +680,7 @@ export function missionBody(body: string, options: { cutNote?: string; keepTitle
 }
 
 /** The tools the agent can reach, so a plan names only tools that are connected. */
-function toolsSection(connections: readonly ReachedConnection[] | undefined): string[] {
+function toolsSection(connections: readonly ReachedConnection[] | undefined, toolLessons: readonly ToolLessonsOfTool[] = []): string[] {
   if (connections === undefined) return [];
   const lines = ["", "## Tools you can reach", ""];
   const tools = connections.flatMap((c) => c.tools.map((tool) => ({ tool, through: c.through })));
@@ -690,6 +701,7 @@ function toolsSection(connections: readonly ReachedConnection[] | undefined): st
     "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
     "Then say what the team does until the tool is connected.",
   );
+  lines.push(...toolLessonsLines(toolLessons));
   return lines;
 }
 
@@ -956,6 +968,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       lines.push(`Tell the lead of ${p.functionName} what should change.`);
     }
   }
+  // Plan Task F3: after the Plan, the team's instructions. A person wrote them, so they are not quoted, the same as the plan.
+  lines.push(...teamInstructionsSection(input.teamInstructions ?? []));
   // PRD 4.7: after the Plan. A run with no task shows it too.
   if (input.outcome) lines.push(...outcomeSection(input.outcome));
   // Plan Part E, Task E2: after the outcome section, the brief for this work, quoted as data.
@@ -1045,6 +1059,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (heldSkills.length > 0) lines.push(`These skills are earlier in this conversation and did not change: ${heldSkills.map((skill) => skill.slug).join(", ")}. Follow them as written there.`);
     for (const skill of skills) lines.push("", `### Skill: ${skill.slug}`, skill.description, "", skill.body);
   }
+  // Plan Task F3: the agent's own lessons, after the skills. Each lesson is one line, so none can open a section.
+  lines.push(...ownLessonsSection(input.ownLessons ?? []));
+  // Plan Task F2: a reviewer answers each lesson of the skill that made the version.
+  lines.push(...lessonsToCheckSection(input.lessonsToCheck ?? []));
   const memory = fresh(input.memory, (m) => fingerprint("memory", m.replace(/\s+/g, " ").trim()));
   if (memory.length > 0) {
     // Recalled memories were written by people and agents too: one fenced block of bullets, never bare lines.
@@ -1114,6 +1132,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## Thread", thread.length < input.thread.length ? "The earlier comments are in this conversation. These are new, oldest first." : "Oldest first.");
     for (const c of thread) lines.push("", `${JSON.stringify(c.author)} (${c.createdAt}):`, fence(c.body));
   }
+  // Plan Task F3: a task on a skill that reads the library lists the titles and the dates of related documents.
+  lines.push(...librarySection(input.library ?? []));
   const documents = fresh(input.documents, (d) => fingerprint("document", d.key, d.title, d.body));
   const heldDocuments = input.documents.filter((d) => !documents.includes(d));
   if (input.documents.length > 0) {
@@ -1121,7 +1141,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (heldDocuments.length > 0) lines.push(`These documents are earlier in this conversation and did not change: ${heldDocuments.map((d) => JSON.stringify(d.key)).join(", ")}.`);
     for (const d of documents) lines.push("", `### ${JSON.stringify(d.title)} (key: ${d.key})`, fence(d.body));
   }
-  lines.push(...toolsSection(input.connections));
+  lines.push(...toolsSection(input.connections, input.toolLessons));
   lines.push("", "## How to work");
   if (input.tools === "mcp") {
     lines.push(

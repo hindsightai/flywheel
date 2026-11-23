@@ -41,6 +41,18 @@ describe("the team's instructions", () => {
     expect((await list()).map((line) => line.text)).toEqual(["Line one", "Line two"]);
   });
 
+  /** Plan Task F3: the run prompt reads the newest lines that fit in its cap. Each line says if an agent reads it. */
+  it("marks each line an agent reads, and an older line that does not fit in the prompt", async () => {
+    // Five lines of 490 characters fit in the 3,000 characters of the section. The two oldest do not.
+    const long = (n: number) => `Line ${n} ${"x".repeat(483)}`;
+    const numbers = [1, 2, 3, 4, 5, 6, 7];
+    for (const n of numbers) await add(long(n));
+    const lines = await list();
+    expect(lines.map((line) => line.text)).toEqual(numbers.map(long));
+    expect(lines.map((line) => line.read)).toEqual([false, false, true, true, true, true, true]);
+    expect((await add("Line 8")).read).toBe(true);
+  });
+
   it("edits the text, and keeps the quote and the date", async () => {
     // Task C5 adds a line from a comment, with the person's words as its quote.
     const line = await ctx.services.teamInstructions.add(companyId, teamId, { text: "Line one", quote: "The words of the person" }, ctx.operator.id);

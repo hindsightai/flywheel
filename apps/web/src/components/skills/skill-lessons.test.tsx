@@ -31,13 +31,14 @@ const board = (): LessonBoard => ({
         position: 0,
         timesRepeated: 2,
         timesMissed: 0,
+        read: true,
         sources: [
           { id: INPUT.note, kind: "note", authority: "person", text: "The words of the person", createdAt: at, link: { kind: "task", identifier: "ACME-12" } },
           { id: INPUT.finding, kind: "finding", authority: "agent", text: "A finding of a reviewer", createdAt: at, link: null },
           { id: INPUT.run, kind: "reflection", authority: "self", text: "What the agent saw", createdAt: at, link: { kind: "run", agentId: ids.writer, runId: RUN } },
         ],
       },
-      { id: LESSON.two, key: LESSON.two, text: "Lesson two", authority: "self", position: 1, timesRepeated: 0, timesMissed: 1, sources: [] },
+      { id: LESSON.two, key: LESSON.two, text: "Lesson two", authority: "self", position: 1, timesRepeated: 0, timesMissed: 1, sources: [], read: false },
     ],
   },
   versions: [
@@ -155,6 +156,24 @@ describe("SkillLessons", () => {
     expect(screen.queryByRole("button", { name: /^Remove the lesson/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "2 versions" }));
     expect(screen.queryByRole("button", { name: /^Go back to version/ })).toBeNull();
+  });
+
+  /** Review of Part F: a run reads the lessons until its cap is full. Each lesson says if a run reads it. */
+  it("says which lessons a run reads, and which do not fit", async () => {
+    render();
+    expect(await screen.findByText("Each agent with this skill reads these lessons under the skill on every run, in order, until the space for lessons is full.")).toBeInTheDocument();
+    const one = await rowOf("Lesson one");
+    expect(within(one).queryByText(/do not read this lesson/)).toBeNull();
+    const two = await rowOf("Lesson two");
+    expect(within(two).getByText("Agents do not read this lesson. The lessons before it fill the space for lessons.")).toBeInTheDocument();
+  });
+
+  it("says that an agent reads its own lessons the most repeated first, and which do not fit", async () => {
+    const agentBase = api(`/companies/${ids.company}/agents/${ids.writer}/lessons`);
+    mockFetch([withRole("owner"), { path: agentBase, body: board() }]);
+    renderWithProviders(<SkillLessons owner="agents" id={ids.writer} name="Writer" />, { company: company() });
+    expect(await screen.findByText("Writer reads these lessons on every run, the most repeated first, until 2,000 characters are full. The lessons of each skill of Writer reach it with the skill.")).toBeInTheDocument();
+    expect(within(await rowOf("Lesson two")).getByText("Writer does not read this lesson. The most repeated lessons fill the 2,000 characters first.")).toBeInTheDocument();
   });
 
   it("says what a lesson is when there is none", async () => {

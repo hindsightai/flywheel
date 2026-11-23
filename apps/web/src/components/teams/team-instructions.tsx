@@ -78,8 +78,8 @@ function InstructionRow({ line, teamId, canWrite }: { line: TeamInstruction; tea
           </div>
         ) : null}
       </div>
-      {/* No prompt holds a team instruction until plan Task F3. The line says so, so the page claims no read. */}
-      <p className="text-[12px] text-muted-foreground">{t("readBy")}</p>
+      {/* Plan Task F3: the run prompt holds the newest lines that fit in its cap. The server says which lines those are. */}
+      <p className="text-[12px] text-muted-foreground">{line.read ? t("readBy") : t("notRead")}</p>
       {line.quote ? (
         line.link?.kind === "task" ? (
           <Link href={companyHref(company.slug, `tasks/${line.link.identifier}`)} className="self-start text-[13px] italic text-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-foreground hover:underline">

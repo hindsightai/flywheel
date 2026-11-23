@@ -4,13 +4,15 @@ import type { SetupChange, TeamInstruction } from "@hindsight-os/shared";
 import type { PersonRules } from "./person-rules";
 import { NotFoundError } from "../errors";
 import { findTeam } from "../repos/teams";
+import { teamInstructionsFit } from "../runtime/memory-sections";
+import { teamInstructionsOf } from "./run-reads";
 
 /**
  * Spec §3 and plan Task B4: the lines that say how a team works. Each line keeps the person's quote, the person and
  * the date. An edit changes the text and keeps the quote and the date. A removal keeps the row with the status
  * `removed`, so the line is gone from every read and the history stays.
  *
- * Task F3 reads the active lines into the prompt. Task C5 lists the setup changes the lead made after a note of the
+ * Task F3 reads the newest active lines that fit into the prompt, and each line says if a run reads it. Task C5 lists the setup changes the lead made after a note of the
  * person, each with the person's words.
  */
 export interface TeamInstructionDeps {
@@ -37,8 +39,21 @@ export function createTeamInstructionService(deps: TeamInstructionDeps) {
     return row;
   }
 
-  /** The rows as the API gives them: the person's name and the task of the comment, read in two queries. */
+  /**
+   * Plan Task F3: the ids of the lines the run prompt holds. The prompt reads the same rows, newest first, through the
+   * same fit, so the page and the prompt cannot disagree.
+   */
+  async function readIds(companyId: string, teamId: string): Promise<Set<string>> {
+    const rows = await teamInstructionsOf(db, companyId, teamId, { withIds: true });
+    const { shown } = teamInstructionsFit(rows.map((row) => row.text));
+    return new Set(rows.slice(0, shown).map((row) => row.id));
+  }
+
+  /** The rows as the API gives them: the person's name, the task of the comment and if a run reads the line. */
   async function present(rows: readonly Row[]): Promise<TeamInstruction[]> {
+    const read = new Set<string>();
+    const teams = new Map(rows.map((row) => [`${row.companyId}/${row.teamId}`, row]));
+    for (const row of teams.values()) for (const id of await readIds(row.companyId, row.teamId)) read.add(id);
     const personIds = [...new Set(rows.map((row) => row.personId).filter((id): id is string => id !== null))];
     const commentIds = [...new Set(rows.map((row) => row.sourceCommentId).filter((id): id is string => id !== null))];
     const people = personIds.length ? await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, personIds)) : [];
@@ -55,6 +70,7 @@ export function createTeamInstructionService(deps: TeamInstructionDeps) {
         personName: row.personId ? (nameOf.get(row.personId) ?? null) : null,
         link: identifier ? { kind: "task" as const, identifier } : null,
         createdAt: row.createdAt.toISOString(),
+        read: read.has(row.id),
       };
     });
   }
@@ -66,7 +82,7 @@ export function createTeamInstructionService(deps: TeamInstructionDeps) {
       return present(await db.select().from(teamInstructions).where(and(eq(teamInstructions.companyId, companyId), eq(teamInstructions.teamId, teamId), eq(teamInstructions.status, "active"))).orderBy(asc(teamInstructions.createdAt), asc(teamInstructions.id)));
     },
 
-    /** The text of each active line, oldest first. The prompt reads this (Task F3). */
+    /** The text of each active line, oldest first. The run prompt reads the lines through `teamInstructionsOf`. */
     async activeTexts(companyId: string, teamId: string): Promise<string[]> {
       const rows = await db.select({ text: teamInstructions.text }).from(teamInstructions).where(and(eq(teamInstructions.companyId, companyId), eq(teamInstructions.teamId, teamId), eq(teamInstructions.status, "active"))).orderBy(asc(teamInstructions.createdAt), asc(teamInstructions.id));
       return rows.map((row) => row.text);

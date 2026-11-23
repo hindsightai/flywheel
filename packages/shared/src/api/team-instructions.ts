@@ -15,6 +15,8 @@ export const TeamInstruction = z
     personName: z.string().nullable(),
     link: LessonSourceLink.nullable(),
     createdAt: z.iso.datetime(),
+    /** Plan Task F3: true when the run prompt holds the line. The newest lines that fit in the cap of the section do. */
+    read: z.boolean(),
   })
   .meta({ id: "TeamInstruction" });
 export type TeamInstruction = z.infer<typeof TeamInstruction>;

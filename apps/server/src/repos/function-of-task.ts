@@ -383,16 +383,20 @@ export async function teamOfFunctionId(db: Executor, companyId: string, function
 }
 
 /**
- * Part A: the team of an agent. Its own team, else the team of its function, else the team it leads. Null for an
- * agent on no team.
+ * Part A: the team of an agent. Its own team, else the team of its function, else the one team it leads. Null for an
+ * agent on no team, and for an agent that leads two or more teams with neither of the others: the server cannot
+ * choose one of them.
+ *
+ * A run on no task, such as a check-in, reads the team instructions of this team. A run on a task reads them for the
+ * team of the task, through `teamOfTaskRow`.
  */
 export async function teamOfAgentRow(db: Executor, companyId: string, agent: { id: string; teamId: string | null; businessFunctionId: string | null } | null): Promise<string | null> {
   if (!agent) return null;
   if (agent.teamId) return agent.teamId;
   const ofFunction = await teamOfFunctionId(db, companyId, agent.businessFunctionId);
   if (ofFunction) return ofFunction;
-  const [led] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).limit(1);
-  return led?.id ?? null;
+  const led = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).orderBy(asc(teams.id)).limit(2);
+  return led.length === 1 ? led[0]!.id : null;
 }
 
 /** Part A: the team of a task. The team of the task's function, else the team of the agent. */

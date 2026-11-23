@@ -48,6 +48,8 @@ export const Lesson = z
     timesRepeated: z.number().int().nonnegative(),
     timesMissed: z.number().int().nonnegative(),
     sources: z.array(LessonSource),
+    /** True when the run prompt holds the lesson. The prompt reads lessons until its cap is full. */
+    read: z.boolean(),
   })
   .meta({ id: "Lesson" });
 export type Lesson = z.infer<typeof Lesson>;

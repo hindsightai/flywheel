@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, type Database, type Executor } from "@hindsight-os/db";
 import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview } from "@hindsight-os/shared";
+import { ownLessonsFit } from "../runtime/memory-sections";
+import { ownLessonsOf } from "./run-reads";
 import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 
@@ -76,8 +78,13 @@ export function lessonLine(text: string): string {
  * left out, and so is every lesson after it, so the order of the set holds.
  */
 export function lessonsSection(texts: readonly string[], budget = LESSON_TOKEN_BUDGET): string {
-  const heading = "#### Lessons";
-  let spent = estimateTokens(heading);
+  const { lines } = lessonsFit(texts, budget);
+  return lines.length === 0 ? "" : ["#### Lessons", "", ...lines].join("\n");
+}
+
+/** The lines of `lessonsSection`, and how many of the given lessons fit. The board marks the same lessons as read. */
+export function lessonsFit(texts: readonly string[], budget = LESSON_TOKEN_BUDGET): { lines: string[]; shown: number } {
+  let spent = estimateTokens("#### Lessons");
   const lines: string[] = [];
   for (const text of texts) {
     const line = `- ${lessonLine(text)}`;
@@ -86,7 +93,7 @@ export function lessonsSection(texts: readonly string[], budget = LESSON_TOKEN_B
     spent += cost;
     lines.push(line);
   }
-  return lines.length === 0 ? "" : [heading, "", ...lines].join("\n");
+  return { lines, shown: lines.length };
 }
 
 const targetColumns = (target: LessonTarget) => ("skillId" in target ? { skillId: target.skillId, agentId: null } : { skillId: null, agentId: target.agentId });
@@ -471,6 +478,15 @@ export function createLessonService(deps: LessonServiceDeps) {
       const sourceOf = new Map<string, LessonSource>(
         inputs.map((input) => [input.id, { id: input.id, kind: input.kind, authority: input.authority, text: input.text, createdAt: input.createdAt.toISOString(), link: links.get(input.sourceRef) ?? null }]),
       );
+      // Review of Part F: each lesson says if a run reads it. The prompt reads the lessons in its own order, until its
+      // cap is full. A skill keeps the order of the set. An agent's own lessons put the most repeated first.
+      const read = new Set<string>();
+      if ("skillId" in target) {
+        for (const row of rows.slice(0, lessonsFit(rows.map((one) => one.text)).shown)) read.add(row.id);
+      } else {
+        const ordered = await ownLessonsOf(db, companyId, target.agentId, { withIds: true });
+        for (const row of ordered.slice(0, ownLessonsFit(ordered.map((one) => one.text)).shown)) read.add(row.id);
+      }
       const items: Lesson[] = rows.map((row) => ({
         id: row.id,
         key: keyOf(row),
@@ -480,6 +496,7 @@ export function createLessonService(deps: LessonServiceDeps) {
         timesRepeated: row.timesRepeated,
         timesMissed: row.timesMissed,
         sources: row.sourceInputIds.map((id) => sourceOf.get(id)).filter((source): source is LessonSource => source !== undefined),
+        read: read.has(row.id),
       }));
       return { active: { setId: active.id, versionNumber: active.versionNumber, items }, versions };
     },

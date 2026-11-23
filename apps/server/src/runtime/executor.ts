@@ -11,7 +11,10 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { createLibraryService } from "../services/library";
+import { lessonsForReviewer } from "../services/reviews";
+import { libraryListFor, ownLessonsOf, teamInstructionsOf, toolLessonsFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -53,6 +56,8 @@ import type { Watchdog } from "./watchdog";
 /** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
 export interface RunMemory {
   recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]>;
+  /** Plan Task F3: a run on a task recalls by its goal only. A task with no goal recalls nothing. */
+  recallForGoal?(input: { company: CompanyRow; agent: AgentRow; task: TaskRow }): Promise<string[]>;
   /** P7: a supervision run recalls what the supervisor found before, by an explicit query, since it has no task to build one from. */
   recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
   /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
@@ -171,6 +176,8 @@ const terminal = (code: "configuration", message: string) => ({ status: "failed"
 
 export function createExecutor(deps: ExecutorDeps) {
   const { db, log } = deps;
+  // Plan Task F3: a task on a skill that reads the library lists related documents. The search needs only the database.
+  const library = createLibraryService({ db, log });
   const inflight = new Map<string, Promise<void>>();
 
   async function execute(runId: string, started: () => void): Promise<void> {
@@ -523,7 +530,12 @@ export function createExecutor(deps: ExecutorDeps) {
     const childResults = await resultsOf(children.filter((c) => c.status === "done"));
     const inputResults = task ? await resultsOf(await listDoneBlockersForTask(db, run.companyId, task.id)) : null;
     const stalls = Array.isArray((payload as Record<string, unknown>).stalls) ? ((payload as Record<string, unknown>).stalls as Array<{ taskIdentifier: string; cause: string }>) : [];
-    const recall = () => (run.invocationSource === "supervision" && deps.memory?.recallForSupervision ? deps.memory.recallForSupervision({ company, supervisor: agent, stalls }) : deps.memory!.recallForRun({ company, agent, task }));
+    // Plan Task F3 (spec §8.5): a run on a task no longer recalls by its title. It recalls by its goal, when it has one.
+    const recall = async (): Promise<string[]> => {
+      if (run.invocationSource === "supervision" && deps.memory?.recallForSupervision) return deps.memory.recallForSupervision({ company, supervisor: agent, stalls });
+      if (task) return deps.memory?.recallForGoal ? deps.memory.recallForGoal({ company, agent, task }) : [];
+      return deps.memory!.recallForRun({ company, agent, task: null });
+    };
     const memory = deps.memory
       ? await recall().catch((err) => {
           log.warn("recall failed; prompt built without memory", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
@@ -553,6 +565,20 @@ export function createExecutor(deps: ExecutorDeps) {
               return undefined;
             })
         : undefined,
+    ]);
+    // Plan Task F3: what the run reads from memory with no recall. Each read that fails is logged, and the run starts.
+    const quietly = <T>(what: string, fallback: T, read: () => Promise<T>): Promise<T> =>
+      read().catch((err: unknown) => {
+        log.warn(`${what} were not read; prompt built without them`, { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+        return fallback;
+      });
+    const runTeamId = await quietly("the team of the run", null as string | null, () => (task ? teamOfTaskRow(db, run.companyId, task, agent) : teamOfAgentRow(db, run.companyId, agent)));
+    const [ownLessons, teamLines, toolLessons, libraryList, lessonsToCheck] = await Promise.all([
+      quietly("the agent's lessons", [] as string[], () => ownLessonsOf(db, run.companyId, agent.id)),
+      quietly("the team's instructions", [] as string[], () => (runTeamId ? teamInstructionsOf(db, run.companyId, runTeamId) : Promise.resolve([]))),
+      quietly("the tool lessons", [] as Awaited<ReturnType<typeof toolLessonsFor>>, () => toolLessonsFor(db, run.companyId, connections ?? [])),
+      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, runTeamId, task) : Promise.resolve([]))),
+      quietly("the lessons to check", [] as Awaited<ReturnType<typeof lessonsForReviewer>>, () => (task ? lessonsForReviewer(db, run.companyId, task, agent.id) : Promise.resolve([]))),
     ]);
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
@@ -628,6 +654,11 @@ export function createExecutor(deps: ExecutorDeps) {
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], byLead: fn.pipelineId ? (await leadOfPipeline(db, run.companyId, fn.pipelineId)) === agent.id : false } : null,
       skills,
       connections,
+      toolLessons,
+      ownLessons,
+      teamInstructions: teamLines,
+      library: libraryList,
+      lessonsToCheck: lessonsToCheck.map((lesson) => ({ id: lesson.id, text: lesson.text })),
       rules,
       plan,
       outcome,

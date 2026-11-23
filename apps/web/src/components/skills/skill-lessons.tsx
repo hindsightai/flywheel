@@ -74,7 +74,7 @@ export function SkillLessons({ owner, id, name }: { owner: LessonOwner; id: stri
             {data.active && data.active.items.length > 0 ? (
               <ul aria-labelledby={titleId} className="flex flex-col divide-y divide-border rounded-xl border border-border">
                 {data.active.items.map((lesson) => (
-                  <LessonRow key={lesson.id} lesson={lesson} owner={owner} ownerId={id} canWrite={canWrite} />
+                  <LessonRow key={lesson.id} lesson={lesson} owner={owner} ownerId={id} name={name} canWrite={canWrite} />
                 ))}
               </ul>
             ) : (
@@ -91,7 +91,7 @@ export function SkillLessons({ owner, id, name }: { owner: LessonOwner; id: stri
   );
 }
 
-function LessonRow({ lesson, owner, ownerId, canWrite }: { lesson: Lesson; owner: LessonOwner; ownerId: string; canWrite: boolean }) {
+function LessonRow({ lesson, owner, ownerId, name, canWrite }: { lesson: Lesson; owner: LessonOwner; ownerId: string; name: string; canWrite: boolean }) {
   const company = useCompany();
   const t = useTranslations("lessons");
   const remove = useRemoveLesson(company.id, owner, ownerId);
@@ -138,6 +138,8 @@ function LessonRow({ lesson, owner, ownerId, canWrite }: { lesson: Lesson; owner
         {lesson.timesRepeated > 0 ? <span className="tabular-nums">{t("repeated", { count: lesson.timesRepeated })}</span> : null}
         {lesson.timesMissed > 0 ? <span className="tabular-nums text-warning-text">{t("missed", { count: lesson.timesMissed })}</span> : null}
       </div>
+      {/* Review of Part F: the run prompt reads lessons until its cap is full. The server says which lessons fit. */}
+      {lesson.read ? null : <p className="text-[12px] text-muted-foreground">{owner === "skills" ? t("notReadSkill") : t("notReadAgent", { name })}</p>}
       {open ? (
         <ul id={sourcesId} className="flex flex-col gap-3 border-t border-border pt-3">
           {lesson.sources.map((source) => (

@@ -1116,36 +1116,44 @@ describe("the north star and the goals in the run prompt", () => {
       expect((await latestRun(id)).status).toBe("completed");
     });
 
-    it("a run on a task with a goal recalls twice: the task, then the approach and the hypothesis with its tag, within 1,500 tokens", async () => {
+    /** Plan Task F3: the recall by the task's title is gone. The goal recall stays, with the budget it had. */
+    it("a run on a task with a goal recalls once, by the approach and the hypothesis with its tag, within 750 tokens", async () => {
       const recall = vi.spyOn(ctx.hindsight, "recall");
       try {
         const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
         await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
         await promptOf(agentId, t.id);
         const queries = recall.mock.calls.map(([, query]) => query);
-        expect(queries).toHaveLength(2);
-        expect(queries[0]!.tagGroups).toHaveLength(1);
-        expect(queries[1]!.query).toBe("Two long pages each week. Long pages keep readers");
-        expect(queries[1]!.tagGroups).toEqual([queries[0]!.tagGroups[0], { tags: ["hypothesis:long-pages"], match: "all_strict" }]);
+        expect(queries).toHaveLength(1);
+        expect(queries[0]!.query).toBe("Two long pages each week. Long pages keep readers");
+        expect(queries[0]!.tagGroups).toHaveLength(2);
         expect(queries[0]!.tagGroups[0]!.match).toBe("any_strict");
-        expect(queries[0]!.maxTokens + queries[1]!.maxTokens).toBeLessThanOrEqual(1500);
+        expect(queries[0]!.tagGroups[1]).toEqual({ tags: ["hypothesis:long-pages"], match: "all_strict" });
+        expect(queries[0]!.maxTokens).toBeLessThanOrEqual(750);
       } finally {
         recall.mockRestore();
       }
     });
   });
 
-  it("a failure of the second recall keeps the hits of the first in the prompt", async () => {
+  it("the goal recall puts its hits in the prompt, and a failure of it leaves the prompt with no memory", async () => {
     const hit = { id: "m-1", text: "Long pages kept readers in October.", type: "world", tags: [], occurredAt: null, mentionedAt: null };
-    const recall = vi.spyOn(ctx.hindsight, "recall").mockResolvedValueOnce([hit]).mockRejectedValueOnce(new Error("down"));
+    const recall = vi.spyOn(ctx.hindsight, "recall").mockResolvedValueOnce([hit]);
     try {
       const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
       await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
-      const prompt = await promptOf(agentId, t.id);
-      expect(recall).toHaveBeenCalledTimes(2);
-      expect(prompt).toContain("Long pages kept readers in October.");
+      expect(await promptOf(agentId, t.id)).toContain("Long pages kept readers in October.");
     } finally {
       recall.mockRestore();
+    }
+    const down = vi.spyOn(ctx.hindsight, "recall").mockRejectedValueOnce(new Error("down"));
+    try {
+      const t = await createTask(ctx, companyId, { title: "Write another page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
+      expect(await promptOf(agentId, t.id)).not.toContain("## What you and your team already know");
+      expect(down).toHaveBeenCalled();
+    } finally {
+      down.mockRestore();
     }
   });
 

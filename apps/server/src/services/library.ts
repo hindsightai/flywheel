@@ -104,21 +104,27 @@ export function createLibraryService(deps: LibraryDeps) {
     return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   }
 
-  /** Spec §6.5: true when the current version of the skill declares `output: research`. A skill that does not parse does not. */
-  async function isResearchSkill(companyId: string, skillId: string): Promise<boolean> {
+  /** The frontmatter of the current version of a skill. Null for a skill with no SKILL.md, or one that does not parse. */
+  async function frontmatterOf(companyId: string, skillId: string) {
     const [row] = await db
       .select({ body: skillFiles.body })
       .from(skills)
       .innerJoin(skillFiles, and(eq(skillFiles.versionId, skills.currentVersionId), eq(skillFiles.path, "SKILL.md")))
       .where(and(eq(skills.companyId, companyId), eq(skills.id, skillId)))
       .limit(1);
-    if (!row) return false;
+    if (!row) return null;
     try {
-      return parseSkillMarkdown(row.body).frontmatter.output === "research";
+      return parseSkillMarkdown(row.body).frontmatter;
     } catch {
-      return false;
+      return null;
     }
   }
+
+  /** Spec §6.5: true when the current version of the skill declares `output: research`. A skill that does not parse does not. */
+  const isResearchSkill = async (companyId: string, skillId: string): Promise<boolean> => (await frontmatterOf(companyId, skillId))?.output === "research";
+
+  /** Spec §8.4: true when the current version of the skill declares `reads: library`. Plan Task F3 reads it. */
+  const readsLibrary = async (companyId: string, skillId: string): Promise<boolean> => (await frontmatterOf(companyId, skillId))?.reads === "library";
 
   /** The text of an attached file, or its name and type when the file is not text or is too large to read. */
   async function textOfFile(file: { assetId: string; contentType: string; byteSize: number; filename: string }): Promise<string> {
@@ -204,7 +210,7 @@ export function createLibraryService(deps: LibraryDeps) {
     }
   }
 
-  return { write, search, addResearchOf };
+  return { write, search, addResearchOf, readsLibrary };
 }
 
 export type LibraryService = ReturnType<typeof createLibraryService>;

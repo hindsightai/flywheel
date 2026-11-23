@@ -41,7 +41,7 @@ test.describe.serial("lessons and team instructions", () => {
 
     await page.goto(`/c/${company.slug}/teams/${teamSlug}/agents/${agentId}/skills`);
     const agentLessons = page.getByTestId("lessons");
-    await expect(agentLessons.getByText("Writer does not read these lessons in a run yet. The lessons of each skill of Writer reach it with the skill.")).toBeVisible();
+    await expect(agentLessons.getByText("Writer reads these lessons on every run, the most repeated first, until 2,000 characters are full. The lessons of each skill of Writer reach it with the skill.")).toBeVisible();
     await expect(agentLessons.getByText("No lessons yet")).toBeVisible();
   });
 
@@ -54,6 +54,8 @@ test.describe.serial("lessons and team instructions", () => {
     const row = section.getByTestId("team-instruction").filter({ hasText: "Line one" });
     await expect(row).toBeVisible();
     await expect(row.getByText(/added it on/)).toBeVisible();
+    // Plan Task F3: the run prompt holds the line, and the line says so.
+    await expect(row.getByText("An agent reads this line on every run of this team's work.")).toBeVisible();
 
     await row.getByRole("button", { name: "Edit the instruction: Line one" }).click();
     await row.getByLabel("Instruction").fill("Line one, changed");
