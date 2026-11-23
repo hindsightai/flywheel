@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -471,5 +473,46 @@ describe("a send-out the person sent back", () => {
     const now = (await detailOf(short.workProduct.id)) as unknown as { deliverable: { revisions: Array<{ number: number; sameFileAs: number | null }> } };
     expect(now.deliverable.revisions[0]).toMatchObject({ number: 3, sameFileAs: 1 });
     expect(now.deliverable.revisions[1]).toMatchObject({ number: 2, sameFileAs: null });
+  });
+});
+
+/**
+ * 2026-11-22: a version written before migration 0092 names no file. Every Short of the live team showed as text,
+ * and the team page lost its videos. Migration 0102 gives the current version the newest file, as the card played it.
+ */
+describe("migration 0102 on a version written before the one-file rule", () => {
+  const migration = readFileSync(join(__dirname, "../../../../packages/db/migrations/0102_old_versions_name_their_file.sql"), "utf8");
+
+  it("names the newest video on the current version, and the card plays it", async () => {
+    const short = await aShort();
+    await short.version("Script.");
+    await short.upload("cut-1.mp4");
+    const newest = await short.upload("cut-2.mp4");
+    expect((await shown(short.workProduct.id)).card).toBeNull();
+
+    await ctx.db.execute(sql.raw(migration));
+
+    const after = await shown(short.workProduct.id);
+    expect(after.card).toBe(newest.id);
+    expect(after.versions[0]).toBe(newest.id);
+  });
+
+  it("leaves a version that already names its file", async () => {
+    const short = await aShort();
+    const final = await short.final("final.mp4", "Script.");
+    await short.upload("clip.mp4");
+
+    await ctx.db.execute(sql.raw(migration));
+
+    expect((await shown(short.workProduct.id)).card).toBe(final.id);
+  });
+
+  it("names no file on a work product that holds no video", async () => {
+    const short = await aShort();
+    await short.version("Script only.");
+
+    await ctx.db.execute(sql.raw(migration));
+
+    expect((await shown(short.workProduct.id)).card).toBeNull();
   });
 });
