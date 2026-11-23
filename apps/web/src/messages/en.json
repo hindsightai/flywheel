@@ -4825,7 +4825,7 @@
     },
     "decision": {
       "label": "Waiting on you",
-      "videoChanged": "The video changed after this request. The page shows the newest version. Look at it before you approve.",
+      "workChanged": "This work changed after the request. The page shows the newest version. Look at it before you approve.",
       "asks": "{name} asks",
       "asksNobody": "An agent asks",
       "waiting": "Waiting",

@@ -131,7 +131,7 @@ test("the review page plays the file each version names, through drafts, a later
       // The card stays open on version 4 while the Editor hands over version 5.
       const newer = await handOver("short-6-v6-final.mp4", { deliverable: true, text: "Script v3" });
       await bar.getByRole("button", { name: "Approve", exact: true }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "The video changed after you opened this request." })).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: "This work changed after you opened this request." })).toBeVisible();
       await expect(box.getByTestId("deliverable-version")).toHaveText("Version 5 of 5");
       await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newer);
       // Nothing was approved. The request now names version 5, so a second yes approves what the page shows.

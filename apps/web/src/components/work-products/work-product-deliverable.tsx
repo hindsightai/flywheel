@@ -117,7 +117,7 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
       {parsed.success ? null : <BlockedRequest />}
       {changed ? (
         <p data-testid="decision-changed" role="status" className="text-[13px] text-warning-text">
-          {t("videoChanged")}
+          {t("workChanged")}
         </p>
       ) : null}
       {gate.applies && accept.error ? (

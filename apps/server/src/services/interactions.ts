@@ -189,7 +189,7 @@ class DeliverableChanged extends Error {
     super("deliverable changed");
   }
 }
-const DELIVERABLE_CHANGED = "The video changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
+const DELIVERABLE_CHANGED = "This work changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
 const { actingNow, withoutActing } = repo;
 
 /** The word for a decision on an `approve` request, in a memory. */

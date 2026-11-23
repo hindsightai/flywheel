@@ -173,12 +173,12 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const [onScreen, setOnScreen] = useState<string | null>(null);
   const client = useQueryClient();
   /*
-   * MYORGA-818: the request names the version it shows. When a newer version exists, the bar says the video changed,
+   * MYORGA-818: the request names the version it shows. When a newer version exists, the bar says the work changed,
    * and Approve names the newest version: the one this page plays.
    */
   const newestRevisionId = workProduct.data?.deliverable?.revisions[0]?.id ?? null;
   const askedRevisionId = parsedHold.data?.revisionId;
-  const videoChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
+  const workChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
   // A yes approves the version on screen. The server refuses it when that is not the newest.
   const seenRevisionId = onScreen ?? newestRevisionId;
   const shownRevision = askedRevisionId !== undefined && seenRevisionId !== null ? { shownRevision: seenRevisionId } : {};
@@ -381,9 +381,9 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
               {t("cannotApproveUnseen")}
             </p>
           ) : null}
-          {videoChanged ? (
+          {workChanged ? (
             <p data-testid="decision-changed" role="status" className="text-[12px] text-warning-text">
-              {td("videoChanged")}
+              {td("workChanged")}
             </p>
           ) : null}
           {!gate.applies && approve.error ? (

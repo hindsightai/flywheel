@@ -211,7 +211,7 @@ describe("WorkProductPage", () => {
     });
 
     /** MYORGA-818: the Editor handed over a new version while the request waited. The person approves what they see. */
-    it("says the video changed when a newer version exists, and approves the version on screen", async () => {
+    it("says the work changed when a newer version exists, and approves the version on screen", async () => {
       const item = held();
       const newest = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a09";
       const asked = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a08";
@@ -220,7 +220,7 @@ describe("WorkProductPage", () => {
       const request = sendOutRequest({ payload: { title: "Send out the Ford video", effect: { kind: "send_out", taskId: deliverableTaskId }, revisionId: asked } });
       const { calls } = render(withDeliverable, [{ path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [request] } }, requestRoutes[1]!]);
       const bar = await screen.findByTestId("decision-bar");
-      expect(await within(bar).findByTestId("decision-changed")).toHaveTextContent("The video changed after this request. The page shows the newest version. Look at it before you approve.");
+      expect(await within(bar).findByTestId("decision-changed")).toHaveTextContent("This work changed after the request. The page shows the newest version. Look at it before you approve.");
       await userEvent.click(within(bar).getByRole("button", { name: "Approve and publish" }));
       await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${approvalId}/accept`))?.body).toEqual({ shownRevision: newest }));
     });
