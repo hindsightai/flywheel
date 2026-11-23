@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { TeamInstruction, TeamInstructionList, TeamInstructionWrite } from "@hindsight-os/shared";
+import { SetupChangeList, TeamInstruction, TeamInstructionList, TeamInstructionWrite } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TeamInstructionService } from "../services/team-instructions";
@@ -10,7 +10,7 @@ import { errorResponse } from "./responses";
  * need `skills:write`, which `capability-table.ts` gives each write. Only a person writes a line.
  */
 export interface TeamInstructionRouteDeps {
-  instructions: Pick<TeamInstructionService, "list" | "add" | "edit" | "remove">;
+  instructions: Pick<TeamInstructionService, "list" | "add" | "edit" | "remove" | "setupChanges">;
   principal: PrincipalResolver;
 }
 
@@ -43,6 +43,14 @@ const r = {
     request: { params: LineParam, ...body(TeamInstructionWrite) },
     responses: { 200: json("The line", TeamInstruction), 400: errorResponse("Validation failed"), 401: agentKey, 403: forbidden, 404: notFound },
   }),
+  setupChanges: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/teams/{id}/setup-changes",
+    tags,
+    summary: "The setup changes the lead made after a note of the person, each with the person's words",
+    request: { params: TeamParam },
+    responses: { 200: json("Setup changes", SetupChangeList), 404: notFound },
+  }),
   remove: createRoute({
     method: "delete",
     path: `${path}/{instructionId}`,
@@ -58,6 +66,10 @@ export function teamInstructionRoutes(deps: TeamInstructionRouteDeps) {
   app.openapi(r.list, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await deps.instructions.list(companyId, id) }, 200);
+  });
+  app.openapi(r.setupChanges, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.instructions.setupChanges(companyId, id) }, 200);
   });
   app.openapi(r.add, async (c) => {
     const user = await requireUser(deps.principal, c);

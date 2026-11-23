@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TeamInstruction, TeamInstructionList } from "@hindsight-os/shared";
+import { SetupChangeList, TeamInstruction, TeamInstructionList } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -13,6 +13,15 @@ export function useTeamInstructions(companyId: string, teamId: string) {
   return useQuery({
     queryKey: queryKeys.teamInstructions(companyId, teamId),
     queryFn: ({ signal }) => apiFetch(path(companyId, teamId), { schema: TeamInstructionList, signal }),
+    enabled: companyId !== "" && teamId !== "",
+  });
+}
+
+/** Plan Task C5: the setup changes the lead made after a note of the person, newest first. */
+export function useSetupChanges(companyId: string, teamId: string) {
+  return useQuery({
+    queryKey: queryKeys.setupChanges(companyId, teamId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/teams/${teamId}/setup-changes`, { schema: SetupChangeList, signal }),
     enabled: companyId !== "" && teamId !== "",
   });
 }

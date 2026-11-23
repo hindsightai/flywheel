@@ -160,6 +160,8 @@ export const queryKeys = {
   lessons: (companyId: string, owner: "skills" | "agents", id: string) => ["company", companyId, "lessons", owner, id] as const,
   /** Plan Task B4: the lines that say how one team works. */
   teamInstructions: (companyId: string, teamId: string) => ["company", companyId, "team-instructions", teamId] as const,
+  /** Plan Task C5: the setup changes the lead made after a note of the person. */
+  setupChanges: (companyId: string, teamId: string) => ["company", companyId, "setup-changes", teamId] as const,
   /** P6b W13: plugins, instance and company views under one prefix — enabling one changes the manager and the company's navigation at once. */
   pluginsRoot: () => ["plugins"] as const,
   instancePlugins: (companyId: string | null) => ["plugins", "instance", companyId] as const,

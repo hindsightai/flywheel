@@ -19,6 +19,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { DeleteSection } from "@/components/removal/delete-section";
 import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamInstructions } from "@/components/teams/team-instructions";
+import { SetupChanges } from "@/components/teams/setup-changes";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules, useWaitingRuleCount } from "@/components/teams/team-rules";
@@ -154,11 +155,13 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
       return <TeamFunctions functions={team.functions} members={members} leadAgentId={team.team.leadAgentId} />;
     case "instructions":
       // One page for what the person said about how the team works: the rules learned from the person's notes,
-      // and the team instructions (plan Task B4). The learned rules show nothing until there is one.
+      // the team instructions (plan Task B4), and the setup changes the lead made after a note (plan Task C5). The
+      // learned rules and the setup changes show nothing until there is one.
       return (
         <div className="flex flex-col gap-8">
           <LearnedFromYou teamId={team.team.id} functions={team.functions} />
           <TeamInstructions teamId={team.team.id} />
+          <SetupChanges teamId={team.team.id} />
         </div>
       );
     case "rules":

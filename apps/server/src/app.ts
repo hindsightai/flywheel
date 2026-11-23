@@ -647,7 +647,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Spec §5: the decision model. It reads its thresholds once, here. Below a threshold, the caller asks the person.
   const decide = createDecideService({ db: deps.db, log: deps.log, config });
   const lessons = createLessonService({ db: deps.db });
-  const teamInstructions = createTeamInstructionService({ db: deps.db });
+  const teamInstructions = createTeamInstructionService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
   // Plan Part L, Task L4: a person replays the notes of an existing team into rules.
   const replayNotes = createReplayNotes({ db: deps.db, log: deps.log, banks, personRules });

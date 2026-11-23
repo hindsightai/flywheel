@@ -3970,7 +3970,7 @@
       "note": "Each line says how this team works.",
       "readBy": "No agent reads this line yet.",
       "empty": "No instructions yet",
-      "emptyHint": "Add a line here. A comment of a person that changes how the team works shows here too, with the words of the person.",
+      "emptyHint": "Add a line here.",
       "loadFailed": "The instructions did not load: {reason}",
       "quote": "“{quote}”",
       "saidBy": "{name} said it on {date}",
@@ -3985,6 +3985,15 @@
       "cancel": "Cancel",
       "addLabel": "Add an instruction",
       "add": "Add"
+    },
+    "setupChanges": {
+      "title": "Changes from your notes",
+      "note": "The team lead made each change to the team's setup after a note of a person.",
+      "loadFailed": "The setup changes did not load: {reason}",
+      "noChangeSaid": "The lead closed the task and did not say what changed.",
+      "quote": "“{quote}”",
+      "saidBy": "{name} said it on {date}.",
+      "doneOn": "The lead made the change on {date}."
     }
   },
   "removal": {
