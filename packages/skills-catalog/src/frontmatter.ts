@@ -26,7 +26,7 @@ export const SkillFrontmatter = z
     license: z.string().max(100).optional(),
     /** Other skills this one needs, by name. Resolved when the skill is given to an agent, not here. */
     requires: z.array(z.string().min(2).max(64)).max(20).default([]),
-    /** Spec §6.5: `research` puts the result document of each done task on the skill into the team's library. */
+    /** Spec §6.5: `research` puts the result document of each done task on the skill into the library. */
     output: z.enum(["research"], { message: "must be research" }).optional(),
     /** Spec §8.4: `library` gives each task on the skill a list of related library documents. Plan Task F3 reads it. */
     reads: z.enum(["library"], { message: "must be library" }).optional(),

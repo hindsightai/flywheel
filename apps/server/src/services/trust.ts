@@ -49,7 +49,7 @@ export function hiddenFromOtherAgents(sourceTrust: SourceTrust | null): boolean 
 }
 
 /**
- * Plan Task E2: a body the team's library may copy. Every agent of the team reads the library, so a body hidden from
+ * Plan Task E2: a body the library may copy. Every agent of the organization reads the library, so a body hidden from
  * other agents stays out. Text from outside the product stays out too, because the library cannot keep its note.
  */
 export function libraryMayCopy(sourceTrust: SourceTrust | null): boolean {

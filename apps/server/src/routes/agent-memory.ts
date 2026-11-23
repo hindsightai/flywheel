@@ -28,9 +28,14 @@ const RecordedReflection = z.object({
   skillInputs: z.array(z.object({ id: Id, skillId: Id.nullable(), agentId: Id.nullable() })),
 });
 
-const LibraryQuery = z.object({ q: z.string().trim().min(1).max(500), limit: z.coerce.number().int().min(1).max(SEARCH_LIBRARY_MAX).default(SEARCH_LIBRARY_DEFAULT) });
+/** Plan Part W1: `teams` is a list of team slugs, split by commas. Without it, the search reads every team. */
+const LibraryQuery = z.object({
+  q: z.string().trim().min(1).max(500),
+  limit: z.coerce.number().int().min(1).max(SEARCH_LIBRARY_MAX).default(SEARCH_LIBRARY_DEFAULT),
+  teams: z.string().trim().max(1000).optional().openapi({ description: "Team slugs, split by commas. Only the documents of these teams. Without it, the documents of every team." }),
+});
 const LibraryResult = z.object({
-  items: z.array(z.object({ id: Id, kind: z.enum(["research", "lookback", "source"]), title: z.string(), createdAt: z.string(), text: z.string(), cut: z.boolean() })),
+  items: z.array(z.object({ id: Id, kind: z.enum(["research", "lookback", "source"]), title: z.string(), team: z.object({ slug: z.string(), name: z.string() }), createdAt: z.string(), text: z.string(), cut: z.boolean() })),
 });
 
 const useSkillRoute = createRoute({
@@ -69,12 +74,12 @@ const searchLibraryRoute = createRoute({
   method: "get",
   path: "/api/v1/agents/me/library",
   tags,
-  summary: "search_library: the documents of the agent's team that best match the words, with their text",
+  summary: "search_library: the documents of the organization's library that best match the words, with their team and text",
   request: { query: LibraryQuery },
   responses: {
     200: { description: "The best matches first", content: { "application/json": { schema: LibraryResult } } },
+    400: errorResponse("A team slug that the organization does not have"),
     401: errorResponse("No agent key"),
-    409: errorResponse("The agent is on no team"),
   },
 });
 
@@ -93,7 +98,8 @@ export function agentMemoryRoutes(deps: AgentMemoryRouteDeps) {
   app.openapi(searchLibraryRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const query = c.req.valid("query");
-    return c.json(await deps.agentMemory.searchLibrary(p, query.q, query.limit), 200);
+    const teamSlugs = (query.teams ?? "").split(",").map((slug) => slug.trim()).filter((slug) => slug !== "");
+    return c.json(await deps.agentMemory.searchLibrary(p, query.q, query.limit, teamSlugs), 200);
   });
   return app;
 }

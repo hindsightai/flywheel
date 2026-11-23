@@ -1,11 +1,11 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { agentSkills, libraryDocuments, lessonInputs, newId, skills, tasks, toolInvocations, toolLessons, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, libraryDocuments, lessonInputs, newId, skills, tasks, teams, toolInvocations, toolLessons, type Database, type Executor } from "@hindsight-os/db";
 import type { LibraryKind } from "@hindsight-os/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
-import { teamOfAgentRow, teamOfTaskRow } from "../repos/function-of-task";
+import { teamOfTaskRow } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
@@ -17,7 +17,8 @@ import type { LessonInputSeam } from "./skill-loop";
 
 /**
  * Plan Task F1: three tools of the agent. `use_skill` names the skill of a task. `record_reflection` records the items
- * of a reflection task (spec §6.3). `search_library` reads the team's library (spec §8.4).
+ * of a reflection task (spec §6.3). `search_library` reads the organization's library (spec §8.4,
+ * plan Part W1), all teams or the teams it names.
  */
 
 /** Spec §6.3: a reflection writes at most three items. */
@@ -210,20 +211,35 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
     };
   }
 
-  /** Spec §8.4: `search_library`. The best matches of the agent's team, with their text, cut at `LIBRARY_TEXT_MAX`. */
-  async function searchLibrary(p: BoundAgent, query: string, limit = SEARCH_LIBRARY_DEFAULT) {
-    const agent = await findAgent(db, p.companyId, p.agentId);
-    const task = p.taskId ? await findTask(db, p.companyId, p.taskId) : null;
-    const teamId = task ? await teamOfTaskRow(db, p.companyId, task, agent) : await teamOfAgentRow(db, p.companyId, agent);
-    if (!teamId) throw new ConflictError("You are on no team, so you have no library.", { agentId: p.agentId });
-    const matches = await deps.library.search(p.companyId, teamId, query, Math.min(Math.max(limit, 1), SEARCH_LIBRARY_MAX), { anyWords: true });
+  /**
+   * The ids of the teams with these slugs. A slug that no team of the organization has gives 400, and the error names
+   * the slugs of the organization's teams.
+   */
+  async function teamIdsOf(companyId: string, slugs: readonly string[]): Promise<string[]> {
+    const wanted = [...new Set(slugs)];
+    const rows = await db.select({ id: teams.id, slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), inArray(teams.slug, wanted)));
+    const unknown = wanted.filter((slug) => !rows.some((row) => row.slug === slug));
+    if (unknown.length > 0) {
+      const all = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.companyId, companyId)).orderBy(teams.slug);
+      throw new ValidationError(`The organization has no team ${unknown.join(", ")}. Its teams are: ${all.map((row) => row.slug).join(", ") || "none"}.`, { field: "teams" });
+    }
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Spec §8.4 and plan Part W1: `search_library`. The best matches of the organization's library, with their team and
+   * their text, cut at `LIBRARY_TEXT_MAX`. `teams` names teams by slug and keeps the documents of those teams only.
+   */
+  async function searchLibrary(p: BoundAgent, query: string, limit = SEARCH_LIBRARY_DEFAULT, teamSlugs: readonly string[] = []) {
+    const teamIds = teamSlugs.length > 0 ? await teamIdsOf(p.companyId, teamSlugs) : undefined;
+    const matches = await deps.library.search(p.companyId, query, Math.min(Math.max(limit, 1), SEARCH_LIBRARY_MAX), { anyWords: true, ...(teamIds ? { teamIds } : {}) });
     const bodies = matches.length === 0 ? [] : await db.select({ id: libraryDocuments.id, body: libraryDocuments.body }).from(libraryDocuments).where(inArray(libraryDocuments.id, matches.map((row) => row.id)));
     const bodyOf = new Map(bodies.map((row) => [row.id, row.body]));
     return {
       items: matches.map((row) => {
         const body = bodyOf.get(row.id) ?? "";
         const cut = body.length > LIBRARY_TEXT_MAX;
-        return { id: row.id, kind: row.kind as LibraryKind, title: row.title, createdAt: row.createdAt, text: cut ? body.slice(0, LIBRARY_TEXT_MAX) : body, cut };
+        return { id: row.id, kind: row.kind as LibraryKind, title: row.title, team: { slug: row.teamSlug, name: row.teamName }, createdAt: row.createdAt, text: cut ? body.slice(0, LIBRARY_TEXT_MAX) : body, cut };
       }),
     };
   }

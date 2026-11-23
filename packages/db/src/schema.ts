@@ -5682,8 +5682,10 @@ export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 /**
- * Spec §3.1: one document of a team's library. Until Hindsight knowledge banks ship, HOS keeps research and look-back
- * reports here and searches them with Postgres full-text search. `search` is generated from the title and the body.
+ * Spec §3.1 and plan Part W1: one document of the organization's library. `teamId` is its team tag: the team that
+ * wrote it. A search reads every team, or the teams it names. Until Hindsight knowledge banks ship, HOS keeps research
+ * and look-back reports here and searches them with Postgres full-text search. `search` is generated from the title
+ * and the body.
  * `sourceRef` names what the document came from, such as `task:<id>`, so a second write of the same report replaces
  * the first.
  */

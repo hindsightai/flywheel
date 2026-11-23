@@ -110,7 +110,7 @@ export interface TaskServiceDeps {
   reflections?: Pick<ReflectionSeam, "afterFailedReview"> | undefined;
   /** Plan Part D: a finding counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   lessonInputs?: LessonInputSeam | undefined;
-  /** Plan Task E2: a done task on a research skill adds its documents to the team's library. */
+  /** Plan Task E2: a done task on a research skill adds its documents to the library, with its team as their tag. */
   library?: LibraryResearchSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
@@ -355,8 +355,8 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * Plan Task E2: a done task on a research skill adds its documents to the team's library. The close does not wait.
-   * The library reads the task after the close commits, outside its transaction, and logs its own errors.
+   * Plan Task E2: a done task on a research skill adds its documents to the library, with its team as their tag. The
+   * close does not wait. The library reads the task after the close commits, outside its transaction, and logs its own errors.
    */
   function addResearch(companyId: string, closed: repo.TaskRow): void {
     if (deps.library && closed.skillId) void deps.library.addResearchOf(companyId, closed.id);

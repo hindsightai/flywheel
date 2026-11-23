@@ -117,8 +117,11 @@ export function planDescription(reasons: readonly PlanReason[], named: ReadonlyA
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
 export type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
 
-/** Plan Task E3: an open hypothesis of a goal, and the team's library documents that share words with it. */
-export type HypothesisReports = { title: string; slug: string; reports: ReadonlyArray<Pick<LibraryMatch, "kind" | "title" | "createdAt">> };
+/**
+ * Plan Task E3: an open hypothesis of a goal, and the library documents that share words with it. Plan Part W1: the
+ * documents come from the library of the whole organization, and each names its team.
+ */
+export type HypothesisReports = { title: string; slug: string; reports: ReadonlyArray<Pick<LibraryMatch, "kind" | "title" | "createdAt" | "teamSlug">> };
 
 /** The most past reports a goal review lists for one hypothesis. */
 export const PAST_REPORTS_MAX = 5;
@@ -131,8 +134,8 @@ function pastReportLines(past: readonly HypothesisReports[], zone: string): stri
     .filter((entry) => entry.reports.length > 0)
     .flatMap((entry) => [
       "",
-      `Past reports in the team's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug}):`,
-      ...entry.reports.map((doc) => `- ${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]})`),
+      `Past reports in the organization's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug}):`,
+      ...entry.reports.map((doc) => `- ${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]}, team ${doc.teamSlug})`),
     ]);
 }
 
@@ -297,7 +300,7 @@ export interface OutcomeLoopDeps {
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
   /** PRD AC 28: the daily job retains the measured effect of each settled decision. */
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
-  /** Plan Task E3: a goal review lists the team's past reports on the goal's open hypothesis. */
+  /** Plan Task E3: a goal review lists the organization's past reports on the goal's open hypothesis. */
   library?: Pick<LibraryService, "search"> | undefined;
 }
 
@@ -403,8 +406,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   }
 
   /**
-   * Spec §8.4 and plan Task E3: before a goal review opens, the server searches the team's library for the goal's
-   * hypothesis while it is open. A match shares a word with the hypothesis's title or statement. A failed search is
+   * Spec §8.4 and plan Task E3: before a goal review opens, the server searches the library for the goal's
+   * hypothesis while it is open. Plan Part W1: the search reads the documents of every team of the organization. A match shares a word with the hypothesis's title or statement. A failed search is
    * logged, and the review opens with no past report.
    */
   async function pastReportsOf(tx: Executor, companyId: string, hypothesisId: string): Promise<HypothesisReports[]> {
@@ -412,7 +415,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const [hypothesis] = await tx.select().from(hypotheses).where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.id, hypothesisId))).limit(1);
     if (!hypothesis || (hypothesis.status !== "proposed" && hypothesis.status !== "testing")) return [];
     try {
-      const reports = await deps.library.search(companyId, hypothesis.teamId, `${hypothesis.title} ${hypothesis.statement}`, PAST_REPORTS_MAX, { anyWords: true });
+      const reports = await deps.library.search(companyId, `${hypothesis.title} ${hypothesis.statement}`, PAST_REPORTS_MAX, { anyWords: true });
       return [{ title: hypothesis.title, slug: hypothesis.slug, reports }];
     } catch (err) {
       log.warn("a goal review opens with no past report: the library search failed", { companyId, hypothesisId, error: err instanceof Error ? err.message : String(err) });

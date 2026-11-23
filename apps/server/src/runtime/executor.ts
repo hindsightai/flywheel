@@ -577,7 +577,7 @@ export function createExecutor(deps: ExecutorDeps) {
       quietly("the agent's lessons", [] as string[], () => ownLessonsOf(db, run.companyId, agent.id)),
       quietly("the team's instructions", [] as string[], () => (runTeamId ? teamInstructionsOf(db, run.companyId, runTeamId) : Promise.resolve([]))),
       quietly("the tool lessons", [] as Awaited<ReturnType<typeof toolLessonsFor>>, () => toolLessonsFor(db, run.companyId, connections ?? [])),
-      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, runTeamId, task) : Promise.resolve([]))),
+      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, task) : Promise.resolve([]))),
       quietly("the lessons to check", [] as Awaited<ReturnType<typeof lessonsForReviewer>>, () => (task ? lessonsForReviewer(db, run.companyId, task, agent.id) : Promise.resolve([]))),
     ]);
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.

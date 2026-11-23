@@ -76,16 +76,19 @@ describe("a run reads memory with no recall", () => {
     expect(prompt).toContain("- An own lesson.");
   });
 
-  it("lists the library documents of a task on a skill that reads the library, and of no other task", async () => {
+  it("lists the library documents of the organization, each with its team, for a task on a skill that reads the library, and for no other task", async () => {
     const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: reading-a\ndescription: The skill reading-a.\nreads: library\n---\n\n# Body\n" }] });
     expect(skill.status, await skill.clone().text()).toBeLessThan(300);
     const skillId = ((await skill.json()) as { id: string }).id;
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;
     await ctx.services.library.write({ companyId, teamId, kind: "research", title: "Widget report", body: "The widget counts.", sourceRef: "task:x" });
+    await ctx.services.library.write({ companyId, teamId: otherTeam, kind: "lookback", title: "Widget look-back", body: "The widget counts fell.", sourceRef: "task:y" });
     const reads = await createTask(ctx, companyId, { title: "Count the widgets", assignee: { kind: "agent", id: agentId }, status: "todo" });
     await ctx.db.update(tasks).set({ skillId }).where(eq(tasks.id, reads.id));
     const prompt = await promptOfTask(reads.id);
     expect(prompt).toContain("## Related documents in the library");
-    expect(prompt).toContain('- "Widget report" (research, ');
+    expect(prompt).toMatch(/- "Widget report" \(research, \d{4}-\d{2}-\d{2}, team team-one\)/);
+    expect(prompt).toMatch(/- "Widget look-back" \(lookback, \d{4}-\d{2}-\d{2}, team team-two\)/);
     expect(prompt).not.toContain("The widget counts.");
     const plain = await createTask(ctx, companyId, { title: "Count the widgets again", assignee: { kind: "agent", id: agentId }, status: "todo" });
     expect(await promptOfTask(plain.id)).not.toContain("## Related documents in the library");

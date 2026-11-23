@@ -9,11 +9,11 @@ import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, goalReviewDescription, needsPlan, 
 describe("the past reports in a goal review", () => {
   const goalOf = { id: "g", measureKey: "readers", startValue: 1, target: 2, startOn: "2026-11-01", endOn: "2026-11-30", approach: "a" };
   const pace = { goalId: "g", day: "2026-11-30", current: null, expectedNow: 1, neededRate: null, actualRate: null, projected: null, status: "no-data" as const };
-  const past = [{ title: "Long pages", slug: "long-pages", reports: [{ kind: "lookback" as const, title: "A report", createdAt: "2026-11-22T12:00:00.000Z" }] }];
+  const past = [{ title: "Long pages", slug: "long-pages", reports: [{ kind: "lookback" as const, title: "A report", createdAt: "2026-11-22T12:00:00.000Z", teamSlug: "one" }] }];
 
-  it("names the day of the report in the function's time zone", () => {
-    expect(goalReviewDescription(goalOf, pace, [], [], past, "Pacific/Kiritimati")).toContain('- 2026-11-23: "A report" (look-back)');
-    expect(goalReviewDescription(goalOf, pace, [], [], past, "UTC")).toContain('- 2026-11-22: "A report" (look-back)');
+  it("names the day of the report in the function's time zone, and the team of the report", () => {
+    expect(goalReviewDescription(goalOf, pace, [], [], past, "Pacific/Kiritimati")).toContain('- 2026-11-23: "A report" (look-back, team one)');
+    expect(goalReviewDescription(goalOf, pace, [], [], past, "UTC")).toContain('- 2026-11-22: "A report" (look-back, team one)');
   });
 });
 
@@ -484,11 +484,14 @@ describe("the outcome loop on the database", () => {
       expect(await reviewTasks()).toHaveLength(2);
     });
 
-    /** Plan Task E3: a look-back on a goal starts with the team's past reports on its open hypothesis. */
+    /**
+     * Plan Task E3: a look-back on a goal starts with the past reports on its open hypothesis. Plan Part W1: the
+     * reports come from every team of the organization, and each names its team.
+     */
     describe("the past reports on the hypothesis", () => {
       const report = (over: { teamId?: string; title: string; body: string; sourceRef: string }) => ctx.services.library.write({ companyId, teamId: over.teamId ?? teamId, kind: "lookback", title: over.title, body: over.body, sourceRef: over.sourceRef });
 
-      it("a look-back on a goal with one open hypothesis lists the matching past report, with its title and date", async () => {
+      it("a look-back on a goal with one open hypothesis lists the matching past reports of every team, with title, date and team", async () => {
         await readings([100, 110, 120]);
         await report({ title: "Look-back on the March pages", body: "The long pages kept their readers to the end.", sourceRef: "lookback:a" });
         await report({ title: "Look-back on the logo", body: "The new colour tested well.", sourceRef: "lookback:b" });
@@ -498,10 +501,10 @@ describe("the outcome loop on the database", () => {
         await ctx.services.outcomeLoop.daily(new Date());
         const [review] = await reviewTasks();
         expect(review!.goalId).toBe(goalId);
-        expect(review!.description).toContain('Past reports in the team\'s library that share words with the hypothesis "Long pages" (long-pages):');
-        expect(review!.description).toContain(`${today()}: "Look-back on the March pages"`);
+        expect(review!.description).toContain('Past reports in the organization\'s library that share words with the hypothesis "Long pages" (long-pages):');
+        expect(review!.description).toContain(`${today()}: "Look-back on the March pages" (look-back, team site-team)`);
+        expect(review!.description).toContain(`${today()}: "Look-back of another team" (look-back, team other)`);
         expect(review!.description).not.toContain("the logo");
-        expect(review!.description).not.toContain("another team");
         expect(review!.description).not.toContain("search_library");
       });
 

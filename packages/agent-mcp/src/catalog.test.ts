@@ -1490,12 +1490,17 @@ describe("use_skill, record_reflection and search_library", () => {
     expect(t.description).toContain("only on a reflection task");
   });
 
-  it("search_library reads the team's library by the words given", async () => {
+  it("search_library reads the organization's library by the words given, and sends the team filter when given", async () => {
     const t = tool("search_library");
     expect(t.sideEffect).toBe("read");
     const { calls, api } = record();
     await t.call(z.object(t.input).parse({ query: "two words" }), api, env);
-    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/library?q=two+words", body: undefined }]);
+    await t.call(z.object(t.input).parse({ query: "two words", teams: ["team-a", "team-b"] }), api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/library?q=two+words", body: undefined },
+      { method: "GET", path: "/api/v1/agents/me/library?q=two+words&teams=team-a%2Cteam-b", body: undefined },
+    ]);
+    expect(t.description).toContain("teams");
   });
 
   /** Plan Task F2: a reviewer that sends only checks sends the call it sent before. */

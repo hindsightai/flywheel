@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { assets, documentRevisions, documents, libraryDocuments, newId, skillFiles, skills, taskAttachments, tasks, type Executor, type LibraryKind } from "@hindsight-os/db";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { assets, documentRevisions, documents, libraryDocuments, newId, skillFiles, skills, taskAttachments, tasks, teams, type Executor, type LibraryKind } from "@hindsight-os/db";
 import { parseSkillMarkdown } from "@hindsight-os/skills-catalog";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -7,11 +7,12 @@ import { teamOfTaskRow } from "../repos/function-of-task";
 import { libraryMayCopy } from "./trust";
 
 /**
- * Spec §3.1 and plan Task E1: the team's library. Until Hindsight knowledge banks ship, HOS keeps each research and
+ * Spec §3.1 and plan Task E1: the library. Until Hindsight knowledge banks ship, HOS keeps each research and
  * look-back report in its own database and searches it with Postgres full-text search.
  *
- * A search reads the documents of one team only. Spec §12 question 1 decides whether it also reads the documents of
- * the organization. The person has not answered it (plan Part W1).
+ * Plan Part W1, the person's answer of 2026-11-23: the organization has one library. Each document keeps the team
+ * that wrote it in `team_id`, its team tag. A search reads the documents of the whole organization. A search that
+ * names teams reads the documents of those teams only.
  */
 export interface LibraryDeps {
   db: Executor;
@@ -37,9 +38,20 @@ export interface LibraryMatch {
   id: string;
   kind: LibraryKind;
   title: string;
+  /** The team tag of the document: the team that wrote it. */
+  teamId: string;
+  teamSlug: string;
+  teamName: string;
   taskId: string | null;
   workProductId: string | null;
   createdAt: string;
+}
+
+export interface LibrarySearchOptions {
+  /** One word of the query is enough. Without it, every word must match. */
+  anyWords?: boolean;
+  /** Only the documents of these teams. Without it, the documents of the whole organization. An empty list finds nothing. */
+  teamIds?: readonly string[];
 }
 
 /** The longest title and body the library keeps. A longer text is cut. */
@@ -88,17 +100,29 @@ export function createLibraryService(deps: LibraryDeps) {
   }
 
   /**
-   * The team's documents that match `query`, the best first, then the newest. `query` uses the syntax of
-   * `websearch_to_tsquery`: every word must match. With `anyWords`, one word of the query is enough.
+   * The documents of the organization that match `query`, the best first, then the newest. `teamIds` keeps the
+   * documents of those teams only. `query` uses the syntax of `websearch_to_tsquery`: every word must match. With
+   * `anyWords`, one word of the query is enough.
    */
-  async function search(companyId: string, teamId: string, query: string, limit: number, options: { anyWords?: boolean } = {}): Promise<LibraryMatch[]> {
+  async function search(companyId: string, query: string, limit: number, options: LibrarySearchOptions = {}): Promise<LibraryMatch[]> {
     const text = options.anyWords ? anyWordsQuery(query) : query.trim();
-    if (text === "" || limit <= 0) return [];
+    if (text === "" || limit <= 0 || options.teamIds?.length === 0) return [];
     const q = sql`websearch_to_tsquery('english'::regconfig, ${text})`;
     const rows = await db
-      .select({ id: libraryDocuments.id, kind: libraryDocuments.kind, title: libraryDocuments.title, taskId: libraryDocuments.taskId, workProductId: libraryDocuments.workProductId, createdAt: libraryDocuments.createdAt })
+      .select({
+        id: libraryDocuments.id,
+        kind: libraryDocuments.kind,
+        title: libraryDocuments.title,
+        teamId: libraryDocuments.teamId,
+        teamSlug: teams.slug,
+        teamName: teams.name,
+        taskId: libraryDocuments.taskId,
+        workProductId: libraryDocuments.workProductId,
+        createdAt: libraryDocuments.createdAt,
+      })
       .from(libraryDocuments)
-      .where(and(eq(libraryDocuments.companyId, companyId), eq(libraryDocuments.teamId, teamId), sql`${libraryDocuments.search} @@ ${q}`))
+      .innerJoin(teams, eq(teams.id, libraryDocuments.teamId))
+      .where(and(eq(libraryDocuments.companyId, companyId), options.teamIds ? inArray(libraryDocuments.teamId, [...options.teamIds]) : undefined, sql`${libraryDocuments.search} @@ ${q}`))
       .orderBy(sql`ts_rank(${libraryDocuments.search}, ${q}) desc`, desc(libraryDocuments.createdAt))
       .limit(Math.min(limit, 50));
     return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
@@ -167,7 +191,7 @@ export function createLibraryService(deps: LibraryDeps) {
 
   /**
    * Spec §6.5 and plan Task E2: a done task on a skill with `output: research` adds its result document and its
-   * attached files to the team's library. The agent does not decide whether to write. The result document is the
+   * attached files to the library, with the team of the task as their team tag. The agent does not decide whether to write. The result document is the
    * newest document of the task that every agent may read: `libraryMayCopy` keeps out a body that the prompt hides.
    * At most `FILES_MAX` files are kept. It runs after the close commits, outside its transaction, and it never
    * throws. Returns how many documents it wrote.

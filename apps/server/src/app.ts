@@ -425,7 +425,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Built before the agents, so a person's charter edit goes to memory too.
   // Plan Part D: each writer of a lesson input calls this seam. The skill loop is built later and fills it.
   const lessonInputsRef: LessonInputSeam = { added: () => {} };
-  // Plan Part E: the team's library. A look-back and a research task write to it, and a goal review reads it.
+  // Plan Part E: the library of the organization. A look-back and a research task write to it, and a goal review reads it.
   const libraryFilesRef: NonNullable<LibraryDeps["files"]> = { current: null };
   const library = createLibraryService({ db: deps.db, log: deps.log, files: libraryFilesRef });
   const memory = createMemoryService({ db: deps.db, banks, log: deps.log, lessonInputs: lessonInputsRef, library });
@@ -472,7 +472,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const decide = createDecideService({ db: deps.db, log: deps.log, config });
   // Plan Part F: a review answers each check of the person's rules, and each lesson of the skill that made the work.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, decide, lessonInputs: lessonInputsRef });
-  // Plan Task F1: an agent names the skill of its task, records its reflection and searches the team's library.
+  // Plan Task F1: an agent names the skill of its task, records its reflection and searches the library.
   const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions, library });
   outcomeLoopRef.current = outcomeLoop;

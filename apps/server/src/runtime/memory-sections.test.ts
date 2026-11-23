@@ -108,15 +108,15 @@ describe("the tool lessons in ## Tools you can reach", () => {
 });
 
 describe("## Related documents in the library", () => {
-  it("lists the titles and the dates, with no text", () => {
-    const library = [{ title: "Report one", kind: "research", createdAt: "2026-11-01T10:00:00.000Z" }];
+  it("lists the titles, the dates and the teams, with no text", () => {
+    const library = [{ title: "Report one", kind: "research", createdAt: "2026-11-01T10:00:00.000Z", team: "team-one" }];
     const section = sectionOf(buildRunPrompt({ ...base, library }).prompt, "## Related documents in the library");
-    expect(section).toContain('- "Report one" (research, 2026-11-01)');
+    expect(section).toContain('- "Report one" (research, 2026-11-01, team team-one)');
     expect(section).toContain("search_library");
   });
 
   it("lists at most five, within the cap", () => {
-    const library = Array.from({ length: 9 }, (_, n) => ({ title: `Report ${n} ${"z".repeat(300)}`, kind: "lookback", createdAt: "2026-11-01T10:00:00.000Z" }));
+    const library = Array.from({ length: 9 }, (_, n) => ({ title: `Report ${n} ${"z".repeat(300)}`, kind: "lookback", createdAt: "2026-11-01T10:00:00.000Z", team: "team-one" }));
     const section = sectionOf(buildRunPrompt({ ...base, library }).prompt, "## Related documents in the library");
     expect(section.length).toBeLessThanOrEqual(LIBRARY_LIST_MAX_CHARS);
     expect(section).not.toContain("Report 5 ");

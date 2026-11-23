@@ -5,8 +5,9 @@ import { createTestContext, type TestContext } from "../test/harness";
 import { createLibraryService } from "./library";
 
 /**
- * Plan Task E1: the team's library, in the HOS database. A search finds a document by the stem of a word, and it
- * finds only the documents of the team it names. The texts here are placeholders about no domain.
+ * Plan Task E1 and Part W1: the organization's library, in the HOS database. A search finds a document by the stem of
+ * a word. It reads every team of the organization, or only the teams it names. Each match names its team. The texts
+ * here are placeholders about no domain.
  */
 let ctx: TestContext;
 let companyId: string;
@@ -29,34 +30,55 @@ const library = () => ctx.services.library;
 describe("the library", () => {
   it("a stemmed match finds the document", async () => {
     await library().write({ companyId, teamId, kind: "research", title: "Notes on widgets", body: "The widget counts went up after the change.", sourceRef: "task:a" });
-    const found = await library().search(companyId, teamId, "counting widget", 5);
+    const found = await library().search(companyId, "counting widget", 5);
     expect(found.map((doc) => doc.title)).toEqual(["Notes on widgets"]);
     expect(found[0]!.kind).toBe("research");
     expect(typeof found[0]!.createdAt).toBe("string");
   });
 
-  it("does not find a document of another team", async () => {
-    await library().write({ companyId, teamId: otherTeamId, kind: "lookback", title: "Widgets", body: "The widget counts went down.", sourceRef: "task:b" });
-    expect(await library().search(companyId, teamId, "widget", 5)).toEqual([]);
-    expect((await library().search(companyId, otherTeamId, "widget", 5)).map((doc) => doc.title)).toEqual(["Widgets"]);
+  it("a search with no team finds the documents of every team, and each match names its team", async () => {
+    await library().write({ companyId, teamId, kind: "research", title: "Widgets here", body: "The widget counts went up.", sourceRef: "task:a" });
+    await library().write({ companyId, teamId: otherTeamId, kind: "lookback", title: "Widgets there", body: "The widget counts went down.", sourceRef: "task:b" });
+    const found = await library().search(companyId, "widget", 5);
+    expect(found.map((doc) => [doc.title, doc.teamId, doc.teamSlug, doc.teamName]).sort()).toEqual([
+      ["Widgets here", teamId, "one", "One"],
+      ["Widgets there", otherTeamId, "two", "Two"],
+    ]);
+  });
+
+  it("a team filter keeps the documents of the teams it names", async () => {
+    const thirdTeamId = (await createTeam(ctx, companyId, { name: "Three", slug: "three" })).id;
+    await library().write({ companyId, teamId, kind: "research", title: "Widgets one", body: "widget", sourceRef: "task:a" });
+    await library().write({ companyId, teamId: otherTeamId, kind: "research", title: "Widgets two", body: "widget", sourceRef: "task:b" });
+    await library().write({ companyId, teamId: thirdTeamId, kind: "research", title: "Widgets three", body: "widget", sourceRef: "task:c" });
+    expect((await library().search(companyId, "widget", 5, { teamIds: [otherTeamId] })).map((doc) => doc.title)).toEqual(["Widgets two"]);
+    expect((await library().search(companyId, "widget", 5, { teamIds: [teamId, thirdTeamId] })).map((doc) => doc.title).sort()).toEqual(["Widgets one", "Widgets three"]);
+    expect(await library().search(companyId, "widget", 5, { teamIds: [] })).toEqual([]);
+  });
+
+  it("does not find a document of another organization", async () => {
+    const otherCompanyId = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    const foreignTeamId = (await createTeam(ctx, otherCompanyId, { name: "Away", slug: "away" })).id;
+    await library().write({ companyId: otherCompanyId, teamId: foreignTeamId, kind: "research", title: "Widgets away", body: "widget", sourceRef: "task:a" });
+    expect(await library().search(companyId, "widget", 5)).toEqual([]);
   });
 
   it("a second write from the same source replaces the first", async () => {
     await library().write({ companyId, teamId, kind: "lookback", title: "First", body: "widget", sourceRef: "lookback:x" });
     await library().write({ companyId, teamId, kind: "lookback", title: "Second", body: "widget", sourceRef: "lookback:x" });
-    expect((await library().search(companyId, teamId, "widget", 5)).map((doc) => doc.title)).toEqual(["Second"]);
+    expect((await library().search(companyId, "widget", 5)).map((doc) => doc.title)).toEqual(["Second"]);
   });
 
   it("an empty query and a query of stop words find nothing and do not fail", async () => {
     await library().write({ companyId, teamId, kind: "research", title: "Widgets", body: "widget", sourceRef: "task:c" });
-    expect(await library().search(companyId, teamId, "", 5)).toEqual([]);
-    expect(await library().search(companyId, teamId, "the and of", 5)).toEqual([]);
+    expect(await library().search(companyId, "", 5)).toEqual([]);
+    expect(await library().search(companyId, "the and of", 5)).toEqual([]);
   });
 
   it("anyWords finds a document that holds one word of many, and returns at most the limit", async () => {
     for (const n of [1, 2, 3]) await library().write({ companyId, teamId, kind: "research", title: `Widget report ${n}`, body: "widget", sourceRef: `task:${n}` });
-    expect(await library().search(companyId, teamId, "widget gadget sprocket", 5)).toEqual([]);
-    expect(await library().search(companyId, teamId, "widget gadget sprocket", 2, { anyWords: true })).toHaveLength(2);
+    expect(await library().search(companyId, "widget gadget sprocket", 5)).toEqual([]);
+    expect(await library().search(companyId, "widget gadget sprocket", 2, { anyWords: true })).toHaveLength(2);
   });
 });
 
@@ -110,7 +132,7 @@ describe("what gets written", () => {
     ownTeamId = (await createTeam(ctx, companyId, { name: "Three", slug: "three", agentIds: [agentId] })).id;
   });
 
-  it("a done task on a research skill adds its document and its attached file to the team's library", async () => {
+  it("a done task on a research skill adds its document and its attached file to the library, with the team of the task", async () => {
     const taskId = await taskOn(await research());
     expect((await done(taskId)).status).toBe(200);
     const found = await rowsAfter(2);
@@ -119,7 +141,7 @@ describe("what gets written", () => {
       ["source", "widget-notes.txt", ownTeamId, taskId],
     ]);
     expect(found.find((row) => row.kind === "source")!.body).toContain("A gadget note on widgets.");
-    expect((await library().search(companyId, ownTeamId, "pair", 5)).map((doc) => doc.title)).toEqual(["Widget findings"]);
+    expect((await library().search(companyId, "pair", 5, { teamIds: [ownTeamId] })).map((doc) => doc.title)).toEqual(["Widget findings"]);
   });
 
   it("copies only the result document: the task's newest document, not the earlier ones", async () => {
