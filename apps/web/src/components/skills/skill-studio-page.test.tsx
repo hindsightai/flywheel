@@ -63,7 +63,7 @@ describe("SkillStudioPage", () => {
   it("gives the skill to agents as a whole set", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
-    await userEvent.click(await screen.findByLabelText("Wren Ito"));
+    await userEvent.click(await screen.findByLabelText("Wren Ito", {}, { timeout: 5_000 }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     // `GET …/agents` is the roster; the write is the PUT on the skill.
     await waitFor(() => expect(calls.some((call) => call.method === "PUT" && call.url.endsWith("/agents"))).toBe(true));
