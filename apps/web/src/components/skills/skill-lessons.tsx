@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonVersion } from "@hindsight-os/shared";
+import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonVersion, LessonWork } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,12 +25,12 @@ import {
 } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useEditLesson, useLessonVersion, useLessons, useRemoveLesson, useRevertLessons, type LessonOwner } from "@/lib/api/lessons";
+import { useEditLesson, useLessonVersion, useLessonWork, useLessons, useRemoveLesson, useRevertLessons, type LessonOwner } from "@/lib/api/lessons";
 import { useCan } from "@/lib/api/me";
 import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
 import { companyHref } from "@/components/nav-items";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDay } from "@/lib/format";
 
 /** A badge per authority. Evidence and the person outrank an agent, so they carry a color. */
 const AUTHORITY_BADGE: Record<LessonAuthority, "success" | "info" | "neutral"> = { evidence: "success", person: "info", agent: "neutral", self: "neutral" };
@@ -41,6 +41,9 @@ const AUTHORITY_BADGE: Record<LessonAuthority, "success" | "info" | "neutral"> =
  * Each lesson shows its text, its authority and the count of its sources. The count opens the sources: the
  * person's words, the findings and the evidence, each with a link to where it came from. A person with
  * `skills:write` edits or removes a lesson, and goes back to an earlier version. Each change makes a new version.
+ *
+ * Plan Task G3, the demo of spec §10: an open lesson also shows the work made while it was in use, and what each
+ * review said about it. Each work product shows its title and links to its page.
  */
 export function SkillLessons({ owner, id, name }: { owner: LessonOwner; id: string; name: string }) {
   const company = useCompany();
@@ -123,32 +126,128 @@ function LessonRow({ lesson, owner, ownerId, name, canWrite }: { lesson: Lesson;
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
         <Badge variant={AUTHORITY_BADGE[lesson.authority]}>{t(`authority.${lesson.authority}`)}</Badge>
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          disabled={lesson.sources.length === 0}
-          aria-expanded={open}
-          aria-controls={open ? sourcesId : undefined}
-          aria-label={t("sourcesLabel", { lesson: lesson.text })}
-          className="inline-flex items-center gap-1 rounded-md font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60"
-        >
-          {lesson.sources.length > 0 ? <Chevron className="size-3.5" aria-hidden /> : null}
-          <span className="tabular-nums">{t("sources", { count: lesson.sources.length })}</span>
-        </button>
+        <span className="tabular-nums">{t("sources", { count: lesson.sources.length })}</span>
         {lesson.timesRepeated > 0 ? <span className="tabular-nums">{t("repeated", { count: lesson.timesRepeated })}</span> : null}
         {lesson.timesMissed > 0 ? <span className="tabular-nums text-warning-text">{t("missed", { count: lesson.timesMissed })}</span> : null}
       </div>
       {/* Review of Part F: the run prompt reads lessons until its cap is full. The server says which lessons fit. */}
       {lesson.read ? null : <p className="text-[12px] text-muted-foreground">{owner === "skills" ? t("notReadSkill") : t("notReadAgent", { name })}</p>}
+      <div>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls={open ? sourcesId : undefined}
+          aria-label={t("detailsLabel", { lesson: lesson.text })}
+          className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Chevron className="size-3.5 shrink-0" aria-hidden />
+          {t("details")}
+        </button>
+      </div>
       {open ? (
-        <ul id={sourcesId} className="flex flex-col gap-3 border-t border-border pt-3">
-          {lesson.sources.map((source) => (
-            <SourceRow key={source.id} source={source} slug={company.slug} />
-          ))}
-        </ul>
+        <div id={sourcesId} className="flex flex-col gap-5 border-t border-border pt-4">
+          <section className="flex flex-col gap-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("sourcesHeading")}</h3>
+            {lesson.sources.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">{t("noSources")}</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {lesson.sources.map((source) => (
+                  <SourceRow key={source.id} source={source} slug={company.slug} />
+                ))}
+              </ul>
+            )}
+          </section>
+          <LessonUse lesson={lesson} owner={owner} ownerId={ownerId} name={name} />
+        </div>
       ) : null}
       {editing ? <EditForm lesson={lesson} owner={owner} ownerId={ownerId} onDone={() => setEditing(false)} /> : null}
     </li>
+  );
+}
+
+/**
+ * Plan Task G3: the work made while the lesson was in use, and what each review said about it. Each work product
+ * shows its title and links to its page.
+ */
+function LessonUse({ lesson, owner, ownerId, name }: { lesson: Lesson; owner: LessonOwner; ownerId: string; name: string }) {
+  const company = useCompany();
+  const t = useTranslations("lessons");
+  const errorMessage = useApiErrorMessage();
+  const work = useLessonWork(company.id, owner, ownerId, lesson.id, true);
+  if (work.isPending) return <Skeleton className="h-16 w-full rounded-xl" aria-hidden />;
+  if (work.isError) {
+    return (
+      <p role="alert" className="text-[13px] text-danger-text">
+        {t("workFailed", { reason: errorMessage(work.error) })}
+      </p>
+    );
+  }
+  return (
+    <>
+      <MadeWith work={work.data} owner={owner} name={name} slug={company.slug} />
+      <Checks work={work.data} slug={company.slug} />
+    </>
+  );
+}
+
+function MadeWith({ work, owner, name, slug }: { work: LessonWork; owner: LessonOwner; name: string; slug: string }) {
+  const t = useTranslations("lessons");
+  return (
+    <section className="flex flex-col gap-3" data-testid="lesson-work">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("workHeading")}</h3>
+        <p className="text-[12px] text-muted-foreground">{t("addedOn", { date: formatDay(work.since) })}</p>
+      </div>
+      {work.workProducts.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{owner === "skills" ? t("noWorkSkill") : t("noWorkAgent", { name })}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {work.workProducts.map((item) => (
+            <li key={item.id} className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+              <Link href={companyHref(slug, `work/${item.id}`)} className="min-w-0 text-[13px] font-medium text-primary underline-offset-4 hover:underline [overflow-wrap:anywhere]">
+                {item.title}
+              </Link>
+              <time dateTime={item.startedAt} className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
+                {t("startedOn", { date: formatDay(item.startedAt) })}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+      {work.moreWorkProducts > 0 ? <p className="text-[12px] text-muted-foreground">{t("more", { count: work.moreWorkProducts })}</p> : null}
+    </section>
+  );
+}
+
+function Checks({ work, slug }: { work: LessonWork; slug: string }) {
+  const t = useTranslations("lessons");
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("checksHeading")}</h3>
+      {work.checks.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t("noChecks")}</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {work.checks.map((check) => (
+            <li key={check.id} className="flex flex-col gap-1" data-testid="lesson-check">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Badge variant={check.passed ? "success" : "warning"}>{check.passed ? t("followed") : t("missedOne")}</Badge>
+                <Link href={companyHref(slug, `work/${check.workProduct.id}`)} className="min-w-0 text-[13px] font-medium text-primary underline-offset-4 hover:underline [overflow-wrap:anywhere]">
+                  {check.workProduct.title}
+                </Link>
+              </div>
+              <p className="text-[12px] text-muted-foreground">
+                {check.reviewer ? t("checkedBy", { name: check.reviewer.name, date: formatDay(check.createdAt) }) : t("checkedOn", { date: formatDay(check.createdAt) })}
+              </p>
+              {check.note ? <p className="text-[13px] leading-5 text-foreground [overflow-wrap:anywhere]">{check.note}</p> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {work.moreChecks > 0 ? <p className="text-[12px] text-muted-foreground">{t("more", { count: work.moreChecks })}</p> : null}
+    </section>
   );
 }
 

@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
-import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, type Database, type Executor } from "@hindsight-os/db";
-import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview } from "@hindsight-os/shared";
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
 import { ownLessonsFit } from "../runtime/memory-sections";
 import { ownLessonsOf } from "./run-reads";
 import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
@@ -56,6 +56,9 @@ const revertedToOf = (reason: string | null) => {
   const n = PERSON_REASON.exec(reason ?? "")?.[2] ?? LOOP_REVERT.exec(reason ?? "")?.[1];
   return n ? Number(n) : null;
 };
+
+/** Plan Task G3: the most work products, and the most review checks, that the work of one lesson lists. */
+export const WORK_LIST_LIMIT = 20;
 
 /** Plan Task B2: the lessons of one skill in the prompt cost at most this many tokens. The rest are left out. */
 export const LESSON_TOKEN_BUDGET = 500;
@@ -315,6 +318,72 @@ export function createLessonService(deps: LessonServiceDeps) {
       const keys = await keysWithin(db, companyId, keyOf(row));
       const ids = (await db.select({ id: lessons.id }).from(lessons).where(and(eq(lessons.companyId, companyId), inArray(keyColumn, keys)))).map((r) => r.id);
       return db.select().from(lessonChecks).where(and(eq(lessonChecks.companyId, companyId), inArray(lessonChecks.lessonId, ids))).orderBy(asc(lessonChecks.createdAt), asc(lessonChecks.id));
+    },
+
+    /**
+     * Plan Task G3 and spec §10, the demo: what one lesson changed. The work products whose work started while a
+     * version with the lesson was in use, and each review answer to the lesson. For a skill, the work is a run of a
+     * task that uses the skill. For an agent, it is a run of the agent. A version is in use from its `activatedAt` to
+     * the `activatedAt` of the next version that came into use. A version from before 0107 has no `activatedAt`, so
+     * its work is not listed.
+     */
+    async work(companyId: string, target: LessonTarget, lessonId: string): Promise<LessonWork> {
+      await requireTarget(db, companyId, target);
+      const lesson = await lessonOf(db, companyId, target, lessonId);
+      const key = keyOf(lesson);
+      const [first] = await db.select({ at: lessons.createdAt }).from(lessons).where(and(eq(lessons.companyId, companyId), eq(keyColumn, key))).orderBy(asc(lessons.createdAt)).limit(1);
+      const withKey = new Set((await db.select({ setId: lessons.setId }).from(lessons).where(and(eq(lessons.companyId, companyId), eq(keyColumn, key)))).map((row) => row.setId));
+      const used = (await db.select({ id: lessonSets.id, status: lessonSets.status, activatedAt: lessonSets.activatedAt }).from(lessonSets).where(and(setsOf(companyId, target), isNotNull(lessonSets.activatedAt))).orderBy(asc(lessonSets.activatedAt), asc(lessonSets.versionNumber)))
+        .map((set) => ({ ...set, activatedAt: set.activatedAt! }));
+      const spans: { from: Date; to: Date | null }[] = [];
+      for (const [i, set] of used.entries()) {
+        if (!withKey.has(set.id)) continue;
+        const next = used.slice(i + 1).find((later) => later.activatedAt > set.activatedAt);
+        if (next) spans.push({ from: set.activatedAt, to: next.activatedAt });
+        else if (set.status === "active") spans.push({ from: set.activatedAt, to: null });
+      }
+      const ofTarget = "skillId" in target ? sql`t.skill_id = ${target.skillId}` : sql`r.agent_id = ${target.agentId}`;
+      const inSpan = spans.map((span) =>
+        span.to ? sql`(r.started_at >= ${span.from.toISOString()}::timestamptz and r.started_at < ${span.to.toISOString()}::timestamptz)` : sql`r.started_at >= ${span.from.toISOString()}::timestamptz`,
+      );
+      const made = inSpan.length
+        ? await db.execute<{ id: string; title: string; started_at: string; total: number }>(
+            sql`select wp.id, wp.title, max(r.started_at) as started_at, (count(*) over ())::int as total
+                from hindsight_os.runs r
+                join hindsight_os.tasks t on t.id = r.task_id
+                join hindsight_os.work_products wp on wp.id = t.work_product_id
+                where r.company_id = ${companyId} and r.started_at is not null and ${ofTarget} and (${sql.join(inSpan, sql` or `)})
+                group by wp.id, wp.title
+                order by max(r.started_at) desc, wp.id
+                limit ${WORK_LIST_LIMIT}`,
+          )
+        : [];
+      const keys = await keysWithin(db, companyId, key);
+      const ids = (await db.select({ id: lessons.id }).from(lessons).where(and(eq(lessons.companyId, companyId), inArray(keyColumn, keys)))).map((row) => row.id);
+      const checkWhere = and(eq(lessonChecks.companyId, companyId), inArray(lessonChecks.lessonId, ids));
+      const checks = await db
+        .select({ id: lessonChecks.id, passed: lessonChecks.passed, note: lessonChecks.note, createdAt: lessonChecks.createdAt, wpId: workProducts.id, wpTitle: workProducts.title, agentId: agents.id, agentName: agents.name })
+        .from(lessonChecks)
+        .innerJoin(workProducts, eq(workProducts.id, lessonChecks.workProductId))
+        .leftJoin(agents, eq(agents.id, lessonChecks.agentId))
+        .where(checkWhere)
+        .orderBy(desc(lessonChecks.createdAt), desc(lessonChecks.id))
+        .limit(WORK_LIST_LIMIT);
+      const [checkCount] = await db.select({ n: sql<number>`count(*)::int` }).from(lessonChecks).where(checkWhere);
+      return {
+        since: (first?.at ?? lesson.createdAt).toISOString(),
+        workProducts: made.map((row) => ({ id: row.id, title: row.title, startedAt: new Date(row.started_at).toISOString() })),
+        moreWorkProducts: Math.max(0, (made[0]?.total ?? 0) - made.length),
+        checks: checks.map((row) => ({
+          id: row.id,
+          passed: row.passed,
+          note: row.note,
+          createdAt: row.createdAt.toISOString(),
+          workProduct: { id: row.wpId, title: row.wpTitle },
+          reviewer: row.agentId ? { id: row.agentId, name: row.agentName ?? "" } : null,
+        })),
+        moreChecks: Math.max(0, (checkCount?.n ?? 0) - checks.length),
+      };
     },
 
     /** Writes a set with status `proposed`. `activate` makes it the active one. */

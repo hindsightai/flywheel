@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LessonBoard, LessonVersionPreview } from "@hindsight-os/shared";
+import { LessonBoard, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -25,6 +25,15 @@ export function useLessonVersion(companyId: string, owner: LessonOwner, id: stri
   return useQuery({
     queryKey: [...queryKeys.lessons(companyId, owner, id), "version", versionNumber] as const,
     queryFn: ({ signal }) => apiFetch(`${path(companyId, owner, id)}/versions/${versionNumber}`, { schema: LessonVersionPreview, signal }),
+    enabled: enabled && companyId !== "" && id !== "",
+  });
+}
+
+/** Plan Task G3: the work made while one lesson was in use, and each review answer to it. It loads when the lesson opens. */
+export function useLessonWork(companyId: string, owner: LessonOwner, id: string, lessonId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.lessons(companyId, owner, id), "work", lessonId] as const,
+    queryFn: ({ signal }) => apiFetch(`${path(companyId, owner, id)}/${lessonId}/work`, { schema: LessonWork, signal }),
     enabled: enabled && companyId !== "" && id !== "",
   });
 }

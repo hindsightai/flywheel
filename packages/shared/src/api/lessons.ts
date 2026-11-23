@@ -96,6 +96,33 @@ export const LessonVersionPreview = z
   .meta({ id: "LessonVersionPreview" });
 export type LessonVersionPreview = z.infer<typeof LessonVersionPreview>;
 
+/**
+ * Plan Task G3: what one lesson changed. `workProducts` are the work products whose work on the skill, or by the
+ * agent, started while a version with the lesson was in use, newest first. `checks` are the review answers to the
+ * lesson, newest first. Each list holds at most 20. `more…` counts the rest.
+ */
+export const LessonWork = z
+  .object({
+    /** When the lesson was added. */
+    since: z.iso.datetime(),
+    workProducts: z.array(z.object({ id: Id, title: z.string(), startedAt: z.iso.datetime() })),
+    moreWorkProducts: z.number().int().nonnegative(),
+    checks: z.array(
+      z.object({
+        id: Id,
+        passed: z.boolean(),
+        note: z.string().nullable(),
+        createdAt: z.iso.datetime(),
+        workProduct: z.object({ id: Id, title: z.string() }),
+        /** The agent that reviewed. Null when that agent was deleted. */
+        reviewer: z.object({ id: Id, name: z.string() }).nullable(),
+      }),
+    ),
+    moreChecks: z.number().int().nonnegative(),
+  })
+  .meta({ id: "LessonWork" });
+export type LessonWork = z.infer<typeof LessonWork>;
+
 /** One lesson is one line. 500 characters is a wide limit. */
 export const LessonText = z.string().trim().min(1).max(500);
 

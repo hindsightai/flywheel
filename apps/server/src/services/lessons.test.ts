@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, documentRevisions, documents, lessonChecks, lessonInputs, lessonSets, lessons as lessonsTable, newId, taskComments, workProducts } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, documentRevisions, documents, lessonChecks, lessonInputs, lessonSets, lessons as lessonsTable, newId, runs, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import type { LessonTarget } from "./lessons";
@@ -271,5 +271,92 @@ describe("review of Part B: an edit, a revert and its preview", () => {
       ],
     });
     await expect(lessons().preview(companyId, skill, 9)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("Task G3: the work a lesson changed and the checks it passed or missed", () => {
+  const at = (iso: string) => new Date(iso);
+  let fnId: string;
+  let typeId: string;
+
+  beforeEach(async () => {
+    fnId = newId();
+    typeId = newId();
+    await ctx.db.insert(businessFunctions).values({ id: fnId, companyId, teamId, name: "Function", slug: `function-${fnId.slice(-6)}` });
+    await ctx.db.insert(deliverableTypes).values({ id: typeId, companyId, businessFunctionId: fnId, key: "item", label: "Item" });
+  });
+
+  /** A work product with one task and one run that started at `startedAt`. The task uses the skill unless `skillId` is null. */
+  async function work(title: string, startedAt: Date, over: { skillId?: string | null; agentId?: string } = {}) {
+    const wp = newId();
+    await ctx.db.insert(workProducts).values({ id: wp, companyId, businessFunctionId: fnId, typeId, title, source: "agent" });
+    const agentId = over.agentId ?? (agent as { agentId: string }).agentId;
+    const task = (await createTask(ctx, companyId, { title: `Make ${title}`, assignee: { kind: "agent", id: agentId } })) as { id: string };
+    const skillId = over.skillId === undefined ? (skill as { skillId: string }).skillId : over.skillId;
+    await ctx.db.update(tasksTable).set({ workProductId: wp, skillId }).where(eq(tasksTable.id, task.id));
+    await ctx.db.insert(runs).values({ id: newId(), companyId, agentId, taskId: task.id, scope: "task", invocationSource: "assigned", status: "completed", harness: "fake", startedAt });
+    return wp;
+  }
+  async function activeAt(target: LessonTarget, list: string[], when: Date) {
+    const set = await lessons().propose(companyId, target, list.map(one), "inputs");
+    await lessons().activate(companyId, set.setId);
+    await ctx.db.update(lessonSets).set({ activatedAt: when }).where(eq(lessonSets.id, set.setId));
+  }
+  const rowOf = async (target: LessonTarget, text: string) => (await lessons().activeFor(companyId, target)).find((row) => row.text === text)!;
+
+  it("lists the work of the skill that started while a version with the lesson was in use, newest first", async () => {
+    await activeAt(skill, ["Lesson A", "Lesson B"], at("2026-11-01T00:00:00Z"));
+    const lesson = await rowOf(skill, "Lesson A");
+    await work("Before the lesson", at("2026-10-30T00:00:00Z"));
+    await work("First with the lesson", at("2026-11-02T00:00:00Z"));
+    await work("Of no skill", at("2026-11-02T00:00:00Z"), { skillId: null });
+    // A person removes Lesson B. The new version keeps Lesson A, so the work after it counts too.
+    await lessons().remove(companyId, skill, (await rowOf(skill, "Lesson B")).id, ctx.operator.id);
+    const [v2] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.status, "active"));
+    await ctx.db.update(lessonSets).set({ activatedAt: at("2026-11-05T00:00:00Z") }).where(eq(lessonSets.id, v2!.id));
+    await work("Second with the lesson", at("2026-11-06T00:00:00Z"));
+    // Version 3 has no Lesson A. The work after it does not count.
+    await activeAt(skill, ["Lesson C"], at("2026-11-10T00:00:00Z"));
+    await work("After the lesson went away", at("2026-11-11T00:00:00Z"));
+
+    const read = await lessons().work(companyId, skill, lesson.id);
+    expect(read.workProducts.map((item) => item.title)).toEqual(["Second with the lesson", "First with the lesson"]);
+    expect(read.moreWorkProducts).toBe(0);
+    expect(read.since).toBe(lesson.createdAt.toISOString());
+  });
+
+  it("lists each review check of the lesson, newest first, with the work product's title and the reviewer's name", async () => {
+    await activeAt(skill, ["Lesson A"], at("2026-11-01T00:00:00Z"));
+    const lesson = await rowOf(skill, "Lesson A");
+    const wp = await work("The checked one", at("2026-11-02T00:00:00Z"));
+    const reviewer = (await hireAgent(ctx, companyId, { name: "Reviewer" })) as { id: string };
+    const doc = newId();
+    const revision = newId();
+    await ctx.db.insert(documents).values({ id: doc, companyId, ownerKind: "work_product", ownerId: wp, key: "deliverable", title: "The checked one" });
+    await ctx.db.insert(documentRevisions).values({ id: revision, companyId, documentId: doc, revisionNumber: 1, body: "text" });
+    await ctx.db.insert(lessonChecks).values({ id: newId(), companyId, lessonId: lesson.id, workProductId: wp, revisionId: revision, agentId: reviewer.id, passed: false, note: "It did not do it.", createdAt: at("2026-11-03T00:00:00Z") });
+    await ctx.db.insert(lessonChecks).values({ id: newId(), companyId, lessonId: lesson.id, workProductId: wp, revisionId: revision, agentId: reviewer.id, passed: true, note: null, createdAt: at("2026-11-04T00:00:00Z") });
+
+    const read = await lessons().work(companyId, skill, lesson.id);
+    expect(read.checks.map((check) => [check.passed, check.note, check.workProduct.title, check.reviewer?.name])).toEqual([
+      [true, null, "The checked one", "Reviewer"],
+      [false, "It did not do it.", "The checked one", "Reviewer"],
+    ]);
+    expect(read.checks[0]?.workProduct.id).toBe(wp);
+  });
+
+  it("lists the work of the agent for an agent's own lesson", async () => {
+    await activeAt(agent, ["Lesson A"], at("2026-11-01T00:00:00Z"));
+    const lesson = await rowOf(agent, "Lesson A");
+    await work("By the agent", at("2026-11-02T00:00:00Z"), { skillId: null });
+    const other = (await hireAgent(ctx, companyId, { name: "Other" })) as { id: string };
+    await work("By another agent", at("2026-11-02T00:00:00Z"), { skillId: null, agentId: other.id });
+    expect((await lessons().work(companyId, agent, lesson.id)).workProducts.map((item) => item.title)).toEqual(["By the agent"]);
+  });
+
+  it("does not find a lesson of another target", async () => {
+    await activeAt(agent, ["Lesson A"], at("2026-11-01T00:00:00Z"));
+    const lesson = await rowOf(agent, "Lesson A");
+    await expect(lessons().work(companyId, skill, lesson.id)).rejects.toMatchObject({ status: 404 });
   });
 });

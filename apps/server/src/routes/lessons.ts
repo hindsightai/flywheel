@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { LessonBoard, LessonEdit, LessonRevert, LessonVersionPreview } from "@hindsight-os/shared";
+import { LessonBoard, LessonEdit, LessonRevert, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { LessonService, LessonTarget } from "../services/lessons";
@@ -11,7 +11,7 @@ import { errorResponse } from "./responses";
  * lesson. An agent key gets 401.
  */
 export interface LessonRouteDeps {
-  lessons: Pick<LessonService, "board" | "edit" | "remove" | "revert" | "preview">;
+  lessons: Pick<LessonService, "board" | "edit" | "remove" | "revert" | "preview" | "work">;
   principal: PrincipalResolver;
 }
 
@@ -48,6 +48,14 @@ function routesFor(owner: Owner) {
       summary: `What a revert to one version of the lessons of ${of} brings back, and which lessons a person removed since`,
       request: { params: VersionParam },
       responses: { 200: json("The lessons of the version", LessonVersionPreview), 400: errorResponse("Malformed id"), 404: notFound },
+    }),
+    work: createRoute({
+      method: "get",
+      path: `/api/v1/companies/{companyId}/${owner}/{id}/lessons/{lessonId}/work`,
+      tags,
+      summary: `Plan Task G3: the work made while one lesson of ${of} was in use, and each review answer to the lesson`,
+      request: { params: LessonParam },
+      responses: { 200: json("The work and the checks of the lesson", LessonWork), 400: errorResponse("Malformed id"), 404: notFound },
     }),
     edit: createRoute({
       method: "patch",
@@ -87,6 +95,10 @@ export function lessonRoutes(deps: LessonRouteDeps) {
     app.openapi(r.preview, async (c) => {
       const { companyId, id, versionNumber } = c.req.valid("param");
       return c.json(await deps.lessons.preview(companyId, targetOf(owner, id), versionNumber), 200);
+    });
+    app.openapi(r.work, async (c) => {
+      const { companyId, id, lessonId } = c.req.valid("param");
+      return c.json(await deps.lessons.work(companyId, targetOf(owner, id), lessonId), 200);
     });
     app.openapi(r.edit, async (c) => {
       const user = await requireUser(deps.principal, c);

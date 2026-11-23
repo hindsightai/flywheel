@@ -132,6 +132,16 @@ for (const owner of ["skills", "agents"] as const) {
       expect((await board(owner, idOf())).active).toMatchObject({ versionNumber: 2 });
     });
 
+    it("GET the work of a lesson gives its work and its checks, and a viewer may read it", async () => {
+      await twoVersions(target());
+      const lesson = (await board(owner, idOf())).active!.items[0]!;
+      asViewer();
+      const res = await ctx.request("GET", `${base(owner, idOf())}/${lesson.id}/work`);
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await res.json()).toEqual({ since: expect.any(String), workProducts: [], moreWorkProducts: 0, checks: [], moreChecks: 0 });
+      expect((await ctx.request("GET", `${base(owner, idOf())}/${UNKNOWN_ID}/work`)).status).toBe(404);
+    });
+
     it("is not found for an unknown target, another organization or an unknown lesson", async () => {
       await twoVersions(target());
       expect((await ctx.request("GET", base(owner, UNKNOWN_ID))).status).toBe(404);

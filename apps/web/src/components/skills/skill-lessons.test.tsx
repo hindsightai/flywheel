@@ -16,6 +16,8 @@ const SET = { v1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c01", v2: "019a0f6e-3c8b-7d2
 const INPUT = { note: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d01", finding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d02", run: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d03" };
 const RUN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8e01";
 const at = "2026-11-20T10:00:00.000Z";
+const WP = { one: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", two: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f02" };
+const CHECK = { one: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", two: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02" };
 const base = api(`/companies/${ids.company}/skills/${SKILL}/lessons`);
 
 const board = (): LessonBoard => ({
@@ -56,6 +58,23 @@ const render = (role: "owner" | "viewer" = "owner", body: LessonBoard = board())
     { method: "PATCH", path: `${base}/${LESSON.one}`, body: board() },
     { method: "DELETE", path: `${base}/${LESSON.two}`, status: 200, body: board() },
     { method: "POST", path: `${base}/revert`, status: 200, body: board() },
+    {
+      path: `${base}/${LESSON.one}/work`,
+      body: {
+        since: at,
+        workProducts: [
+          { id: WP.two, title: "The second piece", startedAt: "2026-11-22T10:00:00.000Z" },
+          { id: WP.one, title: "The first piece", startedAt: "2026-11-21T10:00:00.000Z" },
+        ],
+        moreWorkProducts: 3,
+        checks: [
+          { id: CHECK.two, passed: true, note: null, createdAt: "2026-11-22T12:00:00.000Z", workProduct: { id: WP.two, title: "The second piece" }, reviewer: { id: ids.writer, name: "Reviewer One" } },
+          { id: CHECK.one, passed: false, note: "It did not do it.", createdAt: "2026-11-21T12:00:00.000Z", workProduct: { id: WP.one, title: "The first piece" }, reviewer: null },
+        ],
+        moreChecks: 0,
+      },
+    },
+    { path: `${base}/${LESSON.two}/work`, body: { since: at, workProducts: [], moreWorkProducts: 0, checks: [], moreChecks: 0 } },
     { path: `${base}/versions/1`, body: { versionNumber: 1, items: [{ key: LESSON.one, text: "Lesson one", removedBy: null }, { key: LESSON.two, text: "Lesson gone", removedBy: { id: ids.operator, name: "Local Operator" } }] } },
   ]);
   renderWithProviders(<SkillLessons owner="skills" id={SKILL} name="doing-a-thing" />, { company: company() });
@@ -69,7 +88,8 @@ describe("SkillLessons", () => {
     render();
     const one = await rowOf("Lesson one");
     expect(within(one).getByText("From a person")).toBeInTheDocument();
-    expect(within(one).getByRole("button", { name: "Show the sources of the lesson: Lesson one" })).toHaveTextContent("3 sources");
+    expect(within(one).getByText("3 sources")).toBeInTheDocument();
+    expect(within(one).getByRole("button", { name: "Show the sources, the work and the reviews of the lesson: Lesson one" })).toHaveTextContent("Sources, work and reviews");
     expect(within(one).getByText("Said again 2 times")).toBeInTheDocument();
     const two = await rowOf("Lesson two");
     expect(within(two).getByText("From the agent's own run")).toBeInTheDocument();
@@ -81,7 +101,7 @@ describe("SkillLessons", () => {
   it("opens the sources: the person's words, the finding and the evidence, each with its link", async () => {
     render();
     const one = await rowOf("Lesson one");
-    const toggle = within(one).getByRole("button", { name: "Show the sources of the lesson: Lesson one" });
+    const toggle = within(one).getByRole("button", { name: "Show the sources, the work and the reviews of the lesson: Lesson one" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(within(one).queryByTestId("lesson-source")).toBeNull();
     await userEvent.click(toggle);
@@ -94,6 +114,36 @@ describe("SkillLessons", () => {
     expect(within(sources[1]!).getByText("A reviewer found")).toBeInTheDocument();
     expect(within(sources[1]!).queryByRole("link")).toBeNull();
     expect(within(sources[2]!).getByRole("link", { name: "Open the run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${RUN}`);
+  });
+
+  /** Plan Task G3: the demo of spec §10. A lesson shows the work it changed and the review checks it passed or missed. */
+  it("shows the work made while the lesson was in use and what each review said, each with a link to the work", async () => {
+    render();
+    const one = await rowOf("Lesson one");
+    await userEvent.click(within(one).getByRole("button", { name: "Show the sources, the work and the reviews of the lesson: Lesson one" }));
+    const made = await within(one).findByTestId("lesson-work");
+    expect(within(made).getByText("Work made while this lesson was in use")).toBeInTheDocument();
+    expect(within(made).getByRole("link", { name: "The second piece" })).toHaveAttribute("href", `/c/acme/work/${WP.two}`);
+    expect(within(made).getByRole("link", { name: "The first piece" })).toHaveAttribute("href", `/c/acme/work/${WP.one}`);
+    expect(within(made).getByText("3 more are not shown.")).toBeInTheDocument();
+    const checks = within(one).getAllByTestId("lesson-check");
+    expect(checks).toHaveLength(2);
+    expect(within(checks[0]!).getByText("Followed")).toBeInTheDocument();
+    expect(within(checks[0]!).getByRole("link", { name: "The second piece" })).toHaveAttribute("href", `/c/acme/work/${WP.two}`);
+    expect(within(checks[0]!).getByText(/Reviewer One/)).toBeInTheDocument();
+    expect(within(checks[1]!).getByText("Missed")).toBeInTheDocument();
+    expect(within(checks[1]!).getByText("It did not do it.")).toBeInTheDocument();
+    // No label names an internal id or the word "set".
+    expect(one.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|lesson set|authority/i);
+  });
+
+  it("opens a lesson with no sources, and says when no work and no review used it yet", async () => {
+    render();
+    const two = await rowOf("Lesson two");
+    await userEvent.click(within(two).getByRole("button", { name: "Show the sources, the work and the reviews of the lesson: Lesson two" }));
+    expect(await within(two).findByText("No work with this skill has started while this lesson was in use.")).toBeInTheDocument();
+    expect(within(two).getByText("No source of this lesson is on record.")).toBeInTheDocument();
+    expect(within(two).getByText("No review has checked this lesson yet.")).toBeInTheDocument();
   });
 
   it("edits a lesson and sends the new text", async () => {
@@ -150,7 +200,7 @@ describe("SkillLessons", () => {
     await waitFor(() => expect(calls.some((call) => call.url === api("/me"))).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 50));
     // The sources still open for a reader.
-    await userEvent.click(within(one).getByRole("button", { name: "Show the sources of the lesson: Lesson one" }));
+    await userEvent.click(within(one).getByRole("button", { name: "Show the sources, the work and the reviews of the lesson: Lesson one" }));
     expect(within(one).getAllByTestId("lesson-source")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /^Edit the lesson/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Remove the lesson/ })).toBeNull();
