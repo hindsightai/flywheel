@@ -11,6 +11,16 @@ vi.setConfig({ testTimeout: 15_000 });
 const BANK = "hos-acme-battlecards-team";
 const BRIEF = "Name the source of each price. The person sent back two cards with no source.";
 const isBrief = (query: string) => query.startsWith("A worker is about to do");
+
+/**
+ * The brief's reflect never answers, so the brief's own timeout ends it. Every other reflect answers as before. A task
+ * the person writes routes its brief as a note, and that route reflects too. A reflect that never answered held the
+ * route open, and the next reset waits for every route.
+ */
+function hangBriefs() {
+  const real = ctx.hindsight.reflect.bind(ctx.hindsight);
+  return vi.spyOn(ctx.hindsight, "reflect").mockImplementation((bankId, input, ...rest) => (isBrief(input.query) ? new Promise<ReflectResult>(() => {}) : real(bankId, input, ...rest)));
+}
 const answer = (text: string): ReflectResult => ({ text, structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
 
 let ctx: TestContext;
@@ -72,7 +82,7 @@ describe("the brief before work on a deliverable", () => {
 
   it("a timeout leaves the section out, and the run goes on", async () => {
     await ctx.db.update(businessFunctions).set({ pacing: { briefTimeoutMs: 1000 } }).where(eq(businessFunctions.id, functionId));
-    const reflect = vi.spyOn(ctx.hindsight, "reflect").mockImplementation(() => new Promise<ReflectResult>(() => {}));
+    const reflect = hangBriefs();
     try {
       const card = await aCard();
       const started = Date.now();
@@ -89,7 +99,7 @@ describe("the brief before work on a deliverable", () => {
 
   it("a timeout, then a second run within 5 minutes, makes no second reflect call", async () => {
     await ctx.db.update(businessFunctions).set({ pacing: { briefTimeoutMs: 1000 } }).where(eq(businessFunctions.id, functionId));
-    const reflect = vi.spyOn(ctx.hindsight, "reflect").mockImplementation(() => new Promise<ReflectResult>(() => {}));
+    const reflect = hangBriefs();
     try {
       const card = await aCard();
       const briefs = () => reflect.mock.calls.filter(([, input]) => isBrief(input.query));
