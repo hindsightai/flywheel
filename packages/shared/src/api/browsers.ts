@@ -98,7 +98,8 @@ export const CompanyBrowserList = z.object({ items: z.array(CompanyBrowser) }).m
  * `url` is where it starts, and the page defaults it to nothing so the browser opens blank. `identityId` opens
  * it with a saved login, which is how a person checks what the team sees when it uses that login.
  */
-export const BrowserOpen = z.object({ url: z.url().max(2048).optional(), identityId: Id.optional() }).meta({ id: "BrowserOpen" });
+/** `taskId`: the task the person opens it from. The browser opens on that task. With none, it opens on the sign-in task. */
+export const BrowserOpen = z.object({ url: z.url().max(2048).optional(), identityId: Id.optional(), taskId: Id.optional() }).meta({ id: "BrowserOpen" });
 export type BrowserOpen = z.infer<typeof BrowserOpen>;
 
 /** Where an open browser is: what the address bar shows, and the page's title. */

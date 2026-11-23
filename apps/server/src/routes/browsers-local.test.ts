@@ -766,6 +766,18 @@ describe("the company's browsers", () => {
     await vi.waitFor(() => expect(sent("Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["popup", "t1"]));
   });
 
+  it("opens the person's browser on the task they open it from, and moves a browser already open there", async () => {
+    const first = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: task.id })).json();
+    expect(first.taskId).toBe(task.id);
+    const other = (await createTask(ctx, companyId, { title: "Studio reading" })) as { id: string };
+    const moved = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: other.id, url: "https://www.youtube.com/" })).json();
+    expect(moved).toMatchObject({ taskId: other.id, browserId: first.browserId });
+    const here = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${other.id}/browsers`)).json()).items;
+    expect(here.map((b: { id: string }) => b.id)).toContain(first.browserId);
+    const elsewhere = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: "01a2095e-b8c9-73a0-a895-0d980033a097" });
+    expect(elsewhere.status).toBe(404);
+  });
+
   it("opens one for the person, on the sign-in task, with no agent behind it", async () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" });
     expect(res.status, await res.clone().text()).toBe(200);

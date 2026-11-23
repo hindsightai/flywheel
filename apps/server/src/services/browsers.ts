@@ -1626,16 +1626,29 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async openForPerson(companyId: string, input: BrowserOpen, user: { id: string }): Promise<BrowserSignIn> {
       const connection = await companyBrowserConnection(companyId);
       const identity = input.identityId ? await requireIdentity(companyId, connection.id, input.identityId) : null;
-      // One window: the browser already open goes where they asked, rather than a second one being refused.
+      /*
+       * The browser opens on the task the person opened it from. Before 2026-11-23 it always opened on the sign-in
+       * task, so a person on MYORGA-914 who pressed "Open a browser" landed on MYORGA-358.
+       */
+      let here: { id: string; identifier: string } | null = null;
+      if (input.taskId) {
+        const [task] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, input.taskId))).limit(1);
+        if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
+        here = task;
+      }
+      // One window: the browser already open goes where they asked, rather than a second one being refused. It
+      // moves to the task the person is on.
       const already = await openBrowserOfPerson(companyId, connection.id, identity);
       if (already) {
+        if (here && already.taskId !== here.id) await db.update(browserSessions).set({ taskId: here.id, updatedAt: new Date() }).where(eq(browserSessions.id, already.id));
         const handle = await reach(already);
         if (handle && input.url) await handle.navigate(input.url).catch(() => undefined);
         const open = await instanceOf(already.id);
-        const [where] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, already.taskId)).limit(1);
-        return { taskId: already.taskId, taskIdentifier: where?.identifier ?? "", browserId: open?.id ?? already.id };
+        const taskId = here?.id ?? already.taskId;
+        const [where] = here ? [here] : await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+        return { taskId, taskIdentifier: where?.identifier ?? "", browserId: open?.id ?? already.id };
       }
-      const task = await signInTask(companyId, user);
+      const task = here ?? (await signInTask(companyId, user));
       const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(input.url ? { url: input.url } : {}) });
       const instance = await instanceOf(opened.session.id);
       return { taskId: task.id, taskIdentifier: task.identifier, browserId: instance?.id ?? opened.session.id };

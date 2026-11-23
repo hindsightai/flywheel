@@ -208,7 +208,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
             variant="gradient"
             disabled={reopen.isPending}
             onClick={() =>
-              reopen.mutate(current.identityId ? { identityId: current.identityId } : {}, {
+              reopen.mutate({ taskId, ...(current.identityId ? { identityId: current.identityId } : {}) }, {
                 onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
               })
             }
