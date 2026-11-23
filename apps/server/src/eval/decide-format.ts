@@ -6,6 +6,7 @@
  * `eval/decide-calibration/run.ts`. This file has no I/O, so a unit test reads it.
  */
 import { z } from "zod";
+import { D1_INSTRUCTIONS, D2_INSTRUCTIONS } from "../services/decide-instructions";
 
 export const DECISIONS = ["d1", "d2", "d3", "d4", "d5"] as const;
 export type CalibratedDecision = (typeof DECISIONS)[number];
@@ -16,18 +17,12 @@ export const STEP = 0.05;
 export const TARGET_ACCURACY = 0.95;
 
 /**
- * The instructions of a case that gives none. Each test holds for any team. Spec §6.1 gives the tests of D1.
- * Task C1 sends the same text, so a calibration measures what the server asks.
+ * The instructions of a case that gives none. They are the constants that the feedback router sends for D1 and D2
+ * (services/decide-instructions.ts), so a calibration measures what the server asks. Spec §6.1 gives the tests of D1.
  */
 export const DEFAULT_INSTRUCTIONS: Partial<Record<CalibratedDecision, string>> = {
-  d1: [
-    "Pick the kind of this comment of the person.",
-    "setup: it changes what the team does, with which tools, where, when, or who does it.",
-    "rule: it states an absolute about a risk.",
-    "lesson: it still applies to the next work product on a different topic.",
-    "one-off: it applies only to this work product.",
-  ].join("\n"),
-  d2: "Pick the skill that this lesson is about. Each option is the name and the description of one skill of the agent that made the work product.",
+  d1: D1_INSTRUCTIONS,
+  d2: D2_INSTRUCTIONS,
 };
 
 const Case = z.object({

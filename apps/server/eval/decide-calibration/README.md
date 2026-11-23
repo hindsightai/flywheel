@@ -52,6 +52,19 @@ HOS_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide path/
 The hosted model takes the Hindsight Cloud key. `HOS_DECIDE_API_KEY` replaces it, if set. A local model needs no key: set
 `HOS_DECIDE_URL` to it.
 
+Without a decision model, the server asks the harness: the agent CLI that runs the agents. To calibrate the harness,
+set `HOS_DECIDE_BACKEND=harness`. The run then never calls the decision model. It sends each case to the CLI of this
+machine, with the CLI's sign-in and the default model of an agent. `HOS_DECIDE_HARNESS` names the CLI, `claude_local`
+or `codex_local`. With none, the runner takes the CLI that the server recommends. The run sends the private cases to
+the CLI's provider, so get the person's yes first here too.
+
+```sh
+HOS_DECIDE_BACKEND=harness pnpm --filter @hindsight-os/server eval:decide
+HOS_DECIDE_BACKEND=harness HOS_DECIDE_HARNESS=codex_local pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
+```
+
+A harness that says it is unsure gives no confidence. The table counts it in **to the person**.
+
 The runner calls `decide` with `record: false`, so it writes no row. It prints one table for each decision. Each row
 is a confidence step of 0.05. It gives:
 - **decided**: the answers at or above the step;
@@ -69,7 +82,14 @@ Write each threshold into `apps/server/src/services/decide-thresholds.json`. Giv
 "d1": { "threshold": <step>, "calibration": { "date": "<date>", "cases": <n>, "accuracy": <at the step>, "toThePerson": <share> } }
 ```
 
-A yes or no decision also needs `noulMeans`. Run its cases once with each value, and keep the value with the higher
+A harness threshold goes in `harness` inside the entry of the decision. With none, each harness answer that is not
+unsure is decided:
+
+```json
+"d1": { "harness": { "threshold": <step> } }
+```
+
+A yes or no decision of the decision model also needs `noulMeans`. The harness answers "yes" or "no" in words, so it needs none. Run its cases once with each value, and keep the value with the higher
 accuracy.
 
 Commit the thresholds in their own commit: `feat(memory): thresholds for D1 and D2 from calibration`.

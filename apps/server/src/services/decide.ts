@@ -3,17 +3,23 @@ import { decisions, newId, type Database, type DecideKind, type DecideOutcome } 
 import { z } from "zod";
 import type { Config } from "../config";
 import type { Logger } from "../log";
+import type { HarnessDecider } from "./decide-harness";
 import defaultThresholds from "./decide-thresholds.json" with { type: "json" };
 
 /**
- * Spec §5: the client of the decision model `hs-decide-1-flash`. It decides a choice and gives a confidence. Below the
- * threshold of the decision, the outcome is `asked`, and the caller asks the person. When the model cannot be reached,
- * the outcome is `unreachable`, and the caller does what it did before the model.
+ * Spec §5: the decisions D1 to D5. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
+ * it is configured and a calibration opened the decision. Else the harness answers: the agent CLI of the instance
+ * (decide-harness.ts). Each backend has its own threshold. Below it, the outcome is `asked`, and the caller asks the
+ * person. When no backend answers, the outcome is `unreachable`, and the caller does what it did before the model.
  */
 
 export const DECIDE_MODEL = "hs-decide-1-flash";
 /** The threshold of a decision with no calibration. No confidence reaches it, so every answer is `asked`. */
 export const CLOSED_THRESHOLD = 1.01;
+/** The threshold of a harness answer with no calibration. It is open: each answer that is not unsure is decided. */
+export const HARNESS_OPEN_THRESHOLD = 0;
+/** The `backend` of a decision row: the decision model, its fake mode, or the harness kind. */
+export type DecideBackend = "decide_model" | "fake" | "claude_local" | "codex_local";
 export const DECIDE_TIMEOUT_MS = 5_000;
 
 /** Spec §5: D3 and D5 are yes or no questions. The others are a choice of one option. */
@@ -26,6 +32,8 @@ const ThresholdEntry = z.object({
   noulMeans: z.enum(["yes", "no"]).optional(),
   /** What the calibration found. Kept in the file for a person to read. The service does not read it. */
   calibration: z.record(z.string(), z.unknown()).optional(),
+  /** The threshold of a harness answer. With none, it is open. A calibration of the harness can set it. */
+  harness: z.object({ threshold: z.number().min(0).max(CLOSED_THRESHOLD) }).optional(),
 });
 export const ThresholdsFile = z.object({
   note: z.string().optional(),
@@ -70,8 +78,12 @@ export interface DecideResult {
 
 export interface DecideService {
   decide(input: DecideInput): Promise<DecideResult>;
-  /** True when a calibration set the decision's threshold. A decision with the closed threshold is never decided. */
-  isCalibrated(decision: DecideKind): boolean;
+  /**
+   * True when a backend can decide the decision: a calibration opened it for the decision model, or a harness can
+   * answer. False: the caller does not ask, and does what it did before the model. In fake mode, only the calibration
+   * counts, as no harness runs in a test.
+   */
+  canDecide(decision: DecideKind): boolean;
   /** The fake mode answers from this map, by decision. A decision with no answer here is `unreachable`. */
   fake: Map<DecideKind, ModelAnswer>;
 }
@@ -84,6 +96,8 @@ export interface DecideDeps {
   thresholds?: Thresholds;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** The harness backend. Absent: only the decision model answers. app.ts gives it in real mode. */
+  harness?: HarnessDecider;
 }
 
 /** The hosted model. With no key, HOS does not call it. */
@@ -114,11 +128,15 @@ export function createDecideService(deps: DecideDeps): DecideService {
   const doFetch = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DECIDE_TIMEOUT_MS;
   const { decideUrl, decideApiKey, decideMode } = deps.config;
+  /** With no key, HOS does not call the hosted model. Another URL is a model that a person runs. */
+  const modelConfigured = !(decideApiKey === undefined && decideUrl.replace(/\/+$/, "") === HOSTED_DECIDE_URL);
+  const harness = decideMode === "real" ? deps.harness : undefined;
+  const calibrated = (decision: DecideKind) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD;
 
   /** The model's answer, or null when it cannot be reached or answers out of shape. */
   async function ask(input: DecideInput): Promise<ModelAnswer | null> {
     if (decideMode === "fake") return fake.get(input.decision) ?? null;
-    if (decideApiKey === undefined && decideUrl.replace(/\/+$/, "") === HOSTED_DECIDE_URL) return null;
+    if (!modelConfigured) return null;
     try {
       const response = await doFetch(`${decideUrl}/v1/systemone`, {
         method: "POST",
@@ -144,17 +162,34 @@ export function createDecideService(deps: DecideDeps): DecideService {
 
   return {
     fake,
-    isCalibrated: (decision) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD,
+    canDecide: (decision) => calibrated(decision) || harness !== undefined,
     async decide(input) {
       const entry = thresholds.decisions[input.decision];
-      const threshold = entry?.threshold ?? CLOSED_THRESHOLD;
-      const model = await ask(input);
+      let threshold = entry?.threshold ?? CLOSED_THRESHOLD;
+      let backend: DecideBackend | null = null;
+      let result: DecideResult = { answer: null, confidence: null, outcome: "unreachable" };
+      // The decision model answers first. With a harness, an uncalibrated model is not asked: each of its answers
+      // would be `asked`, and the person would get each decision.
+      const useModel = decideMode === "fake" || (modelConfigured && (calibrated(input.decision) || harness === undefined));
+      const model = useModel ? await ask(input) : null;
       const read = model === null ? null : readAnswer(input.decision, input.options, model, entry?.noulMeans ?? "yes");
       if (model !== null && read === null) {
         deps.log.warn("the decision model answered with no option of the question", { decision: input.decision, choice: model.type === "choice" ? model.choice : `noul:${model.noul}` });
       }
-      const result: DecideResult =
-        read === null ? { answer: null, confidence: null, outcome: "unreachable" } : { answer: read.answer, confidence: read.confidence, outcome: read.confidence >= threshold ? "decided" : "asked" };
+      if (read !== null) {
+        backend = decideMode === "fake" ? "fake" : "decide_model";
+        result = { answer: read.answer, confidence: read.confidence, outcome: read.confidence >= threshold ? "decided" : "asked" };
+      } else if (harness) {
+        const asked = await harness.ask(input);
+        if (asked.answer !== null && asked.backend !== null) {
+          backend = asked.backend;
+          threshold = entry?.harness?.threshold ?? HARNESS_OPEN_THRESHOLD;
+          result =
+            "unsure" in asked.answer
+              ? { answer: null, confidence: null, outcome: "asked" }
+              : { answer: asked.answer.answer, confidence: asked.answer.confidence, outcome: asked.answer.confidence >= threshold ? "decided" : "asked" };
+        }
+      }
       if (input.record !== false) {
         // The row lets a person read why HOS did a thing. A failed write must not stop the caller, so it is logged.
         await deps.db.insert(decisions).values({
@@ -164,9 +199,10 @@ export function createDecideService(deps: DecideDeps): DecideService {
           state: { state: input.state, instructions: input.instructions, options: input.options },
           answer: result.answer,
           confidence: result.confidence,
-          probabilities: model?.type === "choice" ? (model.probabilities ?? null) : model?.type === "noul" ? { noul: model.noul } : null,
+          probabilities: read === null ? null : model?.type === "choice" ? (model.probabilities ?? null) : model?.type === "noul" ? { noul: model.noul } : null,
           threshold,
           outcome: result.outcome,
+          backend,
           subjectRef: input.subjectRef ?? null,
         }).catch((err: unknown) => {
           deps.log.error("a decision row was not written", { decision: input.decision, subjectRef: input.subjectRef ?? null, error: err instanceof Error ? err.message : String(err) });

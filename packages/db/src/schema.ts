@@ -5785,6 +5785,8 @@ export const decisions = hos.table(
     threshold: doublePrecision("threshold").notNull(),
     outcome: text("outcome").$type<DecideOutcome>().notNull(),
     subjectRef: text("subject_ref"),
+    /** The backend that answered: `decide_model`, `fake`, or the harness kind. Null when no backend answered. */
+    backend: text("backend"),
     createdAt: createdAt(),
   },
   (t) => [

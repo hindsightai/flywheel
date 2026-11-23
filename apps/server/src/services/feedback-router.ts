@@ -7,7 +7,8 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import type { DecideService } from "./decide";
 import type { InteractionService } from "./interactions";
-import { keyOf, type LessonTarget } from "./lessons";
+import type { LessonTarget } from "./lessons";
+import { D1_INSTRUCTIONS, D1_OPTIONS, D2_INSTRUCTIONS, type NotePath } from "./decide-instructions";
 import { lessonInputTags } from "./lesson-tags";
 import type { MemoryService } from "./memory";
 import type { NoteSource, ReadNote } from "./person-rules";
@@ -25,24 +26,12 @@ import type { WakeService } from "./wakes";
  * - `one-off` writes nothing more. The note stays on its task.
  *
  * When D1 is unsure, the server asks the person on the note's task. The server asks, so no agent can forget to ask.
- * When D1 has no calibration, every note goes to `fromNote`, so nothing changes until Task A3 sets the threshold.
+ * When no backend can decide D1, every note goes to `fromNote`. A backend is the decision model or the harness.
  * When the model cannot be reached, the note goes to `fromNote`, as before.
  */
 
-export const D1_OPTIONS = ["setup", "lesson", "one-off", "rule"] as const;
-export type NotePath = (typeof D1_OPTIONS)[number];
-
-/** Spec §6.1: the three tests. They hold for any team and any work. */
-export const D1_INSTRUCTIONS = [
-  "Read the note that a person wrote about a piece of the team's work. Choose one option. Apply the tests in this order, and choose the first one that holds.",
-  "setup: the note changes what the team does, which tools it uses, where it works, when it works, or who does the work.",
-  "rule: the note states an absolute about a risk. It says that the team must always or never do a thing.",
-  "lesson: the note says how to do the work well, and it applies to the next piece of work on a different subject.",
-  "one-off: the note applies only to this piece of work.",
-].join("\n");
-
-export const D2_INSTRUCTIONS =
-  "The note says how to do one kind of work well. Each option is a skill of the agent that did the work. The state gives the name and the description of each skill. Choose the skill that the note is about.";
+// The calibration reads the same text, so it lives in its own file.
+export { D1_INSTRUCTIONS, D1_OPTIONS, D2_INSTRUCTIONS, type NotePath } from "./decide-instructions";
 
 export const D4_INSTRUCTIONS =
   "The state gives the lessons that the team has for this work, and a new note. Choose the lesson that the note says again, in the same or in other words. Choose none when the note says a thing that no lesson says.";
@@ -55,7 +44,7 @@ export const NOTE_QUESTION_ID = "applies_to";
 export interface FeedbackRouterDeps {
   db: Database;
   log: Logger;
-  decide: Pick<DecideService, "decide" | "isCalibrated">;
+  decide: Pick<DecideService, "decide" | "canDecide">;
   personRules: { readNote(source: NoteSource): Promise<ReadNote | null>; fromNote(source: NoteSource): Promise<unknown> };
   interactions: Pick<InteractionService, "askAboutNoteWithin">;
   tasks: Pick<TaskService, "createWithin">;
@@ -199,10 +188,13 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     return rows[options.indexOf(d2.answer)]?.id ?? null;
   }
 
-  /** Spec §5, D4: the active lesson that the note says again, or null. A repeat adds one to its count. */
-  async function countRepeat(exec: Executor, c: NoteContext, target: LessonTarget): Promise<string | null> {
+  /**
+   * Spec §5, D4: the id of the active lesson that the note says again, or null. The caller adds one to its count. It
+   * runs before the transaction, because a harness can take a minute to answer.
+   */
+  async function repeatOf(c: NoteContext, target: LessonTarget): Promise<string | null> {
     const where = "skillId" in target ? sql`ls.skill_id = ${target.skillId}` : sql`ls.agent_id = ${target.agentId}`;
-    const active = await exec
+    const active = await db
       .select({ id: lessons.id, text: lessons.text, lessonKey: lessons.lessonKey })
       .from(lessons)
       .where(and(eq(lessons.companyId, c.note.companyId), sql`${lessons.setId} = (select ls.id from hindsight_os.lesson_sets ls where ls.company_id = ${c.note.companyId} and ls.status = 'active' and ${where} limit 1)`))
@@ -212,10 +204,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     const state = [stateOf(c), "", "The lessons:", ...active.map((row, i) => `${options[i]}: ${row.text}`)].join("\n");
     const d4 = await deps.decide.decide({ companyId: c.note.companyId, decision: "d4", state, instructions: D4_INSTRUCTIONS, options, subjectRef: c.note.sourceId });
     if (d4.outcome !== "decided" || d4.answer === null || d4.answer === "none") return null;
-    const hit = active[options.indexOf(d4.answer)];
-    if (!hit) return null;
-    await exec.update(lessons).set({ timesRepeated: sql`${lessons.timesRepeated} + 1` }).where(eq(lessons.id, hit.id));
-    return keyOf(hit);
+    return active[options.indexOf(d4.answer)]?.id ?? null;
   }
 
   /**
@@ -236,12 +225,17 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     } else return false;
     const authority: LessonAuthority = "person";
     const documentId = `note:${note.sourceId}`;
+    // A note writes its inputs once. A second route of the same note, such as a repeated answer, writes nothing.
+    const doneIn = async (exec: Executor) =>
+      (await exec.select({ id: lessonInputs.id }).from(lessonInputs).where(and(eq(lessonInputs.companyId, note.companyId), eq(lessonInputs.sourceRef, note.sourceId), eq(lessonInputs.kind, "note"))).limit(1)).length > 0;
+    if (await doneIn(db)) return true;
+    const repeats: (string | null)[] = [];
+    for (const target of targets) repeats.push(await repeatOf(c, target));
     const written = await db.transaction(async (tx) => {
-      // A note writes its inputs once. A second route of the same note, such as a repeated answer, writes nothing.
-      const [done] = await tx.select({ id: lessonInputs.id }).from(lessonInputs).where(and(eq(lessonInputs.companyId, note.companyId), eq(lessonInputs.sourceRef, note.sourceId), eq(lessonInputs.kind, "note"))).limit(1);
-      if (done) return false;
-      for (const target of targets) {
-        await countRepeat(tx, c, target);
+      if (await doneIn(tx)) return false;
+      for (const [i, target] of targets.entries()) {
+        const repeat = repeats[i];
+        if (repeat) await tx.update(lessons).set({ timesRepeated: sql`${lessons.timesRepeated} + 1` }).where(eq(lessons.id, repeat));
         await tx.insert(lessonInputs).values({
           id: newId(),
           companyId: note.companyId,
@@ -316,13 +310,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   async function routeOnce(source: NoteSource): Promise<void> {
     try {
       if (await settleAnswer(source)) return;
-      if (!deps.decide.isCalibrated("d1")) return void (await deps.personRules.fromNote(source));
+      if (!deps.decide.canDecide("d1")) return void (await deps.personRules.fromNote(source));
       const note = await deps.personRules.readNote(source);
       const c = note ? await contextOf(note) : null;
       if (!c) return void (await deps.personRules.fromNote(source));
       const d1 = await deps.decide.decide({ companyId: source.companyId, decision: "d1", state: stateOf(c), instructions: D1_INSTRUCTIONS, options: [...D1_OPTIONS], subjectRef: source.sourceId });
-      if (d1.outcome === "unreachable" || d1.answer === null) return void (await deps.personRules.fromNote(source));
+      if (d1.outcome === "unreachable") return void (await deps.personRules.fromNote(source));
+      // An unsure harness gives `asked` with no answer. The person then chooses.
       if (d1.outcome === "asked") return void (await ask(c));
+      if (d1.answer === null) return void (await deps.personRules.fromNote(source));
       await take(c, d1.answer as NotePath, source);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });

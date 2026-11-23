@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."decisions" ADD COLUMN "backend" text;

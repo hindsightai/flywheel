@@ -38,7 +38,7 @@ export const D4_TOOL_INSTRUCTIONS =
 export interface AgentMemoryDeps {
   db: Database;
   log: Logger;
-  decide: Pick<DecideService, "decide" | "isCalibrated">;
+  decide: Pick<DecideService, "decide" | "canDecide">;
   library: Pick<LibraryService, "search">;
   memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
   lessonInputs?: LessonInputSeam | undefined;
@@ -108,7 +108,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
 
   /**
    * D4 for a tool lesson: the lesson in use that the new one says again, or null. The same words are a repeat with no
-   * model. Else the model chooses, when a calibration opened D4. An unsure or unreachable model gives null.
+   * model. Else a backend chooses, when one can decide D4. An unsure or unreachable backend gives null.
    */
   async function restatedLesson(companyId: string, item: { tool: string; mistake: string; fix: string }, connectionId: string | null, subjectRef: string): Promise<string | null> {
     const inUse = await db
@@ -119,7 +119,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
     if (inUse.length === 0) return null;
     const same = inUse.find((row) => sameWords(row.mistake, item.mistake) && sameWords(row.fix, item.fix));
     if (same) return same.id;
-    if (!deps.decide.isCalibrated("d4")) return null;
+    if (!deps.decide.canDecide("d4")) return null;
     const state = [`The tool: ${item.tool}`, "", "The lessons in use:", ...inUse.map((row) => `- ${row.id}: the mistake: ${row.mistake} The fix: ${row.fix}`), "", `The new lesson: the mistake: ${item.mistake} The fix: ${item.fix}`].join("\n");
     const result = await deps.decide.decide({ companyId, decision: "d4", state, instructions: D4_TOOL_INSTRUCTIONS, options: [...inUse.map((row) => row.id), "none"], subjectRef });
     return result.outcome === "decided" && result.answer && result.answer !== "none" ? result.answer : null;

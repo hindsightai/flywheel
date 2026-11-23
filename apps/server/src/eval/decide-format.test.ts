@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { D1_INSTRUCTIONS, D2_INSTRUCTIONS } from "../services/feedback-router";
 import { calibrationTable, DEFAULT_INSTRUCTIONS, lowestPassingStep, parseLabeledSet } from "./decide-format";
 
 const line = (value: Record<string, unknown>) => JSON.stringify(value);
@@ -12,6 +13,11 @@ describe("the labeled set of the decision model", () => {
     expect(cases).toHaveLength(2);
     expect(cases[0]).toMatchObject({ line: 1, label: "lesson", instructions: DEFAULT_INSTRUCTIONS.d1 });
     expect(cases[1]).toMatchObject({ line: 3, label: "rule", instructions: "Own words." });
+  });
+
+  it("gives D1 and D2 the instructions that the feedback router sends", () => {
+    expect(DEFAULT_INSTRUCTIONS.d1).toBe(D1_INSTRUCTIONS);
+    expect(DEFAULT_INSTRUCTIONS.d2).toBe(D2_INSTRUCTIONS);
   });
 
   it("names the line of a bad case", () => {

@@ -7,7 +7,8 @@ import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
-import { createDecideService, type ModelAnswer } from "./decide";
+import { createDecideService, HOSTED_DECIDE_URL, type ModelAnswer } from "./decide";
+import type { HarnessAsk, HarnessDecider } from "./decide-harness";
 import { createFeedbackRouter, EVERY, NOTE_QUESTION_ID, ONLY_THIS } from "./feedback-router";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -299,6 +300,29 @@ describe("the switch and the fallback", () => {
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toEqual([]);
     const rows = await ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, sourceId)));
     expect(rows.map((row) => [row.decision, row.outcome])).toEqual([["d1", "unreachable"]]);
+  });
+
+  it("with no decision model, the harness sorts the note, and an unsure harness opens a card", async () => {
+    // The real mode with no decision model and no calibration. Only the harness answers. No CLI starts.
+    let reply: HarnessAsk = { backend: "codex_local", answer: { answer: "lesson", confidence: 0.7 } };
+    const harness: HarnessDecider = { ask: async () => reply };
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, thresholds: { decisions: {} }, harness });
+    const fromNote = vi.fn(async () => true);
+    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory });
+    const task = await aTask({ skillId: skillA });
+    const lesson = await comment(task.id, "Note of the harness.");
+    await local.route({ companyId, sourceId: lesson });
+    expect((await inputsOf(lesson)).map((row) => [row.skillId, row.text])).toEqual([[skillA, "Note of the harness."]]);
+    expect(fromNote).not.toHaveBeenCalled();
+    const [row] = await ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, lesson)));
+    expect(row).toMatchObject({ decision: "d1", outcome: "decided", answer: "lesson", backend: "codex_local" });
+
+    reply = { backend: "codex_local", answer: { unsure: true } };
+    const unsure = await comment(task.id, "Another note.");
+    await local.route({ companyId, sourceId: unsure });
+    expect(await inputsOf(unsure)).toEqual([]);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
+    expect(fromNote).not.toHaveBeenCalled();
   });
 
   it("the note of a review verdict goes through route", async () => {

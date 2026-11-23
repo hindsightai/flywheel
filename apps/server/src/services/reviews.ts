@@ -289,8 +289,8 @@ export interface ReviewServiceDeps {
     createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
-  /** Plan Task F2: D5 answers a lesson that the reviewer left with no answer, once a calibration opens D5. */
-  decide?: Pick<DecideService, "decide" | "isCalibrated"> | undefined;
+  /** Plan Task F2: D5 answers a lesson that the reviewer left with no answer, when a backend can decide D5. */
+  decide?: Pick<DecideService, "decide" | "canDecide"> | undefined;
   /** Plan Task F2: a lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
   lessonInputs?: LessonInputSeam | undefined;
 }
@@ -524,7 +524,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
     for (const target of missed) deps.lessonInputs?.added(p.companyId, target);
     // D5 answers each lesson that has no answer on this version. It runs in the background, and it never throws.
     const open = recorded.lessonChecks.filter((lesson) => lesson.passed === null);
-    if (open.length > 0 && deps.decide?.isCalibrated("d5")) {
+    if (open.length > 0 && deps.decide?.canDecide("d5")) {
       const running = answerByModel(p.companyId, { workProductId: workProduct.id, businessFunctionId: workProduct.businessFunctionId, revisionId: recorded.revisionId }).catch((err: unknown) =>
         log.warn("D5 did not answer the lessons of a review", { companyId: p.companyId, workProductId: workProduct.id, error: err instanceof Error ? err.message : String(err) }),
       );

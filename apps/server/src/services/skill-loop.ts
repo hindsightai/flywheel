@@ -333,7 +333,7 @@ export interface SkillLoopDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
-  decide: Pick<DecideService, "decide" | "isCalibrated">;
+  decide: Pick<DecideService, "decide" | "canDecide">;
   lessons: Pick<LessonService, "activeFor" | "propose" | "activate" | "revertSet">;
   interactions: Pick<InteractionService, "askAboutLessonsWithin">;
   tasks: Pick<TaskService, "addCommentInTx">;
@@ -451,13 +451,13 @@ export function createSkillLoop(deps: SkillLoopDeps) {
 
   /**
    * Spec §5, D3, for each change. `clear` only when every answer is a decided "no". No lesson from a person: no change
-   * can remove one. `no_model` when D3 has no calibration or the model does not answer: then nothing waits on the
+   * can remove one. `no_model` when no backend can decide D3 or none answers: then nothing waits on the
    * model, and the caller keeps the person's lessons as they are.
    */
   async function changesClear(companyId: string, setRef: string, current: readonly Current[], changes: readonly Change[]): Promise<"clear" | "flagged" | "no_model"> {
     const fromPerson = current.filter((lesson) => lesson.authority === "person");
     if (changes.length === 0 || fromPerson.length === 0) return "clear";
-    if (!deps.decide.isCalibrated("d3")) return "no_model";
+    if (!deps.decide.canDecide("d3")) return "no_model";
     let clear = true;
     for (const change of changes) {
       const state = [

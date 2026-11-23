@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { CLOSED_THRESHOLD, createDecideService, HOSTED_DECIDE_URL, loadThresholds, type Thresholds } from "./decide";
+import type { HarnessAsk, HarnessDecider } from "./decide-harness";
 
 /** A stand-in for the decision model: it records each body and answers what the test says. */
 interface FakeModel {
@@ -160,6 +161,90 @@ describe("the decision model client", () => {
     const result = await fake.decide({ companyId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", ...D1 });
     expect(result).toEqual({ answer: "lesson", confidence: 0.9, outcome: "decided" });
     expect(lines.some((line) => line.msg === "a decision row was not written" && line.meta?.decision === "d1")).toBe(true);
+  });
+
+  describe("with the harness", () => {
+    /** A harness backend that answers what the test says and counts its calls. No CLI starts. */
+    const fakeHarness = (answer: HarnessAsk) => {
+      const calls: unknown[] = [];
+      const harness: HarnessDecider = {
+        ask: async (input) => {
+          calls.push(input);
+          return answer;
+        },
+      };
+      return { calls, harness };
+    };
+    const lesson: HarnessAsk = { backend: "claude_local", answer: { answer: "lesson", confidence: 0.6 } };
+    const withHarness = (harness: HarnessDecider, over: { thresholds?: Thresholds; url?: string; apiKey?: string | undefined; mode?: "real" | "fake" } = {}) =>
+      createDecideService({
+        db: ctx.db,
+        log: silentLog,
+        config: { decideUrl: over.url ?? model.url, decideApiKey: "apiKey" in over ? over.apiKey : "test-key", decideMode: over.mode ?? "real", decideThresholdsFile: undefined },
+        thresholds: over.thresholds ?? thresholds,
+        harness,
+      });
+    const rowsOf = () => ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId));
+
+    it("asks the decision model first when it is configured and calibrated, and does not run the harness", async () => {
+      model.respond = choice("rule", 0.9);
+      const h = fakeHarness(lesson);
+      expect(await withHarness(h.harness).decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.9, outcome: "decided" });
+      expect(h.calls).toHaveLength(0);
+      expect((await rowsOf())[0]).toMatchObject({ backend: "decide_model", threshold: 0.8 });
+    });
+
+    it("asks the harness when the model is not configured, and decides with the open harness threshold", async () => {
+      const h = fakeHarness(lesson);
+      const service = withHarness(h.harness, { url: HOSTED_DECIDE_URL, apiKey: undefined });
+      expect(await service.decide({ companyId, ...D1, subjectRef: "comment:2" })).toEqual({ answer: "lesson", confidence: 0.6, outcome: "decided" });
+      expect(h.calls).toHaveLength(1);
+      expect(model.bodies).toHaveLength(0);
+      expect((await rowsOf())[0]).toMatchObject({ backend: "claude_local", threshold: 0, answer: "lesson", confidence: 0.6, outcome: "decided", probabilities: null, subjectRef: "comment:2" });
+    });
+
+    it("asks the harness when the model is unreachable", async () => {
+      model.respond = (res) => res.writeHead(500).end();
+      const h = fakeHarness(lesson);
+      expect(await withHarness(h.harness).decide({ companyId, ...D1 })).toMatchObject({ answer: "lesson", outcome: "decided" });
+      expect(model.bodies).toHaveLength(1);
+      expect(h.calls).toHaveLength(1);
+    });
+
+    it("does not ask a configured model that has no calibration of the decision, and asks the harness", async () => {
+      model.respond = choice("rule", 0.99);
+      const h = fakeHarness(lesson);
+      expect(await withHarness(h.harness, { thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ answer: "lesson", outcome: "decided" });
+      expect(model.bodies).toHaveLength(0);
+    });
+
+    it("asks the person when the harness is unsure or below its calibrated threshold", async () => {
+      const unsure = withHarness(fakeHarness({ backend: "codex_local", answer: { unsure: true } }).harness, { url: HOSTED_DECIDE_URL, apiKey: undefined });
+      expect(await unsure.decide({ companyId, ...D1 })).toEqual({ answer: null, confidence: null, outcome: "asked" });
+      expect((await rowsOf())[0]).toMatchObject({ backend: "codex_local", outcome: "asked" });
+      const calibrated: Thresholds = { decisions: { d1: { harness: { threshold: 0.7 } } } };
+      const low = withHarness(fakeHarness(lesson).harness, { url: HOSTED_DECIDE_URL, apiKey: undefined, thresholds: calibrated });
+      expect(await low.decide({ companyId, ...D1 })).toEqual({ answer: "lesson", confidence: 0.6, outcome: "asked" });
+    });
+
+    it("is unreachable with no backend in the row when neither backend answers", async () => {
+      const service = withHarness(fakeHarness({ backend: null, answer: null }).harness, { url: HOSTED_DECIDE_URL, apiKey: undefined });
+      expect(await service.decide({ companyId, ...D1 })).toEqual({ answer: null, confidence: null, outcome: "unreachable" });
+      expect((await rowsOf())[0]).toMatchObject({ backend: null, outcome: "unreachable" });
+    });
+
+    it("can decide each decision with a harness, and only the calibrated ones without one or in fake mode", async () => {
+      const h = fakeHarness(lesson);
+      const real = withHarness(h.harness, { thresholds: { decisions: {} } });
+      for (const kind of ["d1", "d2", "d3", "d4", "d5"] as const) expect(real.canDecide(kind)).toBe(true);
+      const fake = withHarness(h.harness, { mode: "fake" });
+      expect([fake.canDecide("d1"), fake.canDecide("d2")]).toEqual([true, false]);
+      const none = service();
+      expect([none.canDecide("d1"), none.canDecide("d2")]).toEqual([true, false]);
+      // Fake mode never runs the harness, so a test starts no CLI.
+      expect((await fake.decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+      expect(h.calls).toHaveLength(0);
+    });
   });
 
   it("logs a choice that is not one of the options, with the decision and the choice", async () => {

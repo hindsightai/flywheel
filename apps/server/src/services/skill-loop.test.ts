@@ -7,7 +7,8 @@ import type { ReflectInput } from "@hindsight-os/hindsight-client";
 import { SYSTEM_ACTOR, TaskCreate, type Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
-import type { ModelAnswer } from "./decide";
+import { createDecideService, HOSTED_DECIDE_URL, type ModelAnswer } from "./decide";
+import type { HarnessDecider } from "./decide-harness";
 import type { LessonTarget } from "./lessons";
 import { PLAN_TASK_TITLE } from "./setup";
 import { createSkillLoop, KEEP_OLD, MAX_LESSONS, MAX_REFRESHES_PER_RUN, planSet, USE_NEW, WEEK_MS } from "./skill-loop";
@@ -536,7 +537,7 @@ describe("Task D2: the checks and the apply", () => {
   it("with no calibration of D3, the refresh asks no model and opens no card", async () => {
     await seedActive([{ text: "Lesson of the person.", authority: "person" }]);
     d3(0.95);
-    const closed = vi.spyOn(ctx.services.decide, "isCalibrated").mockImplementation((decision) => decision !== "d3");
+    const closed = vi.spyOn(ctx.services.decide, "canDecide").mockImplementation((decision) => decision !== "d3");
     try {
       await answerWith([{ text: "A new lesson that replaces it.", sources: ["I1"] }]);
       await aTask();
@@ -553,6 +554,44 @@ describe("Task D2: the checks and the apply", () => {
         .from(decisions)
         .where(and(eq(decisions.companyId, companyId), eq(decisions.decision, "d3"))),
     ).toEqual([]);
+  });
+
+  it("with no decision model, the harness answers D3, and its yes holds the set on a card", async () => {
+    await seedActive([
+      { text: "Lesson of the person.", authority: "person" },
+      { text: "Lesson A.", authority: "agent" },
+    ]);
+    // The real mode with no decision model: the hosted URL with no key, and no calibration. Only the harness answers.
+    const asked: string[] = [];
+    const harness: HarnessDecider = {
+      ask: async (input) => {
+        asked.push(input.decision);
+        return { backend: "claude_local", answer: input.decision === "d3" ? { answer: "yes", confidence: 0.9 } : { answer: "none", confidence: 0.9 } };
+      },
+    };
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, thresholds: { decisions: {} }, harness });
+    // The loop of the server reads this service in place of its fake one.
+    const canDecide = vi.spyOn(ctx.services.decide, "canDecide").mockImplementation(decide.canDecide);
+    const decideCall = vi.spyOn(ctx.services.decide, "decide").mockImplementation(decide.decide);
+    try {
+      await answerWith([
+        { text: "Lesson of the person.", continues: ["L1"] },
+        { text: "Lesson A, changed.", sources: ["I1"], continues: ["L2"] },
+      ]);
+      await aTask();
+      await input();
+      expect(await loop().refresh(companyId, skill)).toBe("proposed");
+    } finally {
+      canDecide.mockRestore();
+      decideCall.mockRestore();
+    }
+    expect(asked).toContain("d3");
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toHaveLength(1);
+    const rows = await ctx.db
+      .select()
+      .from(decisions)
+      .where(and(eq(decisions.companyId, companyId), eq(decisions.decision, "d3")));
+    expect(rows.map((row) => [row.outcome, row.answer, row.backend])).toEqual([["decided", "yes", "claude_local"]]);
   });
 
   it("with no answer from D3, a note that changes a person's lesson adds the change next to it, and the note is read", async () => {
