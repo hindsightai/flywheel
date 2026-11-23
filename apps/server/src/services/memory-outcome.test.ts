@@ -336,8 +336,8 @@ describe("the tags of the events that exist today", () => {
 
 /**
  * Plan Task C4: a decided hypothesis is evidence for the skills it names. A hypothesis names the skills of the work
- * that served its goals. Until spec §12 question 2 is answered, only skills of the hypothesis's own team and of the
- * organization count.
+ * that served its goals. Plan Part W2: the skills of every team count, so the work of two teams is evidence for the
+ * skills of both. Each input goes to the team of its skill.
  */
 describe("a hypothesis result is evidence for the skills it names", () => {
   const aSkill = async (slug: string, teamId: string | null) => {
@@ -364,10 +364,8 @@ describe("a hypothesis result is evidence for the skills it names", () => {
     const [hypothesis] = await ctx.db.select().from(hypotheses).where(eq(hypotheses.id, hypothesisId));
     const teamSkill = await aSkill("doing-a", hypothesis!.teamId);
     const orgSkill = await aSkill("doing-b", null);
-    const otherTeam = (await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [] })).id;
-    const foreign = await aSkill("doing-c", otherTeam);
     const goalId = await aGoal();
-    for (const skillId of [teamSkill, teamSkill, orgSkill, foreign]) await aTaskOn(goalId, skillId);
+    for (const skillId of [teamSkill, teamSkill, orgSkill]) await aTaskOn(goalId, skillId);
     const res = await ctx.request("PATCH", `/api/v1/agents/me/hypotheses/${hypothesisId}`, { status: "failed", decision: "The number fell.", reason: "The number fell." }, await on(lead));
     expect(res.status, await res.clone().text()).toBe(200);
     const rows = await inputs(2);
@@ -375,7 +373,27 @@ describe("a hypothesis result is evidence for the skills it names", () => {
     for (const row of rows) expect(row).toMatchObject({ authority: "evidence", teamId: hypothesis!.teamId, sourceRef: `hypothesis:${hypothesisId}:failed`, memoryDocumentId: `hypothesis:${hypothesisId}:failed` });
     const item = await retainedAs(`hypothesis:${hypothesisId}:failed`);
     expect(item?.tags).toEqual(expect.arrayContaining(["hypothesis:long-pages", `skill:${teamSkill}`, `skill:${orgSkill}`, "authority:evidence", `team:${hypothesis!.teamId}`]));
-    expect(item?.tags).not.toContain(`skill:${foreign}`);
+  });
+
+  it("a held hypothesis that names the work of two teams is evidence for the skills of both teams, each on its own team", async () => {
+    const [hypothesis] = await ctx.db.select().from(hypotheses).where(eq(hypotheses.id, hypothesisId));
+    const ownSkill = await aSkill("doing-a", hypothesis!.teamId);
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [] })).id;
+    const otherSkill = await aSkill("doing-c", otherTeam);
+    const goalId = await aGoal();
+    for (const skillId of [ownSkill, otherSkill]) await aTaskOn(goalId, skillId);
+    const res = await ctx.request("PATCH", `/api/v1/agents/me/hypotheses/${hypothesisId}`, { status: "held", decision: "The number rose.", reason: "The number rose." }, await on(lead));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const rows = await inputs(2);
+    expect(rows.map((row) => [row.skillId, row.teamId]).sort()).toEqual(
+      [
+        [ownSkill, hypothesis!.teamId],
+        [otherSkill, otherTeam],
+      ].sort(),
+    );
+    for (const row of rows) expect(row).toMatchObject({ authority: "evidence", sourceRef: `hypothesis:${hypothesisId}:held` });
+    const item = await retainedAs(`hypothesis:${hypothesisId}:held`);
+    expect(item?.tags).toEqual(expect.arrayContaining([`skill:${ownSkill}`, `skill:${otherSkill}`, "authority:evidence", `team:${hypothesis!.teamId}`, `team:${otherTeam}`]));
   });
 
   it("a dropped hypothesis is no evidence, and a hypothesis that names no skill writes no input", async () => {

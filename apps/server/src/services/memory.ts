@@ -41,7 +41,7 @@ export interface MemoryServiceDeps {
   modelRefreshGapMs?: number;
   /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   lessonInputs?: LessonInputSeam | undefined;
-  /** Plan Task E2: each look-back report goes to the team's library. */
+  /** Plan Task E2: each look-back report goes to the library, with its team as its tag. */
   library?: Pick<LibraryService, "write"> | undefined;
 }
 
@@ -464,28 +464,29 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
   /**
    * Plan 2026-11-22, Task C4: the skills a hypothesis names. They are the skills of the tasks that served its goals.
-   * Plan Part W2: until the person says whose skills get the result, only skills of the hypothesis's own team and of
-   * the organization count.
+   * Plan Part W2, the person's answer of 2026-11-23: the skills of every team count. The work of two teams is
+   * evidence for the skills of both. Each skill comes with the team its input goes to: the team of the skill, or the
+   * team of the hypothesis for a skill of the organization.
    */
-  async function skillsOfHypothesis(companyId: string, hypothesisId: string, teamId: string): Promise<string[]> {
+  async function skillsOfHypothesis(companyId: string, hypothesisId: string, hypothesisTeamId: string): Promise<Array<{ skillId: string; teamId: string }>> {
     const rows = await db
-      .selectDistinct({ id: skills.id })
+      .selectDistinct({ id: skills.id, teamId: skills.teamId })
       .from(tasks)
       .innerJoin(goals, eq(goals.id, tasks.goalId))
       .innerJoin(skills, eq(skills.id, tasks.skillId))
-      .where(and(eq(tasks.companyId, companyId), eq(goals.hypothesisId, hypothesisId), or(eq(skills.teamId, teamId), isNull(skills.teamId))));
-    return rows.map((row) => row.id).sort();
+      .where(and(eq(tasks.companyId, companyId), eq(goals.hypothesisId, hypothesisId)));
+    return rows.map((row) => ({ skillId: row.id, teamId: row.teamId ?? hypothesisTeamId })).sort((a, b) => a.skillId.localeCompare(b.skillId));
   }
 
-  /** Spec §6.4: one evidence input for each skill. A second retain of the same result writes none. */
-  async function writeEvidence(companyId: string, teamId: string, skillIds: readonly string[], documentId: string, text: string): Promise<void> {
+  /** Spec §6.4: one evidence input for each skill, on the team of the skill. A second retain of the same result writes none. */
+  async function writeEvidence(companyId: string, targets: ReadonlyArray<{ skillId: string; teamId: string }>, documentId: string, text: string): Promise<void> {
     const wrote = await db.transaction(async (tx) => {
       const [done] = await tx.select({ id: lessonInputs.id }).from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, documentId), eq(lessonInputs.kind, "evidence"))).limit(1);
       if (done) return false;
-      await tx.insert(lessonInputs).values(skillIds.map((skillId) => ({ id: newId(), companyId, teamId, skillId, agentId: null, kind: "evidence" as const, authority: "evidence" as const, sourceRef: documentId, memoryDocumentId: documentId, text })));
+      await tx.insert(lessonInputs).values(targets.map(({ skillId, teamId }) => ({ id: newId(), companyId, teamId, skillId, agentId: null, kind: "evidence" as const, authority: "evidence" as const, sourceRef: documentId, memoryDocumentId: documentId, text })));
       return true;
     });
-    if (wrote) for (const skillId of skillIds) deps.lessonInputs?.added(companyId, { skillId });
+    if (wrote) for (const { skillId } of targets) deps.lessonInputs?.added(companyId, { skillId });
   }
 
   async function retainTaskEvent(input: TaskEventInput): Promise<void> {
@@ -594,8 +595,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /**
-   * Plan Task E2: a look-back report goes to the team's library with kind `lookback`. A second report from the same
-   * document replaces the first. A failed write is logged, and the agent still gets its answer.
+   * Plan Task E2: a look-back report goes to the library with kind `lookback`. Its team is its team tag. A second
+   * report from the same document replaces the first. A failed write is logged, and the agent still gets its answer.
    */
   async function lookbackToLibrary(input: { companyId: string; teamId: string | null; documentId: string; title: string; body: string; taskId: string | null; workProductId: string | null }): Promise<void> {
     if (!deps.library || !input.teamId) return;
@@ -1385,12 +1386,13 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           `Reason: ${cut(input.reason)}`,
         ].join("\n");
         const documentId = `hypothesis:${hypothesis.id}:${hypothesis.status}`;
-        // Plan 2026-11-22, Task C4: a held or failed hypothesis is evidence for the skills it names.
+        // Plan 2026-11-22, Task C4 and Part W2: a held or failed hypothesis is evidence for the skills it names, of every team.
         const evidenceFor = hypothesis.status === "held" || hypothesis.status === "failed" ? await skillsOfHypothesis(input.companyId, hypothesis.id, hypothesis.teamId) : [];
-        const evidenceTags = evidenceFor.length > 0 ? lessonInputTags({ teamId: hypothesis.teamId, targets: evidenceFor.map((skillId) => ({ skillId })), authority: "evidence" }) : [];
+        const otherTeamTags = [...new Set(evidenceFor.map((target) => target.teamId))].filter((id) => id !== hypothesis.teamId).map((id) => `team:${id}`);
+        const evidenceTags = evidenceFor.length > 0 ? [...lessonInputTags({ teamId: hypothesis.teamId, targets: evidenceFor.map(({ skillId }) => ({ skillId })), authority: "evidence" }), ...otherTeamTags] : [];
         const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined), ...evidenceTags])];
         await retainEvent({ company, teamId: fn.teamId, documentId, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
-        if (evidenceFor.length > 0) await writeEvidence(input.companyId, hypothesis.teamId, evidenceFor, documentId, content);
+        if (evidenceFor.length > 0) await writeEvidence(input.companyId, evidenceFor, documentId, content);
         // PRD 4.15.3: a proposed hypothesis gets its page, and the first one makes "What we tried".
         if (!decided) await pages.hypothesisPages(input.companyId, hypothesis.id);
       } catch (err) {
