@@ -30,10 +30,10 @@ async function setUp(applicationKey = "notion") {
 }
 
 describe("effectivePermission", () => {
-  it("gives the default of a tool with no row", async () => {
+  it("gives Allow, the default, to a tool with no row, and also to a tool that deletes", async () => {
     const { read } = await setUp();
     expect(await read("update_page")).toEqual({ permission: "allow", source: "default", names: ["update_page"] });
-    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
+    expect(await read("delete_page")).toEqual({ permission: "allow", source: "default", names: ["delete_page"] });
   });
 
   it("gives the permission of a row for every team", async () => {
@@ -94,11 +94,12 @@ describe("effectivePermission", () => {
     expect((await read("delete_page", {}, [teamA, teamB])).permission).toBe("ask");
   });
 
-  it("works out the setting of each team on its own, so one team's row does not hide another team's default", async () => {
+  it("works out the setting of each team on its own, so one team's row does not hide the row for every team that another team takes", async () => {
     const { set, read, teamA, teamB } = await setUp();
+    await set(null, "delete_page", "ask");
     await set(teamA, "delete_page", "allow");
-    // Team B's default asks, so the default decides the call, and the card names what the tool does.
-    expect(await read("delete_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
+    // Team B takes the Ask me first row for every team, so that row decides the call.
+    expect(await read("delete_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "person", names: ["delete_page"] });
     expect((await read("delete_page", {}, [teamA])).permission).toBe("allow");
   });
 
@@ -121,9 +122,10 @@ describe("effectivePermission", () => {
   it("gives the strictest setting over the slugs of a Composio execute call", async () => {
     const { set, read } = await setUp("composio");
     await set(null, "GMAIL_FETCH_EMAILS", "allow");
+    await set(null, "GMAIL_DELETE_MESSAGE", "ask");
     const args = { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} }, { tool_slug: "GMAIL_DELETE_MESSAGE", arguments: {} }] };
-    // The default of the delete slug asks. The person's Allow on the other slug does not decide the call.
-    expect(await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).toEqual({ permission: "ask", source: "default", names: ["GMAIL_FETCH_EMAILS", "GMAIL_DELETE_MESSAGE"], effect: "delete" });
+    // The person set the delete slug to Ask me first. The person's Allow on the other slug does not decide the call.
+    expect(await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).toEqual({ permission: "ask", source: "person", names: ["GMAIL_FETCH_EMAILS", "GMAIL_DELETE_MESSAGE"] });
   });
 
   it("refuses a Composio execute call when a * row is Off, whatever slugs it names", async () => {
@@ -182,6 +184,6 @@ describe("setPermission and clearPermission", () => {
     await set(null, "delete_page", "off");
     expect((await read("delete_page")).permission).toBe("off");
     await clearPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName: "delete_page" });
-    expect(await read("delete_page")).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
+    expect(await read("delete_page")).toEqual({ permission: "allow", source: "default", names: ["delete_page"] });
   });
 });

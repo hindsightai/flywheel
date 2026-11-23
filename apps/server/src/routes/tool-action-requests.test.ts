@@ -220,13 +220,16 @@ describe("a call that needs the operator", () => {
   it("a remembered permission is this connection's and this tool's for the call's team, and nothing wider", async () => {
     const { company, agent, connection, key } = await aGrantedCatalog(ctx, ["create_page", "delete_page"], { defaultAction: "allow", withRun: true });
     const functionId = await onATeam(company.id, agent.id);
+    // The person sets every tool of the connection to Ask me first, and then create_page on its own.
+    await setTool(company.id, connection.id, "*", "ask", functionId);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
     await call(company.id, key, { title: "one" });
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
-    expect((await permissionRows(company.id)).map((row) => ({ businessFunctionId: row.businessFunctionId, connectionId: row.connectionId, toolName: row.toolName, permission: row.permission }))).toEqual([{ businessFunctionId: functionId, connectionId: connection.id, toolName: "create_page", permission: "allow" }]);
+    expect((await permissionRows(company.id)).map((row) => ({ businessFunctionId: row.businessFunctionId, connectionId: row.connectionId, toolName: row.toolName, permission: row.permission }))).toEqual(expect.arrayContaining([{ businessFunctionId: functionId, connectionId: connection.id, toolName: "create_page", permission: "allow" }, { businessFunctionId: functionId, connectionId: connection.id, toolName: "*", permission: "ask" }]));
+    expect(await permissionRows(company.id)).toHaveLength(2);
     // The sibling tool on the very same connection is not allowed: a wider memory would widen what the agent
-    // may do without asking, which is worse than asking again. Its default asks first, because it deletes.
+    // may do without asking, which is worse than asking again. The * row still asks first for it.
     expect(await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__delete_page/call", { arguments: {} }, key)).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
@@ -359,7 +362,7 @@ describe("a rule holds an outside act", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect(ctx.fakeMcp.calls[0]).toMatchObject({ name: "create_page", args: { title: "one" } });
     // Task A4: a plain yes writes no trust policy and no Allow row. The approved request is the record that the team
-    // did the act once, so the next call runs. A later default of Ask me first still asks.
+    // did the act once, so the next call runs. A later setting of Ask me first still asks.
     expect((await trustRules(company.id)).items).toHaveLength(0);
     expect(await permissionRows(company.id)).toEqual([]);
 
@@ -430,10 +433,11 @@ describe("a rule holds an outside act", () => {
     expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "ok" });
   });
 
-  // Task A4: the permission replaces guardrail 3. A destructive tool asks first by its default, and the card names
+  // Task A4: the permission replaces guardrail 3. A destructive tool set to Ask me first waits, and the card names
   // the setting, not the rule. Task A6 dropped the guardrail, so no team gets it now.
-  it("a destructive tool waits on every call by its default permission, names no rule, and Don't ask again sets it to Allow", async () => {
-    const { company, key, functionId } = await aTeamWithGuardrails();
+  it("a destructive tool set to Ask me first waits on every call, names no rule, and Don't ask again sets it to Allow", async () => {
+    const { company, key, functionId, connection } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     const first = (await (await tool(key, "delete_page", { id: "a" })).json()) as { message: string };
     expect(first).toMatchObject({ status: "awaiting_approval" });
@@ -442,7 +446,7 @@ describe("a rule holds an outside act", () => {
     // A permission hold tells the agent to explain its call on the request's task too.
     expect(first.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
     expect(held.payload).not.toHaveProperty("ruleId");
-    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "default" } } });
+    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "person" } } });
     // A person who ticks "Allow without asking next time" sets the tool to Allow for the team, with no trust policy.
     expect((await approveOnly(company.id, { rememberForThisTool: true })).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
@@ -453,7 +457,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("a yes or a no on a destructive call that the permission holds counts nothing on guardrail 3", async () => {
-    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     const counts = async () => (await ctx.db.select().from(rules).where(eq(rules.id, ruleOf("delete_outside").id)))[0]!;
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
@@ -466,7 +471,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("after five clean yeses on destructive calls that the permission holds, guardrail 3 offers nothing", async () => {
-    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     for (let i = 0; i < 5; i += 1) {
       expect(await (await tool(key, "delete_page", { id: `page-${i}` })).json()).toMatchObject({ status: "awaiting_approval" });
@@ -482,7 +488,8 @@ describe("a rule holds an outside act", () => {
 
   /** Task A5: the rules screen writes no allow rule for a tool. It points to the tool's permission, and the permission still asks. */
   it("the rules screen refuses an allow rule for a destructive tool, and the permission still asks", async () => {
-    const { company, key, ruleOf, connection } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     const hold = ruleOf("delete_outside");
     const taken = await ctx.request("POST", `/api/v1/companies/${company.id}/rules`, { businessFunctionId: hold.businessFunctionId, text: "The team may use Delete page in Notion (team) without asking.", act: null, setting: null, effect: "allow", tool: { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" } });
     expect(taken.status).toBe(400);
@@ -517,7 +524,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("a yes on a destructive call that the permission holds keeps no tool on guardrail 3, with or without allow", async () => {
-    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     const row = async () => (await ctx.db.select().from(rules).where(eq(rules.id, ruleOf("delete_outside").id)))[0]!;
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
@@ -530,7 +538,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("a change of guardrail 3 offers nothing after five yeses on calls that the permission held", async () => {
-    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     for (let i = 0; i < 5; i += 1) {
       expect(await (await tool(key, "delete_page", { id: `page-${i}` })).json()).toMatchObject({ status: "awaiting_approval" });
@@ -558,7 +567,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("a looser sample on guardrail 3 releases no call that the permission holds, and counts nothing", async () => {
-    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     const by = { kind: "user" as const, id: ctx.operator.id };
     await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, by);
     const sampled = await ctx.services.rules.change(company.id, ruleOf("delete_outside").id, { setting: { sampleOneIn: 2 } }, by);
@@ -572,10 +582,11 @@ describe("a rule holds an outside act", () => {
 
   it("a yes that allows the tool on a destructive call sets the tool to Allow for the team, and the next destructive call runs at once", async () => {
     const { company, key, connection, functionId } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
     const { request: held } = await theHeldRequest(company.id);
-    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "default" }, canAllow: true } });
+    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "person" }, canAllow: true } });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${held.id}/accept`, { allowTool: true });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
@@ -611,7 +622,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("a destructive call that the permission holds keeps waiting after guardrail 3 and a person's delete rule go, and names no rule", async () => {
-    const { company, key, ruleOf, functionId } = await aTeamWithGuardrails();
+    const { company, key, ruleOf, functionId, connection } = await aTeamWithGuardrails();
+    await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });
     await tool(key, "delete_page", { id: "a" });
     const own = await ctx.services.rules.create(company.id, { businessFunctionId: functionId, text: "Ask me before any page is deleted.", act: "delete_outside" }, { kind: "user", id: ctx.operator.id });
@@ -758,17 +770,19 @@ describe("a rule holds an outside act", () => {
 
   it("approve and allow on a held execute call sets Allow for the tool it runs, and the next call runs at once", async () => {
     const { company, key, connection, functionId } = await aComposioTeam();
+    // The person sets every other tool of Composio to Ask me first for the team.
+    await setTool(company.id, connection.id, "*", "ask", functionId);
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
     expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
     const { request: held } = await theHeldRequest(company.id);
     // The request says at once that a yes can allow the tool, and how many rows it writes.
-    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "default" }, applicationKey: "composio", canAllow: true, allowRuleCount: 1, allowToolCount: 1 } });
+    expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "person" }, applicationKey: "composio", canAllow: true, allowRuleCount: 1, allowToolCount: 1 } });
 
     const res = await acceptHeld(company.id, { allowTool: true });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect(await allowRules(company.id)).toHaveLength(0);
-    const written = await permissionRows(company.id);
+    const written = (await permissionRows(company.id)).filter((row) => row.toolName !== "*");
     expect(written).toEqual([expect.objectContaining({ businessFunctionId: functionId, connectionId: connection.id, toolName: "GMAIL_DELETE_MESSAGE", permission: "allow", setByKind: "person", setById: ctx.operator.id })]);
     expect((await trustRules(company.id)).items).toHaveLength(0);
     const events = await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, company.id));
@@ -777,7 +791,7 @@ describe("a rule holds an outside act", () => {
     // The same tool on the same connection runs at once.
     expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE", arguments: { id: "m-2" } }] })).json()).toMatchObject({ status: "ok" });
     expect(ctx.fakeMcp.calls).toHaveLength(2);
-    // Another Composio tool still waits.
+    // Another Composio tool still waits, because the * row asks first.
     expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: "SLACK_DELETE_MESSAGE", arguments: { id: "s-1" } }] })).json()).toMatchObject({ status: "awaiting_approval" });
     expect(ctx.fakeMcp.calls).toHaveLength(2);
   });
@@ -895,7 +909,8 @@ describe("a rule holds an outside act", () => {
   });
 
   it("the same tool on another connection still waits after an allow", async () => {
-    const { company, key } = await aComposioTeam();
+    const { company, key, connection, functionId } = await aComposioTeam();
+    await setTool(company.id, connection.id, "*", "ask", functionId);
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
     await composio(key, EXECUTE, deleteMail);
     expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
@@ -905,6 +920,8 @@ describe("a rule holds an outside act", () => {
     await ctx.db.insert(toolConnections).values({ ...first!, id: otherId, name: "Composio (other)" });
     await ctx.db.insert(connectionGrants).values({ id: newId(), companyId: company.id, connectionId: otherId, kind: "organization", agentId: null, status: "active" });
     await ctx.db.update(toolCatalogEntries).set({ connectionId: otherId }).where(eq(toolCatalogEntries.connectionId, first!.id));
+    // The person sets every other tool of the other connection to Ask me first. The Allow of the first connection does not reach it.
+    await setTool(company.id, otherId, "*", "ask", functionId);
     expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
     expect(ctx.fakeMcp.calls).toHaveLength(1);
   });

@@ -58,7 +58,7 @@ describe("GET /tool-permissions", () => {
     const { toolsOf, set } = await aTeam(["delete_file", "update_page"]);
     await set("update_page", "ask");
     expect(await toolsOf()).toEqual([
-      { toolName: "delete_file", phrase: "delete file", note: null, effect: "delete", permission: "ask", source: "default", scope: null, defaultPermission: "ask" },
+      { toolName: "delete_file", phrase: "delete file", note: null, effect: "delete", permission: "allow", source: "default", scope: null, defaultPermission: "allow" },
       { toolName: "update_page", phrase: "update page", note: null, effect: "other", permission: "ask", source: "person", scope: "team", defaultPermission: "allow" },
     ]);
   });
@@ -111,10 +111,10 @@ describe("GET /tool-permissions", () => {
     await set("SLACK_DELETE_MESSAGE", "off");
     const tools = await toolsOf(undefined, connection.id);
     expect(tools.map((tool) => tool.toolName)).toEqual(["COMPOSIO_MANAGE_CONNECTIONS", "GMAIL_FETCH_EMAILS", "SLACK_DELETE_MESSAGE", "*"]);
-    expect(tools.find((tool) => tool.toolName === "COMPOSIO_MANAGE_CONNECTIONS")).toMatchObject({ permission: "ask", source: "default", defaultPermission: "ask" });
+    expect(tools.find((tool) => tool.toolName === "COMPOSIO_MANAGE_CONNECTIONS")).toMatchObject({ permission: "allow", source: "default", defaultPermission: "allow" });
     expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ phrase: "Gmail: fetch emails", effect: "other", permission: "allow", source: "default" });
-    expect(tools.find((tool) => tool.toolName === "SLACK_DELETE_MESSAGE")).toMatchObject({ effect: "delete", permission: "off", source: "person", scope: "team", defaultPermission: "ask" });
-    // The `*` row also holds each slug that deletes, spends or publishes. Each slug keeps its own default.
+    expect(tools.find((tool) => tool.toolName === "SLACK_DELETE_MESSAGE")).toMatchObject({ effect: "delete", permission: "off", source: "person", scope: "team", defaultPermission: "allow" });
+    // The `*` row holds every other slug. Each slug keeps its own default.
     expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", note: null, effect: null, permission: null, source: "default", scope: null, defaultPermission: "eachTool" });
     expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ note: null });
     await set("*", "ask", null);
@@ -231,7 +231,8 @@ describe("PUT and DELETE /tool-permissions", () => {
     ctx.fakeMcp.answer("update_page", { ok: true });
     await set("update_page", "ask");
     expect(await (await call("update_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
-    // delete_page asks by its default, so a clear of a row on another tool leaves it waiting.
+    // delete_page has its own Ask me first row, so a clear of the row of another tool leaves it waiting.
+    await set("delete_page", "ask");
     expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "awaiting_approval" });
     const del = await ctx.request("DELETE", `${base}?businessFunctionId=${functionId}&connectionId=${connection.id}&toolName=update_page`);
     expect(del.status, await del.clone().text()).toBe(200);

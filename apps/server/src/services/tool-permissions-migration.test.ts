@@ -42,8 +42,8 @@ describe("0098 keeps the reach that a policy gave", () => {
     const { company, connection, call } = await anAgentWithNoProfileReach();
     await anOldPolicy(company.id, "allow", { connectionId: connection.id, toolName: "delete_page" });
     ctx.fakeMcp.answer("delete_page", { ok: true });
-    // The call path ignores an allow policy that names no agent, so the delete asks first by its default.
-    expect((await call("delete_page")).status).toBe("awaiting_approval");
+    // The allow policy gives reach, and the default of each tool is Allow, so the delete runs.
+    expect((await call("delete_page")).status).toBe("ok");
     // A tool that no policy names is out of reach.
     expect((await call("create_page")).status).toBe("denied");
     await runMigration();
@@ -75,7 +75,7 @@ describe("0098 keeps the reach that a policy gave", () => {
 });
 
 describe("0098 and the Composio execute meta-tool", () => {
-  it("a trust rule on the execute meta-tool writes no row, so a destructive slug still asks", async () => {
+  it("a trust rule on the execute meta-tool writes no row, so each slug takes its default, Allow", async () => {
     const base = await aConnection(ctx, { applicationKey: "composio" });
     const companyId = base.company.id;
     const team = await createTeam(ctx, companyId);
@@ -91,7 +91,7 @@ describe("0098 and the Composio execute meta-tool", () => {
         tool: { connectionId: base.connection.id, applicationKey: "composio", toolName: "COMPOSIO_MULTI_EXECUTE_TOOL", storedRisk: "destructive", annotations: null },
         args: { tools: [{ tool_slug: slug, arguments: {} }] },
       });
-    expect((await read("GMAIL_DELETE_MESSAGE")).permission).toBe("ask");
-    expect((await read("GMAIL_FETCH_EMAILS")).permission).toBe("allow");
+    expect(await read("GMAIL_DELETE_MESSAGE")).toMatchObject({ permission: "allow", source: "default" });
+    expect(await read("GMAIL_FETCH_EMAILS")).toMatchObject({ permission: "allow", source: "default" });
   });
 });

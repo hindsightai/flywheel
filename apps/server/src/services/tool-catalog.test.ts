@@ -138,8 +138,9 @@ describe("a refresh derives the label of each tool", () => {
 
 describe("the start phase of the catalog", () => {
   /**
-   * A catalog as an old version stored it: no annotations, and update_sheet labelled destructive. Its default asks
-   * first, so a call of it waits. The connection now says that update_sheet does not delete.
+   * A catalog as an old version stored it: no annotations, and update_sheet labelled destructive. The connection now
+   * says that update_sheet does not delete. The default of each tool is Allow, so a test that needs a waiting call
+   * sets the tool to Ask me first.
    */
   async function anOldCatalog() {
     const built = await aGrantedCatalog(ctx, ["update_sheet", "list_rows"], { defaultAction: "allow", withRun: true });
@@ -163,13 +164,18 @@ describe("the start phase of the catalog", () => {
 
   /** The person sets the tool to Allow for every team while the call waits. Writing the row lets nothing go. */
   const personAllows = (companyId: string, connectionId: string, toolName: string) => setPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName, permission: "allow", setBy: { kind: "person", id: null } });
+  /** The person sets the tool to Ask me first for every team, so a call of it waits. */
+  const personAsks = (companyId: string, connectionId: string, toolName: string) => setPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName, permission: "ask", setBy: { kind: "person", id: null } });
 
-  it("refreshes a connection whose rows have no annotations, and lets go a call whose default became Allow", async () => {
+  it("refreshes a connection whose rows have no annotations, and lets go a call that waits though its default is Allow now", async () => {
     const { company, connection, call } = await anOldCatalog();
+    // An old version held the call by a default that asked first. This test holds it by a row, then deletes the row.
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await ctx.db.delete(toolPermissions).where(eq(toolPermissions.companyId, company.id));
     const opened = ctx.fakeMcp.opened.length;
 
-    // The default of update_sheet is Allow now. The person connected the tool, so the call runs.
+    // The default of update_sheet is Allow. The person connected the tool, so the call runs.
     expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 1 });
     // One session for the refresh, and one for the call.
     expect(ctx.fakeMcp.opened.length - opened).toBeGreaterThanOrEqual(1);
@@ -206,6 +212,7 @@ describe("the start phase of the catalog", () => {
 
   it("lets go a waiting call whose tool the person set to Allow while it waited", async () => {
     const { company, connection, call } = await anOldCatalog();
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     await personAllows(company.id, connection.id, "update_sheet");
 
@@ -218,6 +225,7 @@ describe("the start phase of the catalog", () => {
     const { company, connection, call } = await anOldCatalog();
     ctx.fakeMcp.answer("list_rows", { ok: true });
     await aPolicy(ctx, company.id, { name: "One call a day", policyType: "rate_limit", selector: {}, config: { limit: 1, windowKind: "day", scope: "agent" } });
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     // The call of another tool uses up the limit after the first call waits.
     expect(await (await call("list_rows")).json()).toMatchObject({ status: "ok" });
@@ -230,6 +238,7 @@ describe("the start phase of the catalog", () => {
 
   it("a second start refreshes nothing and lets go nothing new", async () => {
     const { company, connection, call } = await anOldCatalog();
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     await personAllows(company.id, connection.id, "update_sheet");
     await ctx.services.toolCatalogStart.run();
@@ -244,7 +253,7 @@ describe("the start phase of the catalog", () => {
 
   it("keeps a call waiting that its permission still asks about", async () => {
     const { company, connection, call } = await anOldCatalog();
-    serveNow(connection.id, true);
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 0 });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
@@ -253,6 +262,7 @@ describe("the start phase of the catalog", () => {
 
   it("logs a refresh that fails and goes on to the waiting calls", async () => {
     const { company, connection, call } = await anOldCatalog();
+    await personAsks(company.id, connection.id, "update_sheet");
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     ctx.fakeMcp.failConnect(connection.id, "ECONNREFUSED");
     expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 1, released: 0 });
