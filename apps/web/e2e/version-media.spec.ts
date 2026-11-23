@@ -48,19 +48,24 @@ test("the review page plays the file each version names, through drafts, a later
     );
     const workProduct = await json<{ id: string }>(request.post(at("/work-products"), { data: { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6", fields: {} } }));
     const wake = () => json(request.post(at("/tasks"), { data: { title: "Build Short 6", workProductId: workProduct.id, assignee: { kind: "agent", id: hired.id } } }));
-    const task = await wake();
-    const identifier = (task as { identifier: string }).identifier;
+    // The first call to liveRunOf wakes the Editor. The spec used to wake the Editor first. When the scheduler had not
+    // made that run yet, liveRunOf woke the Editor again. The second task had its own run and its own working directory.
     const asEditor = async () => ({ Authorization: `Bearer ${hired.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: hired.id, sleepMs: SLEEP_MS, wake }) });
-    const runTask = (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers: await asEditor() }))).taskId;
-    const own = join(instanceDir, "workspaces", companyId, runTask);
-    await mkdir(own, { recursive: true });
+    /** The task of the run that the headers name. Its directory is where the run reads a file it hands over. */
+    const taskOf = async (headers: Record<string, string>) => (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers }))).taskId;
+    const runTask = await taskOf(await asEditor());
+    const identifier = (await json<{ identifier: string }>(request.get(at(`/tasks/${runTask}`)))).identifier;
 
     const write = async (body: string) => json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { workProductId: workProduct.id, body, note: body } }));
     /** Hand over a file. With `deliverable`, it is the file of a new version. Answers the URL the player plays. */
     const handOver = async (filename: string, options: { deliverable?: boolean; text?: string } = {}) => {
+      // The file goes in the directory of the run that sends the request. A new run works on a new task.
+      const headers = await asEditor();
+      const own = join(instanceDir, "workspaces", companyId!, await taskOf(headers));
+      await mkdir(own, { recursive: true });
       await writeFile(join(own, filename), `${filename} ${stamp}`);
       const data = { title: filename, path: filename, workProductId: workProduct.id, ...(options.deliverable ? { deliverable: true, note: `Handed over ${filename}` } : {}), ...(options.text ? { text: options.text } : {}) };
-      const made = await json<{ asset: { url: string } | null }>(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers: await asEditor(), data }));
+      const made = await json<{ asset: { url: string } | null }>(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers, data }));
       return made.asset!.url;
     };
     const box = page.getByTestId("deliverable");
