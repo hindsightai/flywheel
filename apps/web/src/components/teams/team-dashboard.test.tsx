@@ -122,14 +122,13 @@ describe("TeamDashboard", () => {
     expect(screen.getAllByText("Nothing waits on you")).toHaveLength(1);
   });
 
-  /** Plan Part C, Task C4: the rules the team learned from the person show under the first block. */
-  it("shows Learned from you under Nothing waits on you", async () => {
+  /** 2026-11-22: the owner does not want what the team learned on the team page. It is on Team settings, Rules. */
+  it("leaves Learned from you off the team page", async () => {
     const learned = { key: ruleIds.person, createdAt: new Date().toISOString(), rule: teamRule({ act: null, text: "Never praise a competitor." }), newestQuote: null };
     render({ groups: [], learnedRules: { [teamIds.video]: { items: [learned], removed: [], stages: [], roles: [] } } });
-    const empty = await screen.findByTestId("nothing-waits");
-    const panel = await screen.findByTestId("learned-from-you");
-    expect(empty.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(panel).getByText("Never praise a competitor.")).toBeInTheDocument();
+    await screen.findByTestId("nothing-waits");
+    expect(screen.queryByTestId("learned-from-you")).toBeNull();
+    expect(screen.queryByText("Never praise a competitor.")).toBeNull();
   });
 
   /** PRD 4.4: the person can tell a quiet team from a stalled one. */

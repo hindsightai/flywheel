@@ -21,6 +21,7 @@ import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules, useWaitingRuleCount } from "@/components/teams/team-rules";
+import { LearnedFromYou } from "@/components/teams/learned-from-you";
 import { TeamFunctions, TeamLead, TeamRoutines, TeamSkills, TeamSpend, TeamTools } from "@/components/teams/team-settings-sections";
 import { TEAM_SETTINGS_PAGES, type TeamSettingsPage } from "@/components/teams/team-settings-pages";
 
@@ -150,7 +151,13 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
     case "functions":
       return <TeamFunctions functions={team.functions} members={members} leadAgentId={team.team.leadAgentId} />;
     case "rules":
-      return <TeamRules functions={team.functions} />;
+      return (
+        <div className="flex flex-col gap-8">
+          {/* What the team learned from the person's notes. It shows nothing until there is one. */}
+          <LearnedFromYou teamId={team.team.id} />
+          <TeamRules functions={team.functions} />
+        </div>
+      );
     case "plans":
       return <TeamPlans functions={team.functions} />;
     case "routines": {
