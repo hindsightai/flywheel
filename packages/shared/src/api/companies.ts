@@ -42,7 +42,18 @@ export const CompanyBrowserSettings = z
   .default(() => ({ maxOpen: DEFAULT_BROWSER_MAX_OPEN, pricePerMinuteCents: 0, egress: { kind: "none" as const } }));
 export type CompanyBrowserSettings = z.infer<typeof CompanyBrowserSettings>;
 
-export const CompanySettings = z.object({ disposition: Disposition, browsers: CompanyBrowserSettings }).meta({ id: "CompanySettings" });
+export const CompanySettings = z
+  .object({
+    disposition: Disposition,
+    browsers: CompanyBrowserSettings,
+    /**
+     * Plan 2026-11-22, Task C3: true lets an approval or a second send-back open a look-back task for each agent. A
+     * look-back starts a paid run, and no step reads its items until Task F1, so an absent value is off. No screen
+     * sets it yet.
+     */
+    lookBacks: z.boolean().optional(),
+  })
+  .meta({ id: "CompanySettings" });
 export type CompanySettings = z.infer<typeof CompanySettings>;
 /** What a caller may send: `browsers` and everything in it is optional, because the defaults fill it. */
 export type CompanySettingsInput = z.input<typeof CompanySettings>;

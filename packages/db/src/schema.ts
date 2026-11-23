@@ -93,6 +93,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. Added by 0105. */
   "setup_change",
+  /** Plan Task C3: an agent looks back on a work product and on the trace of its runs. Added by 0106. */
+  "reflection",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -620,6 +622,11 @@ export const tasks = hos.table(
      * server sets it on a setup change. Null for every other task.
      */
     noteSourceId: text("note_source_id"),
+    /**
+     * Plan Task C3: the work product a reflection task looks back on. The task is no work on the work product, so
+     * `workProductId` stays null. Null for every other task.
+     */
+    reflectsOnWorkProductId: uuid("reflects_on_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -636,6 +643,7 @@ export const tasks = hos.table(
     /** The start phase reads the scheduled tasks that are due. */
     index("tasks_goal_idx").on(t.goalId),
     index("tasks_result_of_work_product_idx").on(t.resultOfWorkProductId),
+    index("tasks_reflects_on_work_product_idx").on(t.reflectsOnWorkProductId),
     index("tasks_function_opened_with_idx").on(t.businessFunctionId, t.openedWith),
     index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**

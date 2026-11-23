@@ -39,6 +39,7 @@ import type { WakeService } from "./wakes";
 import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
+import type { ReflectionSeam } from "./trace-summary";
 import { verdictSubject, type VerdictSubject } from "./verdict-subject";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
 
@@ -80,6 +81,8 @@ export interface InteractionServiceDeps {
   memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "refreshModelsSoon" | "retainSkillChange" | "retainGoal"> | undefined;
   /** Task C2: a person's verdict or answer with a note becomes a rule after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
+  /** Plan Task C3: the person's approval of a work product opens the reflections. `app.ts` fills it in late. */
+  reflections?: Pick<ReflectionSeam, "open"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -761,6 +764,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });
       // Part C3: the skill change a person approved goes to memory as the agent's change, with the agent's reason.
       if (outcome.skillWritten && effect?.kind === "write_skill") void deps.memory.retainSkillChange(companyId, { teamId: effect.teamId, slug: effect.slug });
+    }
+    // Spec §6.3: the person approved a work product, so each agent that worked on it reflects. A request that holds
+    // another act, such as a merge or a skill change, is no approval of the work. A failure is logged.
+    const approvedEffect = (found.payload as unknown as ApprovePayload).effect;
+    if (decided && next === "approved" && by.kind === "user" && deps.reflections && (!approvedEffect || approvedEffect.kind === "send_out")) {
+      const workProductId = (await findTask(db, companyId, found.taskId))?.workProductId ?? null;
+      if (workProductId) await deps.reflections.open(companyId, workProductId, "approved").catch((err: unknown) => deps.log.warn("the reflections did not open", { companyId, workProductId, error: err instanceof Error ? err.message : String(err) }));
     }
     // Task C2: a person's verdict with a note can become a rule.
     if (decided && outcome && by.kind === "user" && note.trim() && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });

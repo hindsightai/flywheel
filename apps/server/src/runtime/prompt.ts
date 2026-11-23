@@ -309,6 +309,7 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   goal_ended: "A goal reached its end day. Review the goal.",
   strategy_review: "Review the strategy against the north star.",
   setup_change: "The person asked for a change to how the team works. Make it.",
+  reflection: "Look back on a piece of work and on the trace of your runs on it.",
 };
 
 const TEAM_WORK_LEAD =

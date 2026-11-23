@@ -61,6 +61,7 @@ import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
 import { lessonInputTags } from "./lesson-tags";
 import type { LessonTarget } from "./lessons";
+import type { ReflectionSeam } from "./trace-summary";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -103,6 +104,8 @@ export interface TaskServiceDeps {
   channels?: ChannelPublishSeam | undefined;
   /** Task C2: a person's comment and a person's task become rules after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
+  /** Plan Task C3: the second failed review of a work product opens the reflections. `app.ts` fills it in late. */
+  reflections?: Pick<ReflectionSeam, "afterFailedReview"> | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
   /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
@@ -1068,7 +1071,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -1128,6 +1131,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.skillId ? { skillId: extra.skillId } : {}),
       // Plan Task C1: the note of the person that asked for this setup change.
       ...(extra.noteSourceId ? { noteSourceId: extra.noteSourceId } : {}),
+      // Plan Task C3: the work product a reflection looks back on. The task does not work on it.
+      ...(extra.reflectsOnWorkProductId ? { reflectsOnWorkProductId: extra.reflectsOnWorkProductId } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
@@ -1525,6 +1530,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       try {
         const task = await repo.findTask(db, companyId, taskId);
         if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId, checks: input.checks });
+        // Spec §6.3: a work product that fails review the second time opens a reflection for each agent on it.
+        if (deps.reflections) await deps.reflections.afterFailedReview(companyId, input.workProductId);
       } catch (err) {
         log.warn("the review was not retained", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
       }

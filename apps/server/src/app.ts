@@ -156,6 +156,7 @@ import { createDecideService } from "./services/decide";
 import { createLessonService } from "./services/lessons";
 import { createTeamInstructionService } from "./services/team-instructions";
 import { createFeedbackRouter } from "./services/feedback-router";
+import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
@@ -445,7 +446,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const plan: PlanHook = (tx, companyId, businessFunctionId, reasons, now) => (outcomeLoopRef.current ? outcomeLoopRef.current.planNeeded(tx, companyId, businessFunctionId, reasons, now) : Promise.resolve(null));
   // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef });
+  // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
+  const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef });
+  const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks, wakes });
+  Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
   // Plan Part F: a review answers each check of the person's rules.
@@ -480,7 +485,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The pull request service is built after this one. An approval on a preview reads GitHub through it.
   const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
   const pullActsRef = { actHeld: notBuiltYet as PullRequestService["actHeld"] };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef, personRules: personRulesRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef, personRules: personRulesRef, reflections: reflectionsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
