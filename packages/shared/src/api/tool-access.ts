@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
-import { TOOL_PERMISSIONS } from "../domain/tool-permission";
+import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { SecretKey } from "./secrets";
 
 export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api", "plugin"]);
@@ -129,7 +129,8 @@ export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id, argume
 export type ToolPolicyTest = z.infer<typeof ToolPolicyTest>;
 /**
  * The decision of the policies, and next to it the tool's permission for the agent's team. `source` is `person` when
- * a row of the person, or an allow policy that names the agent, decided it. A require_approval policy that matches
+ * a row of the person, or an allow policy that names the agent, decided it. It is `migration` when a row that a
+ * migration wrote decided it. A require_approval policy that matches
  * makes an Allow into Ask me first. `permission` is null when the server cannot read which tools the call runs.
  */
 export const ToolPolicyTestResult = z
@@ -138,7 +139,7 @@ export const ToolPolicyTestResult = z
     reason: z.enum(TOOL_DECISION_REASONS),
     policyIds: z.array(Id),
     profileIds: z.array(Id),
-    permission: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(["person", "default"]) }).nullable(),
+    permission: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(PERMISSION_SOURCES) }).nullable(),
   })
   .meta({ id: "ToolPolicyTestResult" });
 export type ToolPolicyTestResult = z.infer<typeof ToolPolicyTestResult>;

@@ -3,7 +3,7 @@ import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
-import { TOOL_PERMISSIONS } from "../domain/tool-permission";
+import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
 import { PacingChange } from "./pacing";
@@ -348,13 +348,13 @@ export const HeldCall = z.object({
   /** True when a tool setting of the person allowed the call before the rule held it. Old payloads do not have it. */
   personAllowed: z.boolean().optional(),
   /**
-   * The tool's permission, when the permission held the call: Ask me first, from a row of the person or from the
-   * default. The card names it. Old payloads do not have it, and a call that a rule or a policy held does not have it.
+   * The tool's permission, when the permission held the call: Ask me first, from a row of the person, from a row that
+   * a migration wrote, or from the default. The card names it. Old payloads do not have it, and a call that a rule or a policy held does not have it.
    */
   permission: z
     .object({
       permission: z.enum(TOOL_PERMISSIONS),
-      source: z.enum(["person", "default"]),
+      source: z.enum(PERMISSION_SOURCES),
       /** What the tool does, when the default asked: a delete, a spend or a publish. The card names it. Old payloads do not have it. */
       effect: z.enum(["delete", "spend", "publish", "other"]).optional(),
     })

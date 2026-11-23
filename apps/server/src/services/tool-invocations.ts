@@ -1,5 +1,5 @@
 import { newId, type Database } from "@hindsight-os/db";
-import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
+import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
 import { explainHoldInstruction } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { NotFoundError } from "../errors";
@@ -53,7 +53,7 @@ export interface OpenApprovalInput {
    */
   rule?: (ToolCallHold & { changedDecision: boolean; personAllowed: boolean }) | undefined;
   /** The tool's permission, when the permission held the call. The card names it, and a yes can set it to Allow. */
-  permission?: { permission: ToolPermission; source: "person" | "default"; effect?: ToolEffect | undefined } | undefined;
+  permission?: { permission: ToolPermission; source: PermissionSource; effect?: ToolEffect | undefined } | undefined;
   /** The scope of the call. A yes that allows the tool writes a row for each function of it. */
   scope?: CallScope | undefined;
 }
@@ -431,7 +431,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
               companyId: input.companyId,
               scope,
               tool: { catalogEntryId: found.row.id, riskLevel },
-              personAllowed: gate.effective.source === "person",
+              personAllowed: gate.effective.source !== "default",
               place: NEW_ACT,
             })
           : null;

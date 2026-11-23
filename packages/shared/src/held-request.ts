@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ApprovePayload, type RequestEffect } from "./api/interactions";
 import type { ActKind } from "./domain/guardrails";
 import { ACTS_THAT_CANNOT_BE_UNDONE } from "./api/rules";
-import { TOOL_PERMISSIONS } from "./domain/tool-permission";
+import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "./domain/tool-permission";
 import { DELETE_VERBS, PUBLISH_VERBS, READ_VERBS, SPEND_VERBS, WRITE_VERBS } from "./domain/tool-policy";
 import { isBuiltInToolPhrase, toolDisplayName } from "./tool-labels";
 
@@ -67,10 +67,10 @@ export const HeldToolCallFacts = z.object({
   /** True when a yes also stops the team asking about this tool. */
   remembers: z.boolean(),
   /**
-   * The tool's setting, when the setting held the call: Ask me first, from the person or from the default. A call
-   * that a rule or a policy held does not have it, and neither does an old payload.
+   * The tool's setting, when the setting held the call: Ask me first, from the person, from a row that a migration
+   * wrote, or from the default. A call that a rule or a policy held does not have it, and neither does an old payload.
    */
-  setting: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(["person", "default"]), effect: z.enum(["delete", "spend", "publish", "other"]).optional() }).optional(),
+  setting: z.object({ permission: z.enum(TOOL_PERMISSIONS), source: z.enum(PERMISSION_SOURCES), effect: z.enum(["delete", "spend", "publish", "other"]).optional() }).optional(),
 });
 export type HeldToolCallFacts = z.infer<typeof HeldToolCallFacts>;
 

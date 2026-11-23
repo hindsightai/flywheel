@@ -438,7 +438,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         companyId,
         scope,
         tool: { catalogEntryId: call.catalogEntryId, riskLevel },
-        personAllowed: gate.effective.source === "person",
+        personAllowed: gate.effective.source !== "default",
         place: placeOfRequest(payload, read?.readOnly ?? false),
         ...(read ? { ignore: read.ignoreRuleIds } : {}),
       });

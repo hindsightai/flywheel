@@ -9,6 +9,7 @@ import {
   strictest,
   toolEffect,
   toolPermissionPhrase,
+  type PermissionSource,
   type ToolCallTarget,
   type ToolEffect,
   type ToolEffectAnnotations,
@@ -39,10 +40,14 @@ export interface PermissionTool {
   annotations: ToolEffectAnnotations | null;
 }
 
-/** The setting of one call. `source` is `person` when a row decided the setting of any name. */
+/**
+ * The setting of one call. `source` says who decided it: among the settings equal to the strictest one, a row of the
+ * person or an allow policy that names the agent gives `person`. Else a row that a migration wrote gives `migration`.
+ * Else the default decided it.
+ */
 export interface EffectivePermission {
   permission: ToolPermission;
-  source: "person" | "default";
+  source: PermissionSource;
   /** The tool names the setting was read for. A Composio execute call gives the slugs it names. */
   names: string[];
   /** What the first tool that asks does, when the default asks first. The held card names it. */
@@ -111,7 +116,6 @@ export async function effectivePermission(
   const slugs = tool.applicationKey === "composio" && !(names.length === 1 && names[0] === tool.toolName);
   const toolkits = slugs ? composioToolkits(await snapshotToolkitsOf(db, companyId, tool.connectionId)) : undefined;
   const rows = await repo.listRowsForCall(db, { companyId, connectionId: tool.connectionId, functionIds: input.functionIds, toolNames: names });
-  let fromRow = false;
   // Each team of the call gets its own setting, and the strictest one wins. So one team's row never hides the
   // setting of another team. A call of no known team reads only the rows for every team.
   const teams: Array<string | null> = input.functionIds.length > 0 ? [...input.functionIds] : [null];
@@ -123,19 +127,17 @@ export async function effectivePermission(
       : { provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk };
     const byDefault = defaultToolPermission(ofName);
     if (byDefault === "ask" && askedEffect === undefined) askedEffect = toolEffect({ ...ofName, name });
-    return teams.map((team) => {
-      const set = settingOfRows(name, team, rows);
-      if (set !== null) {
-        fromRow = true;
-        return set;
-      }
-      if (!input.agentAllowed) return byDefault;
-      fromRow = true;
-      return "allow" as const;
+    return teams.map((team): { permission: ToolPermission; source: PermissionSource } => {
+      const row = decidingRow(name, team, rows);
+      if (row) return { permission: row.permission, source: row.setByKind === "migration" ? "migration" : "person" };
+      if (!input.agentAllowed) return { permission: byDefault, source: "default" };
+      return { permission: "allow", source: "person" };
     });
   });
-  const permission = strictest(settings);
-  return { permission, source: fromRow ? "person" : "default", names, ...(!fromRow && permission === "ask" && askedEffect ? { effect: askedEffect } : {}) };
+  const permission = strictest(settings.map((one) => one.permission));
+  const deciding = new Set(settings.filter((one) => one.permission === permission).map((one) => one.source));
+  const source: PermissionSource = deciding.has("person") ? "person" : deciding.has("migration") ? "migration" : "default";
+  return { permission, source, names, ...(source === "default" && permission === "ask" && askedEffect ? { effect: askedEffect } : {}) };
 }
 
 /** The policy types that a permission replaces for one tool. A rate limit stays a limit. */

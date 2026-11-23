@@ -42,6 +42,18 @@ describe("effectivePermission", () => {
     expect(await read("update_page")).toEqual({ permission: "ask", source: "person", names: ["update_page"] });
   });
 
+  it("says that a migration set a row that a migration wrote, and that the person set the stricter row of a person", async () => {
+    const { companyId, connectionId, teamA, teamB, set, read } = await setUp();
+    await setPermission(ctx.db, { companyId, businessFunctionId: teamA, connectionId, toolName: "update_page", permission: "ask", setBy: { kind: "migration", id: null } });
+    expect(await read("update_page")).toEqual({ permission: "ask", source: "migration", names: ["update_page"] });
+    // Two teams: the Off row of the person is stricter than the migration's Ask me first, so the person decides.
+    await set(teamB, "update_page", "off");
+    expect(await read("update_page", {}, [teamA, teamB])).toEqual({ permission: "off", source: "person", names: ["update_page"] });
+    // The person's Ask me first and the migration's Ask me first are equal. The person's row names the person.
+    await set(teamB, "update_page", "ask");
+    expect(await read("update_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "person", names: ["update_page"] });
+  });
+
   it("takes a team row before a row for every team", async () => {
     const { set, read, teamA } = await setUp();
     await set(null, "delete_page", "ask");
@@ -85,7 +97,8 @@ describe("effectivePermission", () => {
   it("works out the setting of each team on its own, so one team's row does not hide another team's default", async () => {
     const { set, read, teamA, teamB } = await setUp();
     await set(teamA, "delete_page", "allow");
-    expect(await read("delete_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "person", names: ["delete_page"] });
+    // Team B's default asks, so the default decides the call, and the card names what the tool does.
+    expect(await read("delete_page", {}, [teamA, teamB])).toEqual({ permission: "ask", source: "default", names: ["delete_page"], effect: "delete" });
     expect((await read("delete_page", {}, [teamA])).permission).toBe("allow");
   });
 
@@ -109,7 +122,8 @@ describe("effectivePermission", () => {
     const { set, read } = await setUp("composio");
     await set(null, "GMAIL_FETCH_EMAILS", "allow");
     const args = { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} }, { tool_slug: "GMAIL_DELETE_MESSAGE", arguments: {} }] };
-    expect(await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).toEqual({ permission: "ask", source: "person", names: ["GMAIL_FETCH_EMAILS", "GMAIL_DELETE_MESSAGE"] });
+    // The default of the delete slug asks. The person's Allow on the other slug does not decide the call.
+    expect(await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).toEqual({ permission: "ask", source: "default", names: ["GMAIL_FETCH_EMAILS", "GMAIL_DELETE_MESSAGE"], effect: "delete" });
   });
 
   it("refuses a Composio execute call when a * row is Off, whatever slugs it names", async () => {

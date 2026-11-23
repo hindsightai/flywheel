@@ -293,6 +293,14 @@ describe("a call that the tool's setting held", () => {
     expect(why).not.toHaveTextContent("default");
   });
 
+  it("says that Hindsight OS set it from an old rule, and does not say the person set it", async () => {
+    open(asked({ permission: { permission: "ask", source: "migration" } }), [], teamRoutes);
+    const why = await screen.findByTestId("held-why");
+    expect(why).toHaveTextContent("Hindsight OS set this from an old rule.");
+    expect(why).not.toHaveTextContent("You set this.");
+    expect(why).not.toHaveTextContent("default");
+  });
+
   it("says what Approve and allow this tool does, and offers Decline, Approve and allow this tool and Approve once", async () => {
     const calls = open(asked(), [], teamRoutes);
     expect(await screen.findByTestId("held-allow")).toHaveTextContent('Approve and allow this tool: the call runs. "delete page" is set to Allow for Video Production. You can change it in Tools.');

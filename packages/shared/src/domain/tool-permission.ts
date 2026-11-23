@@ -10,6 +10,14 @@ import { DELETE_VERBS, leadingVerb, PUBLISH_VERBS, SPEND_VERBS, type ToolRiskLev
 export const TOOL_PERMISSIONS = ["allow", "ask", "off"] as const;
 export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 
+/**
+ * Who decided the setting of a call. `person` is a row that a person set, or an allow policy that names the agent.
+ * `migration` is a row that Hindsight OS wrote from an old rule when it moved the rules to permissions. `default` is
+ * the tool's default, with no row.
+ */
+export const PERMISSION_SOURCES = ["person", "migration", "default"] as const;
+export type PermissionSource = (typeof PERMISSION_SOURCES)[number];
+
 /** What a tool does, as far as its permission cares. Only a delete, a spend and a publish ask first by default. */
 export type ToolEffect = "delete" | "spend" | "publish" | "other";
 

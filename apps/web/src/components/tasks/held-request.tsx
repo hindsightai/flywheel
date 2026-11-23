@@ -207,7 +207,7 @@ function SettingWords({ facts, team, slug }: { facts: Extract<HeldRequestFacts, 
       <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-setting">
         {t(`setting.${setting.permission}`, { tool, where })}
       </p>
-      <p className="text-[13px] leading-[19px] text-foreground">{setting.source === "person" ? t("setting.byPerson") : t("setting.byDefault", { effect: setting.effect ?? "other" })}</p>
+      <p className="text-[13px] leading-[19px] text-foreground">{setting.source === "person" ? t("setting.byPerson") : setting.source === "migration" ? t("setting.byMigration") : t("setting.byDefault", { effect: setting.effect ?? "other" })}</p>
       {href ? (
         <Link href={href} className="self-start text-[12px] text-primary hover:underline">
           {t("changeInTools")}
