@@ -165,7 +165,7 @@ export function createReflectionService(deps: ReflectionDeps) {
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
-          { title: `Reflect on ${work.title}`.slice(0, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: work.businessFunctionId },
+          { title: `Look back on your work on ${work.title}`.slice(0, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: work.businessFunctionId },
           null,
           { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: "reflection", reflectsOnWorkProductId: workProductId },
         );

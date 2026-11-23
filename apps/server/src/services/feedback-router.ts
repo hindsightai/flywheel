@@ -141,7 +141,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const made = await deps.tasks.createWithin(
         tx,
         note.companyId,
-        { title: cut(`Setup change: ${note.sent.note.replace(/\s+/g, " ")}`, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: note.businessFunctionId },
+        { title: cut(`Change how the team works: ${note.sent.note.replace(/\s+/g, " ")}`, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: note.businessFunctionId },
         null,
         { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: "setup_change", noteSourceId: note.sourceId },
       );

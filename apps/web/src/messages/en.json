@@ -532,8 +532,8 @@
       "plan_ahead": "Plan ahead",
       "goal_ended": "Goal ended",
       "strategy_review": "Strategy review",
-      "setup_change": "Setup change",
-      "reflection": "Reflection"
+      "setup_change": "Change you asked for",
+      "reflection": "Look back on its own work"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
@@ -3987,10 +3987,9 @@
       "add": "Add"
     },
     "setupChanges": {
-      "title": "Changes from your notes",
-      "note": "The team lead made each change to the team's setup after a note of a person.",
+      "title": "Changes people asked for",
+      "note": "Each change came from a note of a person on a task. The team lead made it.",
       "loadFailed": "The setup changes did not load: {reason}",
-      "noChangeSaid": "The lead closed the task and did not say what changed.",
       "quote": "“{quote}”",
       "saidBy": "{name} said it on {date}.",
       "doneOn": "The lead made the change on {date}."

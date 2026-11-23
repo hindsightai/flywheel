@@ -31,7 +31,8 @@ describe("SetupChanges", () => {
     // The task shows by its title, as a link. The bare identifier does not show.
     expect(within(one).getByRole("link", { name: "Title one" })).toHaveAttribute("href", "/c/acme/tasks/ACME-40");
     expect(within(one).queryByText("ACME-40")).toBeNull();
-    expect(screen.getByText("You asked for each change. The team lead made it.")).toBeInTheDocument();
+    expect(screen.getByText("Each change came from a note of a person on a task. The team lead made it.")).toBeInTheDocument();
+    expect(screen.getByText("Changes people asked for")).toBeInTheDocument();
   });
 
   it("claims no words when the note is gone", async () => {
