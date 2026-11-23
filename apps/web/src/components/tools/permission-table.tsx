@@ -13,7 +13,6 @@ import { useCreateRule, useRemoveRule, useRestoreRule } from "@/lib/api/rules";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { useResetToolPermission, useSetToolPermission, useToolPermissions } from "@/lib/api/tool-permissions";
 import { useCompany } from "@/components/company-context";
-import { AskOnce } from "@/components/teams/ask-once";
 
 type T = ReturnType<typeof useTranslations<"tools.permissions">>;
 
@@ -264,7 +263,6 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   const set = useSetToolPermission(company.id);
   const reset = useResetToolPermission(company.id);
   const [chosen, setChosen] = useState<ToolPermission | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const [overridden, setOverridden] = useState<ToolPermissionWriteResult["overriddenBy"]>([]);
   const trigger = useRef<HTMLButtonElement>(null);
   const phrase = upperFirst(tool.phrase);
@@ -275,11 +273,11 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   const busy = set.isPending || reset.isPending;
   const shown = chosen ?? tool.permission;
 
-  const write = (permission: ToolPermission, confirmAllowsRisky = false) => {
+  const write = (permission: ToolPermission) => {
     setChosen(permission);
     setOverridden([]);
     set.mutate(
-      { ...key, permission, ...(confirmAllowsRisky ? { confirmAllowsRisky: true } : {}) },
+      { ...key, permission },
       {
         onSuccess: (result) => setOverridden(result.overriddenBy),
         onSettled: () => setChosen(null),
@@ -289,15 +287,7 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   const choose = (value: string) => {
     const permission = TOOL_PERMISSIONS.find((one) => one === value);
     if (!permission || permission === tool.permission) return;
-    if (permission === "allow" && tool.effect === "includesRisky") {
-      setConfirming(true);
-      return;
-    }
     write(permission);
-  };
-  const keep = () => {
-    setConfirming(false);
-    requestAnimationFrame(() => trigger.current?.focus());
   };
 
   return (
@@ -314,7 +304,7 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
           <>
             <RowSource t={t} tool={tool} resettable={resettable && canChange} busy={busy} phrase={phrase} onReset={() => reset.mutate(key, { onSuccess: () => setOverridden([]) })} />
             {canChange ? (
-              <Select value={shown ?? ""} onValueChange={choose} disabled={busy || confirming}>
+              <Select value={shown ?? ""} onValueChange={choose} disabled={busy}>
                 <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className={cn("h-8 w-[172px] max-sm:order-first", shown === null && "text-muted-foreground")}>
                   <SelectValue placeholder={t("eachTool")} />
                 </SelectTrigger>
@@ -334,21 +324,6 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
           </>
         )}
       </div>
-      {confirming ? (
-        <AskOnce
-          className="sm:col-span-2"
-          question={t("confirmEveryOther", { connection: connection.name })}
-          act={t("confirmEveryOtherAct")}
-          keep={t("keep")}
-          danger
-          pending={set.isPending}
-          onAct={() => {
-            setConfirming(false);
-            write("allow", true);
-          }}
-          onKeep={keep}
-        />
-      ) : null}
       {overridden.length > 0 ? <Overridden className="sm:col-span-2" teams={overridden} /> : null}
       {set.error || reset.error ? (
         <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">

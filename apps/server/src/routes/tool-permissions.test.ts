@@ -1,6 +1,5 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { agents, newId, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
-import { ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, EVERY_OTHER_TOOL_INCLUDES_RISKY } from "@hindsight-os/shared";
 import { aGrantedCatalog, asAgent, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { LOCAL_BROWSER_URL } from "../services/browsers";
@@ -116,7 +115,7 @@ describe("GET /tool-permissions", () => {
     expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ phrase: "Gmail: fetch emails", effect: "other", permission: "allow", source: "default" });
     expect(tools.find((tool) => tool.toolName === "SLACK_DELETE_MESSAGE")).toMatchObject({ effect: "delete", permission: "off", source: "person", scope: "team", defaultPermission: "ask" });
     // The `*` row also holds each slug that deletes, spends or publishes. Each slug keeps its own default.
-    expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", note: EVERY_OTHER_TOOL_INCLUDES_RISKY, effect: "includesRisky", permission: null, source: "default", scope: null, defaultPermission: "eachTool" });
+    expect(tools.find((tool) => tool.toolName === "*")).toEqual({ toolName: "*", phrase: "Every other tool", note: null, effect: null, permission: null, source: "default", scope: null, defaultPermission: "eachTool" });
     expect(tools.find((tool) => tool.toolName === "GMAIL_FETCH_EMAILS")).toMatchObject({ note: null });
     await set("*", "ask", null);
     expect((await toolsOf(undefined, connection.id)).find((tool) => tool.toolName === "*")).toMatchObject({ permission: "ask", source: "person", scope: "everyTeam" });
@@ -262,21 +261,11 @@ describe("PUT and DELETE /tool-permissions", () => {
 });
 
 describe("Allow on every other tool of Composio", () => {
-  it("needs confirmAllowsRisky, and Ask me first and Off need no confirm", async () => {
+  it("needs no confirm", async () => {
     const { company, connection, base } = await aTeam(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio" });
-    const body = { businessFunctionId: null, connectionId: connection.id, toolName: "*" };
-    const refused = await ctx.request("PUT", base, { ...body, permission: "allow" });
-    expect(refused.status).toBe(400);
-    expect((await refused.json()).error.message).toBe(ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM);
-    expect(await rowsOf(company.id)).toHaveLength(0);
-    expect((await ctx.request("PUT", base, { ...body, permission: "ask" })).status).toBe(200);
-    expect((await ctx.request("PUT", base, { ...body, permission: "off" })).status).toBe(200);
-    const confirmed = await ctx.request("PUT", base, { ...body, permission: "allow", confirmAllowsRisky: true });
-    expect(confirmed.status, await confirmed.clone().text()).toBe(200);
+    const allowed = await ctx.request("PUT", base, { businessFunctionId: null, connectionId: connection.id, toolName: "*", permission: "allow" });
+    expect(allowed.status, await allowed.clone().text()).toBe(200);
     expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ toolName: "*", permission: "allow" })]);
-    const events = await auditOf(company.id);
-    expect(events.at(-1)!.details).toMatchObject({ permission: "allow", confirmAllowsRisky: true });
-    expect(events[0]!.details).toMatchObject({ permission: "ask", confirmAllowsRisky: false });
   });
 });
 

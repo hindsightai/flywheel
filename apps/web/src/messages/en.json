@@ -1955,8 +1955,6 @@
       "offForEveryTeam": "Off for every team",
       "changeForEveryTeam": "Change it on the organization's Tools page",
       "readOnly": "Only an owner or an admin can change a permission.",
-      "confirmEveryOther": "Allow every other tool of {connection}? Each tool that deletes, spends or publishes then runs with no request.",
-      "confirmEveryOtherAct": "Allow every other tool",
       "keep": "Keep as it is",
       "overriddenBy": "{count, plural, one {One team keeps its own setting: {teams}.} other {# teams keep their own setting: {teams}.}}",
       "aTeam": "A team",

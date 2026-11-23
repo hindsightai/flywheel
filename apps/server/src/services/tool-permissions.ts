@@ -1,9 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { connectorScopes, connectorScopeTeams, newId, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
-  ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM,
   EVERY_OTHER_TOOL,
-  EVERY_OTHER_TOOL_INCLUDES_RISKY,
   defaultToolPermission,
   matchesSelector,
   strictest,
@@ -342,11 +340,10 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
         const row = decidingRow(toolName, fn?.id ?? null, own);
         return { toolName, phrase, note: null, effect, permission: row?.permission ?? byDefault, source: row ? "person" : "default", scope: scopeOfRow(row), defaultPermission: byDefault };
       };
-      /** The `*` row. Each tool keeps its own default under it. On Composio it also holds each slug that deletes, spends or publishes. */
-      const everyOther = (composio: boolean): ToolPermissionSetting => ({
+      /** The `*` row. Each tool keeps its own default under it. */
+      const everyOther = (): ToolPermissionSetting => ({
         ...setting("*", null, null, EVERY_OTHER_TOOL),
         defaultPermission: "eachTool",
-        ...(composio ? { effect: "includesRisky" as const, note: EVERY_OTHER_TOOL_INCLUDES_RISKY } : {}),
       });
       const ofEntry = (entry: (typeof catalog)[number], builtIn: boolean, name = entry.toolName) => {
         const input = { provider, applicationKey: connection.applicationKey, toolName: entry.toolName, annotations: entry.annotations ?? null, storedRisk: entry.riskLevel as ToolRiskLevel };
@@ -366,11 +363,11 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
           const input = { provider, applicationKey: connection.applicationKey, toolName: slug, composioSlug: true, toolkits };
           tools.push(setting(slug, defaultToolPermission(input), toolEffect({ ...input, name: slug }), composioToolLabel(slug) ?? toolPermissionPhrase(slug, false)));
         }
-        tools.push(everyOther(true));
+        tools.push(everyOther());
       } else {
         for (const entry of entries) tools.push(ofEntry(entry, provider !== null));
         // A `*` row of an old rule holds every tool of the connection. The page shows it, so the person can clear it.
-        if (own.some((row) => row.toolName === "*")) tools.push(everyOther(false));
+        if (own.some((row) => row.toolName === "*")) tools.push(everyOther());
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }
@@ -429,9 +426,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
 
   async function write(companyId: string, key: PermissionKey, permission: ToolPermission | null, by: PermissionWriter, confirmAllowsRisky = false): Promise<ToolPermissionWriteResult> {
     const { scope, previous, release, overriddenBy } = await db.transaction(async (tx) => {
-      const { composio, ...scope } = await scopeOfWrite(tx, companyId, key);
-      // Allow on every other tool of Composio lets each slug that deletes, spends or publishes run with no request.
-      if (composio && scope.toolName === "*" && permission === "allow" && !confirmAllowsRisky) throw new ValidationError(ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, { code: "confirm_allows_risky", toolName: "*" });
+      const { composio: _composio, ...scope } = await scopeOfWrite(tx, companyId, key);
       const previous = await currentOf(tx, scope);
       if (permission === null) await clearPermission(tx, scope);
       else await setPermission(tx, { ...scope, permission, setBy: { kind: "person", id: by.id } });

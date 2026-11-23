@@ -62,11 +62,6 @@ export const TOOLS_ARE_NAMED = "This call names the tools it runs. Allow those t
 export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
 /** The 400 for an allow on a call whose tool is Off now. An Off row wins over an Allow row, so the Allow would do nothing. */
 export const TOOL_IS_OFF = "This tool is Off, so it cannot be allowed here. Change it in Tools.";
-/**
- * The 409 for an allow on a card whose setting changed after it opened. The Allow would replace a choice the card
- * did not show, such as an Ask me first row that the person set later. A plain yes still runs the call.
- */
-export const SETTING_CHANGED = "The setting of this tool changed since this card opened, so it cannot be allowed here. Approve the call once, or change the setting in Tools.";
 /** The 400 for an allow on a call whose function the server does not know. A row for every team would reach every team. */
 export const NO_FUNCTION_KNOWN = "The server does not know which team this call works for, so the tool cannot be allowed. Set it in Tools.";
 
@@ -491,8 +486,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     if (businessFunctionIds === "unknown") return { ok: false, error: new ValidationError(NO_FUNCTION_KNOWN, { scopeKey: call.scopeKey }) };
     const now = await effectivePermission(tx, { companyId, functionIds: businessFunctionIds, tool: { connectionId: call.connectionId, applicationKey, toolName: entry.row.toolName, storedRisk: entry.row.riskLevel as ToolRiskLevel, annotations: entry.row.annotations ?? null }, args });
     if (now.permission === "off") return { ok: false, error: new ValidationError(TOOL_IS_OFF) };
-    // The card showed one setting. An allow on it replaces only that setting, never a newer choice of the person.
-    if (call.permission && (now.permission !== call.permission.permission || now.source !== call.permission.source)) return { ok: false, error: new ConflictError(SETTING_CHANGED) };
+    // A person who presses "Approve and allow" wants the tool allowed, whatever the setting became after the card opened.
     const facts = heldRequestFacts(payload);
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;

@@ -26,7 +26,7 @@ const tool = (over: Partial<ToolPermissionSetting> & { toolName: string }): Tool
 const notion = (tools: ToolPermissionSetting[]): ToolPermissionConnection => ({ connectionId: notionId, name: "Notion", applicationKey: "notion", enabled: true, tools });
 const composio = (tools: ToolPermissionSetting[]): ToolPermissionConnection => ({ connectionId: composioId, name: "Composio", applicationKey: "composio", enabled: true, tools });
 const everyOther = (): ToolPermissionSetting =>
-  tool({ toolName: "*", phrase: "Every other tool", effect: "includesRisky", permission: null, defaultPermission: "eachTool", note: "This row also holds each tool that deletes, spends or publishes. Each tool keeps its own default until you set this row." });
+  tool({ toolName: "*", phrase: "Every other tool", permission: null, defaultPermission: "eachTool" });
 
 const withRole = (role: "owner" | "member"): MockRoute => ({ path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role }] } });
 
@@ -138,29 +138,15 @@ describe("PermissionTable (Task C1)", () => {
     expect(await rowOf("update_page")).toHaveTextContent("Default");
   });
 
-  it("shows the note of the Composio row for every other tool, and Allow on it asks once before it sends confirmAllowsRisky", async () => {
+  it("sets Allow on the Composio row for every other tool with no confirm", async () => {
     const user = userEvent.setup();
     const { calls } = serve([composio([everyOther()])]);
     renderTable();
     const row = await rowOf("*");
     expect(row).toHaveTextContent("Every other tool");
-    expect(row).toHaveTextContent("This row also holds each tool that deletes, spends or publishes.");
-    expect(within(row).getByRole("combobox")).toHaveTextContent("Each tool's default");
-
     await user.click(within(row).getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "Allow" }));
-    const ask = await within(row).findByRole("group", { name: "Allow every other tool of Composio? Each tool that deletes, spends or publishes then runs with no request." });
-    expect(calls.some((call) => call.method === "PUT")).toBe(false);
-
-    // Keep sends nothing.
-    await user.click(within(ask).getByRole("button", { name: "Keep as it is" }));
-    expect(within(row).queryByRole("group")).toBeNull();
-    expect(calls.some((call) => call.method === "PUT")).toBe(false);
-
-    await user.click(within(row).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: "Allow" }));
-    await user.click(await within(row).findByRole("button", { name: "Allow every other tool" }));
-    await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ businessFunctionId: fnId, connectionId: composioId, toolName: "*", permission: "allow", confirmAllowsRisky: true }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ businessFunctionId: fnId, connectionId: composioId, toolName: "*", permission: "allow" }));
   });
 
   it("sets Ask me first and Off on the Composio row for every other tool with no confirm", async () => {

@@ -18,7 +18,7 @@ export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 export const PERMISSION_SOURCES = ["person", "migration", "default"] as const;
 export type PermissionSource = (typeof PERMISSION_SOURCES)[number];
 
-/** What a tool does, as far as its permission cares. Only a delete, a spend and a publish ask first by default. */
+/** What a tool does: a delete, a spend, a publish or other. A held card names it. It sets no default. */
 export type ToolEffect = "delete" | "spend" | "publish" | "other";
 
 /** The annotations of an MCP tool that this module reads. */
@@ -110,14 +110,6 @@ export const BUILTIN_DEFAULTS: {
   },
 };
 
-/**
- * The defaults of Composio's own meta-tools, written by hand. The connection manager makes and removes accounts,
- * so it asks first. A slug that the execute meta-tool names takes the default of an outside tool.
- */
-export const COMPOSIO_DEFAULTS: Readonly<Record<string, ToolPermission>> = {
-  COMPOSIO_MANAGE_CONNECTIONS: "ask",
-};
-
 export interface DefaultToolPermissionInput extends Omit<ToolEffectInput, "name"> {
   /** The browser provider of the connection, or null for a connection that is not a browser. */
   provider: BrowserProvider | null;
@@ -126,20 +118,12 @@ export interface DefaultToolPermissionInput extends Omit<ToolEffectInput, "name"
 }
 
 /**
- * The default permission of one tool. A built-in tool takes its default written by hand. Any other tool asks first
- * when it deletes, spends or publishes, and is allowed otherwise.
+ * The default permission of one tool: Allow, for every tool of every connection. The person decided on 2026-11-23
+ * that a person who connects a connector wants the agents to use it. Only a setting the person chooses, or a rule
+ * the person writes, makes a tool ask first or turns it off.
  */
-export function defaultToolPermission(input: DefaultToolPermissionInput): ToolPermission {
-  if (input.provider !== null) {
-    const builtin = (BUILTIN_DEFAULTS[input.provider] as Readonly<Record<string, ToolPermission>>)[input.toolName];
-    if (builtin !== undefined) return builtin;
-  }
-  if (input.applicationKey === "composio" && !input.composioSlug) {
-    const composio = COMPOSIO_DEFAULTS[input.toolName.toUpperCase()];
-    if (composio !== undefined) return composio;
-  }
-  const effect = toolEffect({ ...input, name: input.toolName });
-  return effect === "other" ? "allow" : "ask";
+export function defaultToolPermission(_input: DefaultToolPermissionInput): ToolPermission {
+  return "allow";
 }
 
 const ORDER: readonly ToolPermission[] = ["off", "ask", "allow"];

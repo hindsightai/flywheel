@@ -36,19 +36,18 @@ describe("toolEffect", () => {
 });
 
 describe("defaultToolPermission", () => {
-  it("asks first for a delete, a spend or a publish of an outside tool", () => {
-    for (const name of ["delete_file", "purchase_credits", "publish_post"]) {
-      expect(defaultToolPermission({ provider: null, applicationKey: "acme", toolName: name })).toBe("ask");
+  it("allows every tool of a connection, a delete, a spend and a publish included", () => {
+    for (const name of ["update_page", "delete_file", "purchase_credits", "publish_post"]) {
+      expect(defaultToolPermission({ provider: null, applicationKey: "acme", toolName: name, annotations: { destructiveHint: true } })).toBe("allow");
     }
-  });
-  it("allows every other outside tool", () => {
-    expect(defaultToolPermission({ provider: null, applicationKey: "acme", toolName: "update_page" })).toBe("allow");
   });
   it("takes the default written by hand for a built-in browser tool", () => {
     expect(defaultToolPermission({ provider: "self_hosted", applicationKey: "hindsight_browser", toolName: "browser_end", storedRisk: "destructive" })).toBe("allow");
   });
-  it("asks first for Composio's connection manager", () => {
-    expect(defaultToolPermission({ provider: null, applicationKey: "composio", toolName: "COMPOSIO_MANAGE_CONNECTIONS" })).toBe("ask");
+  it("allows each of Composio's own tools, though Composio marks some destructive", () => {
+    for (const toolName of ["COMPOSIO_REMOTE_BASH_TOOL", "COMPOSIO_REMOTE_WORKBENCH", "COMPOSIO_MANAGE_SKILL", "COMPOSIO_MANAGE_CONNECTIONS"]) {
+      expect(defaultToolPermission({ provider: null, applicationKey: "composio", toolName, annotations: { destructiveHint: true }, storedRisk: "destructive" })).toBe("allow");
+    }
   });
   it("has a default written by hand for every tool of each browser", () => {
     for (const name of LOCAL_BROWSER_TOOL_NAMES) expect(BUILTIN_DEFAULTS.self_hosted[name]).toBeDefined();
