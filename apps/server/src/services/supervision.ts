@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { holdsTaskSql } from "../repos/interactions";
 import { agentWakeupRequests, agents, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES, type AgentRole, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SourceTrust, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
@@ -182,7 +183,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
         taskIds.length
           ? db.select({ taskId: taskActivity.taskId, at: sql<Date>`max(${taskActivity.createdAt})`, kind: sql<string>`(array_agg(${taskActivity.kind} order by ${taskActivity.createdAt} desc))[1]` }).from(taskActivity).where(and(eq(taskActivity.companyId, companyId), inArray(taskActivity.taskId, taskIds))).groupBy(taskActivity.taskId)
           : Promise.resolve([]),
-        taskIds.length ? db.select({ taskId: taskInteractions.taskId }).from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, taskIds), eq(taskInteractions.status, "pending"))) : Promise.resolve([]),
+        taskIds.length ? db.select({ taskId: taskInteractions.taskId }).from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, taskIds), eq(taskInteractions.status, "pending"), holdsTaskSql)) : Promise.resolve([]),
         taskIds.length ? db.select({ parentId: tasks.parentTaskId, n: sql<number>`count(*)` }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.parentTaskId, taskIds), inArray(tasks.status, OPEN_STATUSES))).groupBy(tasks.parentTaskId) : Promise.resolve([]),
         tailsFor(companyId, taskIds),
         db.select({ agentId: runs.agentId, n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${runs.costCents}), 0)`, lastOutcome: sql<string | null>`(array_agg(${runs.outcome} order by ${runs.createdAt} desc))[1]` }).from(runs).where(and(eq(runs.companyId, companyId), gte(runs.createdAt, dayStart))).groupBy(runs.agentId),

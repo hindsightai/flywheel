@@ -5,7 +5,7 @@ import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import * as interactionRepo from "../repos/interactions";
 import { findTask } from "../repos/tasks";
-import { isOptionalRequest, isSetupRequest, PLAN_TASK_TITLE } from "./setup";
+import { blocksTask, isSetupRequest, PLAN_TASK_TITLE } from "./setup";
 
 const NOTHING: AnswerOutcome = { interactionId: null, started: null, startsWhen: null, waiting: [] };
 
@@ -100,7 +100,7 @@ export async function answerOutcomeOf(db: Executor, companyId: string, taskId: s
 
   // While the function sets up, the first request that holds the start says what the team waits for.
   const fn = started ? null : await findFunction(db, companyId, task.businessFunctionId);
-  const holding = fn?.status === "setting_up" ? others.find((row) => !isOptionalRequest(row.payload)) : undefined;
+  const holding = fn?.status === "setting_up" ? others.find((row) => blocksTask(row.payload)) : undefined;
   return {
     interactionId: answered.id,
     started,

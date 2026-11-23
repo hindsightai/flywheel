@@ -155,6 +155,7 @@ import { createPersonRules, type NoteSeam } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createLessonService } from "./services/lessons";
 import { createTeamInstructionService } from "./services/team-instructions";
+import { createFeedbackRouter } from "./services/feedback-router";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
@@ -649,9 +650,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   banks.bankCreated = (companyId, teamId) => {
     void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
   };
-  personRulesRef.fromNote = async (source) => {
-    await personRules.fromNote(source);
-  };
+  // Plan Task C1: every place where the person writes a note calls this seam. The router sends the note to a rule, a
+  // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory });
+  personRulesRef.fromNote = (source) => feedbackRouter.route(source);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
   // Task A8: the Tools page lists, sets and clears the settings. An Allow reads each waiting call again through the rules.
@@ -948,7 +950,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, lessons, teamInstructions, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

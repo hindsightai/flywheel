@@ -736,6 +736,13 @@
       "when": 1795398368534,
       "tag": "0104_lesson_replaced_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1795403977197,
+      "tag": "0105_setup_change",
+      "breakpoints": true
     }
   ]
 }

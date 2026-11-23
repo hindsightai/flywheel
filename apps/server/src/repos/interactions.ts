@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import { artifacts, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { DeliveryStatus, InteractionKind, InteractionStatus, RequestEffect, TaskInteraction } from "@hindsight-os/shared";
+import { interactionHoldsTask, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type InteractionRow = typeof taskInteractions.$inferSelect;
@@ -187,14 +187,40 @@ export async function listChangeRequestedTaskIds(db: Executor, companyId: string
   return [...new Set(rows.map((row) => row.taskId))];
 }
 
+/** The oldest open request that holds the task. The question about a note of the person (Task C1) never does. */
 export async function findPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow | null> {
   const [row] = await db
     .select()
     .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES])))
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]), holdsTaskSql))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Plan 2026-11-22, Task C1: the SQL form of `interactionHoldsTask`. A request with `blocksTask: false` never matches,
+ * so the question about a note of the person changes nothing about its task.
+ */
+export const holdsTaskSql = sql`coalesce(${taskInteractions.payload}->>'blocksTask', '') <> 'false'`;
+
+/** A request blocks its task when it holds the task and is not optional. An optional request holds nothing either. */
+export function requestBlocksTask(payload: Record<string, unknown> | null | undefined): boolean {
+  return interactionHoldsTask(payload) && payload?.optional !== true;
+}
+
+/** The oldest open request on one task that blocks it: the cause the task waits on. */
+export async function findBlockingPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow | null> {
+  return (await listPendingForTask(db, companyId, taskId)).find((row) => requestBlocksTask(row.payload)) ?? null;
+}
+
+/** Every open request on one task, oldest first. */
+export async function listPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow[]> {
+  return db
+    .select()
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES])))
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
 /** Answers whose wake never landed: `delivery` still pending or failed, under the attempt ceiling, older than the grace. */

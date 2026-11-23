@@ -70,6 +70,8 @@ export interface DecideResult {
 
 export interface DecideService {
   decide(input: DecideInput): Promise<DecideResult>;
+  /** True when a calibration set the decision's threshold. A decision with the closed threshold is never decided. */
+  isCalibrated(decision: DecideKind): boolean;
   /** The fake mode answers from this map, by decision. A decision with no answer here is `unreachable`. */
   fake: Map<DecideKind, ModelAnswer>;
 }
@@ -142,6 +144,7 @@ export function createDecideService(deps: DecideDeps): DecideService {
 
   return {
     fake,
+    isCalibrated: (decision) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD,
     async decide(input) {
       const entry = thresholds.decisions[input.decision];
       const threshold = entry?.threshold ?? CLOSED_THRESHOLD;

@@ -509,6 +509,23 @@ describe("TaskPage", () => {
    * Task 3.17: an `approve` request on a deliverable sits at the top of its task. It links to the deliverable's review,
    * and its two buttons answer the request: Approve, and Ask for a change with a note.
    */
+  /** Plan Task C1: the server's question about a note of the person. The person answers it. It does not hold the task. */
+  describe("the question about a note", () => {
+    const card = interaction({
+      kind: "questions",
+      title: "Placeholder question",
+      payload: { questions: [{ id: "applies_to", prompt: "Placeholder", selectionMode: "single", required: true, allowOther: false, options: [{ id: "every", label: "One" }, { id: "only", label: "Two" }] }], noteSourceId: "comment:x", blocksTask: false },
+    });
+
+    it("shows the card, and the task keeps its own status", async () => {
+      mockFetch([...shared(), ...liveTask(taskDetail()), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [card] } }]);
+      open();
+      expect(await screen.findByText("Placeholder question")).toBeInTheDocument();
+      const header = await screen.findByTestId("task-header");
+      expect(within(header).queryByText("Waiting on you")).toBeNull();
+    });
+  });
+
   describe("a request to approve", () => {
     const held = interaction({
       kind: "approve",

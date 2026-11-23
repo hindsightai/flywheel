@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { ApprovePayload, interactionHoldsTask, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
@@ -25,9 +25,9 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
 /** The open task of the work product that waits on the person. Null when none waits. */
 const waitingTask = (item: WorkProductDetail) => item.tasks.items.filter(isOpenTask).find((task) => task.waitsOnPerson) ?? null;
 
-/** The pending request that waited longest. A task usually holds one. */
+/** The pending request that waited longest. A task usually holds one. The question about a note (Task C1) is no decision on the work. */
 const oldestPending = (requests: readonly TaskInteraction[]): TaskInteraction | null =>
-  [...requests].filter((request) => request.status === "pending").sort((a, b) => a.pendingSince.localeCompare(b.pendingSince))[0] ?? null;
+  [...requests].filter((request) => request.status === "pending" && interactionHoldsTask(request.payload)).sort((a, b) => a.pendingSince.localeCompare(b.pendingSince))[0] ?? null;
 
 /**
  * The decision the person owes on this work product, at the top of its page.

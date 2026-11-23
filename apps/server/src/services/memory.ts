@@ -69,7 +69,9 @@ export type EventKind =
   // Task B4: a deliverable that a person wrote, as an example of the voice and the shape.
   | "exemplar"
   // Task C2: a rule from a note of the person.
-  | "rule";
+  | "rule"
+  // Plan 2026-11-22, Task C1: a note of the person that is a lesson input for a skill or an agent.
+  | "note";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {

@@ -36,7 +36,6 @@ import { countDecisionWithin } from "./rule-holds";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
-import { isOptionalRequest } from "./setup";
 import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -207,9 +206,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   const { db } = deps;
 
   const provider = async (tx: Executor, companyId: string, taskId: string) => {
-    const row = await repo.findPendingForTask(tx, companyId, taskId);
     // Part 1: an optional request holds nothing, so it does not block its task. The task is not in "Needs you".
-    if (!row || isOptionalRequest(row.payload)) return null;
+    // Task C1: the question about a note of the person does not block its task either. The oldest request that
+    // blocks gives the cause, so a request that does not block never hides one that does.
+    const row = await repo.findBlockingPendingForTask(tx, companyId, taskId);
+    if (!row) return null;
     const agent = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
     return { code: CODE_FOR_KIND[row.kind as keyof typeof CODE_FOR_KIND], params: { title: row.title, agent: agent?.name ?? "The agent" }, since: row.createdAt };
   };
@@ -360,6 +361,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const { companyId, taskId } = row;
     const left = await deps.governance.release(tx, { companyId, taskId, codes: [...REQUEST_CODES, "agent_blocked"], resolvedBy: "operator" });
     if (left) return;
+    // Task C1: `findPendingForTask` reads only requests that hold the task. The question about a note does not.
     if (await repo.findPendingForTask(tx, companyId, taskId)) return;
     if ((await listOpenBlockersForTask(tx, companyId, taskId)).length > 0) return;
     await deps.tasks.unblockStatus(tx, companyId, taskId, by);
@@ -868,6 +870,32 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         requestedByAgentId: null,
         sourceRunId: null,
         idempotencyKey: null,
+        delivery: "not_applicable",
+      });
+      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
+      await deps.governance.recompute(tx, companyId, taskId);
+      return repo.toTaskInteraction(row);
+    },
+
+    /**
+     * Plan Task C1: the server asks the person whether a note applies to every piece of work, on the note's task.
+     *
+     * No agent asked it, so no answer wakes an agent. The payload carries `noteSourceId`, the note it is about. The
+     * feedback router reads the answer by that mark. The request carries `blocksTask: false`, so it does not block the
+     * task an agent works on. The person owes the answer, so Waiting on you and the inbox show it.
+     */
+    async askAboutNoteWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, noteSourceId: string): Promise<TaskInteraction> {
+      const row = await repo.insertInteraction(tx, {
+        id: newId(),
+        companyId,
+        taskId,
+        kind: input.kind,
+        status: "pending",
+        title: input.title,
+        payload: { ...(input.payload as unknown as Record<string, unknown>), noteSourceId, blocksTask: false },
+        requestedByAgentId: null,
+        sourceRunId: null,
+        idempotencyKey: `note:${noteSourceId}`,
         delivery: "not_applicable",
       });
       await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });

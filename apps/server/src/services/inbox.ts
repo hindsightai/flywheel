@@ -26,7 +26,7 @@ import type { AccessRequestService } from "./access-requests";
 import type { BudgetService } from "./budgets";
 import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
-import { isOptionalRequest } from "./setup";
+import { isOptionalRequest, isSetupRequest } from "./setup";
 
 /** The driver hands a raw `sql` timestamp back as a string on one path and a Date on another. Both become one ISO string. */
 function isoOrNull(at: Date | string | null): string | null {
@@ -91,10 +91,10 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
   const { db } = deps;
   const decisions: InboxDecision[] = [];
 
-  // Part 1: an optional request is owed to nobody: a recommended tool, or an ask that does not block. Its task's
-  // sign-in is not owed either.
+  // Part 1: an optional request is owed to nobody: a recommended tool, or an ask that does not block. The sign-in of
+  // an optional connect task is not owed either. A sign-in beside any other request on its task stays a decision.
   const pendingRequests = await listPendingInteractions(db, companyId);
-  const optionalTaskIds = new Set(pendingRequests.filter((row) => isOptionalRequest(row.payload)).map((row) => row.taskId));
+  const optionalTaskIds = new Set(pendingRequests.filter((row) => isOptionalRequest(row.payload) && isSetupRequest(row)).map((row) => row.taskId));
   for (const row of pendingRequests) {
     if (isOptionalRequest(row.payload)) continue;
     const task = await findTask(db, companyId, row.taskId);

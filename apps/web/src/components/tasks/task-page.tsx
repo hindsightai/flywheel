@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Globe, Link2, ListChecks, Maximize2, Minimize2, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { isRequestWait, type TaskDetail } from "@hindsight-os/shared";
+import { interactionHoldsTask, isRequestWait, type TaskDetail } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -131,7 +131,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const readFirst = useMemo(() => requestToReadFirst(requests.data ?? []), [requests.data]);
   // A task that exists only for a held tool call or a held hire shows who wants what, in words.
   const shownTitle = useTaskShownTitle(task, requests.data ?? [], companyId);
-  const waitsOnPerson = (requests.data ?? []).some((request) => request.status === "pending") || (task.blockedReason !== null && isRequestWait(task.blockedReason.code));
+  // Plan Task C1: the server's question about a note does not hold the task, so the task keeps its own status.
+  const waitsOnPerson = (requests.data ?? []).some((request) => request.status === "pending" && interactionHoldsTask(request.payload)) || (task.blockedReason !== null && isRequestWait(task.blockedReason.code));
   const readFirstKey = readFirst ? `${readFirst.request.id}:${readFirst.request.pendingSince}` : null;
   const openedFor = useRef<string | null>(null);
   useEffect(() => {

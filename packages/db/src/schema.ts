@@ -91,6 +91,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "look_back",
   /** The outcome wakes. Added by 0071. */
   "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
+  /** Plan Task C1: the person's note asks the lead to change the team's setup. Added by 0105. */
+  "setup_change",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -613,6 +615,11 @@ export const tasks = hos.table(
     fromPerson: boolean("from_person").notNull().default(false),
     /** The skill this task uses. The stage's skill is copied here when the stage opens the task. Null: no skill. */
     skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "set null" }),
+    /**
+     * Plan Task C1: the note of the person that opened this task, by its source id, such as `comment:<id>`. The
+     * server sets it on a setup change. Null for every other task.
+     */
+    noteSourceId: text("note_source_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

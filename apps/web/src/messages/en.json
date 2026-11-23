@@ -531,7 +531,8 @@
       "scheduled_start": "Planned start",
       "plan_ahead": "Plan ahead",
       "goal_ended": "Goal ended",
-      "strategy_review": "Strategy review"
+      "strategy_review": "Strategy review",
+      "setup_change": "Setup change"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",

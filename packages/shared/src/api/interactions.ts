@@ -514,5 +514,14 @@ export const TaskInteraction = z
   .meta({ id: "TaskInteraction" });
 export type TaskInteraction = z.infer<typeof TaskInteraction>;
 
+/**
+ * Plan 2026-11-22, Task C1: true when a request holds its task. The server's question about a note of the person
+ * carries `blocksTask: false`. The person sees it and answers it, but it never blocks, holds, settles or hides
+ * anything about its task. Every read that decides something about a task from its open requests uses this.
+ */
+export function interactionHoldsTask(payload: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  return payload?.blocksTask !== false;
+}
+
 export const TaskInteractionList = z.object({ items: z.array(TaskInteraction) }).meta({ id: "TaskInteractionList" });
 export type TaskInteractionList = z.infer<typeof TaskInteractionList>;

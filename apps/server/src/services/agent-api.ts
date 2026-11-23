@@ -887,7 +887,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
       const asks = needsPerson && open.length === 0;
-      // One open request at a time on a task. An agent that blocks twice for the person asks once.
+      // One open request at a time on a task. An agent that blocks twice for the person asks once. The read counts only
+      // requests that hold the task, so the question about a note of the person (Task C1) does not count.
       if (asks && !(await findPendingForTask(db, p.companyId, taskId))) {
         await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
           kind: "questions",

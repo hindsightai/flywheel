@@ -148,6 +148,9 @@ export function isOptionalRequest(payload: Record<string, unknown> | null | unde
   return payload?.optional === true;
 }
 
+/** Plan 2026-11-22, Task C1: see `requestBlocksTask`. */
+export const blocksTask = interactionRepo.requestBlocksTask;
+
 interface QuestionPayload {
   questions: { id: string; options: { id: string; label: string }[] }[];
   northStar?: boolean;

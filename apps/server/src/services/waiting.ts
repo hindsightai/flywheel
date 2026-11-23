@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import { ApprovePayload, heldRequestFacts, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, interactionHoldsTask, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { listPendingAccessRequests } from "../repos/access-requests";
 import { listAgents } from "../repos/agents";
@@ -109,7 +109,8 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     const asks = await listPendingAccessRequests(db, companyId);
     if (asks.length === 0) return byFunction;
     const pending = await listPendingInteractions(db, companyId);
-    const covered = new Set(pending.map((row) => row.taskId));
+    // Task C1: the question about a note of the person does not hold its task, so it hides no sign-in.
+    const covered = new Set(pending.filter((row) => interactionHoldsTask(row.payload)).map((row) => row.taskId));
     const taskIds = [...new Set(asks.flatMap((ask) => (ask.taskId ? [ask.taskId] : [])))];
     const taskRows = taskIds.length === 0 ? [] : await db.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));
     const functionOfTask = new Map(taskRows.map((row) => [row.id, row.businessFunctionId]));

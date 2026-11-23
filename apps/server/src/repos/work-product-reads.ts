@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { holdsTaskSql } from "./interactions";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
 import { type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
@@ -104,7 +105,7 @@ export async function tasksWaitingOnPerson(db: Executor, companyId: string, rows
   const pending = await db
     .selectDistinct({ taskId: taskInteractions.taskId })
     .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, rest), eq(taskInteractions.status, "pending"), sql`coalesce(${taskInteractions.payload}->>'optional', '') <> 'true'`));
+    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, rest), eq(taskInteractions.status, "pending"), sql`coalesce(${taskInteractions.payload}->>'optional', '') <> 'true'`, holdsTaskSql));
   for (const row of pending) waiting.add(row.taskId);
   return waiting;
 }
