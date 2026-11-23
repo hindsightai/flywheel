@@ -81,8 +81,8 @@ export interface StandardGuardrail {
  * 2026-11-20 the first-use guardrail asked the person again and again about the tools of connections they had made.
  * A person who wants a tool to ask first sets it to "Ask me first" on the Tools page.
  *
- * No guardrail asks before a delete. On 2026-11-22 each tool got a permission: Allow, Ask me first or Off. A tool
- * that deletes, spends or publishes asks first by default. Migration 0098 dropped each delete guardrail.
+ * No guardrail asks before a delete. On 2026-11-22 each tool got a permission: Allow, Ask me first or Off. Since
+ * 2026-11-23 every tool is Allow by default. Migration 0098 dropped each delete guardrail.
  */
 export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   {

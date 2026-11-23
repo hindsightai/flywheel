@@ -48,7 +48,7 @@ export interface EffectivePermission {
   source: PermissionSource;
   /** The tool names the setting was read for. A Composio execute call gives the slugs it names. */
   names: string[];
-  /** What the first tool that asks does, when the default asks first. The held card names it. */
+  /** What the first tool that asks does. Old cards carry it. The default never asks now, so no new card gets it. */
   effect?: ToolEffect;
 }
 

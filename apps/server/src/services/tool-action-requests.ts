@@ -352,7 +352,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       }
 
       // "Don't ask me again" writes the same Allow row as "Approve and allow this tool", and no trust policy. Only
-      // the person's tick writes it. A plain yes writes no row, so a later default of Ask me first still asks.
+      // the person's tick writes it. A plain yes writes no row, so a later Ask me first of the person still asks.
       // An Allow row does not pass a policy that asks, so the policy keeps asking.
       // A release by a rule change is no person's yes, so it allows nothing.
       if (by.kind === "system") return view((await repo.findActionRequest(db, companyId, id))!);
