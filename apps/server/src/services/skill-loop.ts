@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { agents, companies, lessonInputs, lessonSets, skills, taskComments, taskInteractions, tasks, users, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { agents, companies, lessonInputs, lessonSets, skills, taskComments, taskInteractions, tasks, teams, users, type Database, type Executor } from "@hindsight-os/db";
 import { InteractionCreate, LESSON_AUTHORITY_ORDER, type LessonAuthority } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findCompanyById, settingsOf } from "../repos/companies";
@@ -10,17 +10,22 @@ import { REFLECT_MAX_TOKENS } from "./distill";
 import type { InteractionService } from "./interactions";
 import { keyOf, type LessonService, type LessonTarget, type NewLesson } from "./lessons";
 import type { NoteSource } from "./person-rules";
+import { PLAN_TASK_TITLE } from "./setup";
+import type { TaskService } from "./tasks";
 import { createTeamBanks } from "./team-banks";
 
 /**
  * Spec §7 and plan Part D: the skill loop. It turns the new lesson inputs of one skill, or of one agent, into a new
  * lesson set.
  *
- * 1. Trigger. A target refreshes at 3 unused inputs, and once a week with at least 1.
+ * 1. Trigger. A target refreshes at 3 unused inputs that came after its last refresh attempt. It also refreshes with
+ *    at least 1 unused input when its last attempt is more than a week old. So an input that no lesson uses stays
+ *    unused, and a refresh reads it again at most once a week.
  * 2. Synthesis. Hindsight reflect on the team's bank, filtered to the target's tag, writes the full new list.
  * 3. Checks. The code puts back each lesson of a higher authority that the answer dropped or changed. D3 runs on each
  *    lesson that changed or went away. D4 runs on each new lesson.
  * 4. Apply. With every D3 answer "no", the set becomes active. Else it waits for the person on one card.
+ * 5. Revert. After 5 work products on a new set, a set that made reviews fail more goes back.
  *
  * The loop runs the same way for an agent's own lessons. No run reads those until Task F3, so until then only the
  * lessons of a skill refresh.
@@ -37,6 +42,8 @@ export const MAX_LESSONS = 12;
 /** The most refreshes one hourly run of the weekly trigger starts. A switch turned on over a backlog starts no burst. */
 export const MAX_REFRESHES_PER_RUN = 2;
 export const BASELINE_WORK_PRODUCTS = 10;
+export const TRIAL_WORK_PRODUCTS = 5;
+export const REVERT_MARGIN = 2;
 
 /** The card's two answers. */
 export const USE_NEW = "Use the new lessons";
@@ -97,6 +104,12 @@ export function refreshReason(kinds: readonly string[]): string {
   const parts = [...counts].map(([kind, n]) => `${n} ${(KIND_COUNT[kind] ?? ["input", "inputs"])[n === 1 ? 0 : 1]}`);
   const list = parts.length <= 1 ? (parts[0] ?? "no input") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
   return `Made from ${list}.`;
+}
+
+/** Spec §7 step 5: the failures in the trial that make a set go back. */
+export function revertsAt(baselineFailures: number, baselineCount: number): number {
+  const rate = baselineCount > 0 ? baselineFailures / baselineCount : 0;
+  return rate * TRIAL_WORK_PRODUCTS + REVERT_MARGIN;
 }
 
 /** One lesson in use, as the synthesis reads it. */
@@ -290,8 +303,9 @@ export interface SkillLoopDeps {
   log: Logger;
   banks: OrganizationBanks;
   decide: Pick<DecideService, "decide">;
-  lessons: Pick<LessonService, "activeFor" | "propose" | "activate">;
+  lessons: Pick<LessonService, "activeFor" | "propose" | "activate" | "revertSet">;
   interactions: Pick<InteractionService, "askAboutLessonsWithin">;
+  tasks: Pick<TaskService, "addCommentInTx">;
 }
 
 /** What one refresh did. */
@@ -317,6 +331,20 @@ export function createSkillLoop(deps: SkillLoopDeps) {
       .limit(MAX_INPUTS_PER_REFRESH);
   }
 
+  /** When the target last had a refresh attempt. Null before the first. */
+  async function triedAt(companyId: string, target: LessonTarget): Promise<Date | null> {
+    const [row] =
+      "skillId" in target
+        ? await db.select({ at: skills.lessonsTriedAt }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, target.skillId))).limit(1)
+        : await db.select({ at: agents.lessonsTriedAt }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, target.agentId))).limit(1);
+    return row?.at ?? null;
+  }
+
+  async function markTried(companyId: string, target: LessonTarget, at: Date): Promise<void> {
+    if ("skillId" in target) await db.update(skills).set({ lessonsTriedAt: at }).where(and(eq(skills.companyId, companyId), eq(skills.id, target.skillId)));
+    else await db.update(agents).set({ lessonsTriedAt: at }).where(and(eq(agents.companyId, companyId), eq(agents.id, target.agentId)));
+  }
+
   /** The proposed set of the target that still waits for the person's answer. */
   async function waitingCard(companyId: string, target: LessonTarget): Promise<boolean> {
     const proposed = await db.select({ id: lessonSets.id }).from(lessonSets).where(and(setsOf(companyId, target), eq(lessonSets.status, "proposed")));
@@ -340,18 +368,25 @@ export function createSkillLoop(deps: SkillLoopDeps) {
   }
 
   /**
-   * Plan Task D2: the review failures of the target's last 10 work products before a time. A work product counts once
-   * it is sent out or closed. It failed when an agent sent it back at least once.
+   * Spec §7 step 5: the review failures of the target's work products. A work product counts once it is sent out or
+   * closed. It failed when an agent sent it back at least once. The baseline reads the last 10 before a time. The
+   * trial reads the first 5 whose task of the target opened after a time.
    */
-  async function tally(companyId: string, target: LessonTarget, window: { before: Date }): Promise<{ failures: number; count: number }> {
+  async function tally(companyId: string, target: LessonTarget, window: { before: Date } | { after: Date }): Promise<{ failures: number; count: number }> {
     const taskOfTarget = "skillId" in target ? sql`t.skill_id = ${target.skillId}` : sql`t.assignee_kind = 'agent' and t.assignee_id = ${target.agentId}`;
     const settled = sql`coalesce(wp.sent_out_at, wp.closed_at)`;
     const rows = await db.execute<{ failed: boolean }>(
-      sql`select exists (select 1 from hindsight_os.work_product_activity a where a.work_product_id = wp.id and a.kind = 'sent_back' and a.actor_kind = 'agent') as failed
-          from hindsight_os.work_products wp
-          where wp.company_id = ${companyId} and ${settled} is not null and ${settled} < ${window.before.toISOString()}::timestamptz
-            and exists (select 1 from hindsight_os.tasks t where t.work_product_id = wp.id and ${taskOfTarget})
-          order by ${settled} desc limit ${BASELINE_WORK_PRODUCTS}`,
+      "before" in window
+        ? sql`select exists (select 1 from hindsight_os.work_product_activity a where a.work_product_id = wp.id and a.kind = 'sent_back' and a.actor_kind = 'agent') as failed
+            from hindsight_os.work_products wp
+            where wp.company_id = ${companyId} and ${settled} is not null and ${settled} < ${window.before.toISOString()}::timestamptz
+              and exists (select 1 from hindsight_os.tasks t where t.work_product_id = wp.id and ${taskOfTarget})
+            order by ${settled} desc limit ${BASELINE_WORK_PRODUCTS}`
+        : sql`select exists (select 1 from hindsight_os.work_product_activity a where a.work_product_id = wp.id and a.kind = 'sent_back' and a.actor_kind = 'agent') as failed
+            from hindsight_os.work_products wp
+            where wp.company_id = ${companyId} and ${settled} is not null
+              and exists (select 1 from hindsight_os.tasks t where t.work_product_id = wp.id and ${taskOfTarget} and t.created_at > ${window.after.toISOString()}::timestamptz)
+            order by ${settled} asc limit ${TRIAL_WORK_PRODUCTS}`,
     );
     return { failures: rows.filter((row) => row.failed).length, count: rows.length };
   }
@@ -459,7 +494,7 @@ export function createSkillLoop(deps: SkillLoopDeps) {
   }
 
   /** Spec §7 steps 2 to 4 for one target. It never throws. */
-  async function refresh(companyId: string, target: LessonTarget): Promise<RefreshOutcome> {
+  async function refresh(companyId: string, target: LessonTarget, now: Date = new Date()): Promise<RefreshOutcome> {
     // No run reads an agent's own lessons until Task F3 puts them in the prompt. A refresh for no reader is a paid
     // reflect for nothing, so the inputs of an agent wait.
     if ("agentId" in target) return "no_reader";
@@ -471,6 +506,9 @@ export function createSkillLoop(deps: SkillLoopDeps) {
       if (await waitingCard(companyId, target)) return "waiting";
       const inputs = await unusedInputs(db, companyId, target);
       if (inputs.length === 0) return "no_inputs";
+      // Each attempt counts, whatever its result. The triggers count from it, so an input that no lesson uses does not
+      // start a refresh each hour.
+      await markTried(companyId, target, now);
       const company = await findCompanyById(db, companyId);
       const bank = company ? await teamBanks.ofTeamId(company, inputs.at(-1)!.teamId) : null;
       if (!bank) {
@@ -573,11 +611,15 @@ export function createSkillLoop(deps: SkillLoopDeps) {
     return true;
   }
 
-  /** Spec §7 step 1: a new input. At 3 unused inputs, the target refreshes. */
+  /** Spec §7 step 1: a new input. At 3 unused inputs that came after the last refresh attempt, the target refreshes. */
   async function inputAdded(companyId: string, target: LessonTarget): Promise<RefreshOutcome | "not_yet"> {
     try {
       if (!(await enabled(companyId))) return "off";
-      const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(lessonInputs).where(and(inputsOf(companyId, target), isNull(lessonInputs.usedInSetId)));
+      const since = await triedAt(companyId, target);
+      const [row] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(lessonInputs)
+        .where(and(inputsOf(companyId, target), isNull(lessonInputs.usedInSetId), ...(since ? [gt(lessonInputs.createdAt, since)] : [])));
       if ((row?.n ?? 0) < REFRESH_AT_INPUTS) return "not_yet";
       return await refresh(companyId, target);
     } catch (err) {
@@ -587,8 +629,9 @@ export function createSkillLoop(deps: SkillLoopDeps) {
   }
 
   /**
-   * Spec §7 step 1, once a week: each target with at least 1 unused input refreshes when its newest set is a week
-   * old. A target with no set refreshes when its oldest unused input is a week old.
+   * Spec §7 step 1, once a week: each target with at least 1 unused input refreshes when its last refresh attempt and
+   * its newest set are more than a week old. A target with neither refreshes when its oldest unused input is more than
+   * a week old.
    */
   async function weekly(now: Date): Promise<number> {
     const on = (await db.select({ id: companies.id, settings: companies.settings }).from(companies)).filter((row) => settingsOf(row).lessonRefresh === true).map((row) => row.id);
@@ -604,7 +647,9 @@ export function createSkillLoop(deps: SkillLoopDeps) {
         const target: LessonTarget = { skillId: row.skillId! };
         const oldest = new Date(row.oldest);
         const [last] = await db.select({ at: lessonSets.createdAt }).from(lessonSets).where(setsOf(companyId, target)).orderBy(desc(lessonSets.createdAt)).limit(1);
-        if (now.getTime() - (last?.at ?? oldest).getTime() >= WEEK_MS) due.push({ companyId, target, oldest });
+        const tried = await triedAt(companyId, target);
+        const since = Math.max(last?.at.getTime() ?? 0, tried?.getTime() ?? 0) || oldest.getTime();
+        if (now.getTime() - since > WEEK_MS) due.push({ companyId, target, oldest });
       }
     }
     // The oldest inputs go first. The rest wait for the next hourly run.
@@ -613,14 +658,80 @@ export function createSkillLoop(deps: SkillLoopDeps) {
     let refreshed = 0;
     for (const { companyId, target } of due) {
       if (started >= MAX_REFRESHES_PER_RUN) break;
-      const outcome = await refresh(companyId, target);
+      const outcome = await refresh(companyId, target, now);
       if (outcome === "active" || outcome === "proposed" || outcome === "unchanged" || outcome === "failed") started += 1;
       if (outcome === "active" || outcome === "proposed" || outcome === "unchanged") refreshed += 1;
     }
     return refreshed;
   }
 
-  return { refresh, inputAdded, weekly, settleAnswer, tally };
+  /** The lead's open plan task in the team. Null when the lead has none open. */
+  async function leadPlanTask(companyId: string, teamId: string): Promise<string | null> {
+    const [team] = await db.select({ lead: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    if (!team?.lead) return null;
+    const [row] = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, team.lead), eq(tasks.title, PLAN_TASK_TITLE), isNull(tasks.parentTaskId), eq(tasks.createdByKind, "system"), sql`${tasks.status} not in ('done', 'cancelled')`))
+      .orderBy(desc(tasks.createdAt))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
+  /**
+   * Spec §7 step 5. Each active set the loop made gets 5 work products. With failures at least the baseline rate
+   * times 5, plus 2, the set goes back, and the lead reads why on its open plan task. Each set is judged once.
+   */
+  async function checkReverts(now: Date): Promise<number> {
+    const on = (await db.select({ id: companies.id, settings: companies.settings }).from(companies)).filter((row) => settingsOf(row).lessonRefresh === true).map((row) => row.id);
+    let reverted = 0;
+    for (const companyId of on) {
+      const trials = await db
+        .select()
+        .from(lessonSets)
+        .where(and(eq(lessonSets.companyId, companyId), eq(lessonSets.status, "active"), isNotNull(lessonSets.activatedAt), isNotNull(lessonSets.baselineCount), isNull(lessonSets.judgedAt), lte(lessonSets.activatedAt, now)));
+      for (const set of trials) {
+        try {
+          if (await judge(companyId, set, now)) reverted += 1;
+        } catch (err) {
+          log.warn("a lesson set was not checked for a revert", { companyId, setId: set.id, error: errorOf(err) });
+        }
+      }
+    }
+    return reverted;
+  }
+
+  /** One set of the trial. True when it went back. */
+  async function judge(companyId: string, set: typeof lessonSets.$inferSelect, now: Date): Promise<boolean> {
+    const target: LessonTarget = set.skillId ? { skillId: set.skillId } : { agentId: set.agentId! };
+    const trial = await tally(companyId, target, { after: set.activatedAt! });
+    if (trial.count < TRIAL_WORK_PRODUCTS) return false;
+    await db.update(lessonSets).set({ judgedAt: now }).where(eq(lessonSets.id, set.id));
+    const limit = revertsAt(set.baselineFailures ?? 0, set.baselineCount ?? 0);
+    if (trial.failures < limit) return false;
+    const outcome = await deps.lessons.revertSet(companyId, target, set.id);
+    if (outcome === "not_active") {
+      // Another set came into use after the tally, such as a person's edit. That set stays, and the reason says why.
+      await db.update(lessonSets).set({ reason: `${set.reason ?? ""} It did not go back, because a later version was in use.`.trim() }).where(eq(lessonSets.id, set.id));
+      log.info("a lesson set that made reviews fail more did not go back: a later set is in use", { companyId, setId: set.id });
+      return false;
+    }
+    // The person's own notes go back to unused, so a later refresh reads them again. No note of the person is lost.
+    await db.update(lessonInputs).set({ usedInSetId: null }).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.usedInSetId, set.id), eq(lessonInputs.authority, "person")));
+    const [team] = await db.select({ teamId: lessonInputs.teamId }).from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), inputsOf(companyId, target))).orderBy(desc(lessonInputs.createdAt)).limit(1);
+    const taskId = team ? await leadPlanTask(companyId, team.teamId) : null;
+    if (!taskId) return true;
+    const name = await nameOf(companyId, target);
+    const counts = `${trial.failures} of the ${trial.count} newest finished pieces of work failed review. Before them, ${set.baselineFailures ?? 0} of ${set.baselineCount ?? 0} failed.`;
+    const body =
+      outcome === "earlier"
+        ? `The lessons for ${name} went back to the lessons in use before the last change. With the new lessons, ${counts}`
+        : `${name} has no lessons in use now. With its first lessons, ${counts}`;
+    await db.transaction((tx) => deps.tasks.addCommentInTx(tx, companyId, taskId, { body }, null)).catch((err: unknown) => log.warn("the lead was not told that the lessons went back", { companyId, setId: set.id, error: errorOf(err) }));
+    return true;
+  }
+
+  return { refresh, inputAdded, weekly, checkReverts, settleAnswer, tally };
 }
 
 export type SkillLoop = ReturnType<typeof createSkillLoop>;

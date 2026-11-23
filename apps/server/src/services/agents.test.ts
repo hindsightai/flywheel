@@ -35,6 +35,7 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     reasonGoalId: null,
     reasonExperimentId: null,
     avatarSeed: id,
+    lessonsTriedAt: null,
     createdAt: now,
     updatedAt: now,
   };

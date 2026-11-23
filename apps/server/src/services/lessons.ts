@@ -181,7 +181,7 @@ export function createLessonService(deps: LessonServiceDeps) {
     const versionNumber = (last?.n ?? 0) + 1;
     const setId = newId();
     if (status === "active") await tx.update(lessonSets).set({ status: previous }).where(and(setsOf(companyId, target), eq(lessonSets.status, "active")));
-    await tx.insert(lessonSets).values({ id: setId, companyId, ...targetColumns(target), versionNumber, status, reason, ...baseline });
+    await tx.insert(lessonSets).values({ id: setId, companyId, ...targetColumns(target), versionNumber, status, reason, ...(status === "active" ? { activatedAt: new Date() } : {}), ...baseline });
     if (list.length > 0) {
       const rows = [];
       for (const [position, lesson] of list.entries()) {
@@ -207,6 +207,28 @@ export function createLessonService(deps: LessonServiceDeps) {
       await tx.insert(lessons).values(rows);
     }
     return { setId, versionNumber };
+  }
+
+  /**
+   * The lessons of a set as copies for a new version. The revert is a new version, so the history says who went back
+   * and when. Each lesson keeps its key, and carries the newest counts of that key.
+   */
+  async function copiesOf(tx: Executor, companyId: string, setId: string): Promise<NewLesson[]> {
+    const rows = await lessonsOfSet(tx, setId);
+    const newest = new Map((await latestOf(tx, companyId, rows.map(keyOf))).map((row) => [keyOf(row), row]));
+    return rows.map((row) => {
+      const counts = newest.get(keyOf(row)) ?? row;
+      return {
+        text: row.text,
+        authority: row.authority,
+        sourceInputIds: row.sourceInputIds,
+        timesRepeated: counts.timesRepeated,
+        timesMissed: counts.timesMissed,
+        missedInARow: counts.missedInARow,
+        key: keyOf(row),
+        ...(row.replacedKeys ? { replacesKeys: row.replacedKeys } : {}),
+      };
+    });
   }
 
   /** The lesson, and the target it belongs to. A lesson of another target or organization is not found. */
@@ -307,7 +329,7 @@ export function createLessonService(deps: LessonServiceDeps) {
         const [fresh] = await tx.select({ status: lessonSets.status }).from(lessonSets).where(eq(lessonSets.id, setId)).limit(1);
         if (fresh?.status !== "proposed") throw new ConflictError("Only a proposed set can become active", { setId, status: fresh?.status });
         await tx.update(lessonSets).set({ status: "inactive" }).where(and(setsOf(companyId, target), eq(lessonSets.status, "active")));
-        await tx.update(lessonSets).set({ status: "active" }).where(eq(lessonSets.id, setId));
+        await tx.update(lessonSets).set({ status: "active", activatedAt: new Date() }).where(eq(lessonSets.id, setId));
       });
     },
 
@@ -337,24 +359,33 @@ export function createLessonService(deps: LessonServiceDeps) {
             .limit(1);
           if (!earlier) throw new ConflictError("There is no version before the active one", {});
         }
-        // The revert is a new version, so the history says who went back and when. Each lesson keeps its key, and
-        // carries the newest counts of that key.
-        const rows = await lessonsOfSet(tx, earlier.id);
-        const newest = new Map((await latestOf(tx, companyId, rows.map(keyOf))).map((row) => [keyOf(row), row]));
-        const copies: NewLesson[] = rows.map((row) => {
-          const counts = newest.get(keyOf(row)) ?? row;
-          return {
-            text: row.text,
-            authority: row.authority,
-            sourceInputIds: row.sourceInputIds,
-            timesRepeated: counts.timesRepeated,
-            timesMissed: counts.timesMissed,
-            missedInARow: counts.missedInARow,
-            key: keyOf(row),
-            ...(row.replacedKeys ? { replacesKeys: row.replacedKeys } : {}),
-          };
-        });
-        await writeSet(tx, companyId, target, copies, revertReason(earlier.versionNumber, userId), "active", "reverted");
+        await writeSet(tx, companyId, target, await copiesOf(tx, companyId, earlier.id), revertReason(earlier.versionNumber, userId), "active", "reverted");
+      });
+    },
+
+    /**
+     * Plan Task D3: the skill loop takes back one set, and only that set. Under the target's lock, the set must still be
+     * the active one. The newest earlier set that was in use comes back as a new version. With no such set, a new
+     * version with no lessons replaces it. Answers `not_active` and changes nothing when another set is in use.
+     */
+    async revertSet(companyId: string, target: LessonTarget, setId: string): Promise<"earlier" | "none" | "not_active"> {
+      await requireTarget(db, companyId, target);
+      return db.transaction(async (tx) => {
+        await lockTarget(tx, companyId, target);
+        const active = await activeSet(tx, companyId, target);
+        if (active?.id !== setId) return "not_active";
+        const [earlier] = await tx
+          .select()
+          .from(lessonSets)
+          .where(and(setsOf(companyId, target), lt(lessonSets.versionNumber, active.versionNumber), inArray(lessonSets.status, ["inactive", "reverted"])))
+          .orderBy(desc(lessonSets.versionNumber))
+          .limit(1);
+        if (!earlier) {
+          await writeSet(tx, companyId, target, [], "The lessons made more work fail review, so no lesson is in use.", "active", "reverted");
+          return "none";
+        }
+        await writeSet(tx, companyId, target, await copiesOf(tx, companyId, earlier.id), revertReason(earlier.versionNumber, null), "active", "reverted");
+        return "earlier";
       });
     },
 

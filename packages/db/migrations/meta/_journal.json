@@ -750,6 +750,13 @@
       "when": 1795404605703,
       "tag": "0106_reflection",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1795414876700,
+      "tag": "0107_lesson_set_trial",
+      "breakpoints": true
     }
   ]
 }

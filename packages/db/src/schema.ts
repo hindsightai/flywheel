@@ -400,6 +400,8 @@ export const agents = hos.table(
     solutionRoleKey: text("solution_role_key"),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
+    /** When the lessons last had a refresh attempt, whatever the result. Null before the first. The weekly trigger counts from it. */
+    lessonsTriedAt: tz("lessons_tried_at"),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -3561,6 +3563,8 @@ export const skills = hos.table(
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
+    /** When the lessons last had a refresh attempt, whatever the result. Null before the first. The weekly trigger counts from it. */
+    lessonsTriedAt: tz("lessons_tried_at"),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -5549,6 +5553,10 @@ export const lessonSets = hos.table(
     reason: text("reason"),
     baselineFailures: integer("baseline_failures"),
     baselineCount: integer("baseline_count"),
+    /** Plan Task D3: when the set became active. The revert counts the work products of the skill after it. Null for a set never active, and for a set from before 0107. */
+    activatedAt: tz("activated_at"),
+    /** Plan Task D3: when the revert check counted 5 work products on the set and decided. Null until then. */
+    judgedAt: tz("judged_at"),
     createdAt: createdAt(),
   },
   (t) => [

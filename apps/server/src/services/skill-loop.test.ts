@@ -2,14 +2,15 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
-import { companies, decisions, lessonInputs, lessonSets, newId, taskComments, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, companies, decisions, lessonInputs, lessonSets, newId, taskComments, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
 import type { ReflectInput } from "@hindsight-os/hindsight-client";
 import { SYSTEM_ACTOR, TaskCreate, type Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import type { ModelAnswer } from "./decide";
 import type { LessonTarget } from "./lessons";
-import { KEEP_OLD, MAX_LESSONS, MAX_REFRESHES_PER_RUN, planSet, USE_NEW, WEEK_MS } from "./skill-loop";
+import { PLAN_TASK_TITLE } from "./setup";
+import { createSkillLoop, KEEP_OLD, MAX_LESSONS, MAX_REFRESHES_PER_RUN, planSet, USE_NEW, WEEK_MS } from "./skill-loop";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -241,6 +242,34 @@ describe("Task D1: the trigger and the synthesis", () => {
     expect(await loop().weekly(new Date())).toBe(0);
     expect(await loop().weekly(new Date(Date.now() + WEEK_MS + 60_000))).toBe(1);
     expect(await texts()).toEqual(["Lesson one.", "Lesson two."]);
+  });
+
+  it("a note that the answer ignores gets 1 reflect in 48 hourly runs, and stays unused for the next week", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const setId = await seedActive([{ text: "Lesson one.", authority: "agent" }]);
+    await ctx.db.update(lessonSets).set({ createdAt: new Date(Date.now() - 10 * day) }).where(eq(lessonSets.id, setId));
+    const note = await input({ kind: "note", authority: "person", text: "A note of the person.", at: new Date(Date.now() - 8 * day) });
+    await answerWith([{ text: "Lesson one.", continues: ["L1"] }]);
+    const now = Date.now();
+    for (let hour = 0; hour < 48; hour += 1) await loop().weekly(new Date(now + hour * 60 * 60 * 1000));
+    expect(reflectCalls()).toHaveLength(1);
+    expect((await unused()).map((row) => row.id)).toEqual([note]);
+    await loop().weekly(new Date(now + WEEK_MS + 60 * 60 * 1000));
+    expect(reflectCalls()).toHaveLength(2);
+    expect((await unused()).map((row) => row.id)).toEqual([note]);
+  });
+
+  it("3 notes that the answer ignores and 1 new input give 1 refresh, not one each hour", async () => {
+    await seedActive([{ text: "Lesson one.", authority: "agent" }]);
+    await answerWith([{ text: "Lesson one.", continues: ["L1"] }]);
+    for (let i = 0; i < 3; i += 1) await input({ kind: "note", authority: "person", text: `Note ${i + 1}.` });
+    expect(await loop().inputAdded(companyId, skill)).toBe("unchanged");
+    await input();
+    expect(await loop().inputAdded(companyId, skill)).toBe("not_yet");
+    const now = Date.now();
+    for (let hour = 0; hour < 48; hour += 1) await loop().weekly(new Date(now + hour * 60 * 60 * 1000));
+    expect(reflectCalls()).toHaveLength(1);
+    expect(await unused()).toHaveLength(4);
   });
 
   it("the weekly run refreshes at most a few skills, with the oldest inputs first", async () => {
@@ -584,3 +613,127 @@ async function workProduct(over: { failed: boolean; settledAt: Date | null }) {
     });
   return id;
 }
+
+describe("Task D3: the revert", () => {
+  async function trial(failures: number, over: { earlier?: boolean; note?: boolean } = {}) {
+    // The baseline: 2 failures in the 10 work products before the set.
+    for (let i = 0; i < 10; i += 1)
+      await workProduct({
+        failed: i < 2,
+        settledAt: new Date(Date.now() - (i + 1) * 60_000),
+      });
+    if (over.earlier !== false) await seedActive([{ text: "Lesson zero.", authority: "agent" }]);
+    await answerWith([{ text: "Lesson one.", sources: ["I1"] }]);
+    const inputId = over.note ? await input({ authority: "person", kind: "note" }) : await input();
+    expect(await loop().refresh(companyId, skill)).toBe("active");
+    const set = (await setsOfSkill()).find((row) => row.status === "active")!;
+    expect(set).toMatchObject({ baselineFailures: 2, baselineCount: 10 });
+    await new Promise((r) => setTimeout(r, 5));
+    const plan = await aTask({
+      title: PLAN_TASK_TITLE,
+      assignee: lead.id,
+      system: true,
+    });
+    for (let i = 0; i < 5; i += 1)
+      await workProduct({
+        failed: i < failures,
+        settledAt: new Date(Date.now() + (i + 1) * 60_000),
+      });
+    return { set, plan, inputId };
+  }
+
+  it("a baseline of 2 in 10 and 3 failures in 5 reverts the set, and tells the lead on the plan task", async () => {
+    const { set, plan } = await trial(3);
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(1);
+    expect(await texts()).toEqual(["Lesson zero."]);
+    const [after] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.id, set.id));
+    expect(after!.status).toBe("reverted");
+    const comments = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, plan.id));
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body).toBe(
+      "The lessons for doing-a went back to the lessons in use before the last change. With the new lessons, 3 of the 5 newest finished pieces of work failed review. Before them, 2 of 10 failed.",
+    );
+    const wakes = await ctx.db
+      .select()
+      .from(agentWakeupRequests)
+      .where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.taskId, plan.id)));
+    expect(wakes.length).toBeGreaterThan(0);
+    // A set is judged once.
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(0);
+  });
+
+  it("a revert of the first lessons leaves the skill with none, and the lead reads that", async () => {
+    const { set, plan } = await trial(3, { earlier: false });
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(1);
+    expect(await texts()).toEqual([]);
+    const [after] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.id, set.id));
+    expect(after!.status).toBe("reverted");
+    const comments = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, plan.id));
+    expect(comments.map((row) => row.body)).toEqual([
+      "doing-a has no lessons in use now. With its first lessons, 3 of the 5 newest finished pieces of work failed review. Before them, 2 of 10 failed.",
+    ]);
+  });
+
+  it("a revert puts the person's own notes back as unused, so a later refresh reads them again", async () => {
+    const { inputId } = await trial(3, { note: true });
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(1);
+    expect((await unused()).map((row) => row.id)).toEqual([inputId]);
+  });
+
+  it("does not revert a set that a person's edit replaced during the check, and records why", async () => {
+    const { set, plan } = await trial(3);
+    const [lesson] = await ctx.services.lessons.activeFor(companyId, skill);
+    const services = ctx.services;
+    const racing = createSkillLoop({
+      db: ctx.db,
+      log: silentLog,
+      banks: { for: async () => Promise.reject(new Error("not used")) },
+      decide: services.decide,
+      interactions: services.interactions,
+      tasks: services.tasks,
+      lessons: {
+        activeFor: services.lessons.activeFor,
+        propose: services.lessons.propose,
+        activate: services.lessons.activate,
+        // The person edits the lessons after the tally and before the revert.
+        revertSet: async (...args) => {
+          await services.lessons.edit(companyId, skill, lesson!.id, "Lesson one, edited.", ctx.operator.id);
+          return services.lessons.revertSet(...args);
+        },
+      },
+    });
+    expect(await racing.checkReverts(new Date(Date.now() + WEEK_MS))).toBe(0);
+    expect(await texts()).toEqual(["Lesson one, edited."]);
+    const [after] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.id, set.id));
+    expect(after!.status).toBe("inactive");
+    expect(after!.judgedAt).not.toBeNull();
+    expect(after!.reason).toMatch(/It did not go back, because a later version was in use\.$/);
+    expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, plan.id))).toEqual([]);
+  });
+
+  it("2 failures in 5 do not revert the set, and the set is judged", async () => {
+    const { set } = await trial(2);
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(0);
+    expect(await texts()).toEqual(["Lesson one."]);
+    const [after] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.id, set.id));
+    expect(after!.status).toBe("active");
+    expect(after!.judgedAt).not.toBeNull();
+  });
+
+  it("waits until 5 work products on the set are finished", async () => {
+    await seedActive([{ text: "Lesson zero.", authority: "agent" }]);
+    await answerWith([{ text: "Lesson one.", sources: ["I1"] }]);
+    await input();
+    await loop().refresh(companyId, skill);
+    await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; i < 4; i += 1)
+      await workProduct({
+        failed: true,
+        settledAt: new Date(Date.now() + 60_000),
+      });
+    await workProduct({ failed: true, settledAt: null });
+    expect(await loop().checkReverts(new Date(Date.now() + WEEK_MS))).toBe(0);
+    const set = (await setsOfSkill()).find((row) => row.status === "active")!;
+    expect(set.judgedAt).toBeNull();
+  });
+});

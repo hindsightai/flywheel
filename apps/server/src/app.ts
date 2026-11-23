@@ -662,7 +662,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
   const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory, lessonInputs: lessonInputsRef });
   // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
-  const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions });
+  const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
   lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);
   // The person's answer on a card about new lessons goes to the loop. Every other note goes to the router.
   personRulesRef.fromNote = async (source) => {
@@ -908,8 +908,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Task C2: a restart can lose the distillation after the commit. Every 5 minutes the sweep distils what it missed.
   runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
-  // Plan Part D: the weekly refresh of the lessons with unused inputs.
-  runtime.registerPhase("skill-loop", { everyMs: 3_600_000, run: (now) => skillLoop.weekly(now).then(() => undefined) });
+  // Plan Part D: the weekly refresh of the lessons with unused inputs, and the revert of a set that made reviews fail more.
+  runtime.registerPhase("skill-loop", { everyMs: 3_600_000, run: (now) => skillLoop.weekly(now).then(() => skillLoop.checkReverts(now)).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
