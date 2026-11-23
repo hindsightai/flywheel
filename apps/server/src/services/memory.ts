@@ -11,6 +11,7 @@ import { findDocumentByOwnerKey, findRevisionById, findRevisionByNumber, type Do
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { lessonInputTags } from "./lesson-tags";
+import type { LibraryService } from "./library";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
 import { findUserById } from "../repos/users";
@@ -18,7 +19,7 @@ import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
-import { leadOfFunction } from "../repos/function-of-task";
+import { leadOfFunction, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createBriefs, type BriefInput } from "./brief";
@@ -40,6 +41,8 @@ export interface MemoryServiceDeps {
   modelRefreshGapMs?: number;
   /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   lessonInputs?: LessonInputSeam | undefined;
+  /** Plan Task E2: each look-back report goes to the team's library. */
+  library?: Pick<LibraryService, "write"> | undefined;
 }
 
 /**
@@ -217,16 +220,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
    * Part A: the team of an agent. Its own team, else the team of its function, else the team it leads.
    * Null for an agent on no team.
    */
-  async function teamOfAgent(companyId: string, agent: AgentRow | null): Promise<string | null> {
-    if (!agent) return null;
-    if (agent.teamId) return agent.teamId;
-    if (agent.businessFunctionId) {
-      const fn = await findFunction(db, companyId, agent.businessFunctionId);
-      if (fn) return fn.teamId;
-    }
-    const [led] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).limit(1);
-    return led?.id ?? null;
-  }
+  const teamOfAgent = (companyId: string, agent: AgentRow | null): Promise<string | null> => teamOfAgentRow(db, companyId, agent);
 
   /** PRD 4.15.5: the second recall of a run on a task with a goal: the goal's approach and the hypothesis title. */
   async function goalRecallOf(companyId: string, goalId: string): Promise<{ query: string; slug: string } | null> {
@@ -236,15 +230,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /** Part A: the team of a function, or null when the organization has no such function. */
-  async function teamOfFunction(companyId: string, functionId: string | null): Promise<string | null> {
-    if (!functionId) return null;
-    return (await findFunction(db, companyId, functionId))?.teamId ?? null;
-  }
+  const teamOfFunction = (companyId: string, functionId: string | null): Promise<string | null> => teamOfFunctionId(db, companyId, functionId);
 
   /** Part A: the team of a task's event. The team of the task's function, else the team of the agent. */
-  async function teamOfTask(companyId: string, task: TaskRow, agent: AgentRow | null): Promise<string | null> {
-    return (await teamOfFunction(companyId, task.businessFunctionId)) ?? (await teamOfAgent(companyId, agent));
-  }
+  const teamOfTask = (companyId: string, task: TaskRow, agent: AgentRow | null): Promise<string | null> => teamOfTaskRow(db, companyId, task, agent);
 
   /** The bank of the team. A team with no bank yet gets one now. Throws on a Hindsight failure. */
   async function bankOf(company: CompanyRow, teamId: string): Promise<OrganizationBank> {
@@ -603,6 +592,19 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /**
+   * Plan Task E2: a look-back report goes to the team's library with kind `lookback`. A second report from the same
+   * document replaces the first. A failed write is logged, and the agent still gets its answer.
+   */
+  async function lookbackToLibrary(input: { companyId: string; teamId: string | null; documentId: string; title: string; body: string; taskId: string | null; workProductId: string | null }): Promise<void> {
+    if (!deps.library || !input.teamId) return;
+    try {
+      await deps.library.write({ companyId: input.companyId, teamId: input.teamId, kind: "lookback", title: input.title, body: input.body, sourceRef: input.documentId, taskId: input.taskId, workProductId: input.workProductId });
+    } catch (err) {
+      log.warn("a look-back did not reach the library", { companyId: input.companyId, documentId: input.documentId, error: errorOf(err) });
+    }
+  }
+
+  /**
    * Part E1: a look-back on the result of one piece of work, `result:<work product id>:<measure key>`.
    *
    * The piece must belong to a function of the agent's team, and it must have a reading. The server adds the
@@ -663,6 +665,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       `The parts that explain the number: ${cut(input.parts ?? "")}`,
       `Next time: ${cut(input.nextTime)}`,
     ].join("\n");
+    await lookbackToLibrary({ companyId, teamId, documentId, title: `Look-back on the result of ${work.title}`, body: content, taskId: work.createdByTaskId, workProductId: work.id });
     await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, speaker: agentSpeaker(agent), tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
     // Run six: the team's models read the look-back now, not after the next consolidation.
     // Team pages PRD 3.5: a team page whose tags are all on the look-back reads it now.
@@ -1028,6 +1031,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         `Why: ${cut(input.why ?? "")}`,
         `Next time: ${cut(input.nextTime)}`,
       ].join("\n");
+      await lookbackToLibrary({ companyId, teamId: await teamOfTask(companyId, task, agent), documentId, title: `Look-back on ${task.identifier}: ${task.title}`, body: content, taskId: task.id, workProductId: task.workProductId });
       await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}`, speaker: agentSpeaker(agent) });
       // Run six: the team's models read the look-back now, not after the next consolidation.
       void refreshModelsOf(companyId, task.id);

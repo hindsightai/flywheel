@@ -375,6 +375,31 @@ export async function leadsATeam(db: Executor, companyId: string, agentId: strin
   return row !== undefined;
 }
 
+/** The team of a function. Null when the organization has no such function. */
+export async function teamOfFunctionId(db: Executor, companyId: string, functionId: string | null): Promise<string | null> {
+  if (!functionId) return null;
+  const [row] = await db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId))).limit(1);
+  return row?.teamId ?? null;
+}
+
+/**
+ * Part A: the team of an agent. Its own team, else the team of its function, else the team it leads. Null for an
+ * agent on no team.
+ */
+export async function teamOfAgentRow(db: Executor, companyId: string, agent: { id: string; teamId: string | null; businessFunctionId: string | null } | null): Promise<string | null> {
+  if (!agent) return null;
+  if (agent.teamId) return agent.teamId;
+  const ofFunction = await teamOfFunctionId(db, companyId, agent.businessFunctionId);
+  if (ofFunction) return ofFunction;
+  const [led] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).limit(1);
+  return led?.id ?? null;
+}
+
+/** Part A: the team of a task. The team of the task's function, else the team of the agent. */
+export async function teamOfTaskRow(db: Executor, companyId: string, task: { businessFunctionId: string | null }, agent: Parameters<typeof teamOfAgentRow>[2]): Promise<string | null> {
+  return (await teamOfFunctionId(db, companyId, task.businessFunctionId)) ?? (await teamOfAgentRow(db, companyId, agent));
+}
+
 /** The teams this agent leads, by id. Empty for an agent that leads none. */
 export async function teamsLedBy(db: Executor, companyId: string, agentId: string): Promise<string[]> {
   const rows = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId)));

@@ -155,7 +155,7 @@ import { createPersonRules, type NoteSeam } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createLessonService } from "./services/lessons";
 import { createTeamInstructionService } from "./services/team-instructions";
-import { createLibraryService } from "./services/library";
+import { createLibraryService, type LibraryDeps } from "./services/library";
 import { createFeedbackRouter } from "./services/feedback-router";
 import { createSkillLoop, type LessonInputSeam } from "./services/skill-loop";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
@@ -419,8 +419,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part D: each writer of a lesson input calls this seam. The skill loop is built later and fills it.
   const lessonInputsRef: LessonInputSeam = { added: () => {} };
   // Plan Part E: the team's library. A look-back and a research task write to it, and a goal review reads it.
-  const library = createLibraryService({ db: deps.db });
-  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, lessonInputs: lessonInputsRef });
+  const libraryFilesRef: NonNullable<LibraryDeps["files"]> = { current: null };
+  const library = createLibraryService({ db: deps.db, log: deps.log, files: libraryFilesRef });
+  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, lessonInputs: lessonInputsRef, library });
   const agents = createAgentService({
     db: deps.db,
     banks,
@@ -454,7 +455,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
   // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
   const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef, library });
   const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks, wakes });
   Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
@@ -517,6 +518,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
+  libraryFilesRef.current = attachments;
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
