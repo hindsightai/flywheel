@@ -19,7 +19,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, MemoryAuditResult, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -5712,6 +5712,51 @@ export const libraryDocuments = hos.table(
     uniqueIndex("library_documents_source_uq").on(t.companyId, t.sourceRef),
     check("library_documents_kind_check", sql`${t.kind} in (${sqlList(LIBRARY_KINDS)})`),
   ],
+);
+
+/**
+ * Spec §9.1 and plan Task G1: the log of the tag sets that the memory service reads and writes, one row per tag set,
+ * team, direction and day. A tag that names one record, such as `skill:<id>`, is kept as `skill:*`, so the log stays
+ * small. A read row's `signature` is its tag groups as JSON. A write row's `signature` is its tags, sorted and joined
+ * with commas. The weekly job deletes the rows older than 45 days.
+ */
+export const memoryTagLog = hos.table(
+  "memory_tag_log",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
+    direction: text("direction").$type<"read" | "write">().notNull(),
+    signature: text("signature").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("memory_tag_log_uq").on(t.companyId, t.teamId, t.direction, t.signature, t.day),
+    index("memory_tag_log_day_idx").on(t.companyId, t.day),
+    check("memory_tag_log_direction_check", sql`${t.direction} in ('read', 'write')`),
+  ],
+);
+
+/**
+ * Plan Task G1: the weekly count of the memory writes that nothing reads, one row per organization. `nextAt` is when
+ * the next count runs. `result` is the newest count. Null until the first one runs. `refreshOnSince` is when the
+ * hourly job first saw the lesson updates on. Null while they are off.
+ */
+export const memoryAudits = hos.table(
+  "memory_audits",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    nextAt: tz("next_at").notNull(),
+    ranAt: tz("ran_at"),
+    result: jsonb("result").$type<MemoryAuditResult>(),
+    refreshOnSince: tz("refresh_on_since"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("memory_audits_company_uq").on(t.companyId)],
 );
 
 /** What a decision row keeps of its question: the state, the instructions and the options sent to the model. */

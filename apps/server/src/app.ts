@@ -94,6 +94,7 @@ import { solutionRoutes } from "./routes/solutions";
 import { statusCardRoutes } from "./routes/status-cards";
 import { ruleRoutes } from "./routes/rules";
 import { lessonRoutes } from "./routes/lessons";
+import { memoryAuditRoutes } from "./routes/memory-audit";
 import { teamInstructionRoutes } from "./routes/team-instructions";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
@@ -160,6 +161,8 @@ import { createLibraryService, type LibraryDeps } from "./services/library";
 import { createAgentMemoryService } from "./services/agent-memory";
 import { createFeedbackRouter } from "./services/feedback-router";
 import { createSkillLoop, type LessonInputSeam } from "./services/skill-loop";
+import { createMemoryAudit } from "./services/memory-audit";
+import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
@@ -320,7 +323,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const slots = deps.slots ?? defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator: localOperator(deps.db) });
   const provides: SlotProvides = deps.provides ?? { signIn: false, organizationSwitch: false, members: false, billing: false };
   // Task 7.1: every bank id and every Hindsight client for an organization comes from the MEMORY slot through this.
-  const banks = createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" });
+  // Plan Task G1: the memory service logs each tag set it reads and writes, so the weekly audit finds a write that nothing reads.
+  const tagLog = createTagLog({ db: deps.db, log: deps.log });
+  const banks = withTagLog(createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" }), tagLog);
   const currentActor = createActorResolver(principal);
   const keys = createAgentKeyService({ db: deps.db });
   /**
@@ -674,6 +679,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
   const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
   lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);
+  // Plan Task G1: the weekly count of the memory writes that nothing reads. It only counts and shows.
+  const memoryAudit = createMemoryAudit({ db: deps.db, log: deps.log, banks, tagLog });
   // The person's answer on a card about new lessons goes to the loop. Every other note goes to the router.
   personRulesRef.fromNote = async (source) => {
     if (await skillLoop.settleAnswer(source)) return;
@@ -920,6 +927,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
   // Plan Part D: the weekly refresh of the lessons with unused inputs, and the revert of a set that made reviews fail more.
   runtime.registerPhase("skill-loop", { everyMs: 3_600_000, run: (now) => skillLoop.weekly(now).then(() => skillLoop.checkReverts(now)).then(() => undefined) });
+  // Plan Task G1: the tag log reaches the database once a minute. Once an hour, the audit runs for each organization whose week is over.
+  runtime.registerPhase("memory-tag-log", { everyMs: TAG_LOG_FLUSH_MS, run: () => tagLog.flush() });
+  runtime.registerPhase("memory-audit", { everyMs: 3_600_000, run: (now) => memoryAudit.weekly(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
@@ -977,7 +987,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1098,6 +1108,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", lessonRoutes({ lessons: services.lessons, principal }));
+  app.route("/", memoryAuditRoutes({ memoryAudit: services.memoryAudit }));
   app.route("/", teamInstructionRoutes({ instructions: services.teamInstructions, principal }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));
   app.route("/", portabilityRoutes({ portability, principal }));

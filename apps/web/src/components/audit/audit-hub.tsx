@@ -24,15 +24,16 @@ import { LearningsPage } from "@/components/learnings/learnings-page";
 import { CardSkeleton, TableSkeleton } from "@/components/page-skeleton";
 import { RunList } from "@/components/runs/run-list";
 import { StatusPage } from "@/components/status/status-page";
+import { MemoryChecks } from "@/components/audit/memory-checks";
 import { WorkTimeline } from "@/components/audit/work-timeline";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
-const TABS = ["activity", "runs", "costs", "budgets", "timeline", "actions", "learnings", "watch"] as const;
+const TABS = ["activity", "runs", "costs", "budgets", "timeline", "actions", "learnings", "watch", "system"] as const;
 type Tab = (typeof TABS)[number];
 const ANY = "any";
 
 /**
- * P9 W7: everything that happened, in one place with eight tabs. Activity is today's tiles, the latest runs, the
+ * P9 W7: everything that happened, in one place with nine tabs. Plan Task G1 adds System, the memory checks. Activity is today's tiles, the latest runs, the
  * feed, the note box and the events of the organization; Timeline is each agent's runs over days; Runs is the full list with filters; Costs, Budgets, Timeline, Agent actions, Learnings and Watch are the
  * pages that used to be their own addresses (they still are: each redirects here). The tab is the address.
  */
@@ -70,6 +71,7 @@ export function AuditHub() {
         {tab === "actions" ? <AgentActionsTab /> : null}
         {tab === "learnings" ? <LearningsPage embedded /> : null}
         {tab === "watch" ? <StatusPage embedded /> : null}
+        {tab === "system" ? <MemoryChecks /> : null}
       </div>
     </PageContainer>
   );
