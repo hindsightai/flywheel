@@ -38,7 +38,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The server typecheck needs more than the default heap of Node on the runner (2026-11-23).
       - run: pnpm typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm lint
       - run: pnpm lint:tokens
       - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
