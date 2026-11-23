@@ -1,5 +1,5 @@
-import { newId, runs, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { lessonInputs, newId, runs, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import type {
   Actor,
   SourceTrust,
@@ -59,6 +59,8 @@ import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blocke
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
 import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
+import { lessonInputTags } from "./lesson-tags";
+import type { LessonTarget } from "./lessons";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -608,19 +610,33 @@ export function createTaskService(deps: TaskServiceDeps) {
       ]);
       const version = workProduct ? await deliverableVersionOf(companyId, workProduct.id) : null;
       const what = `${workProduct?.title ?? task.title}${version === null ? "" : `, version ${version}`}`;
-      return memory.retainTaskEvent({
+      const documentId = `review:${task.id}:r${review.round}:fail`;
+      const content = `Sent back ${what}${note ? `: ${note}` : "."}`;
+      // Plan 2026-11-22, Task C2: the finding is about the skill of the task the work went back to. With no skill,
+      // it is about the agent that reworks it.
+      const reworker = review.reworkerId ?? (task.createdByKind === "agent" ? task.createdById : null);
+      const upstream = workProduct?.stageId
+        ? (await db.select({ skillId: taskRows.skillId }).from(taskRows).where(and(eq(taskRows.companyId, companyId), eq(taskRows.workProductId, workProduct.id), eq(taskRows.workProductStageId, workProduct.stageId), ne(taskRows.id, task.id))).orderBy(desc(taskRows.createdAt), desc(taskRows.id)).limit(1))[0]
+        : undefined;
+      const target: LessonTarget | null = upstream?.skillId ? { skillId: upstream.skillId } : reworker ? { agentId: reworker } : null;
+      const inputTags = fn && target ? lessonInputTags({ teamId: fn.teamId, targets: [target], authority: "agent", workProductId: workProduct?.id, fromAgentId: reviewer.kind === "agent" ? reviewer.id : null, toAgentId: reworker }) : [];
+      await memory.retainTaskEvent({
         companyId,
         taskId: task.id,
         agentId: review.reworkerId ?? task.createdById,
-        documentId: `review:${task.id}:r${review.round}:fail`,
+        documentId,
         kind: "review",
-        content: `Sent back ${what}${note ? `: ${note}` : "."}`,
+        content,
         context: `failed agent review of ${task.identifier}, round ${review.round}`,
         speaker,
         // Plan Part F, Task F1: each failed check of the person's rules is a tag.
-        tags: ["review:fail", ...(review.checks ?? []).map((key) => `check:${key}`)],
+        tags: ["review:fail", ...(review.checks ?? []).map((key) => `check:${key}`), ...inputTags],
         ...(fn ? { scopes: [[`fn:${fn.slug}`]] } : {}),
       });
+      // Spec §6.2: the finding counts one new input for the skill, or for the agent.
+      if (fn && target) {
+        await db.insert(lessonInputs).values({ id: newId(), companyId, teamId: fn.teamId, skillId: "skillId" in target ? target.skillId : null, agentId: "agentId" in target ? target.agentId : null, kind: "finding", authority: "agent", sourceRef: documentId, memoryDocumentId: documentId, text: content });
+      }
     };
     void event().catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
   }
