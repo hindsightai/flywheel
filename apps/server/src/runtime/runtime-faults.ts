@@ -39,7 +39,7 @@ function lineOf(text: string, index: number): string {
 }
 
 /** Postgres refuses a NUL byte in text and in jsonb, so a fault keeps none. */
-const withoutNul = (text: string): string => text.replace(/\u0000/g, "");
+const withoutNul = (text: string): string => text.replaceAll("\u0000", "");
 
 /** The `system` subtypes a parser gives to the harness's own faults. */
 export const SANDBOX_FAILED = "sandbox_failed";
