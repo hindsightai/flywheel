@@ -103,6 +103,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   lesson_inputs: "exported",
   lesson_sets: "exported",
   lessons: "exported",
+  /** The team's research and look-back reports. It stands in for a Hindsight knowledge bank, and memory does not travel. */
+  library_documents: "runtime",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
   /** The recipe of a memory page. Classed as a test is. */
