@@ -599,7 +599,8 @@ describe("Task D2: the checks and the apply", () => {
       const setId = (card!.payload as { lessonSetId: string }).lessonSetId;
       const settled = async () => {
         const set = (await setsOfSkill()).find((row) => row.id === setId)!;
-        return yes ? set.status === "active" : /kept the lessons in use\.$/.test(set.reason ?? "");
+        // A yes makes the set active, then marks the inputs read in a second step. The check waits for both.
+        return yes ? set.status === "active" && (await unused()).length === 0 : /kept the lessons in use\.$/.test(set.reason ?? "");
       };
       const deadline = Date.now() + 5000;
       while (!(await settled()) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
