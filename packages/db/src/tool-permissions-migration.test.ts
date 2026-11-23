@@ -275,7 +275,7 @@ describe("0099 a Composio Allow-all row from an old rule goes back to the defaul
   });
 });
 
-describe("0111 an Ask me first or Off row from an old rule goes back to the default", () => {
+describe("0111 an Ask me first row from an old rule goes back to the default", () => {
   let t: TestDatabase;
   beforeAll(async () => {
     t = await createTestDatabase({ suffix: "ask_off_from_rules" });
@@ -284,9 +284,9 @@ describe("0111 an Ask me first or Off row from an old rule goes back to the defa
     await t?.close();
   });
 
-  it("deletes only the Ask me first and Off rows that a migration wrote", async () => {
+  it("deletes only the Ask me first rows that a migration wrote, and keeps an Off row from a block policy", async () => {
     await t.reset();
-    const sql = await readFile(join(MIGRATIONS_DIR, "0111_tool_permissions_ask_off_from_rules.sql"), "utf8");
+    const sql = await readFile(join(MIGRATIONS_DIR, "0111_tool_permissions_ask_from_rules.sql"), "utf8");
     const id = () => crypto.randomUUID();
     const org = id(), fn1 = id(), fn2 = id(), appComposio = id(), composio = id(), person = id();
     await t.sql.begin(async (tx) => {
@@ -295,10 +295,11 @@ describe("0111 an Ask me first or Off row from an old rule goes back to the defa
       await tx.unsafe(`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport, config) values ('${composio}', '${org}', '${appComposio}', 'Composio', 'mcp_http', '{}')`);
       const aRow = (fn: string, toolName: string, permission: string, kind: string) =>
         tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${composio}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
-      // Deleted: the Ask me first and Off rows that 0098 wrote.
+      // Deleted: the Ask me first rows that 0098 wrote.
       await aRow(fn1, "COMPOSIO_REMOTE_BASH_TOOL", "ask", "migration");
-      await aRow(fn1, "COMPOSIO_REMOTE_WORKBENCH", "off", "migration");
-      // Kept: an Allow row that 0098 wrote, and each row that a person set.
+      await aRow(fn1, "COMPOSIO_REMOTE_WORKBENCH", "ask", "migration");
+      // Kept: an Allow row and an Off row that 0098 wrote, and each row that a person set.
+      await aRow(fn1, "GITHUB_DELETE_REPO", "off", "migration");
       await aRow(fn1, "GITHUB_LIST_REPOS", "allow", "migration");
       await aRow(fn2, "COMPOSIO_REMOTE_BASH_TOOL", "ask", "person");
       await aRow(fn2, "COMPOSIO_REMOTE_WORKBENCH", "off", "person");
@@ -310,8 +311,8 @@ describe("0111 an Ask me first or Off row from an old rule goes back to the defa
       const before = await rows();
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
       const after = await rows();
-      expect(after).toEqual(before.filter((r) => !(r.set_by_kind === "migration" && r.permission !== "allow")));
-      expect(after).toHaveLength(3);
+      expect(after).toEqual(before.filter((r) => !(r.set_by_kind === "migration" && r.permission === "ask")));
+      expect(after).toHaveLength(4);
 
       // A second run deletes nothing more.
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
