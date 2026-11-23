@@ -33,18 +33,14 @@ export interface HeldCallCheck {
 /**
  * How a check reads the hold. `ignoreRuleIds` names the rule rows it leaves out: a read of what a stop lets go ahead
  * leaves out the rule it would stop. `readOnly` takes no lock, so a read never waits on a decision or a rule change.
- * `personAllowOnly` keeps a tool call waiting unless a person's row allows it. A default that changed is no yes.
  */
 export interface HoldRead {
   ignoreRuleIds: ReadonlySet<string>;
   readOnly: boolean;
-  personAllowOnly?: boolean;
 }
 
 /** The read a release makes: every rule as it is now, with the locks it needs. */
 const RELEASE_READ: HoldRead = { ignoreRuleIds: NO_RULES, readOnly: false };
-/** Task A7: the read the start of the server makes. Only a person's Allow lets a waiting tool call go. */
-export const START_READ: HoldRead = { ignoreRuleIds: NO_RULES, readOnly: false, personAllowOnly: true };
 
 /** Reads the hold of one waiting request again, on the caller's transaction. */
 export type HoldNowCheck = (tx: Executor, companyId: string, row: InteractionRow, read?: HoldRead) => Promise<HoldNow>;

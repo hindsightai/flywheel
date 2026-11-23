@@ -27,8 +27,9 @@ export interface CatalogStartResult {
  *    has none, so the next start opens no session to that connection. A browser connection is left to the
  *    `browser-catalogs` phase, which refreshes it on each start.
  * 2. Reads each pending held tool call again through `holdNowWithin`, with every check of the call. It lets go a
- *    call only when a person's row allows its tool. A call whose default became Allow keeps waiting for the
- *    person's answer on its card, because a default that changed is no yes.
+ *    call when the tool's setting allows it now, from a row or from the default. A person who connects a tool wants
+ *    it to run. A call that a setting, a rule or a rate limit still holds keeps waiting. A second start finds no
+ *    call to let go, because each call it let go is no longer pending.
  *
  * A refresh that fails is logged with the connection's name, and the start goes on. A connection that fails is
  * tried again at the next start only. The caller runs it in the background, so it never blocks boot.

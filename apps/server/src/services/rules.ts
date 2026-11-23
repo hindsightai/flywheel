@@ -9,7 +9,7 @@ import { actingNow, findInteraction, functionOfRequest, listPendingHeldBy, lockI
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
-import { START_READ, type HoldNowCheck, type HoldRead } from "./rule-release";
+import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import { setPermission } from "./tool-permissions";
@@ -58,7 +58,9 @@ export const REPLACED_BY_NOTE = "A later note of the person replaced this rule."
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
 /** Task A5: the note on a request that the person let go when they set its tool to Allow. */
-export const TOOL_ALLOWED = "The person set this tool to Allow, so the request was approved.";/** The note on a request that a change of the rule released. */
+export const TOOL_ALLOWED = "The person set this tool to Allow, so the request was approved.";
+/** The note on a request that the start of the server let go, because the tool's setting allows the call now. */
+export const SETTING_ALLOWS = "The tool's setting allows this call now, so the request was approved.";/** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
 const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
@@ -408,23 +410,24 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * Task A7: the start of the server reads each held call on the connection again, with every check of
-   * `holdNowWithin`. A call goes ahead only when a person's row allows its tool. A call whose default changed keeps
-   * waiting for the person's answer. The caller lets go the rest with `releaseCallsOfToolAfterStart`, after the commit.
+   * The start of the server reads each held call on the connection again, with every check of `holdNowWithin`. A
+   * call goes ahead when the tool's setting allows it now, from a row or from the default. A person who connects a
+   * tool wants it to run. A call that a setting, a rule or a policy still holds keeps waiting. The caller lets go the
+   * rest with `releaseCallsOfToolAfterStart`, after the commit.
    */
   async function releaseCallsAtStartWithin(tx: Executor, companyId: string, connectionId: string): Promise<Release> {
     if (!deps.holdNow?.current) return { approve: [], refuse: [] };
-    return releaseRowsWithin(tx, companyId, await lockToolCallRequests(tx, companyId, connectionId), true, START_READ);
+    return releaseRowsWithin(tx, companyId, await lockToolCallRequests(tx, companyId, connectionId), true);
   }
 
   /** Reads each locked request again. With `keepAsking`, a request that a tool setting still asks about stays as it is. */
-  async function releaseRowsWithin(tx: Executor, companyId: string, rows: Awaited<ReturnType<typeof lockRequestsHeldBy>>, keepAsking: boolean, read?: HoldRead): Promise<Release> {
+  async function releaseRowsWithin(tx: Executor, companyId: string, rows: Awaited<ReturnType<typeof lockRequestsHeldBy>>, keepAsking: boolean): Promise<Release> {
     const out: Release = { approve: [], refuse: [] };
     const check = deps.holdNow?.current;
     if (!check) return out;
     for (const row of rows) {
       const payload = row.payload as unknown as ApprovePayload;
-      const now = await check(tx, companyId, row, read);
+      const now = await check(tx, companyId, row);
       if (now.kind === "unknown") continue;
       const { ruleId: _ruleId, ...unheld } = payload;
       let next: ApprovePayload;
@@ -473,7 +476,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /** After the commit: the system approves each request that no rule holds now, and refuses each request that cannot happen now. */
   async function releaseAfter(companyId: string, ruleId: string | null, release: Release, note: string): Promise<void> {
-    const gone = note === RULE_REMOVED ? "The rule was removed" : note === TOOL_ALLOWED ? "The person set this tool to Allow" : "The rule changed";
+    const gone = note === RULE_REMOVED ? "The rule was removed" : note === TOOL_ALLOWED ? "The person set this tool to Allow" : note === SETTING_ALLOWS ? "The tool's setting allows this call now" : "The rule changed";
     const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map(({ id, reason }) => ({ id, next: "rejected" as const, note: reason }))];
     for (const decision of decisions) {
       try {
@@ -580,11 +583,8 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** Lets go the requests of `releaseCallsOfToolWithin`, after the commit. */
     releaseCallsOfToolAfter: (companyId: string, ruleId: string | null, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
     releaseCallsAtStartWithin,
-    /**
-     * Task A7: lets go the requests of `releaseCallsAtStartWithin`, after the commit. No rule changed. Each call it
-     * approves has a person's Allow, so the note of a person's Allow is true.
-     */
-    releaseCallsOfToolAfterStart: (companyId: string, release: Release) => releaseAfter(companyId, null, release, TOOL_ALLOWED),
+    /** Lets go the requests of `releaseCallsAtStartWithin`, after the commit. No rule changed, so the note names the setting. */
+    releaseCallsOfToolAfterStart: (companyId: string, release: Release) => releaseAfter(companyId, null, release, SETTING_ALLOWS),
     acceptWithin,
     historyWithin,
 

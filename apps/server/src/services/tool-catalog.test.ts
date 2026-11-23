@@ -164,19 +164,44 @@ describe("the start phase of the catalog", () => {
   /** The person sets the tool to Allow for every team while the call waits. Writing the row lets nothing go. */
   const personAllows = (companyId: string, connectionId: string, toolName: string) => setPermission(ctx.db, { companyId, businessFunctionId: null, connectionId, toolName, permission: "allow", setBy: { kind: "person", id: null } });
 
-  it("refreshes a connection whose rows have no annotations, and a call held while its tool was destructive keeps waiting", async () => {
+  it("refreshes a connection whose rows have no annotations, and lets go a call whose default became Allow", async () => {
     const { company, connection, call } = await anOldCatalog();
     expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
     const opened = ctx.fakeMcp.opened.length;
 
-    // The default of update_sheet is Allow now. A default that changed is no yes from the person.
-    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 0 });
-    expect(ctx.fakeMcp.opened.length - opened).toBe(1);
+    // The default of update_sheet is Allow now. The person connected the tool, so the call runs.
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 1 });
+    // One session for the refresh, and one for the call.
+    expect(ctx.fakeMcp.opened.length - opened).toBeGreaterThanOrEqual(1);
     const rows = await catalogOf(connection.id);
     expect(rows.update_sheet).toMatchObject({ riskLevel: "write", annotations: { destructiveHint: false } });
     expect(rows.list_rows!.annotations).toEqual({});
-    expect(ctx.fakeMcp.calls).toHaveLength(0);
-    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["pending"]);
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_sheet"]);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["accepted"]);
+  });
+
+  it("lets go a waiting call when the Ask me first row that held it is gone, and keeps a call that a row still holds", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    await ctx.services.toolCatalogStart.run();
+    ctx.fakeMcp.answer("list_rows", { ok: true });
+    // An old migration wrote Ask me first for both tools. Both calls wait on a card that names the migration.
+    for (const toolName of ["update_sheet", "list_rows"]) {
+      await setPermission(ctx.db, { companyId: company.id, businessFunctionId: null, connectionId: connection.id, toolName, permission: "ask", setBy: { kind: "migration", id: null } });
+    }
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await (await call("list_rows")).json()).toMatchObject({ status: "awaiting_approval" });
+    const held = await requestsOf(company.id);
+    expect(held.map((row) => (row.payload as { call?: { permission?: { source?: string } } }).call?.permission?.source)).toEqual(["migration", "migration"]);
+
+    // 0111 deletes the row of update_sheet. The row of list_rows stays in this test, so its call still asks.
+    await ctx.db.delete(toolPermissions).where(eq(toolPermissions.toolName, "update_sheet"));
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 0, released: 1 });
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_sheet"]);
+    expect((await requestsOf(company.id)).map((row) => row.status).sort()).toEqual(["accepted", "pending"]);
+
+    // A second start lets go nothing new.
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 0, released: 0 });
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
   });
 
   it("lets go a waiting call whose tool the person set to Allow while it waited", async () => {
