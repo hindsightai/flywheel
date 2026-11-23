@@ -31,7 +31,7 @@ describe("MemoryChecks", () => {
 
   it("says in plain words what the check finds", async () => {
     render(audit());
-    expect(await screen.findByText("Once a week, Hindsight OS looks for notes on a skill that no lesson has used for 30 days. Each one shows here.")).toBeInTheDocument();
+    expect(await screen.findByText("While Hindsight OS updates lessons on its own, it looks once a week for notes on a skill that no lesson has used for 30 days. Each one shows here.")).toBeInTheDocument();
   });
 
   it("shows one short line and no empty sections when nothing is wrong", async () => {
@@ -85,7 +85,7 @@ describe("MemoryChecks", () => {
       }),
     );
     const tracked = await screen.findByRole("region", { name: "Tracked by the server" });
-    expect(within(tracked).getByText("You do not need to act. Hindsight OS tracks these faults.")).toBeInTheDocument();
+    expect(within(tracked).getByText("You do not need to act.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "For you to do" })).toBeNull();
     expect(within(tracked).queryByRole("link", { name: /^Answer/ })).toBeNull();
     expect(screen.queryByText("Nothing to fix.")).toBeNull();

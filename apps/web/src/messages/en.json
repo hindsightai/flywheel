@@ -5215,7 +5215,7 @@
   },
   "memoryChecks": {
     "title": "Memory checks",
-    "description": "Once a week, Hindsight OS looks for notes on a skill that no lesson has used for 30 days. Each one shows here.",
+    "description": "While Hindsight OS updates lessons on its own, it looks once a week for notes on a skill that no lesson has used for 30 days. Each one shows here.",
     "when": "Last check: {ran}. Next check: {next}.",
     "firstOn": "The first check runs on {date}.",
     "notPlanned": "The server plans the first check within an hour.",
@@ -5223,7 +5223,7 @@
     "mine": "For you to do",
     "mineNote": "Each of these waits for you.",
     "tracked": "Tracked by the server",
-    "trackedNote": "You do not need to act. Hindsight OS tracks these faults.",
+    "trackedNote": "You do not need to act.",
     "badge": {
       "skill": "Skill"
     },
