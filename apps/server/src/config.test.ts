@@ -104,6 +104,14 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, HOS_DECIDE_URL: "http://127.0.0.1:9000/" }).decideUrl).toBe("http://127.0.0.1:9000");
   });
 
+  it("gives the hosted decision model the Hindsight Cloud key, and no other model or Hindsight gets it", () => {
+    const cloud = { ...valid, HOS_HINDSIGHT_URL: "https://api.hindsight.vectorize.io", HOS_HINDSIGHT_API_KEY: "cloud-key" };
+    expect(loadConfig(cloud).decideApiKey).toBe("cloud-key");
+    expect(loadConfig({ ...cloud, HOS_DECIDE_API_KEY: "decide-key" }).decideApiKey).toBe("decide-key");
+    expect(loadConfig({ ...cloud, HOS_DECIDE_URL: "http://127.0.0.1:9000" }).decideApiKey).toBeUndefined();
+    expect(loadConfig({ ...valid, HOS_HINDSIGHT_URL: "http://localhost:8888", HOS_HINDSIGHT_API_KEY: "own-key" }).decideApiKey).toBeUndefined();
+  });
+
   it("listens on loopback unless the operator asks for another address", () => {
     expect(loadConfig(valid).serverHost).toBe("127.0.0.1");
     expect(loadConfig({ ...valid, HOS_SERVER_HOST: "" }).serverHost).toBe("127.0.0.1");

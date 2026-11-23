@@ -511,6 +511,61 @@ describe("Task D2: the checks and the apply", () => {
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toHaveLength(1);
   });
 
+  it("with no answer from D3, the person's lessons keep their words, the other changes apply, and no card opens", async () => {
+    await seedActive([
+      { text: "Lesson of the person.", authority: "person" },
+      { text: "Lesson A.", authority: "agent" },
+    ]);
+    // The fake model has no D3 answer, so D3 is unreachable.
+    await answerWith([
+      { text: "Lesson of the person and lesson A, as one.", sources: ["I1"], continues: ["L1", "L2"] },
+      { text: "Lesson B.", sources: ["I1"] },
+    ]);
+    await aTask();
+    await input();
+    expect(await loop().refresh(companyId, skill)).toBe("active");
+    expect(await texts()).toEqual(["Lesson of the person.", "Lesson of the person and lesson A, as one.", "Lesson B."]);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toEqual([]);
+    const rows = await ctx.db
+      .select()
+      .from(decisions)
+      .where(and(eq(decisions.companyId, companyId), eq(decisions.decision, "d3")));
+    expect(rows.map((row) => row.outcome)).toEqual(["unreachable"]);
+  });
+
+  it("with no calibration of D3, the refresh asks no model and opens no card", async () => {
+    await seedActive([{ text: "Lesson of the person.", authority: "person" }]);
+    d3(0.95);
+    const closed = vi.spyOn(ctx.services.decide, "isCalibrated").mockImplementation((decision) => decision !== "d3");
+    try {
+      await answerWith([{ text: "A new lesson that replaces it.", sources: ["I1"] }]);
+      await aTask();
+      await input();
+      expect(await loop().refresh(companyId, skill)).toBe("active");
+    } finally {
+      closed.mockRestore();
+    }
+    expect(await texts()).toEqual(["Lesson of the person.", "A new lesson that replaces it."]);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toEqual([]);
+    expect(
+      await ctx.db
+        .select()
+        .from(decisions)
+        .where(and(eq(decisions.companyId, companyId), eq(decisions.decision, "d3"))),
+    ).toEqual([]);
+  });
+
+  it("with no answer from D3, a note that changes a person's lesson adds the change next to it, and the note is read", async () => {
+    await seedActive([{ text: "Lesson of the person.", authority: "person" }]);
+    await answerWith([{ text: "Lesson of the person, corrected by the person.", sources: ["I1"], continues: ["L1"] }]);
+    await aTask();
+    const note = await input({ authority: "person", kind: "note" });
+    expect(await loop().refresh(companyId, skill)).toBe("active");
+    expect(await texts()).toEqual(["Lesson of the person.", "Lesson of the person, corrected by the person."]);
+    expect((await unused()).map((row) => row.id)).not.toContain(note);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toEqual([]);
+  });
+
   it("with no lesson from a person, a change needs no D3 and no card", async () => {
     await seedActive([{ text: "Lesson A.", authority: "self" }]);
     await answerWith([{ text: "Lesson B.", sources: ["I1"] }]);

@@ -67,7 +67,10 @@ const EnvSchema = z.object({
   HOS_RELEASE_NOTES_FILE: z.string().min(1).optional(),
   /** Where the decision model `hs-decide-1-flash` runs. A person can run it locally and point this at it. */
   HOS_DECIDE_URL: z.url().default("https://inference.hindsight.vectorize.io"),
-  /** The key of the hosted decision model. With no key, a call to the hosted URL is not made. */
+  /**
+   * The key of the hosted decision model. With none, HOS uses the Hindsight Cloud key, when memory runs on Hindsight
+   * Cloud. With no key at all, a call to the hosted URL is not made.
+   */
   HOS_DECIDE_API_KEY: z.string().min(1).optional(),
   /** `fake` answers from a map that a test sets. The default is `fake` when HOS_HINDSIGHT_MODE is `fake`. */
   HOS_DECIDE_MODE: z.enum(["real", "fake"]).optional(),
@@ -164,8 +167,23 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     releaseFile: e.HOS_RELEASE_FILE,
     releaseNotesFile: e.HOS_RELEASE_NOTES_FILE,
     decideUrl: e.HOS_DECIDE_URL.replace(/\/+$/, ""),
-    decideApiKey: e.HOS_DECIDE_API_KEY,
+    decideApiKey: e.HOS_DECIDE_API_KEY ?? (decideUsesCloudKey(e.HOS_DECIDE_URL, e.HOS_HINDSIGHT_URL) ? e.HOS_HINDSIGHT_API_KEY : undefined),
     decideMode: e.HOS_DECIDE_MODE ?? (e.HOS_HINDSIGHT_MODE === "fake" ? "fake" : "real"),
     decideThresholdsFile: e.HOS_DECIDE_THRESHOLDS,
   };
+}
+
+/**
+ * The hosted decision model takes the same key as Hindsight Cloud. HOS sends that key only to the hosted model, and
+ * only when memory runs on Hindsight Cloud. The key of a Hindsight on the person's own machine never leaves it.
+ */
+function decideUsesCloudKey(decideUrl: string, hindsightUrl: string): boolean {
+  const host = (url: string) => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  };
+  return host(decideUrl) === "inference.hindsight.vectorize.io" && host(hindsightUrl).endsWith(".hindsight.vectorize.io");
 }

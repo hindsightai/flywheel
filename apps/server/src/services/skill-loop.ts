@@ -207,6 +207,37 @@ export function planSet(current: readonly Current[], inputs: readonly Input[], d
     for (const key of keys) claimed.add(key);
     out.push({ text: draft.text, sourceInputIds: sources, keys });
   }
+  return guard(current, inputs, out, protectedKeys);
+}
+
+/**
+ * Spec §5: with no answer from D3, HOS cannot check a change against the person's lessons. So each lesson from a
+ * person keeps its words and its place. A change of one becomes a new lesson next to it, with the change's sources,
+ * so a note that corrects the lesson is not lost. The other changes go ahead.
+ */
+export function keepPersonLessons(current: readonly Current[], inputs: readonly Input[], planned: readonly Planned[]): Planned[] {
+  const personKeys = new Set(current.filter((lesson) => lesson.authority === "person").map((lesson) => lesson.key));
+  const textOf = new Map(current.map((lesson) => [lesson.key, lesson.text]));
+  const out: Planned[] = [];
+  for (const plan of planned) {
+    const touched = plan.keys.filter((key) => personKeys.has(key));
+    if (touched.length === 0 || (plan.keys.length === 1 && same(textOf.get(plan.keys[0]!) ?? "", plan.text))) {
+      out.push(plan);
+      continue;
+    }
+    for (const key of touched) out.push({ text: textOf.get(key)!, sourceInputIds: [], keys: [key] });
+    out.push({ text: plan.text, sourceInputIds: plan.sourceInputIds, keys: plan.keys.filter((key) => !personKeys.has(key)) });
+  }
+  // A lesson from a person that the plan removed goes back at its old place.
+  for (const [i, lesson] of current.entries()) {
+    if (!personKeys.has(lesson.key) || out.some((plan) => plan.keys.includes(lesson.key))) continue;
+    out.splice(Math.min(i, out.length), 0, { text: lesson.text, sourceInputIds: [], keys: [lesson.key] });
+  }
+  return guard(current, inputs, out, new Set());
+}
+
+/** The guarded lessons back in their words and places, then the cap. An empty guard applies only the cap. */
+function guard(current: readonly Current[], inputs: readonly Input[], out: readonly Planned[], protectedKeys: ReadonlySet<string>): Planned[] {
   // A lesson of a higher authority keeps its words. A merge or a change of one gives the lesson back as it was.
   const kept: Planned[] = [];
   for (const plan of out) {
@@ -302,7 +333,7 @@ export interface SkillLoopDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
-  decide: Pick<DecideService, "decide">;
+  decide: Pick<DecideService, "decide" | "isCalibrated">;
   lessons: Pick<LessonService, "activeFor" | "propose" | "activate" | "revertSet">;
   interactions: Pick<InteractionService, "askAboutLessonsWithin">;
   tasks: Pick<TaskService, "addCommentInTx">;
@@ -418,10 +449,15 @@ export function createSkillLoop(deps: SkillLoopDeps) {
     return row?.id ?? null;
   }
 
-  /** Spec §5, D3, for each change. True only when every answer is a decided "no". No lesson from a person: no change can remove one. */
-  async function changesClear(companyId: string, setRef: string, current: readonly Current[], changes: readonly Change[]): Promise<boolean> {
+  /**
+   * Spec §5, D3, for each change. `clear` only when every answer is a decided "no". No lesson from a person: no change
+   * can remove one. `no_model` when D3 has no calibration or the model does not answer: then nothing waits on the
+   * model, and the caller keeps the person's lessons as they are.
+   */
+  async function changesClear(companyId: string, setRef: string, current: readonly Current[], changes: readonly Change[]): Promise<"clear" | "flagged" | "no_model"> {
     const fromPerson = current.filter((lesson) => lesson.authority === "person");
-    if (changes.length === 0 || fromPerson.length === 0) return true;
+    if (changes.length === 0 || fromPerson.length === 0) return "clear";
+    if (!deps.decide.isCalibrated("d3")) return "no_model";
     let clear = true;
     for (const change of changes) {
       const state = [
@@ -433,9 +469,10 @@ export function createSkillLoop(deps: SkillLoopDeps) {
         change.after === null ? "The change removes it." : `After the change, the lesson says: ${change.after}`,
       ].join("\n");
       const d3 = await deps.decide.decide({ companyId, decision: "d3", state, instructions: D3_INSTRUCTIONS, options: ["yes", "no"], subjectRef: setRef });
+      if (d3.outcome === "unreachable") return "no_model";
       if (d3.outcome !== "decided" || d3.answer !== "no") clear = false;
     }
-    return clear;
+    return clear ? "clear" : "flagged";
   }
 
   /** Spec §5, D4, for each new lesson: a decided repeat of a lesson in use folds into that lesson. */
@@ -529,9 +566,14 @@ export function createSkillLoop(deps: SkillLoopDeps) {
         return "failed";
       }
       const setRef = `lessons:${tag}`;
-      const planned = await foldRepeats(companyId, setRef, current, planSet(current, inputs, drafted));
+      let planned = await foldRepeats(companyId, setRef, current, planSet(current, inputs, drafted));
+      let changes = changesOf(current, planned);
+      const check = await changesClear(companyId, setRef, current, changes);
+      if (check === "no_model") {
+        planned = keepPersonLessons(current, inputs, planned);
+        changes = changesOf(current, planned);
+      }
       const next = toNewLessons(current, planned, inputs);
-      const changes = changesOf(current, planned);
       const inputIds = inputs.map((input) => input.id);
       const usedIds = usedInputIds(inputs, drafted, next);
       const activeRow = await db.select({ id: lessonSets.id }).from(lessonSets).where(and(setsOf(companyId, target), eq(lessonSets.status, "active"))).limit(1);
@@ -543,9 +585,8 @@ export function createSkillLoop(deps: SkillLoopDeps) {
       }
       const baseline = await tally(companyId, target, { before: new Date() });
       const reason = refreshReason(inputs.map((input) => input.kind));
-      const clear = await changesClear(companyId, setRef, current, changes);
       const { setId } = await deps.lessons.propose(companyId, target, next, reason, { baselineFailures: baseline.failures, baselineCount: baseline.count });
-      if (clear) {
+      if (check !== "flagged") {
         await deps.lessons.activate(companyId, setId);
         await markUsed(db, companyId, usedIds, setId);
         return "active";

@@ -45,11 +45,12 @@ To build the real set:
 The run sends the private cases to the hosted model. Get the person's yes first.
 
 ```sh
-HOS_DECIDE_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide
-HOS_DECIDE_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
+HOS_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide
+HOS_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
 ```
 
-A local model needs no key: set `HOS_DECIDE_URL` to it.
+The hosted model takes the Hindsight Cloud key. `HOS_DECIDE_API_KEY` replaces it, if set. A local model needs no key: set
+`HOS_DECIDE_URL` to it.
 
 The runner calls `decide` with `record: false`, so it writes no row. It prints one table for each decision. Each row
 is a confidence step of 0.05. It gives:

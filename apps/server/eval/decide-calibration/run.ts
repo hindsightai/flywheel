@@ -5,7 +5,7 @@
  * decision. Each row gives the accuracy of the answers at or above a confidence, and the share that goes to the person.
  * The last line of each table gives the lowest step where the accuracy is at least 0.95.
  *
- * It sends each case to the decision model, so it needs `HOS_DECIDE_API_KEY` for the hosted model. CI does not run it.
+ * It sends each case to the decision model, so the hosted model needs the Hindsight Cloud key, in `HOS_HINDSIGHT_API_KEY` or `HOS_DECIDE_API_KEY`. CI does not run it.
  * See README.md.
  *
  *   pnpm --filter @hindsight-os/server eval:decide [file.jsonl ...]
@@ -47,9 +47,10 @@ async function main(): Promise<number> {
     return 2;
   }
   const decideUrl = (process.env.HOS_DECIDE_URL ?? HOSTED_DECIDE_URL).replace(/\/+$/, "");
-  const decideApiKey = process.env.HOS_DECIDE_API_KEY || undefined;
+  // The hosted model takes the Hindsight Cloud key. A local model gets no key.
+  const decideApiKey = decideUrl === HOSTED_DECIDE_URL ? process.env.HOS_DECIDE_API_KEY || process.env.HOS_HINDSIGHT_API_KEY || undefined : process.env.HOS_DECIDE_API_KEY || undefined;
   if (decideUrl === HOSTED_DECIDE_URL && decideApiKey === undefined) {
-    console.error("The hosted decision model needs HOS_DECIDE_API_KEY. Set it, or set HOS_DECIDE_URL to a local model.");
+    console.error("The hosted decision model needs the Hindsight Cloud key in HOS_HINDSIGHT_API_KEY or HOS_DECIDE_API_KEY. Or set HOS_DECIDE_URL to a local model.");
     return 2;
   }
 
