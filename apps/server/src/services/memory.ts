@@ -29,6 +29,7 @@ import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksMo
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
+import type { LessonInputSeam } from "./skill-loop";
 
 export interface MemoryServiceDeps {
   db: Database;
@@ -37,6 +38,8 @@ export interface MemoryServiceDeps {
   log: Logger;
   /** Task L3: the least time between two refreshes of one team's models after comments and answers. */
   modelRefreshGapMs?: number;
+  /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
+  lessonInputs?: LessonInputSeam | undefined;
 }
 
 /**
@@ -485,11 +488,13 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
   /** Spec §6.4: one evidence input for each skill. A second retain of the same result writes none. */
   async function writeEvidence(companyId: string, teamId: string, skillIds: readonly string[], documentId: string, text: string): Promise<void> {
-    await db.transaction(async (tx) => {
+    const wrote = await db.transaction(async (tx) => {
       const [done] = await tx.select({ id: lessonInputs.id }).from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, documentId), eq(lessonInputs.kind, "evidence"))).limit(1);
-      if (done) return;
+      if (done) return false;
       await tx.insert(lessonInputs).values(skillIds.map((skillId) => ({ id: newId(), companyId, teamId, skillId, agentId: null, kind: "evidence" as const, authority: "evidence" as const, sourceRef: documentId, memoryDocumentId: documentId, text })));
+      return true;
     });
+    if (wrote) for (const skillId of skillIds) deps.lessonInputs?.added(companyId, { skillId });
   }
 
   async function retainTaskEvent(input: TaskEventInput): Promise<void> {

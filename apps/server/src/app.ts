@@ -156,6 +156,7 @@ import { createDecideService } from "./services/decide";
 import { createLessonService } from "./services/lessons";
 import { createTeamInstructionService } from "./services/team-instructions";
 import { createFeedbackRouter } from "./services/feedback-router";
+import { createSkillLoop, type LessonInputSeam } from "./services/skill-loop";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
@@ -414,7 +415,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
   // Memory underneath (spec §7a): recall at run start, and each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
-  const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
+  // Plan Part D: each writer of a lesson input calls this seam. The skill loop is built later and fills it.
+  const lessonInputsRef: LessonInputSeam = { added: () => {} };
+  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, lessonInputs: lessonInputsRef });
   const agents = createAgentService({
     db: deps.db,
     banks,
@@ -448,7 +451,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
   // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
   const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef });
   const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks, wakes });
   Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
@@ -657,8 +660,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Plan Task C1: every place where the person writes a note calls this seam. The router sends the note to a rule, a
   // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory });
-  personRulesRef.fromNote = (source) => feedbackRouter.route(source);
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory, lessonInputs: lessonInputsRef });
+  // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
+  const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions });
+  lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);
+  // The person's answer on a card about new lessons goes to the loop. Every other note goes to the router.
+  personRulesRef.fromNote = async (source) => {
+    if (await skillLoop.settleAnswer(source)) return;
+    await feedbackRouter.route(source);
+  };
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
   // Task A8: the Tools page lists, sets and clears the settings. An Allow reads each waiting call again through the rules.
@@ -898,6 +908,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Task C2: a restart can lose the distillation after the commit. Every 5 minutes the sweep distils what it missed.
   runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
+  // Plan Part D: the weekly refresh of the lessons with unused inputs.
+  runtime.registerPhase("skill-loop", { everyMs: 3_600_000, run: (now) => skillLoop.weekly(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
@@ -955,7 +967,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, skillLoop, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

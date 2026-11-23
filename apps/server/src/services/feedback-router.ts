@@ -12,6 +12,7 @@ import { lessonInputTags } from "./lesson-tags";
 import type { MemoryService } from "./memory";
 import type { NoteSource, ReadNote } from "./person-rules";
 import { speakerOf } from "./speaker";
+import type { LessonInputSeam } from "./skill-loop";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 
@@ -60,6 +61,8 @@ export interface FeedbackRouterDeps {
   tasks: Pick<TaskService, "createWithin">;
   wakes: Pick<WakeService, "enqueue">;
   memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
+  /** Plan Part D: a note input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
+  lessonInputs?: LessonInputSeam | undefined;
 }
 
 /** What D1 reads besides the note, and who did the work. */
@@ -250,6 +253,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       }
       return true;
     });
+    if (written) for (const target of targets) deps.lessonInputs?.added(note.companyId, target);
     if (!written || !deps.memory) return true;
     const tags = lessonInputTags({ teamId: note.teamId, targets, authority, workProductId: task.workProductId });
     const speaker = await speakerOf(db, note.companyId, { kind: "user", id: note.personId });

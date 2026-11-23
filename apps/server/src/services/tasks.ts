@@ -69,6 +69,7 @@ import type { WorkProductService } from "./work-products";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
+import type { LessonInputSeam } from "./skill-loop";
 import * as workProductRepo from "../repos/work-products";
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
@@ -106,6 +107,8 @@ export interface TaskServiceDeps {
   personRules?: NoteSeam | undefined;
   /** Plan Task C3: the second failed review of a work product opens the reflections. `app.ts` fills it in late. */
   reflections?: Pick<ReflectionSeam, "afterFailedReview"> | undefined;
+  /** Plan Part D: a finding counts for the skill loop. `app.ts` fills the seam once the loop is built. */
+  lessonInputs?: LessonInputSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
   /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
@@ -639,6 +642,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Spec §6.2: the finding counts one new input for the skill, or for the agent.
       if (fn && target) {
         await db.insert(lessonInputs).values({ id: newId(), companyId, teamId: fn.teamId, skillId: "skillId" in target ? target.skillId : null, agentId: "agentId" in target ? target.agentId : null, kind: "finding", authority: "agent", sourceRef: documentId, memoryDocumentId: documentId, text: content });
+        deps.lessonInputs?.added(companyId, target);
       }
     };
     void event().catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));

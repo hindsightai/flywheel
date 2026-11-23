@@ -31,6 +31,12 @@ export interface NewLesson {
   replacesKeys?: string[];
 }
 
+/** Plan Task D2: the review failures of the skill's last work products before a set. The revert of Task D3 reads them. */
+export interface SetBaseline {
+  baselineFailures?: number;
+  baselineCount?: number;
+}
+
 /** A lesson's key. A row written before keys has none, and its own id is its key. */
 export const keyOf = (row: { id: string; lessonKey: string | null }) => row.lessonKey ?? row.id;
 /** The SQL of a row's key, for a read by key. */
@@ -161,12 +167,21 @@ export function createLessonService(deps: LessonServiceDeps) {
   }
 
   /** Writes a set and its lessons, on the caller's transaction. The caller holds the lock of the target. */
-  async function writeSet(tx: Executor, companyId: string, target: LessonTarget, list: readonly NewLesson[], reason: string | null, status: "proposed" | "active", previous: "inactive" | "reverted" = "inactive") {
+  async function writeSet(
+    tx: Executor,
+    companyId: string,
+    target: LessonTarget,
+    list: readonly NewLesson[],
+    reason: string | null,
+    status: "proposed" | "active",
+    previous: "inactive" | "reverted" = "inactive",
+    baseline: SetBaseline = {},
+  ) {
     const [last] = await tx.select({ n: sql<number>`coalesce(max(${lessonSets.versionNumber}), 0)::int` }).from(lessonSets).where(setsOf(companyId, target));
     const versionNumber = (last?.n ?? 0) + 1;
     const setId = newId();
     if (status === "active") await tx.update(lessonSets).set({ status: previous }).where(and(setsOf(companyId, target), eq(lessonSets.status, "active")));
-    await tx.insert(lessonSets).values({ id: setId, companyId, ...targetColumns(target), versionNumber, status, reason });
+    await tx.insert(lessonSets).values({ id: setId, companyId, ...targetColumns(target), versionNumber, status, reason, ...baseline });
     if (list.length > 0) {
       const rows = [];
       for (const [position, lesson] of list.entries()) {
@@ -274,11 +289,11 @@ export function createLessonService(deps: LessonServiceDeps) {
     },
 
     /** Writes a set with status `proposed`. `activate` makes it the active one. */
-    async propose(companyId: string, target: LessonTarget, list: readonly NewLesson[], reason: string): Promise<{ setId: string; versionNumber: number }> {
+    async propose(companyId: string, target: LessonTarget, list: readonly NewLesson[], reason: string, baseline: SetBaseline = {}): Promise<{ setId: string; versionNumber: number }> {
       await requireTarget(db, companyId, target);
       return db.transaction(async (tx) => {
         await lockTarget(tx, companyId, target);
-        return writeSet(tx, companyId, target, list, reason, "proposed");
+        return writeSet(tx, companyId, target, list, reason, "proposed", "inactive", baseline);
       });
     },
 
