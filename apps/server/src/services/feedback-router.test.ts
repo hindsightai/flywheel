@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { agentSkills, decisions, lessonInputs, newId, ruleHits, taskComments, taskInteractions, tasks, teams, agentWakeupRequests, workProductActivity } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { createDecideService, type ModelAnswer } from "./decide";
 import { createFeedbackRouter, EVERY, NOTE_QUESTION_ID, ONLY_THIS } from "./feedback-router";
@@ -216,14 +216,30 @@ describe("D1 unsure: the server asks the person", () => {
     expect(row).toMatchObject({ status: "in_progress", blockedReasonCode: null });
   });
 
+  /**
+   * CI at 23b59e4f: a new task routes its brief as a note, and a comment routed at the same moment lost its card.
+   * Two cards on one task, asked at once, must both open.
+   */
+  it("opens a card for each of two notes on one task routed at the same moment", async () => {
+    answer("d1", "lesson", 0.5);
+    const task = await aTask({ skillId: skillA });
+    for (let round = 0; round < 5; round += 1) {
+      const sources = [await comment(task.id, `Note a${round}.`), await comment(task.id, `Note b${round}.`)];
+      await Promise.all(sources.map((sourceId) => router().route({ companyId, sourceId })));
+      const marks = (await cardsOn(task.id)).map((card) => (card.payload as { noteSourceId?: string }).noteSourceId);
+      for (const sourceId of sources) expect(marks).toContain(sourceId);
+    }
+  });
+
   it("does not stop the agent's own question: the agent asks with the card open, and the answer releases the task", async () => {
     answer("d1", "lesson", 0.5);
     const asker = (await hireAgent(ctx, companyId, { name: "Asker", title: "Asker", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
-    const task = (await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: asker.id }, businessFunctionId: functionId })) as Task;
+    // `aTask` writes no brief. A task the person writes through the route routes its brief after the response, and
+    // that route outlived the test: the next test's reset then met its transaction in a deadlock.
+    const task = await aTask({ assignee: asker.id });
     const sourceId = await comment(task.id, "Note thirteen.");
     await router().route({ companyId, sourceId });
-    // The task's brief is a note too, so the task may hold more than one card of the server.
-    expect((await cardsOn(task.id)).some((card) => (card.payload as { noteSourceId?: string }).noteSourceId === sourceId)).toBe(true);
+    expect((await cardsOn(task.id)).map((card) => (card.payload as { noteSourceId?: string }).noteSourceId)).toEqual([sourceId]);
 
     const run = await startRun(ctx, companyId, asker.id, task.id);
     const blocked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which one?", needsPerson: true }, boundAgent(asker.apiKey.token, run.id));

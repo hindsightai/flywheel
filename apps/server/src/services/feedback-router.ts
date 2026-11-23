@@ -4,7 +4,7 @@ import { InteractionCreate, SYSTEM_ACTOR, type LessonAuthority } from "@hindsigh
 import type { Logger } from "../log";
 import { findInteraction } from "../repos/interactions";
 import { leadOfFunction } from "../repos/function-of-task";
-import { findTask, type TaskRow } from "../repos/tasks";
+import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import type { DecideService } from "./decide";
 import type { InteractionService } from "./interactions";
 import { keyOf, type LessonTarget } from "./lessons";
@@ -121,6 +121,10 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       },
     });
     await db.transaction(async (tx) => {
+      // The task row is locked first. The insert of the card takes a key-share lock on the task, and the blocker
+      // recompute after it takes the update lock. Two cards on one task at once, such as the task's brief and a
+      // comment, each held the first lock and waited on the other for the second: Postgres ended one as a deadlock.
+      if (!(await lockTask(tx, note.companyId, note.taskId))) return;
       const [open] = await tx.execute<{ id: string }>(sql`select id from hindsight_os.task_interactions where company_id = ${note.companyId} and task_id = ${note.taskId} and idempotency_key = ${`note:${note.sourceId}`} limit 1`);
       if (open) return;
       await deps.interactions.askAboutNoteWithin(tx, note.companyId, note.taskId, input, note.sourceId);
@@ -300,7 +304,16 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     return true;
   }
 
-  async function route(source: NoteSource): Promise<void> {
+  /** The routes that run now. A trigger does not wait for its route, so a caller that must, such as a test, waits on `idle`. */
+  const running = new Set<Promise<void>>();
+
+  function route(source: NoteSource): Promise<void> {
+    const work = routeOnce(source).finally(() => running.delete(work));
+    running.add(work);
+    return work;
+  }
+
+  async function routeOnce(source: NoteSource): Promise<void> {
     try {
       if (await settleAnswer(source)) return;
       if (!deps.decide.isCalibrated("d1")) return void (await deps.personRules.fromNote(source));
@@ -316,7 +329,13 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     }
   }
 
-  return { route };
+  return {
+    route,
+    /** Resolves when no route runs. A route that starts while it waits is waited on too. */
+    async idle(): Promise<void> {
+      while (running.size > 0) await Promise.allSettled([...running]);
+    },
+  };
 }
 
 export type FeedbackRouter = ReturnType<typeof createFeedbackRouter>;
