@@ -34,6 +34,9 @@ export function writeSkillFiles(dir: string, skills: SkillToWrite[]): { slug: st
       if (isAbsolute(file.path) || inside === "" || inside.startsWith(`..${sep}`) || inside === ".." || isAbsolute(inside)) {
         throw new Error(`A file of the skill ${skill.slug} leaves its directory: ${JSON.stringify(file.path)}`);
       }
+      // A file such as `./SKILL.md` or `skill.md` lands on the main file. macOS ignores letter case. Such a file holds the
+      // version's raw text. It would replace the text with the amendments and the lessons, so it is skipped.
+      if (target.toLowerCase() === main.toLowerCase()) continue;
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, file.body, { mode: 0o600 });
     }
@@ -45,4 +48,14 @@ export function writeSkillFiles(dir: string, skills: SkillToWrite[]): { slug: st
 /** Deletes the directory of a run and all in it. Nothing happens when it is not there. */
 export function removeSkillFiles(dir: string): void {
   rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * True when a run's agent can read its skill files: its harness reads files, and its role does not deny `Read`. A
+ * denied tool wins over an allowed one in Claude Code, so such an agent gets the skill bodies in its prompt.
+ */
+export function readsSkillFiles(module: { skillFiles: boolean } | null | undefined, config: Record<string, unknown>): boolean {
+  if (!module?.skillFiles) return false;
+  const denied = config.toolsDenied;
+  return !(Array.isArray(denied) && denied.includes("Read"));
 }

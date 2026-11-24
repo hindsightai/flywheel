@@ -43,9 +43,9 @@ export function agentWorkDir(input: { instanceDir: string | undefined; companyId
 /**
  * Where a run's skill files go: `workspaces/<companyId>/_skills/<runId>`.
  *
- * The directory belongs to the run. One agent runs up to five tasks at once, and the text of a
- * skill depends on the run's stage, so two runs of one agent can need different text. `_skills` is a sibling of the
- * task directories and cannot collide with a task id, which is a uuid.
+ * The directory belongs to the run. One agent runs up to five tasks at once. The text of a skill depends on the
+ * run's stage. So two runs of one agent can need different text. `_skills` is a sibling of the task directories. A
+ * task id is a uuid, so it never collides with `_skills`.
  */
 export function runSkillsDir(input: { instanceDir: string | undefined; companyId: string; runId: string }): string {
   for (const segment of [input.companyId, input.runId]) {

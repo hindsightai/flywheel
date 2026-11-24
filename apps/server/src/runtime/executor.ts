@@ -25,7 +25,7 @@ import { findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from ".
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
-import { removeSkillFiles, writeSkillFiles } from "./skill-files";
+import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
 import { ensureAgentWorkDir, ensureCompanySharedDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
@@ -579,7 +579,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
     let skills: (PromptSkill & { path?: string })[] = givenSkills;
     let skillsDir: string | null = null;
-    if (givenSkills.length > 0 && agent.harness && deps.registry.get(agent.harness.kind)?.skillFiles) {
+    if (givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {
       try {
         const dir = runSkillsDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, runId: run.id });
         const written = new Map(writeSkillFiles(dir, givenSkills).map((file) => [file.slug, file.path]));

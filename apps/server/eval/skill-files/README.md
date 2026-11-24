@@ -14,8 +14,8 @@ that work. Task: count the words in 'one two three'."
 
 ## Claude Code
 
-Each run used the arguments of `buildClaudeArgs` (`apps/server/src/adapters/claude-local/args.ts`) for an agent
-without code access: `-p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools
+Each run used the arguments that `buildClaudeArgs` (`apps/server/src/adapters/claude-local/args.ts`) gives an agent
+without code access. They are: `-p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools
 mcp__hindsight_os[,<rule>] --setting-sources project`.
 
 | `--allowedTools` rule | Read call | Denied | Answer |
