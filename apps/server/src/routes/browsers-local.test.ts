@@ -6,7 +6,7 @@ import { accessRequests, browserIdentities, browserInstances, browserSessions, c
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../services/browser-launcher";
-import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD } from "../services/browsers";
+import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD, judge } from "../services/browsers";
 import { BROWSER_FAULT_QUESTION } from "./agent-governance";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../services/browser-local";
 import type { CdpConnect, CdpEvent } from "../services/cdp";
@@ -50,6 +50,17 @@ function fakeChromium() {
     profileInUse: false,
     /** Part E, Task E5: each call to look for left-over Chromium processes, with the folders it named. */
     reaps: [] as Array<{ profileIds?: readonly string[] | undefined; sessionIds?: readonly string[] | undefined } | null>,
+    /** When set, the page shows an account: an "Account menu" button, as a signed-in site does. */
+    account: false,
+    /** When set, the page shows a "Sign in" button, as a signed-out site does. */
+    signInButton: false,
+  };
+  const pageNodes = () => {
+    const extra = [
+      ...(state.account ? [{ nodeId: "7", role: { value: "button" }, name: { value: "Account menu" }, backendDOMNodeId: 70, childIds: [] as string[] }] : []),
+      ...(state.signInButton ? [{ nodeId: "8", role: { value: "button" }, name: { value: "Sign in" }, backendDOMNodeId: 80, childIds: [] as string[] }] : []),
+    ];
+    return [{ ...AX_TREE[0]!, childIds: [...AX_TREE[0]!.childIds, ...extra.map((n) => n.nodeId)] }, ...AX_TREE.slice(1), ...extra];
   };
   const keptCookies = new Map<string, typeof state.cookies>();
   const launcher: BrowserLauncher = {
@@ -89,7 +100,7 @@ function fakeChromium() {
           case "Target.createTarget": return answer({ targetId: "t1" });
           case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t1", type: "page", url: state.url }] });
           case "Target.attachToTarget": return answer({ sessionId: params.targetId === "t1" ? "s1" : `s-${String(params.targetId)}` });
-          case "Accessibility.getFullAXTree": return answer({ nodes: AX_TREE });
+          case "Accessibility.getFullAXTree": return answer({ nodes: pageNodes() });
           case "Runtime.evaluate": {
             const expression = String(params.expression);
             if (expression.includes("location.href")) return answer({ result: { value: JSON.stringify({ url: state.url, title: state.title }) } });
@@ -168,6 +179,8 @@ beforeEach(async () => {
   chromium.state.navigateFails = false;
   chromium.state.profileInUse = false;
   chromium.state.reaps.length = 0;
+  chromium.state.account = false;
+  chromium.state.signInButton = false;
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -192,6 +205,21 @@ describe("the page as the agent reads it", () => {
     const { tree, refs } = renderAxTree(AX_TREE);
     expect(tree).toBe(['- RootWebArea "Example Domain"', '  - heading "Example Domain"', '  - text "This domain is for use in examples."', '  - link "More information..." [ref=e1]', '  - textbox "Search" [ref=e2] (required)'].join("\n"));
     expect([...refs]).toEqual([["e1", 44], ["e2", 55]]);
+  });
+
+  /**
+   * 2026-11-24: the sign-in browser said "You are signed in to YouTube Channel. You are done." over a blank page.
+   * youtube.com then showed a Sign in button. A page with no Sign in button was read as signed in.
+   */
+  it("reads a page as signed in only when it shows an account", () => {
+    expect(judge("about:blank", "")).toMatchObject({ status: "needs_sign_in" });
+    expect(judge("https://studio.youtube.com/", '- RootWebArea ""')).toMatchObject({ status: "needs_sign_in", detail: "The page shows nothing of an account" });
+    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - button "Create" [ref=e1]\n  - link "Profile" [ref=e2]')).toMatchObject({ status: "needs_sign_in" });
+    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - link "How to log out of YouTube" [ref=e1]')).toMatchObject({ status: "needs_sign_in" });
+    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - button "Sign in" [ref=e1]')).toMatchObject({ status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" });
+    expect(judge("https://accounts.google.com/v3/signin/identifier", '- button "Account menu" [ref=e1]')).toMatchObject({ status: "needs_sign_in", detail: "Landed on a sign-in page: accounts.google.com" });
+    for (const evidence of ['button "Account menu"', 'link "Google Account: Chris (chris@example.com)"', 'menuitem "Sign out"', 'link "Log out"', 'button "Your account"', 'img "Avatar image"', 'button "Account"'])
+      expect(judge("https://www.youtube.com/", `- RootWebArea "YouTube"\n  - ${evidence} [ref=e1]`), evidence).toMatchObject({ status: "signed_in", detail: "The page shows an account" });
   });
 
   it("only sends the agent to the public web", () => {
@@ -579,6 +607,7 @@ describe("saved logins", () => {
     const identity = await created.json();
     expect(identity.status).toBe("needs_sign_in");
     await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [identity.id], maxCostUsd: null });
+    chromium.state.account = true;
     const opened = await call("browser_start", { identityId: identity.id });
     expect(opened.status, JSON.stringify(opened)).toBe("ok");
     expect(opened.result).toMatchObject({ url: "https://studio.youtube.com/" });
@@ -632,6 +661,7 @@ describe("saved logins", () => {
     expect(taskRows).toHaveLength(1);
 
     // A check loads the site with the login: fine today, lapsed tomorrow.
+    chromium.state.account = true;
     const ok = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
     expect(ok).toMatchObject({ status: "signed_in" });
     chromium.state.loginWall = true;
@@ -964,6 +994,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     // Signed in: the page moved on. The next sweep saves the session, a check confirms it, and the ask is answered.
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     chromium.state.url = "https://myaccount.google.com/";
+    chromium.state.account = true;
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${where.identityId}`, { checkUrl: "https://myaccount.google.com/" });
     await ctx.db.update(browserIdentities).set({ lastSavedAt: new Date(Date.now() - 60_000) }).where(eq(browserIdentities.id, where.identityId));
     await ctx.services.browsers.sweep(new Date(Date.now() + 120_000));
@@ -1003,13 +1034,61 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.url = "https://www.linkedin.com/login";
     expect(await read()).toMatchObject({ signedIn: false, signedInDetail: "Landed on a sign-in page: www.linkedin.com" });
 
-    // Signed in: the page stops asking.
+    // Signed in: the page shows an account.
     chromium.state.url = "https://www.linkedin.com/feed";
+    chromium.state.account = true;
     expect(await read()).toMatchObject({ signedIn: true });
 
     // A browser that is nowhere is neither, and says nothing rather than guessing.
     chromium.state.url = "about:blank";
     expect(await read()).toMatchObject({ url: "about:blank", signedIn: false, signedInDetail: "" });
+  });
+
+  /**
+   * 2026-11-24: the sign-in browser said "You are signed in to YouTube Channel. You are done." over a blank page.
+   * The person typed youtube.com, and the page showed a Sign in button. The login was marked signed in earlier, and
+   * the sign-in browser never looked again once it was.
+   */
+  it("marks a login signed in no more when the person's sign-in browser shows its site asking for a sign-in", async () => {
+    const ask = await askFor(companyId, "YouTube Channel", ["https://studio.youtube.com"]);
+    const where = await (await signIn(companyId, ask.id)).json();
+    const read = () => ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/page`).then((r) => r.json());
+    const login = async () => (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId)!;
+    const sweepAfterSave = async (at: number) => {
+      await ctx.db.update(browserIdentities).set({ lastSavedAt: new Date(at - 60_000) }).where(eq(browserIdentities.id, where.identityId));
+      await ctx.services.browsers.sweep(new Date(at));
+    };
+
+    // A page with no account on it is not signed in, and it marks nothing signed in.
+    chromium.state.url = "https://studio.youtube.com/";
+    expect(await read()).toMatchObject({ signedIn: false, signedInDetail: "The page shows nothing of an account" });
+    expect(await login()).toMatchObject({ status: "needs_sign_in" });
+
+    // The stale mark of 2026-11-23: the login says signed in, and the page shows the site's Sign in button.
+    await ctx.db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in" }).where(eq(browserIdentities.id, where.identityId));
+    chromium.state.url = "https://www.youtube.com/";
+    chromium.state.signInButton = true;
+    expect(await read()).toMatchObject({ signedIn: false, signedInDetail: "The page offers a sign-in and nothing of an account" });
+    await sweepAfterSave(Date.now() + 60_000);
+    expect(await login()).toMatchObject({ status: "needs_sign_in", statusDetail: "The sign-in browser shows the site asking for a sign-in" });
+
+    // A blank page says nothing either way: a signed-in login stays signed in.
+    await ctx.db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The page shows an account" }).where(eq(browserIdentities.id, where.identityId));
+    chromium.state.signInButton = false;
+    chromium.state.url = "about:blank";
+    await sweepAfterSave(Date.now() + 120_000);
+    expect(await login()).toMatchObject({ status: "signed_in" });
+
+    // Another site asking for a sign-in is not this login's site.
+    chromium.state.url = "https://www.linkedin.com/";
+    chromium.state.signInButton = true;
+    await sweepAfterSave(Date.now() + 180_000);
+    expect(await login()).toMatchObject({ status: "signed_in" });
+
+    // Google's sign-in page on the way back to the login's site is this login asking.
+    chromium.state.url = `https://accounts.google.com/v3/signin/identifier?continue=${encodeURIComponent("https://studio.youtube.com/")}`;
+    await sweepAfterSave(Date.now() + 240_000);
+    expect(await login()).toMatchObject({ status: "needs_sign_in", statusDetail: "The sign-in browser shows the site asking for a sign-in" });
   });
 
   it("opens the company's browser first when it has none, so the Boss never meets a connector page", async () => {

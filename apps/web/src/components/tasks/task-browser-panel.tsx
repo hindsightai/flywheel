@@ -124,7 +124,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
       </div>
       {/* A person's sign-in browser says, in one line, whether the sign-in is done. */}
       {signingIn && current.identityId ? (
-        <SignInStatus companyId={companyId} connectionId={current.connectionId} identityId={current.identityId} name={null} live={isLiveBrowser(current)} onDone={onDone} />
+        <SignInStatus companyId={companyId} taskId={taskId} connectionId={current.connectionId} identityId={current.identityId} browserId={watchableId} name={null} live={isLiveBrowser(current)} onDone={onDone} />
       ) : null}
       {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
@@ -227,13 +227,18 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
  * On 2026-11-18 a person signed in to Google and the browser said nothing. They could not tell whether they were
  * done, and the Save button sat among four others. The server now saves the login as the person works and checks
  * it when the page looks signed in. This line reads the saved login every few seconds and says when it holds.
+ *
+ * On 2026-11-24 this line said "You are signed in to YouTube Channel. You are done." over a blank page, and
+ * youtube.com showed a Sign in button. The saved login carried a mark from an earlier browser. While the browser
+ * is open, the line says done only when the page it shows has an account on it too.
  */
-function SignInStatus({ companyId, connectionId, identityId, name, live, onDone }: { companyId: string; connectionId: string; identityId: string; name: string | null; live: boolean; onDone?: (() => void) | undefined }) {
+function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, name, live, onDone }: { companyId: string; taskId: string; connectionId: string; identityId: string; browserId: string | null; name: string | null; live: boolean; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers.signInStatus");
   const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
+  const page = useBrowserPage(companyId, taskId, live ? browserId : null);
   const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
   const account = name ?? login?.name ?? t("theAccount");
-  if (login?.status === "signed_in") {
+  if (login?.status === "signed_in" && (!live || page.data?.signedIn === true)) {
     // 2026-11-19: the line said "Close the browser", and the button closed the browser but left the panel open.
     // The browser stays open: the team's browsers open as tabs in it, with this sign-in. Done closes the panel.
     return (
