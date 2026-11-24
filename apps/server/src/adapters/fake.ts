@@ -91,6 +91,8 @@ export function createFakeAdapter(
    * `releaseAll()` also releases every run that has started but has not reached its sleep yet.
    */
   startedRuns: () => Promise<string[]> = async () => [],
+  /** Whether this fake reads skill files. It does by default, so executor tests cover the file path. */
+  skillFiles = true,
 ): AdapterModule & { behave(b: FakeBehaviour): void; releaseAll(): Promise<void>; calls: FakeCall[] } {
   let behaviour: FakeBehaviour = {};
   const calls: FakeCall[] = [];
@@ -106,6 +108,7 @@ export function createFakeAdapter(
      *  anything; what this does is let the lease seam be tested end to end without a real CLI. */
     drivers: ["local", "ssh", "sandbox"],
     coding: false,
+    skillFiles,
     binary: null,
     install: null,
     apiKeyEnv: null,

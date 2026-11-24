@@ -34,6 +34,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     /** Local only: an http harness executes nothing here, so an environment would contain nothing. */
     drivers: ["local"],
     coding: false,
+    skillFiles: false,
     binary: null,
     install: null,
     apiKeyEnv: null,

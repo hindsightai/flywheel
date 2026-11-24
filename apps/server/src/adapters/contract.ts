@@ -125,6 +125,11 @@ export interface AdapterModule {
    * kind with `coding: true` (the fake harness aside, which is a test harness) is in `CODING_HARNESS_KINDS`.
    */
   coding: boolean;
+  /**
+   * True when the agent of this harness reads a file at an absolute path. The skills section then lists each skill
+   * by its file.
+   */
+  skillFiles: boolean;
   /** What the binary probe says; harnesses with nothing to probe answer ready. */
   binary: string | null;
   install: string | null;
