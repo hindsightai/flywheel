@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserSignedIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
@@ -50,6 +50,7 @@ const r = {
   settings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Which saved profiles agents may open through this connection, and the most one run may cost", request: { params: ConnectionParam }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveLogin: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/save-login", tags, summary: "Keep the login the person just made in this browser, as a saved login", request: { params: BrowserParam, ...body(BrowserSaveLogin) }, responses: { 200: json("Identity", BrowserIdentity), 400: errorResponse("No site to save"), 404: notFound, 409: gone } }),
+  signedIn: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/signed-in", tags, summary: "The person says they signed in: the open page is read, and a page with an account finishes the sign-in", request: { params: BrowserParam }, responses: { 200: json("What the page showed", BrowserSignedIn), 404: notFound, 409: gone } }),
   listIdentities: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "The saved logins this connection holds, and whether each still holds", request: { params: ConnectionParam }, responses: { 200: json("Identities", BrowserIdentityList), 404: notFound, 409: localOnly } }),
   createIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "Name a saved login, to be signed in through the live view", request: { params: ConnectionParam, ...body(BrowserIdentityCreate) }, responses: { 201: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
   patchIdentity: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Rename it, change its sites, set or clear its proxy", request: { params: IdentityParam, ...body(BrowserIdentityPatch) }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
@@ -178,6 +179,13 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     // the same words the button uses, and stops waiting for an account that now works.
     await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, await deps.currentActor(c));
     return c.json(identity, 200);
+  });
+  app.openapi(r.signedIn, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    const { result, identity } = await browsers.confirmSignIn(companyId, id, browserId);
+    // The same answer the person's Save gave: an ask that waited on one of these sites is connected, and its task done.
+    if (identity) await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, await deps.currentActor(c));
+    return c.json(result, 200);
   });
   app.openapi(r.listIdentities, async (c) => {
     const { companyId, id } = c.req.valid("param");

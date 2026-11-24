@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { TaskBrowser } from "@hindsight-os/shared";
-import { api, company, ids } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { accessRequest, api, cmo, company, ids, writer } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { useRouter } from "@/i18n/navigation";
 import { TaskBrowserPanel } from "./task-browser-panel";
@@ -188,58 +188,71 @@ describe("the task's Browser tab", () => {
   });
 });
 
-describe("saving a login from the Browser tab", () => {
-  it("offers Save login on a browser this instance runs, and sends the name to the server", async () => {
-    const calls = mockFetch([
-      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null })] } },
-      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
-      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
-      { path: api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`), body: { items: [] } },
-      { method: "POST", path: `${base}/${browserId}/save-login`, status: 200, body: { id: "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a91", connectionId: ids.connection, name: "YouTube channel", origins: ["https://www.youtube.com"], checkUrl: "https://www.youtube.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status: "signed_in", statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" } },
-    ]);
-    open();
-    await screen.findByTestId("local-browser-view");
-    await userEvent.click(screen.getByRole("button", { name: "Save login" }));
-    await userEvent.type(await screen.findByLabelText("Name"), "YouTube channel");
-    await userEvent.click(screen.getByRole("button", { name: "Save login", hidden: false }).closest("form") ? screen.getAllByRole("button", { name: "Save login" }).at(-1)! : screen.getByRole("button", { name: "Save login" }));
-    await waitFor(() => expect(calls.find((c) => c.url.endsWith("/save-login"))?.body).toEqual({ name: "YouTube channel" }));
-  });
+describe("signing in from the Browser tab", () => {
+  const identityId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a92";
+  const identities = api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`);
+  const login = (status: "needs_sign_in" | "signed_in") => ({ id: identityId, connectionId: ids.connection, name: "YouTube", origins: ["https://studio.youtube.com"], checkUrl: "https://studio.youtube.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status, statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" });
+  const routes = (input: { status?: "needs_sign_in" | "signed_in"; agentId?: string | null; signedIn?: unknown } = {}): MockRoute[] => [
+    { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, agentId: input.agentId ?? null, identityId })] } },
+    { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
+    { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    { path: `${base}/${browserId}/page`, body: { url: "https://www.youtube.com/", title: "YouTube", signedIn: false, signedInDetail: "" } },
+    { path: identities, body: { items: [login(input.status ?? "needs_sign_in")] } },
+    { path: api(`/companies/${ids.company}/access-requests`), body: { items: [accessRequest({ account: "YouTube", origins: ["https://studio.youtube.com"] })], browserConnectionId: ids.connection } },
+    { path: api(`/companies/${ids.company}/agents`), body: { items: [cmo(), writer({ name: "Publisher" })] } },
+    ...(input.signedIn ? [{ method: "POST" as const, path: `${base}/${browserId}/signed-in`, status: 200, body: input.signedIn }] : []),
+  ];
 
-  /** 2026-11-18: a person signed in to Google, and the browser never said whether they were done. */
-  it("a person's sign-in browser says to sign in, then says they are done and offers to close it", async () => {
-    const identityId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a92";
-    const login = (status: "needs_sign_in" | "signed_in") => ({ id: identityId, connectionId: ids.connection, name: "Google", origins: ["https://accounts.google.com"], checkUrl: "https://accounts.google.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status, statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" });
-    const identities = api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`);
-    const routes = (status: "needs_sign_in" | "signed_in", signedIn = status === "signed_in") => [
-      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, agentId: null, identityId })] } },
-      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
-      { method: "POST" as const, path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
-      { path: `${base}/${browserId}/page`, body: signedIn ? { url: "https://myaccount.google.com/", title: "Google Account", signedIn: true, signedInDetail: "The page shows an account" } : { url: "about:blank", title: "", signedIn: false, signedInDetail: "" } },
-      { path: identities, body: { items: [login(status)] } },
-    ];
-    mockFetch(routes("needs_sign_in"));
-    const { unmount } = open();
-    expect(await screen.findByText(/Sign in to Google in the browser below/)).toBeInTheDocument();
-    // The browser saves the login as the person works and has no idle clock, so neither button is offered.
-    expect(await screen.findByRole("button", { name: "Close browser" })).toBeInTheDocument();
+  /**
+   * 2026-11-24: the person signed in and could not tell what to do. Save login sat at the bottom, off the screen,
+   * and it did not close the browser. Now the top of the panel says what blocks the agent, with one button.
+   */
+  it("says at the top what blocks the agent, with one button, and no Save login", async () => {
+    mockFetch(routes());
+    open();
+    expect(await screen.findByText("Sign in to YouTube in this browser to unblock Publisher.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "I have signed in" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save login" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Keep open" })).toBeNull();
-    unmount();
+    // The banner comes before everything else in the panel.
+    expect(screen.getByTestId("task-browser-panel").firstElementChild).toBe(screen.getByTestId("sign-in-status"));
+  });
 
-    // 2026-11-24: the line said "You are done" over a blank page, from a mark an earlier browser left. The page the
-    // person has open must show the account too.
-    mockFetch(routes("signed_in", false));
-    const blank = open();
-    expect(await screen.findByText(/Sign in to Google in the browser below/)).toBeInTheDocument();
+  it("never says done by itself: a login marked signed in still asks the person to press the button", async () => {
+    mockFetch(routes({ status: "signed_in" }));
+    open();
+    expect(await screen.findByRole("button", { name: "I have signed in" })).toBeInTheDocument();
     expect(screen.queryByText(/You are done/)).toBeNull();
-    blank.unmount();
+  });
 
-    // Done closes the panel. The browser stays open.
-    mockFetch(routes("signed_in"));
+  it("says plainly what the page shows when the sign-in did not hold, and keeps the browser open", async () => {
     const onDone = jest.fn();
+    const calls = mockFetch(routes({ signedIn: { signedIn: false, reason: "sign_in_shown", closed: false } }));
     renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
-    expect(await screen.findByText("You are signed in to Google. You are done. Leave this browser open: the team's browsers open as tabs in it.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(onDone).toHaveBeenCalledTimes(1);
+    await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
+    expect(await screen.findByText("This page still shows a Sign in button. Sign in, then press I have signed in again.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.endsWith("/signed-in"))).toHaveLength(1);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("closes the panel when the page shows the account", async () => {
+    const onDone = jest.fn();
+    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: true } }));
+    renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it("an agent's browser with a login that holds shows no banner", async () => {
+    mockFetch(routes({ status: "signed_in", agentId: ids.cmo }));
+    open();
+    await screen.findByTestId("local-browser-view");
+    expect(screen.queryByTestId("sign-in-status")).toBeNull();
+  });
+
+  it("an agent's browser with a login that needs a sign-in names that agent", async () => {
+    mockFetch(routes({ agentId: ids.cmo }));
+    open();
+    expect(await screen.findByText("Sign in to YouTube in this browser to unblock Casey Morgan.")).toBeInTheDocument();
   });
 });

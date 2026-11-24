@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserIdentity, BrowserIdentityList, BrowserSignIn, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserSaveLogin } from "@hindsight-os/shared";
+import { BrowserIdentity, BrowserIdentityList, BrowserSignIn, type BrowserIdentityCreate, type BrowserIdentityPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -52,16 +52,6 @@ export function useSignInBrowserIdentity(companyId: string, connectionId: string
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (identityId: string) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}/sign-in`, { method: "POST", body: {}, schema: BrowserSignIn }),
-    onError: (err) => toastError(err),
-  });
-}
-/** The person signed in through the live view: keep it. */
-export function useSaveBrowserLogin(companyId: string, taskId: string) {
-  const client = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ browserId, body }: { browserId: string; body: BrowserSaveLogin }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/save-login`, { method: "POST", body, schema: BrowserIdentity }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["company", companyId] }),
     onError: (err) => toastError(err),
   });
 }

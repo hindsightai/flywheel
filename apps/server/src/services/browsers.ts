@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserSignedIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -984,7 +984,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
     if (existing) return existing;
     if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
-    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press Save login.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
+    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
     return { id: created.id, identifier: created.identifier };
   }
 
@@ -1972,6 +1972,39 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
       else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
       return identityView(updated!);
+    },
+    /**
+     * The person pressed "I have signed in". The login is saved from this browser, and the page open now is read
+     * with `judge`. Only a page of the login's site that shows an account counts.
+     *
+     * On 2026-11-24 the person signed in and could not tell what to do next. Save login sat at the bottom of the
+     * panel, off the screen, and it did not close the browser. This is now the one action that finishes a sign-in.
+     * A sign-in that holds closes the person's sign-in browser: every later browser opens with the saved login and
+     * the cookie jar, so nothing is lost. An agent's browser stays open, because the agent drives it.
+     * The route answers the ask that waited on the login.
+     */
+    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity | null }> {
+      const { s, handle } = await personBrowser(companyId, taskId, browserId);
+      if (!s.identityId) throw new ConflictError("This browser has no saved login to sign in");
+      const identity = await requireIdentity(companyId, s.connectionId, s.identityId);
+      await writeBack(s, handle, identity);
+      const page = await handle.snapshot();
+      const no = (reason: BrowserSignedIn["reason"]) => ({ result: { signedIn: false, reason, closed: false }, identity: null });
+      if (!page.url || page.url === "about:blank") return no("blank");
+      const verdict = judge(page.url, page.tree);
+      if (verdict.status !== "signed_in") return no(asksToSignIn(page.url, page.tree) ? "sign_in_shown" : "no_account");
+      const host = new URL(page.url).hostname;
+      if (!identity.origins.some((origin) => originOrNull(origin) !== null && siteOf(new URL(origin).hostname) === siteOf(host))) return no("other_site");
+      const now = new Date();
+      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The person signed in, and the page showed an account", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
+      // Allowed to agents, as a saved login always was once a person signed it in.
+      const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
+      if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
+      else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
+      const closed = !s.agentId;
+      if (closed) await closeLocal(s, now);
+      log.info("a person said they signed in, and the page showed an account", { companyId, identityId: identity.id, closed });
+      return { result: { signedIn: true, reason: "signed_in", closed }, identity: identityView(updated!) };
     },
     /**
      * Proof that an agent is on a page now (P3.3): the fact store asks before it writes a fact saying `browser`.
