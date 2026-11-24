@@ -41,6 +41,20 @@ export function agentWorkDir(input: { instanceDir: string | undefined; companyId
 }
 
 /**
+ * Where a run's skill files go: `workspaces/<companyId>/_skills/<runId>`.
+ *
+ * The directory belongs to the run, not to the agent. One agent runs up to five tasks at once, and the text of a
+ * skill depends on the run's stage, so two runs of one agent can need different text. `_skills` is a sibling of the
+ * task directories and cannot collide with a task id, which is a uuid.
+ */
+export function runSkillsDir(input: { instanceDir: string | undefined; companyId: string; runId: string }): string {
+  for (const segment of [input.companyId, input.runId]) {
+    if (!SEGMENT.test(segment)) throw new Error(`Not a usable path segment for a run's skills directory: ${JSON.stringify(segment)}`);
+  }
+  return join(instanceRoot(input.instanceDir), "workspaces", input.companyId, "_skills", input.runId);
+}
+
+/**
  * The one directory in a company that every task can read and write: where work product crosses.
  *
  * Each task gets its own directory, which is right for scratch and wrong for output. An agent built a PDF on one
