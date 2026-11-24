@@ -340,6 +340,7 @@ export function createExecutor(deps: ExecutorDeps) {
         ...(Object.keys(role.mcp).length > 0 ? { roleMcp: role.mcp } : {}),
         session: offered ? { id: offered.sessionId, cwd: offered.cwd, systemPromptChanged } : null,
         defaultCwd,
+        skillsDir: built.skillsDir,
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
         forceFreshSession: run.forceFreshSession,

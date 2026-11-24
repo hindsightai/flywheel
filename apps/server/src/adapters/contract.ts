@@ -46,6 +46,11 @@ export interface AdapterExecutionContext {
    */
   sharedDir: string | null;
   forceFreshSession: boolean;
+  /**
+   * The absolute directory that holds this run's skill files, one subdirectory per skill. Null when the prompt carries
+   * the skill bodies. A harness that cannot read files by default must allow reads of this directory.
+   */
+  skillsDir: string | null;
   /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
   exec: ExecutionBackend;
   signal: AbortSignal;

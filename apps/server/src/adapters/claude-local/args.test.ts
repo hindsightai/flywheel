@@ -8,11 +8,11 @@ import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaud
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
 const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
 
-const base = { config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false };
+const base = { config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null };
 
 describe("buildClaudeArgs", () => {
   it("is print mode, stream-json with --verbose, strict MCP from a config file path, acceptEdits, and the charter appended", () => {
-    const args = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false });
+    const args = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
     expect(args).toContain("--strict-mcp-config");
     expect(args[args.indexOf("--mcp-config") + 1]).toBe(mcpConfigPath); // the key lives in the file, never on argv
@@ -34,6 +34,18 @@ describe("buildClaudeArgs", () => {
     expect(CLAUDE_CODE_TOOLS).toEqual(["Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
   });
 
+  it("allows Read on the skills directory only, when a skills directory is given", () => {
+    const args = buildClaudeArgs({ ...base, config: {}, skillsDir: "/x/_skills/r1" });
+    const allowed = args[args.indexOf("--allowedTools") + 1]!;
+    expect(allowed).toContain("Read(//x/_skills/r1/**)");
+    expect(allowed.split(",")).not.toContain("Read");
+  });
+
+  it("allows the same tools as before when the skills directory is null", () => {
+    const args = buildClaudeArgs({ ...base, config: {}, skillsDir: null });
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+  });
+
   it("allows no shell without codeAccess", () => {
     const args = buildClaudeArgs({ ...base, config: {} });
     expect(args[args.indexOf("--allowedTools") + 1]).not.toContain("Bash");
@@ -48,10 +60,10 @@ describe("buildClaudeArgs", () => {
    * the shell. A sentence naming something the operator cannot do is the failure this product exists to prevent.
    */
   it("grants the web only when asked, and only the two read tools", () => {
-    const off = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    const off = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
 
-    const on = buildClaudeArgs({ config: { webAccess: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    const on = buildClaudeArgs({ config: { webAccess: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(on[on.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
     // The switch is about reading the web and nothing else: it must not quietly widen the permission mode.
     expect(on[on.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
@@ -60,7 +72,7 @@ describe("buildClaudeArgs", () => {
   });
 
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
-    const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false });
+    const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args[args.indexOf("--resume") + 1]).toBe(session.id);
     expect(args).not.toContain("--append-system-prompt");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
@@ -71,16 +83,16 @@ describe("buildClaudeArgs", () => {
     expect(args).toContain("--dangerously-skip-permissions");
   });
   it("ignores a non-UUID session id, a forced fresh session, and a session recorded in another cwd (the charter comes back then)", () => {
-    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, cwd: "/work", forceFreshSession: false })).not.toContain("--resume");
-    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session, cwd: "/work", forceFreshSession: true })).not.toContain("--resume");
-    const elsewhere = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "x", session: { ...session, cwd: "/other" }, cwd: "/work", forceFreshSession: false });
+    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, cwd: "/work", forceFreshSession: false, skillsDir: null })).not.toContain("--resume");
+    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session, cwd: "/work", forceFreshSession: true, skillsDir: null })).not.toContain("--resume");
+    const elsewhere = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "x", session: { ...session, cwd: "/other" }, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(elsewhere).not.toContain("--resume");
     expect(elsewhere).toContain("--append-system-prompt");
     expect(shouldResumeClaude({ ...session, cwd: "/work" }, "/work", false)).toBe(true);
     expect(shouldResumeClaude({ ...session, cwd: "/other" }, "/work", false)).toBe(false);
   });
   it("drops extraArgs that would undo the login, the session, the MCP server, or the permission posture", () => {
-    const args = buildClaudeArgs({ config: { extraArgs: ["--bare", "--resume", "abc", "--mcp-config", "/evil.json", "--dangerously-skip-permissions", "--verbose-tools"] }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    const args = buildClaudeArgs({ config: { extraArgs: ["--bare", "--resume", "abc", "--mcp-config", "/evil.json", "--dangerously-skip-permissions", "--verbose-tools"] }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args.filter((a) => a === "--mcp-config")).toHaveLength(1);
     expect(args).not.toContain("--bare");
     expect(args).not.toContain("--resume");
@@ -140,13 +152,13 @@ describe("a key the company chose", () => {
    * break the sign-in the operator already made.
    */
   it("loads no part of the operator's personal Claude environment, and still keeps their sign-in", () => {
-    const args = buildClaudeArgs({ config: {}, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false });
+    const args = buildClaudeArgs({ config: {}, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
     expect(args).not.toContain("--bare");
   });
 
   it("will not let the operator's environment back in through extraArgs", () => {
-    const args = buildClaudeArgs({ config: { extraArgs: ["--setting-sources", "user", "--settings", "/tmp/mine.json", "--bare"] }, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false });
+    const args = buildClaudeArgs({ config: { extraArgs: ["--setting-sources", "user", "--settings", "/tmp/mine.json", "--bare"] }, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
     expect(args.filter((a) => a === "--setting-sources")).toHaveLength(1);
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
     expect(args).not.toContain("user");

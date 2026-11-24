@@ -99,7 +99,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     let sessionAnnounced = false;
     const r = await spawnWithStreams({
       command: path,
-      args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession }),
+      args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession, skillsDir: ctx.skillsDir }),
       // A resumed session gets no system prompt. A changed charter goes in the message instead (run six).
       stdin: messageFor(ctx, shouldResumeClaude(ctx.session, cwd, forceFreshSession)),
       cwd,
