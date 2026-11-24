@@ -243,6 +243,16 @@ describe("skills in the prompt", () => {
     expect(metrics.skillSlugs).toEqual(["review-protocol"]);
   });
 
+  it("lists a skill with a path by its slug, its description and its file, with no body", () => {
+    const built = buildRunPrompt({ ...base, skills: [{ slug: "counting-words", description: "Use when a task asks for a word count.", body: "# Counting words\n\nSECRET BODY", path: "/x/_skills/r1/counting-words/SKILL.md" }] });
+    const section = sectionNamed(built.prompt, "## How this company works");
+    expect(section).toContain("Your skills are files.");
+    expect(section).toContain("- counting-words: Use when a task asks for a word count. Read /x/_skills/r1/counting-words/SKILL.md before you do that work.");
+    expect(section).not.toContain("### Skill: counting-words");
+    expect(built.prompt).not.toContain("SECRET BODY");
+    expect(built.metrics.skillSlugs).toEqual(["counting-words"]);
+  });
+
   it("renders no skills section when the agent has none", () => {
     const { prompt } = buildRunPrompt({ ...base, skills: [] });
     expect(prompt).not.toContain("## How this company works");
@@ -1300,6 +1310,20 @@ describe("a task the agent filed closed", () => {
       // The session now holds the old items and the new ones.
       expect(held).toEqual(expect.arrayContaining(first.held));
       expect(held.length).toBe(first.held.length + 4);
+    });
+    it("holds a skill whose path did not change", () => {
+      const withPaths = skills.map((skill) => ({ ...skill, path: `/x/_skills/r1/${skill.slug}/SKILL.md` }));
+      const earlier = buildRunPrompt({ ...base, skills: withPaths });
+      const { prompt } = buildRunPrompt({ ...base, skills: withPaths, held: earlier.held });
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft, visual-review.");
+      expect(prompt).not.toContain("- script-craft:");
+    });
+    it("gives a resumed session the list line again when the path of a skill is new", () => {
+      const earlier = buildRunPrompt({ ...base, skills: skills.map((skill) => ({ ...skill, path: `/x/_skills/r1/${skill.slug}/SKILL.md` })) });
+      const { prompt } = buildRunPrompt({ ...base, skills: skills.map((skill) => ({ ...skill, path: `/x/_skills/r2/${skill.slug}/SKILL.md` })), held: earlier.held });
+      expect(prompt).not.toContain("These skills are earlier in this conversation");
+      expect(prompt).toContain("- script-craft: How a script is written. Read /x/_skills/r2/script-craft/SKILL.md before you do that work.");
+      expect(prompt).toContain("- visual-review: How a render is checked. Read /x/_skills/r2/visual-review/SKILL.md before you do that work.");
     });
     it("sends everything to a fresh session", () => {
       expect(first.metrics.leftOut).toBe(0);

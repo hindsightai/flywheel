@@ -1,6 +1,7 @@
 import type { ConnectionReachService } from "../services/connection-reach";
 import type { InteractionService } from "../services/interactions";
 import type { PullRequestService } from "../services/pull-requests";
+import type { PromptSkill } from "../services/skills";
 import type { Database } from "@hindsight-os/db";
 import type { UsageSlot } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
@@ -32,7 +33,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
-  services: { pullRequests: Pick<PullRequestService, "repositoryForRun" | "resetStoppedPushes" | "approvalOwed">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<{ slug: string; description: string; body: string }[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
+  services: { pullRequests: Pick<PullRequestService, "repositoryForRun" | "resetStoppedPushes" | "approvalOwed">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;

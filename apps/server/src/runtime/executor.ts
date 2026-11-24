@@ -25,7 +25,8 @@ import { findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from ".
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
-import { ensureAgentWorkDir, ensureCompanySharedDir } from "./workdir";
+import { removeSkillFiles, writeSkillFiles } from "./skill-files";
+import { ensureAgentWorkDir, ensureCompanySharedDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
@@ -37,6 +38,7 @@ import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governa
 import type { BriefInput } from "../services/brief";
 import { outcomeOfRun } from "../services/outcome-of-run";
 import { isPlanTask } from "../services/setup";
+import type { PromptSkill } from "../services/skills";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
 import type { InteractionService } from "../services/interactions";
@@ -100,7 +102,7 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -394,6 +396,12 @@ export function createExecutor(deps: ExecutorDeps) {
       // `catch` is the belt beside the braces, and a release that still fails leaves a row the reaper picks up.
       if (placement) await deps.environments.releaseForRun(placement.lease).catch(() => undefined);
       if (key) await deps.keys.revoke(run.companyId, agent.id, key.id).catch(() => undefined);
+      // Plan Part A, Task A4: the skill files of the run. Nothing happens when the run wrote none.
+      try {
+        removeSkillFiles(runSkillsDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, runId }));
+      } catch (err) {
+        log.warn("skill files were not deleted", { runId, error: err instanceof Error ? err.message : String(err) });
+      }
     }
   }
 
@@ -549,7 +557,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
     // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
-    const [skills, connections] = await Promise.all([
+    const [givenSkills, connections] = await Promise.all([
       deps.skills
         ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey }).catch((err) => {
             log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
@@ -566,6 +574,20 @@ export function createExecutor(deps: ExecutorDeps) {
             })
         : undefined,
     ]);
+    // Plan Part A, Task A4: a harness that reads files gets each skill as a file of this run. The `finally` of
+    // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
+    let skills: (PromptSkill & { path?: string })[] = givenSkills;
+    let skillsDir: string | null = null;
+    if (givenSkills.length > 0 && agent.harness && deps.registry.get(agent.harness.kind)?.skillFiles) {
+      try {
+        const dir = runSkillsDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, runId: run.id });
+        const written = new Map(writeSkillFiles(dir, givenSkills).map((file) => [file.slug, file.path]));
+        skills = givenSkills.map((skill) => ({ ...skill, path: written.get(skill.slug)! }));
+        skillsDir = dir;
+      } catch (err) {
+        log.warn("skill files unavailable", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     // Plan Task F3: what the run reads from memory with no recall. Each read that fails is logged, and the run starts.
     const quietly = <T>(what: string, fallback: T, read: () => Promise<T>): Promise<T> =>
       read().catch((err: unknown) => {
@@ -676,7 +698,8 @@ export function createExecutor(deps: ExecutorDeps) {
       teamWork: task ? null : await teamOpenWork(db, run.companyId, agent.id),
       teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),
     };
-    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
+    // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
+    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir };
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
