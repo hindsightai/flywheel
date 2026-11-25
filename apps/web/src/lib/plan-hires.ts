@@ -1,17 +1,20 @@
-import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { planSections } from "@/lib/plan-sections";
 
-/** The heading of the plan that names the team. */
-const TEAM_HEADING = PLAN_HEADINGS[3].toLowerCase();
+/**
+ * Part F: the headings of the plan that name agents to hire. "Agents to hire" names the agents the team does not have
+ * yet. "The team" is the heading of an older plan.
+ */
+const HIRE_HEADINGS = ["agents to hire", "the team"];
 
 /**
- * The roles the plan names under "The team", in order.
+ * The roles the plan names under "Agents to hire", else under "The team", in order. With neither heading, none.
  *
- * The draft plan names each role as a top-level list item that starts with the role's name in bold. A lead that
+ * The plan names each role as a top-level list item that starts with the role's name in bold. A lead that
  * rewrites the section in another form names no role this can read, so the caller says less.
  */
 export function rolesInPlan(body: string): string[] {
-  const team = planSections(body).find((section) => section.heading?.trim().toLowerCase() === TEAM_HEADING);
+  const sections = planSections(body);
+  const team = HIRE_HEADINGS.map((heading) => sections.find((section) => section.heading?.trim().toLowerCase() === heading)).find(Boolean);
   if (!team) return [];
   const roles: string[] = [];
   for (const line of team.text.split("\n")) {

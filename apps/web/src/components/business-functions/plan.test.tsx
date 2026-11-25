@@ -112,11 +112,15 @@ describe("planSections and planSummary", () => {
   });
 
   it("summarises the first section as plain text", () => {
-    expect(planSummary(body("Process 1."), PLAN_HEADINGS)).toBe("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.");
+    expect(planSummary(body("Process 1."))).toBe("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.");
   });
 
   it("reads a heading at any level below the title, as a lead wrote one plan", () => {
-    expect(planSummary("#### What we are trying to achieve\n\nThree battlecards.\n\n#### Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Three battlecards.");
+    expect(planSummary("#### What we are trying to achieve\n\nThree battlecards.\n\n#### Our strategy now\n\nMem0 first.")).toBe("Three battlecards.");
+  });
+
+  it("summarises the first section with text, whatever its heading is", () => {
+    expect(planSummary("# Plan\n\n## Who the work is for\n\nTeams that compare memory tools.\n\n## What we are trying to achieve\n\nThree battlecards.")).toBe("Teams that compare memory tools.");
   });
 
   it("keeps a deeper heading inside its section", () => {
@@ -124,7 +128,7 @@ describe("planSections and planSummary", () => {
   });
 
   it("falls back to the first section with text when the plan has no first heading", () => {
-    expect(planSummary("# Mission\n\n## Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Mem0 first.");
+    expect(planSummary("# Mission\n\n## Our strategy now\n\n\n\n## What we learned\n\nMem0 first.")).toBe("Mem0 first.");
   });
 });
 

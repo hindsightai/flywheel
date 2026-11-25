@@ -32,14 +32,12 @@ function plainLine(line: string): string {
 }
 
 /**
- * The summary of the plan: the first lines of "What we are trying to achieve", as plain text.
+ * The summary of the plan: the first lines of its first section that has text, as plain text.
  *
- * A plan without that section gives the first section that has text. A long section ends in an ellipsis.
+ * Part F: the plan has no fixed headings, so the heading does not matter. A long section ends in an ellipsis.
  */
-export function planSummary(body: string, headings: readonly string[]): string {
-  const sections = planSections(body);
-  const first = headings[0]?.toLowerCase();
-  const section = sections.find((candidate) => candidate.heading?.toLowerCase() === first && candidate.text !== "") ?? sections.find((candidate) => candidate.text !== "");
+export function planSummary(body: string): string {
+  const section = planSections(body).find((candidate) => candidate.text !== "");
   if (!section) return "";
   const text = section.text.split("\n").map(plainLine).filter(Boolean).join(" ");
   if (text.length <= SUMMARY_CHARS) return text;
@@ -196,7 +194,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
         {plan.data?.document ? (
           <>
             <p data-testid="plan-summary" className="line-clamp-3 text-[13px] leading-[19px] text-foreground">
-              {planSummary(plan.data.document.currentRevision.body, plan.data.headings) || t("noSummary")}
+              {planSummary(plan.data.document.currentRevision.body) || t("noSummary")}
             </p>
             <PlanState plan={plan.data} changes={<SeeChanges fn={fn} />} />
             <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-2">
@@ -253,7 +251,7 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
         {plan.data?.document && revision ? (
           <>
             <p data-testid="plan-summary" className="line-clamp-3 text-[15px] leading-6 text-foreground">
-              {planSummary(revision.body, plan.data.headings) || t("noSummary")}
+              {planSummary(revision.body) || t("noSummary")}
             </p>
             <div data-testid="plan-why" className="flex flex-col gap-1 rounded-lg bg-muted/60 px-4 py-3">
               <span className="text-[12px] font-semibold text-foreground">{t("whyChanged")}</span>
