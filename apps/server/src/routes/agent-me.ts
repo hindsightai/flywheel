@@ -109,7 +109,7 @@ const CreateWorkProductBody = z.object({
   fields: unsetOr(z.record(z.string(), z.unknown()), {}),
 });
 const MoveWorkProductBody = z
-  .object({ ...StageOfWorkProduct, note: unset(z.string().trim().max(5000)) })
+  .object({ ...StageOfWorkProduct, note: unset(z.string().trim().max(5000)), task: unset(z.object({ title: z.string().trim().min(1).max(200), description: z.string().trim().min(1).max(20000) })) })
   .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send one of stageId and stageKey" });
 const StopWorkProductBody = z.object({ reason: z.string().trim().min(1).max(5000) });
 const UpdateWorkProductBody = z

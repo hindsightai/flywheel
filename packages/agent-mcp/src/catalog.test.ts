@@ -902,6 +902,11 @@ describe("work products and their tasks", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "draft", note: "Cite the pricing page." } }]);
     expect(move.description).toContain("Send it back first, then mark your own task done.");
     expect(move.description).toContain("Do not move it forward when done on a task moves it.");
+    // Part E: a move forward carries the task of the stage it enters.
+    expect(move.description).toContain("To move it forward: write the task of the stage it enters in task");
+    calls.length = 0;
+    await move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } } }]);
     const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Draft cannot go straight to Published", requestId: "r" } });
     const failing = (async () => {
       throw refused;

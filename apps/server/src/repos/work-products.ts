@@ -80,9 +80,9 @@ export async function listWorkProductActivity(db: Executor, workProductId: strin
  * The open tasks of a work product. `exceptTaskId` leaves one out, such as the task that is being marked done.
  * Part E: a task written for the next stage is open. A caller that counts the work of this stage leaves it out with `waitsForStage`.
  */
-export async function openTasksOf(db: Executor, companyId: string, workProductId: string, exceptTaskId: string | null = null): Promise<Array<{ id: string; workProductStageId: string | null; status: TaskStatus; waitsForStage: boolean }>> {
+export async function openTasksOf(db: Executor, companyId: string, workProductId: string, exceptTaskId: string | null = null): Promise<Array<{ id: string; identifier: string; workProductStageId: string | null; status: TaskStatus; waitsForStage: boolean }>> {
   const rows = await db
-    .select({ id: tasks.id, workProductStageId: tasks.workProductStageId, status: tasks.status, waitsForStage: tasks.waitsForStage })
+    .select({ id: tasks.id, identifier: tasks.identifier, workProductStageId: tasks.workProductStageId, status: tasks.status, waitsForStage: tasks.waitsForStage })
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), notInArray(tasks.status, CLOSED)));
   return exceptTaskId ? rows.filter((row) => row.id !== exceptTaskId) : rows;
