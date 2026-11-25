@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Input, Label, StatTile, SubNav, Switch, Textarea } from "@hindsight-os/ui";
+import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger, Skill } from "@hindsight-os/shared";
+import { Badge, Button, Card, CardContent, Checkbox, Input, Label, StatTile, SubNav, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import {
   useAddRoutineTrigger,
@@ -20,6 +20,8 @@ import {
   useRunRoutineNow,
   useTestRoutineTrigger,
 } from "@/lib/api/routines";
+import { useSkills } from "@/lib/api/skills";
+import { useBusinessFunctions } from "@/lib/api/teams";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -109,7 +111,12 @@ function Overview({ routineId }: { routineId: string }) {
   const current = routine.data;
   const [instructions, setInstructions] = useState<string | null>(null);
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
+  // The slugs the person checked. Null until the person changes a box.
+  const [skillSlugs, setSkillSlugs] = useState<string[] | null>(null);
   if (!current) return null;
+  const saved = current.skills.map((skill) => skill.slug).sort();
+  const chosen = skillSlugs ?? saved;
+  const skillsChanged = skillSlugs !== null && skillSlugs.join("\n") !== saved.join("\n");
 
   return (
     <Card>
@@ -123,6 +130,7 @@ function Overview({ routineId }: { routineId: string }) {
           <Label htmlFor="routine-instructions">{t("instructions")}</Label>
           <Textarea id="routine-instructions" rows={6} value={instructions ?? current.instructions} onChange={(event) => setInstructions(event.target.value)} />
         </div>
+        <RoutineSkills routine={current} chosen={chosen} onChange={setSkillSlugs} />
         <div className="flex items-center gap-2">
           <div className="flex-1" />
           <Button
@@ -130,11 +138,12 @@ function Overview({ routineId }: { routineId: string }) {
             disabled={patch.isPending}
             onClick={() =>
               patch.mutate(
-                { routineId, patch: { ...(taskTitle === null ? {} : { taskTitle }), ...(instructions === null ? {} : { instructions }) } },
+                { routineId, patch: { ...(taskTitle === null ? {} : { taskTitle }), ...(instructions === null ? {} : { instructions }), ...(skillsChanged ? { skills: chosen } : {}) } },
                 {
                   onSuccess: () => {
                     setTaskTitle(null);
                     setInstructions(null);
+                    setSkillSlugs(null);
                     toast.success(t("saved"));
                   },
                 },
@@ -146,6 +155,94 @@ function Overview({ routineId }: { routineId: string }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** From this many skills, the list gets a filter box. */
+const SKILL_FILTER_FROM = 9;
+
+/**
+ * The skills a routine can name, as two groups of checkboxes: the skills of the team of its function, then the
+ * organization skills. The server takes a team skill over an organization skill of the same slug, so the list
+ * does not show the organization skill that a team skill hides.
+ */
+function RoutineSkills({ routine, chosen, onChange }: { routine: Routine; chosen: string[]; onChange: (slugs: string[]) => void }) {
+  const company = useCompany();
+  const t = useTranslations("routines.skills");
+  const skills = useSkills(company.id);
+  const functions = useBusinessFunctions(company.id);
+  const [filter, setFilter] = useState("");
+  const teamId = functions.data?.items.find((fn) => fn.id === routine.businessFunctionId)?.teamId ?? null;
+  const { team, organization } = useMemo(() => {
+    const all = skills.data?.items ?? [];
+    const ofTeam = teamId ? all.filter((skill) => skill.teamId === teamId) : [];
+    const taken = new Set(ofTeam.map((skill) => skill.slug));
+    return { team: ofTeam, organization: all.filter((skill) => skill.teamId === null && !taken.has(skill.slug)) };
+  }, [skills.data, teamId]);
+  const total = team.length + organization.length;
+  const needle = filter.trim().toLowerCase();
+  const matches = (skill: Skill) => needle === "" || skill.name.toLowerCase().includes(needle) || skill.slug.includes(needle) || skill.description.toLowerCase().includes(needle);
+  const toggle = (slug: string, on: boolean) => onChange([...chosen.filter((other) => other !== slug), ...(on ? [slug] : [])].sort());
+  const groups = [
+    { key: "team", label: t("team"), items: team.filter(matches) },
+    { key: "organization", label: t("organization"), items: organization.filter(matches) },
+  ].filter((group) => group.items.length > 0);
+  const checked = [...team, ...organization].filter((skill) => chosen.includes(skill.slug)).length;
+
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="routine-skills">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[13px] font-medium leading-none text-foreground">{t("title")}</span>
+        {total > 0 ? <span className="text-[12px] tabular-nums text-muted-foreground">{t("checked", { checked, total })}</span> : null}
+      </div>
+      <p className="text-[12px] text-muted-foreground">{t("hint")}</p>
+      {skills.isError ? <ErrorState error={skills.error} onRetry={() => void skills.refetch()} /> : null}
+      {skills.isError || skills.isPending || functions.isPending ? null : total === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t("none")}</p>
+      ) : (
+        <div className="flex flex-col gap-3 pt-1.5">
+          {total >= SKILL_FILTER_FROM ? <Input type="search" aria-label={t("filter")} placeholder={t("filter")} value={filter} onChange={(event) => setFilter(event.target.value)} className="sm:max-w-[320px]" /> : null}
+          {groups.length === 0 ? <p className="text-[13px] text-muted-foreground">{t("noMatch")}</p> : null}
+          {/* A long list scrolls inside its own box, so the Save button stays near the instructions. */}
+          <div className="flex max-h-[480px] flex-col gap-4 overflow-y-auto overscroll-contain">
+            {groups.map((group) => (
+              <fieldset key={group.key} className="flex min-w-0 flex-col">
+                <legend className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</legend>
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {group.items.map((skill) => {
+                    const id = `routine-skill-${skill.id}`;
+                    return (
+                      <li key={skill.id}>
+                        <label htmlFor={id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-muted/40">
+                          <Checkbox
+                            id={id}
+                            className="mt-px"
+                            checked={chosen.includes(skill.slug)}
+                            aria-labelledby={`${id}-name`}
+                            aria-describedby={skill.description ? `${id}-description` : undefined}
+                            onCheckedChange={(next) => toggle(skill.slug, next === true)}
+                          />
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span id={`${id}-name`} className="text-[13px] font-medium leading-4 text-foreground">
+                              {skill.name}
+                            </span>
+                            {skill.description ? (
+                              <span id={`${id}-description`} className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">
+                                {skill.description}
+                              </span>
+                            ) : null}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </fieldset>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

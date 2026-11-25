@@ -3152,6 +3152,16 @@
     "description": "What it is for",
     "instructions": "What the agent is asked to do",
     "instructionsHint": "This becomes the task's description, every time.",
+    "skills": {
+      "title": "Skills",
+      "hint": "The run of each task that this routine makes reads the checked skills.",
+      "checked": "{checked} of {total} checked",
+      "team": "Team skills",
+      "organization": "Organization skills",
+      "filter": "Filter skills",
+      "none": "No skill is available to this routine. Add a skill on the Skills page.",
+      "noMatch": "No skill matches the filter."
+    },
     "taskTitle": "Task title",
     "taskTitleHint": "'{'date'}', '{'time'}' and '{'name'}' are filled in, so a month of runs is not one repeated line.",
     "owner": "Owned by",
