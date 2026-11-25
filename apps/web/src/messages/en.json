@@ -4244,7 +4244,7 @@
     "planDetail": {
       "revision": "Revision {n}.",
       "hires": "Next the team lead hires {roles}.",
-      "hiresTheTeam": "Next the team lead hires the team the plan names.",
+      "hiresTheTeam": "Next the team lead hires the agents the plan lists under Agents to hire.",
       "eachHireAsks": "Each hire comes back to you as its own approval.",
       "noRuleAsks": "No rule asks you first, so each hire starts at once."
     },

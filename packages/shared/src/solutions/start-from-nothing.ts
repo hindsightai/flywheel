@@ -59,7 +59,7 @@ const definition: SolutionInput = {
       effort: "high",
       lead: true,
       canHire: true,
-      job: "Writes the plan from the person's first request, hires the team the plan names, and keeps the plan current.",
+      job: "Writes the plan from the person's first request, hires the agents the plan lists under Agents to hire, and keeps the plan current.",
       charter: [
         "You lead the {{team_name}} team. The team starts with you, an empty plan and the standard guardrails.",
         "",

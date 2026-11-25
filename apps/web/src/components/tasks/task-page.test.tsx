@@ -665,7 +665,7 @@ describe("TaskPage", () => {
       mockFetch(routes({ ...request, payload: { ...(request.payload as object), subject } }));
       open();
       const bar = await screen.findByTestId("decision-bar");
-      expect(await within(bar).findByText("Revision 2. Next the team lead hires the team the plan names. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
+      expect(await within(bar).findByText("Revision 2. Next the team lead hires the agents the plan lists under Agents to hire. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
     });
 
     it("shows its own error in the bar when the accept fails", async () => {
