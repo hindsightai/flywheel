@@ -138,6 +138,11 @@ export const Routine = z
     onMissed: RoutineOnMissed,
     /** Skip a firing when no task of the routine's function changed since its last task. */
     skipWhenQuiet: z.boolean(),
+    /**
+     * Plan 2026-11-24, Part C: the key of a routine that the server keeps for every business function.
+     * Nobody can delete a kept routine. Null for every other routine.
+     */
+    keptKey: z.string().nullable(),
     /** Plan 2026-11-24, Part B: the skills the routine gives to the run of its task, with the agent's own skills. */
     skills: z.array(RoutineSkill),
     triggers: z.array(RoutineTrigger),

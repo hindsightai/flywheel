@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Routine,
@@ -21,7 +21,7 @@ import type {
   TaskStatus,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import type { MemoryService } from "./memory";
@@ -35,7 +35,11 @@ export interface RoutineServiceDeps {
   db: Database;
   log: Logger;
   /** The task service's own transactional create, so a materialised task is indistinguishable from any other. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
+  tasks: {
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>;
+    /** Task C4: `runSoonWithin` writes the new reasons on the open task of the routine. */
+    addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
+  };
   now?: () => Date;
   /** For the public URL on a trigger. Absent in tests, where the path alone is what matters. */
   publicBaseUrl?: string | undefined;
@@ -270,6 +274,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap: row.onOverlap,
         onMissed: row.onMissed,
         skipWhenQuiet: row.skipWhenQuiet,
+        keptKey: row.keptKey,
         skills: skillsByRoutine.get(row.id) ?? [],
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
@@ -383,7 +388,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
    * It answers the id rather than a `Routine`, because `assemble` reads through `db` too and the row is not
    * committed yet.
    */
-  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ id: string; secret: string | null }> {
+  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill; keptKey?: string } = {}): Promise<{ id: string; secret: string | null }> {
     const id = newId();
     const skillIds = await resolveSkills(tx, companyId, input.businessFunctionId, input.skills ?? [], options.unknownSkills ?? "refuse");
     const onOverlap = overlapOf(input) ?? "skip";
@@ -405,6 +410,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap,
         onMissed: input.onMissed ?? "skip",
         skipWhenQuiet: input.skipWhenQuiet ?? false,
+        // Part C: only the server sets the key, in `kept-routines.ts`. The API has no field for it.
+        keptKey: options.keptKey ?? null,
         // Part 6, Task 6.2: why the routine was created after the install. The progress route lists it.
         reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,
@@ -605,6 +612,80 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     createWithin,
 
+    /**
+     * Part C: the kept routines of a function that `fromAgentId` has go to `toAgentId`, on the caller's transaction.
+     *
+     * Each routine gets a revision. Answers how many routines moved.
+     */
+    async reassignKeptWithin(tx: Executor, companyId: string, businessFunctionId: string, fromAgentId: string, toAgentId: string): Promise<number> {
+      const moved = await tx
+        .update(routines)
+        .set({ agentId: toAgentId, updatedAt: now() })
+        .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), isNotNull(routines.keptKey), eq(routines.agentId, fromAgentId)))
+        .returning();
+      for (const row of moved) await writeRevision(tx, companyId, row, "The lead of the business function changed.", null);
+      return moved.length;
+    },
+
+    /**
+     * Task C4: runs the routine soon, on the caller's transaction, with the reasons as lines of words.
+     *
+     * With a task of the routine open, the reasons go on that task as one comment: "More reasons to plan:" and one
+     * line for each reason. A reason that the task names already is left out. The comment wakes the assignee, so a
+     * run that already read the reasons runs again and reads the new ones. With no task open, the schedule trigger
+     * is due now. The sweep then fires it within 30 seconds after the commit, and the next due time after that fire
+     * is the next time of the schedule. A rollback leaves the trigger as it was. Answers what it did.
+     */
+    async runSoonWithin(tx: Executor, companyId: string, routineId: string, reasons: readonly string[]): Promise<"commented" | "due" | "nothing"> {
+      if (reasons.length === 0) return "nothing";
+      // The statuses that the overlap policy of `fire` counts as open. A task in another status does not stop a fire.
+      const [open] = await tx
+        .select({ id: tasks.id, description: tasks.description })
+        .from(tasks)
+        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+        .where(and(eq(tasks.companyId, companyId), eq(routineRuns.routineId, routineId), inArray(tasks.status, ["todo", "in_progress", "in_review", "blocked"])))
+        .orderBy(desc(tasks.createdAt), desc(tasks.id))
+        .limit(1);
+      if (open) {
+        const comments = await tx.select({ body: taskComments.body }).from(taskComments).where(eq(taskComments.taskId, open.id));
+        const named = [open.description, ...comments.map((comment) => comment.body)].join("\n");
+        const added = reasons.filter((reason) => !named.includes(reason));
+        if (added.length === 0) return "nothing";
+        await deps.tasks.addCommentInTx(tx, companyId, open.id, { body: ["More reasons to plan:", ...added.map((reason) => `- ${reason}`)].join("\n") }, null);
+        log.info("routine reasons added to its open task", { companyId, routineId, taskId: open.id, reasons: added.length });
+        return "commented";
+      }
+      const due = await tx
+        .update(routineTriggers)
+        .set({ nextDueAt: now() })
+        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.kind, "schedule"), eq(routineTriggers.enabled, true)))
+        .returning({ id: routineTriggers.id });
+      if (due.length === 0) {
+        log.warn("the routine has no schedule that is on, so it does not run soon", { companyId, routineId });
+        return "nothing";
+      }
+      log.info("routine set to run now", { companyId, routineId, triggers: due.length });
+      return "due";
+    },
+
+    /**
+     * Part C: reads the slugs of the routine's skills, with `add`, against the team of its function now. A slug that
+     * the team cannot read is left out. A slug that the team has names the team's copy. A change writes a revision
+     * with `summary`. Answers the slugs the routine gives after the call.
+     */
+    async resolveSkillsAgainWithin(tx: Executor, companyId: string, routineId: string, add: readonly string[], summary: string): Promise<string[]> {
+      const [row] = await tx.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId)));
+      if (!row) throw new NotFoundError("Routine not found", { routineId });
+      const before = (await skillsOf(tx, [row.id])).get(row.id) ?? [];
+      const ids = await resolveSkills(tx, companyId, row.businessFunctionId, [...before.map((skill) => skill.slug), ...add], "skip");
+      const same = ids.length === before.length && before.every((skill) => ids.includes(skill.id));
+      if (!same) {
+        await putSkills(tx, row.id, ids);
+        await writeRevision(tx, companyId, row, summary, null);
+      }
+      return ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
+    },
+
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
     /** `unknownSkills: "skip"` leaves out a slug that names no skill. An import uses it. The API refuses such a slug. */
     async create(companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ routine: Routine; secret: string | null }> {
@@ -676,7 +757,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     },
 
     async remove(companyId: string, routineId: string, actor: RequestActor | null = null, reason?: string): Promise<void> {
-      await requireLeadOfRoutine(companyId, await loadRow(companyId, routineId), actor, reason);
+      const row = await loadRow(companyId, routineId);
+      await requireLeadOfRoutine(companyId, row, actor, reason);
+      // Part C: the server keeps this routine for every business function. The person can turn it off.
+      if (row.keptKey) throw new ConflictError("Every business function has this routine. Turn it off to stop it.", { routineId, keptKey: row.keptKey });
       if (actor?.kind === "agent") deps.log.info("the lead deleted a routine", { companyId, routineId, agentId: actor.id, reason });
       const deleted = await db.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).returning({ id: routines.id });
       if (deleted.length === 0) throw new NotFoundError("Routine not found", { routineId });
@@ -820,6 +904,17 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     },
 
     async removeTrigger(companyId: string, routineId: string, triggerId: string): Promise<void> {
+      // Part C: a kept routine keeps at least one schedule. Without one, it never runs again.
+      const routine = await loadRow(companyId, routineId);
+      if (routine.keptKey) {
+        const schedules = await db
+          .select({ id: routineTriggers.id })
+          .from(routineTriggers)
+          .where(and(eq(routineTriggers.routineId, routineId), eq(routineTriggers.kind, "schedule")));
+        if (schedules.length === 1 && schedules[0]!.id === triggerId) {
+          throw new ConflictError("This routine needs a schedule. Change the schedule, or turn the routine off.", { routineId, triggerId });
+        }
+      }
       const deleted = await db
         .delete(routineTriggers)
         .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))

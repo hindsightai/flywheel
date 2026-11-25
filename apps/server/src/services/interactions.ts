@@ -46,7 +46,7 @@ import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin }
 export interface InteractionServiceDeps {
   db: Database;
   log: Logger;
-  /** PRD 4.6: opens "Plan the schedule" when a declined goal had scheduled work. */
+  /** PRD 4.6 and Task C4: runs "Plan the schedule" soon when a declined goal had scheduled work. */
   plan?: PlanHook | undefined;
   wakes: Pick<WakeService, "enqueue">;
   /**

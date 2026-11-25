@@ -39,6 +39,9 @@ const zoneOf = (routine: { triggers: Array<{ schedule: { kind: string; timeZone?
 /** Task 9.4: setup answered, the plan written and accepted, and every suggested role hired by its key. */
 const open = (made: SolutionInstantiated, key = "run-a-youtube-channel") => openThePlan(ctx, companyId, made, key);
 
+/** Plan 2026-11-24, Part C: the routines the solution made. Each function also has Plan the schedule, which the server keeps. */
+const solutionRoutines = async () => (await ctx.services.routines.list(companyId)).filter((routine) => routine.keptKey === null);
+
 /** What the company holds, as five counts. Read after a pick, and after a pick that failed. */
 async function counts() {
   return {
@@ -227,7 +230,8 @@ describe("picking a solution", () => {
   it("leaves one team, one function, the lead, seven routines and one setup task", async () => {
     // One task: the one account to connect. The questions are fields of the Start form. Task 9.4: no work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 7, tasks: 1 });
+    // Plan 2026-11-24, Part C: seven routines of the entry, and Plan the schedule.
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 1 });
     expect(made.agentIds).toHaveLength(1);
     expect(made.routineIds).toHaveLength(7);
     expect(made.taskIds).toHaveLength(1);
@@ -479,13 +483,13 @@ describe("picking a solution", () => {
 
   /** Task 8.3: the subtitle read "From Run a YouTube channel. It runs for Run a YouTube channel." */
   it("says once which function a routine runs for", async () => {
-    const built = await ctx.services.routines.list(companyId);
+    const built = await solutionRoutines();
     for (const routine of built) expect(routine.description, routine.name).toBe("Runs for Example channel.");
   });
 
   it("gives each routine its cron, the timezone of the person who installs, and the agent that starts it", async () => {
     await open(made);
-    const built = await ctx.services.routines.list(companyId);
+    const built = await solutionRoutines();
     expect(built).toHaveLength(7);
     const byName = new Map(built.map((routine) => [routine.name, routine]));
     expect(byName.get("Daily report")?.agentName).toBe("Producer");
@@ -619,7 +623,7 @@ describe("the timezone a pick uses", () => {
   it("gives the routines and the numbers the timezone of the person who installs", async () => {
     await ctx.db.update(users).set({ timezone: "Asia/Tokyo" }).where(eq(users.id, operatorId));
     const made = await pick();
-    const built = await ctx.services.routines.list(companyId);
+    const built = await solutionRoutines();
     expect(built).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
     for (const routine of built) expect(zoneOf(routine), routine.name).toBe("Asia/Tokyo");
     for (const measure of await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)) expect(measure.timezone, measure.key).toBe("Asia/Tokyo");
@@ -655,7 +659,7 @@ describe("the skills a solution routine names", () => {
     const slug = RUN_A_YOUTUBE_CHANNEL.skills[0]!.slug;
     const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "daily-report" ? { ...routine, skills: [slug] } : routine)) });
     await withEntry(entry, () => pick());
-    const built = await ctx.services.routines.list(companyId);
+    const built = await solutionRoutines();
     const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : []);
     for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(expected(routine.name));
   });
@@ -691,7 +695,8 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick("Example channel", { kind: "new", name: "Second channel" });
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 2 });
+    // Plan 2026-11-24, Part C: each function also has Plan the schedule.
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 2 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("example-channel");
   });
 
@@ -729,7 +734,8 @@ describe("a case solution beside the video one", () => {
   }, 60_000);
 
   it("leaves two teams, two functions, two leads, eleven routines and four setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 4 });
+    // Plan 2026-11-24, Part C: each function also has Plan the schedule.
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 13, tasks: 4 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
@@ -829,7 +835,7 @@ describe("a case solution beside the video one", () => {
 
   /** No routine of either function posts a number it was told to read. */
   it("gives the case routines no numbers to post", async () => {
-    const built = await ctx.services.routines.list(companyId);
+    const built = await solutionRoutines();
     const mine = built.filter((routine) => routine.businessFunctionId === cash.businessFunctionId);
     expect(mine.map((routine) => routine.name).sort()).toEqual(["Daily chase", "First invoice run", "Watch for closed deals", "Weekly debt review"]);
     for (const routine of mine) expect(routine.instructions).not.toContain("POST /api/v1/companies/{companyId}/facts");
@@ -942,7 +948,8 @@ describe("picking each of the twelve", () => {
       expect(made.kpiIds).toHaveLength(left.measures);
       expect(made.ruleIds).toHaveLength(left.rules);
       // The tasks it lists, and no other. UX fixes, Task 3: the install makes no standing task.
-      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks });
+      // Plan 2026-11-24, Part C: the entry's routines, and Plan the schedule.
+      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines + 1, tasks: left.tasks });
       expect(suggestedTeamSize(findSolution(key)!)).toBe(left.team);
 
       const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
@@ -1217,7 +1224,8 @@ describe("a function that starts catches up on today's routines", () => {
     // says nothing about those.
     for (const name of ["Comment replies", "Daily report", "Studio reading"]) expect(due.has(name), name).toBe(true);
     // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
-    expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
+    // Plan 2026-11-24, Part C: the function also owns Plan the schedule.
+    expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length + 1);
   });
 });
 

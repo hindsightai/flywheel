@@ -18,10 +18,12 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/business-functions";
+import { leadOfFunction } from "../repos/function-of-task";
 import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
 import { milestonesOf } from "./milestones";
+import type { KeptRoutineHook } from "./kept-routines";
 import type { MemoryService } from "./memory";
 import type { RuleService } from "./rules";
 import { isOnTeam, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
@@ -33,6 +35,8 @@ export interface BusinessFunctionServiceDeps {
   rules: Pick<RuleService, "createWithin">;
   /** Task I1: a new function's team bank gets the template, after the commit. */
   memory?: Pick<MemoryService, "prepareFunctionBank"> | undefined;
+  /** Part C: each function with a lead gets the routines the server keeps. */
+  keptRoutines?: KeptRoutineHook | undefined;
   now?: () => Date;
 }
 
@@ -246,6 +250,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     for (const type of input.deliverableTypes) await addType(tx, companyId, id, type);
     if (input.commitment) await setCommitment(tx, companyId, id, input.commitment);
     const guardrailIds = await writeGuardrailsOfNewFunctionWithin(deps.rules, tx, companyId, id, actor);
+    await deps.keptRoutines?.ensureKeptRoutinesWithin(tx, companyId, id);
     log.info("business function created", { companyId, businessFunctionId: id, slug: input.slug, solutionKey: input.solutionKey });
     return { id, guardrailIds };
   }
@@ -257,6 +262,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       const current = await repo.findFunctionForUpdate(tx, companyId, id);
       if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
       const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
+      // Part C: a new team can give the function a new lead. The kept routines go to that lead, with the new team's skills.
+      const leadBefore = patch.teamId !== undefined && patch.teamId !== current.teamId && deps.keptRoutines ? await leadOfFunction(tx, companyId, id) : undefined;
       if (patch.teamId !== undefined) {
         await requireTeam(tx, companyId, patch.teamId);
         changes.teamId = patch.teamId;
@@ -274,6 +281,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (patch.pacing !== undefined) changes.pacing = mergePacing(PacingChange, current.pacing, patch.pacing);
       if (patch.resultReaderAgentId !== undefined) changes.resultReaderAgentId = patch.resultReaderAgentId;
       await repo.updateFunction(tx, companyId, id, changes);
+      if (leadBefore !== undefined) await deps.keptRoutines?.teamChangedWithin(tx, companyId, id, leadBefore);
       // After the write, so a new team in the same patch is the team the reader must work on.
       if (patch.resultReaderAgentId) {
         const readerId = patch.resultReaderAgentId;

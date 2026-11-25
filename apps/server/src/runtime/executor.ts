@@ -556,7 +556,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
     const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
-    const routineId = task?.routineRunId ? ((await findRoutineOfRun(db, run.companyId, task.routineRunId))?.id ?? null) : null;
+    const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
+    const routineId = routineOfTask?.id ?? null;
     // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
     // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
@@ -636,7 +637,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // PRD 4.7: the north star and the goals of the same function the run reads its models for.
     const memoryDeps = deps.memory;
     const readPages = memoryDeps?.readPagesForRun ? (rows: readonly MemoryPageRow[]) => memoryDeps.readPagesForRun!(company, rows) : undefined;
-    const outcomeTask = task ? { id: task.id, openedWith: task.openedWith ?? null, goalId: task.goalId ?? null, description: task.description } : null;
+    // Task C4: a task of the kept routine "Plan the schedule" reads the pages as a plan_ahead task does.
+    const outcomeTask = task ? { id: task.id, openedWith: task.openedWith ?? null, goalId: task.goalId ?? null, description: task.description, keptKey: routineOfTask?.keptKey ?? null } : null;
     const outcome = learnedFunctionId
       ? await outcomeOfRun(db, run.companyId, learnedFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, ...(readPages ? { readPages } : {}) }).catch((err) => {
           log.warn("the north star was not read; prompt built without it", { runId: run.id, error: err instanceof Error ? err.message : String(err) });

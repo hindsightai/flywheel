@@ -162,8 +162,8 @@ export async function requireScheduled(tx: Executor, companyId: string, taskId: 
  * the earliest start that passed. Each item moves by the same time, so the items keep their spacing and do not all
  * start at once. When the earliest start has not passed, no item moves.
  *
- * A goal that becomes declined or dropped moves its scheduled work to backlog. Then `plan` opens "Plan the schedule"
- * for the lead with that reason (PRD 4.6), so the lead keeps, moves or cancels the work.
+ * A goal that becomes declined or dropped moves its scheduled work to backlog. Then `plan` runs the function's routine
+ * "Plan the schedule" soon with that reason (PRD 4.6), so the lead keeps, moves or cancels the work.
  */
 export async function onGoalStatus(tx: Executor, companyId: string, goalId: string, from: GoalStatus, to: GoalStatus, now: Date, plan?: PlanHook): Promise<void> {
   if (from === to) return;
@@ -184,7 +184,7 @@ export async function onGoalStatus(tx: Executor, companyId: string, goalId: stri
   if (to === "declined" || to === "dropped") await toBacklogWithin(tx, companyId, goalId, scheduled, to, now, plan);
 }
 
-/** The scheduled work of a declined or dropped goal goes to backlog, and `plan` opens "Plan the schedule" (PRD 4.6). */
+/** The scheduled work of a declined or dropped goal goes to backlog, and `plan` runs "Plan the schedule" soon (PRD 4.6). */
 async function toBacklogWithin(tx: Executor, companyId: string, goalId: string, scheduled: readonly TaskRow[], to: "declined" | "dropped", now: Date, plan?: PlanHook): Promise<void> {
   for (const row of scheduled) {
     await tx.update(tasks).set({ status: "backlog", updatedAt: now }).where(eq(tasks.id, row.id));

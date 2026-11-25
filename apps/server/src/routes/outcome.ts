@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult, TeamPage, TeamPageChange, TeamPageCreate, TeamPageList, TeamPageRetire, TeamPageSearch, TeamPageWriteResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
+import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, PlanNeeds, ScheduleChange, ScheduleCreate, ScheduleResult, TeamPage, TeamPageChange, TeamPageCreate, TeamPageList, TeamPageRetire, TeamPageSearch, TeamPageWriteResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
@@ -18,7 +18,7 @@ export interface OutcomeRouteDeps {
   goals: GoalService;
   heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork" | "keepPage">;
   teamPages: Pick<TeamPageService, "listForAgent" | "getForAgent" | "searchForAgent">;
-  outcomeLoop: Pick<OutcomeLoop, "holdPlan">;
+  outcomeLoop: Pick<OutcomeLoop, "holdPlan" | "planNeedsFor">;
   teamTests: Pick<TeamTestService, "start" | "decide">;
   principal: PrincipalResolver;
   /** Task A4: the person who sets the north star is its speaker in the memory. */
@@ -259,6 +259,19 @@ const r = {
       409: errorResponse("The goal is not active"),
     },
   }),
+  planNeeds: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/plan-needs",
+    tags: ["Agent (plan)"],
+    summary: "read_plan_needs: why the team needs a plan now, and the active goals with their approach. The lead reads it, and the agent that the function's routine \"Plan the schedule\" is given to. An empty list of reasons means nothing to plan",
+    request: { query: FunctionQuery },
+    responses: {
+      200: json("The reasons to plan, and the active goals", PlanNeeds),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The agent is not the lead, and Plan the schedule is not given to it"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
   schedule: createRoute({
     method: "post",
     path: "/api/v1/agents/me/schedule",
@@ -376,6 +389,10 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   app.openapi(r.holdPlan, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     return c.json(await deps.outcomeLoop.holdPlan(p.companyId, p.agentId, c.req.valid("param").id, c.req.valid("json").reason), 200);
+  });
+  app.openapi(r.planNeeds, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.outcomeLoop.planNeedsFor(p.companyId, p.agentId, c.req.valid("query").businessFunctionId), 200);
   });
   app.openapi(r.schedule, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

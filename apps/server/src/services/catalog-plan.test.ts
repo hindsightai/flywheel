@@ -55,7 +55,7 @@ describe("the install of a catalog entry", () => {
       ["review", "Analyst"],
       ["published", null],
     ]);
-    expect(await routineOwners(made)).toEqual({ "Watch the competitors": null, "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
+    expect(await routineOwners(made)).toEqual({ "Plan the schedule": "Analyst", "Watch the competitors": null, "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
   });
 
   it("files no setup task and no work for any role, only the lead's plan", async () => {
@@ -170,7 +170,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
       ["review", "Analyst"],
       ["published", "Writer"],
     ]);
-    expect(await routineOwners(made)).toEqual({ "Watch the competitors": "Watcher", "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
+    expect(await routineOwners(made)).toEqual({ "Plan the schedule": "Analyst", "Watch the competitors": "Watcher", "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
 
     // The routines run now, each on the agent that owns it.
     const watch = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Watch the competitors")!;

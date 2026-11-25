@@ -108,6 +108,10 @@ export async function main() {
   // boot counts every count measure once. A restart with no change on the same day writes nothing.
   void services.facts.recountOnBoot().catch((err) => log.error("could not recount the count measures", { error: describeError(err) }));
 
+  // Plan 2026-11-24, Part C: every business function with a lead gets "Plan the schedule". A function made before
+  // this version gets it now. The first run is the next 07:00 of the function, so the step fires nothing.
+  void services.keptRoutines.ensureAll().catch((err) => log.error("could not create the kept routines", { error: describeError(err) }));
+
   // Task A7: a catalog row that an old version stored has no annotations. The boot refreshes each connection with
   // such a row once, then reads each waiting tool call again through `holdNowWithin`. It runs in the background
   // with a time cap. A refresh writes `{}` for a tool with no annotations, so the next boot opens no session.

@@ -9,7 +9,7 @@ import type { OutcomeGoal, OutcomeOfRun, OutcomePage } from "../runtime/prompt";
 import { dayIn } from "./business-functions";
 import { goalWarningsOf, paceToday, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
-import { zoneOf } from "./outcome-loop";
+import { PLAN_ROUTINE_KEY, zoneOf } from "./outcome-loop";
 
 /**
  * PRD 4.7: what a run of the function sees of its north star and its goals. Null when the function has no active
@@ -32,11 +32,14 @@ export interface RunTaskOfOutcome {
   openedWith: string | null;
   goalId: string | null;
   description: string;
+  /** The `keptKey` of the routine that made the task. Null for a task that no kept routine made. */
+  keptKey?: string | null;
 }
 
 /**
  * PRD 4.15.5: the pages a run reads, in the order of the table. The pages of a goal are its "How ... is going" and
  * the "Evidence on" of its hypothesis. `plan_ahead` reads the pages of each goal its task names, then "What moves".
+ * A task of the kept routine "Plan the schedule" reads the pages of each active goal, then "What moves" (Task C4).
  * `goal_ended` reads the goal's pages, then "What we tried". `strategy_review` reads "What moves", "What we tried",
  * "Decisions and their effects", then the pages of each active goal. Another task with a goal reads the goal's pages.
  * A retired page is left out. A page that no longer refreshes stays.
@@ -49,7 +52,11 @@ async function pagesOfRun(db: Executor, companyId: string, businessFunctionId: s
   const chosen: Array<{ row: MemoryPageRow | undefined; goalId: string | null }> = [];
   const ofGoal = (goal: Pick<GoalRow, "id" | "hypothesisId">) => chosen.push({ row: byKind("goal", goal.id), goalId: goal.id }, { row: byKind("hypothesis", goal.hypothesisId), goalId: goal.id });
   const functionPage = (kind: MemoryPageRow["kind"]) => chosen.push({ row: byKind(kind), goalId: null });
-  if (task.openedWith === "plan_ahead") {
+  if (task.keptKey === PLAN_ROUTINE_KEY) {
+    // The task names no goal. The routine plans for each active goal of the function.
+    for (const goal of active) ofGoal(goal);
+    functionPage("north-star");
+  } else if (task.openedWith === "plan_ahead") {
     // The goals the task names: in its description and in the reasons added to it as comments.
     const comments = await db.select({ body: taskComments.body }).from(taskComments).where(eq(taskComments.taskId, task.id));
     const text = [task.description, ...comments.map((comment) => comment.body)].join("\n");

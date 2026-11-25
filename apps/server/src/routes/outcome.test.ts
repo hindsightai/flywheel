@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentActionAudit, businessFunctions, facts, memoryPages, newId, northStars, rules, taskInteractions } from "@hindsight-os/db";
-import { MeasureDefine, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
+import { agentActionAudit, businessFunctions, facts, goals, hypotheses, memoryPages, newId, northStars, routines, rules, taskInteractions } from "@hindsight-os/db";
+import { MeasureDefine, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -328,5 +328,48 @@ describe("the pages of a function", () => {
     const blocks = await ctx.services.memory.learnedForRun({ company, functionId, task: null });
     expect(blocks.map((b) => b.content)).toEqual(["Body of team-hooks."]);
     expect(blocks[0]).toMatchObject({ id: expect.any(String), name: "Which openings hold readers (hooks)" });
+  });
+});
+
+/** Plan 2026-11-24, Task C2: `read_plan_needs` reads why the team needs a plan. */
+describe("GET /agents/me/plan-needs", () => {
+  const url = () => `/api/v1/agents/me/plan-needs?businessFunctionId=${functionId}`;
+  const aGoal = async () => {
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId: (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId)))[0]!.teamId!, businessFunctionId: functionId, slug: "long-pages", title: "Long pages", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
+    const id = newId();
+    const day = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+    await ctx.db.insert(goals).values({ id, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 100, target: 200, startOn: day(-7), endOn: day(60), approach: "Two long pages each week.", status: "active" });
+    return id;
+  };
+  /** A routine of the function, given to `agentId`. With `kept`, the server keeps it as "Plan the schedule". */
+  const aRoutine = async (agentId: string, kept: boolean) => {
+    const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Plan the schedule", taskTitle: "Plan the schedule", agentId, businessFunctionId: functionId }), null);
+    if (kept) await ctx.db.update(routines).set({ keptKey: "plan-the-schedule" }).where(eq(routines.id, routine.id));
+  };
+
+  it("the lead reads the reasons and the active goals with their approach", async () => {
+    const goalId = await aGoal();
+    const res = await ctx.request("GET", url(), undefined, await on(lead));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({
+      reasons: [{ kind: "no-work", goalId, windowEnd: expect.any(String) }],
+      goals: [expect.objectContaining({ id: goalId, measureKey: "readers", target: 200, approach: "Two long pages each week." })],
+    });
+  });
+
+  it("the agent that Plan the schedule is given to reads them too", async () => {
+    await aRoutine(writer.id, true);
+    const res = await ctx.request("GET", url(), undefined, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ reasons: [], goals: [] });
+  });
+
+  it("refuses any other agent with 403, also the agent of a routine the server does not keep", async () => {
+    await aRoutine(writer.id, false);
+    const res = await ctx.request("GET", url(), undefined, await on(writer));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the lead, or the agent of Plan the schedule, reads why the team needs a plan.");
+    expect((await ctx.request("GET", `/api/v1/agents/me/plan-needs?businessFunctionId=${newId()}`, undefined, await on(lead))).status).toBe(404);
   });
 });

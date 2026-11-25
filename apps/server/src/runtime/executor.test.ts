@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
-import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { MeasureDefine, RoutineCreate, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
@@ -1080,6 +1080,20 @@ describe("the north star and the goals in the run prompt", () => {
     it("plan_ahead reads the pages of each goal in the task, then What moves", async () => {
       await allPages();
       const id = await leadTask("plan_ahead", { description: `Goal ${goalId} has no work on the schedule.` });
+      const section = sectionOf(await promptOf(leadId, id));
+      order(section, ["How the goal is going", "Evidence on: Long pages", "What moves readers"]);
+      expect(section).not.toContain("Body of What we tried.");
+    });
+
+    it("a task of Plan the schedule reads the pages of each goal, then What moves", async () => {
+      await allPages();
+      // The routine that the server keeps for the function. Its task names no goal, so it reads each active goal.
+      const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Plan the schedule", taskTitle: "Plan the schedule", agentId: leadId, businessFunctionId: functionId }), null);
+      await ctx.db.update(routines).set({ keptKey: "plan-the-schedule" }).where(eq(routines.id, routine.id));
+      const id = await leadTask(null, { description: "1. Call read_plan_needs with your business function's id." });
+      const runId = newId();
+      await ctx.db.insert(routineRuns).values({ id: runId, companyId, routineId: routine.id, trigger: "schedule", outcome: "materialised", taskId: id });
+      await ctx.db.update(tasks).set({ routineRunId: runId }).where(eq(tasks.id, id));
       const section = sectionOf(await promptOf(leadId, id));
       order(section, ["How the goal is going", "Evidence on: Long pages", "What moves readers"]);
       expect(section).not.toContain("Body of What we tried.");

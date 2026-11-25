@@ -194,6 +194,30 @@ export type GoalDecide = z.infer<typeof GoalDecide>;
 export const GoalHoldPlan = z.object({ reason: Reason }).meta({ id: "GoalHoldPlan" });
 export type GoalHoldPlan = z.infer<typeof GoalHoldPlan>;
 
+/**
+ * Plan 2026-11-24, Task C2: one reason why the team needs a plan now. `read_plan_needs` returns a list of them.
+ * `goal-ended` names a goal that was declined or dropped with work in backlog. `more-results` counts the result
+ * checks past `maxPlanReasons`.
+ */
+export const PlanNeedReason = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("no-work"), goalId: Id, windowEnd: CalendarDate }),
+    z.object({ kind: z.literal("result-read"), taskId: Id, title: z.string(), goalId: Id.nullable(), finishedAt: z.iso.datetime() }),
+    z.object({ kind: z.literal("goal-ended"), goalId: Id, status: z.enum(["declined", "dropped"]), tasks: z.number().int(), inBacklog: z.literal(true).optional() }),
+    z.object({ kind: z.literal("more-results"), goalId: z.null(), count: z.number().int() }),
+  ])
+  .meta({ id: "PlanNeedReason" });
+export type PlanNeedReason = z.infer<typeof PlanNeedReason>;
+
+/** The reasons to plan, and each active goal of the function with its approach. No reason means nothing to plan. */
+export const PlanNeeds = z
+  .object({
+    reasons: z.array(PlanNeedReason),
+    goals: z.array(z.object({ id: Id, measureKey: Slug, target: z.number(), endOn: CalendarDate, approach: z.string() })),
+  })
+  .meta({ id: "PlanNeeds" });
+export type PlanNeeds = z.infer<typeof PlanNeeds>;
+
 /** The warnings of a goal. The server warns and does not refuse (PRD 4.2). */
 export const GOAL_WARNINGS = ["ends-before-results"] as const;
 export const GoalWarning = z.enum(GOAL_WARNINGS);

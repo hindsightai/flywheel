@@ -520,6 +520,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/hold-plan`, body),
   }),
+  // read_plan_needs: plan 2026-11-24, Task C2. Step 1 of the routine "Plan the schedule". The route checks who may read it.
+  define({
+    name: "read_plan_needs",
+    title: "Read why the team needs a plan",
+    description:
+      "Read why your team needs a plan now. It lists goals with no work on the schedule. It lists result checks that finished since your last plan. It lists goals that ended with work in backlog. An empty list means nothing to plan.",
+    input: { businessFunctionId: Id },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/plan-needs?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}`),
+  }),
   // start_team_test: PRD 4.10. An agent of the team compares periods of one measure for a hypothesis of scope team.
   define({
     name: "start_team_test",
