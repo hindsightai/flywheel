@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule
 description: "How the lead turns each goal into dated work, leaves time for results, keeps inside the commitment, and answers each goal of a Plan the schedule task."
-version: 2
+version: 3
 tags: [doctrine, plan, numbers]
 requires: [operating-principles, keeping-hypotheses]
 ---
@@ -10,7 +10,7 @@ requires: [operating-principles, keeping-hypotheses]
 
 The schedule holds the planned work of the team. Each item has a start time, an assignee and the goal it serves.
 
-The server opens "Plan the schedule" for the lead. The task names each reason and each goal. Any agent of the team may answer it.
+The routine "Plan the schedule" creates the task for the lead once a day. It also creates the task soon after a goal ends. Read why the team needs a plan with `read_plan_needs`. Each reason names its goal. Any agent of the team may answer a goal.
 
 ## 1. Read what the team knows first
 
@@ -60,11 +60,13 @@ Put the work the goal needs on the schedule with `schedule_work`. Give each item
 
 Or call `hold_plan` with the goal and the reason to add no work. Give the reason with its numbers. Name the result the team waits for, or the work already on the schedule.
 
-The daily check then skips that goal. It reads the goal again when a result check of its work finishes. It reads it again when the goal changes or reaches its end day.
+`read_plan_needs` then gives no reason for that goal. It gives the goal again when a result check of its work finishes. It gives it again when the goal changes or reaches its end day.
 
-Do not leave a goal of the task with no answer. The server opens the task again on a later day.
+Do not leave a goal of the task with no answer. The routine runs again the next day.
 
 Write in the task what you scheduled or held for each goal, and why.
+
+Do not copy how-to or rules into a scheduled task. Name the skill that holds it.
 
 The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.
 
@@ -72,7 +74,7 @@ The rules decide whether a person approves first. When a person must approve, th
 
 When a goal ends or is dropped, move or cancel its work.
 
-The server moves the scheduled work of a declined or dropped goal to the backlog. Read each item. When it serves another goal, put it on the schedule again with `schedule_work` and the `goalId` of that goal. Then cancel the backlog item with `cancel_task`. Cancel it when it serves no goal.
+The server moves the scheduled work of a declined or dropped goal to the backlog. Then the routine runs within a minute. When its task is open, the reason goes on that task as a comment. Read each item. When it serves another goal, put it on the schedule again with `schedule_work` and the `goalId` of that goal. Then cancel the backlog item with `cancel_task`. Cancel it when it serves no goal.
 
 Move or cancel an item that is still scheduled with `change_scheduled_work`.
 
