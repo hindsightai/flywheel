@@ -79,6 +79,19 @@ async function reviewEndingWith(suffix: string): Promise<RetainItem | undefined>
   }
 }
 
+/**
+ * The finding inputs of a company, with `sourceRef` when given. The server writes a finding input after the retain
+ * of the failed review, and nothing waits for it. Wait for at least one row, bounded.
+ */
+async function findingInputs(companyId: string, sourceRef?: string): Promise<(typeof lessonInputs.$inferSelect)[]> {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    const rows = await ctx.db.select().from(lessonInputs).where(sourceRef ? and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, sourceRef)) : eq(lessonInputs.companyId, companyId));
+    if (rows.length > 0 || Date.now() > deadline) return rows;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 /** A new Mem0 card from the Watcher's routine task. The card is in Watched. */
 async function aCard(): Promise<{ card: WorkProductDetail; key: Record<string, string> }> {
   await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
@@ -171,7 +184,7 @@ describe("a failed review", () => {
     expect(failed?.tags).toEqual(expect.arrayContaining([`team:${teamId}`, `skill:${skillId}`, "authority:agent", `from-agent:${analyst.id}`, `to-agent:${writer.id}`, `work-product:${card.id}`, "kind:review"]));
     // The scopes stay as they were. A new tag starts no consolidation scope.
     expect(failed?.scopes).toEqual([["fn:battlecards"]]);
-    const rows = await ctx.db.select().from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, `review:${review.id}:r1:fail`)));
+    const rows = await findingInputs(companyId, `review:${review.id}:r1:fail`);
     expect(rows.map((row) => ({ kind: row.kind, authority: row.authority, skillId: row.skillId, agentId: row.agentId, teamId: row.teamId, memoryDocumentId: row.memoryDocumentId }))).toEqual([
       { kind: "finding", authority: "agent", skillId, agentId: null, teamId, memoryDocumentId: `review:${review.id}:r1:fail` },
     ]);
@@ -188,7 +201,7 @@ describe("a failed review", () => {
     expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line." }, key)).status).toBe(200);
     const failed = await reviewEndingWith(":r1:fail");
     expect(failed?.tags).toEqual(expect.arrayContaining([`agent:${writer.id}`, "authority:agent"]));
-    const rows = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
+    const rows = await findingInputs(companyId);
     expect(rows.map((row) => ({ skillId: row.skillId, agentId: row.agentId }))).toEqual([{ skillId: null, agentId: writer.id }]);
   });
 
