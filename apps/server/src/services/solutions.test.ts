@@ -656,11 +656,14 @@ describe("the skills a solution routine names", () => {
     const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "daily-report" ? { ...routine, skills: [slug] } : routine)) });
     await withEntry(entry, () => pick());
     const built = await ctx.services.routines.list(companyId);
-    for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(routine.name === "Daily report" ? [slug] : []);
+    const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : []);
+    for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(expected(routine.name));
   });
 
   it("reads a routine with no skills as a routine that names none", () => {
-    expect(Solution.parse(RUN_A_YOUTUBE_CHANNEL).routines.every((routine) => routine.skills.length === 0)).toBe(true);
+    const routines = Solution.parse(RUN_A_YOUTUBE_CHANNEL).routines;
+    expect(routines.find((routine) => routine.key === "results-review")?.skills).toEqual(["learning-from-results"]);
+    expect(routines.filter((routine) => routine.key !== "results-review").every((routine) => routine.skills.length === 0)).toBe(true);
   });
 });
 

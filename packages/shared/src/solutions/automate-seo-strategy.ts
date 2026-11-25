@@ -321,6 +321,7 @@ const definition: SolutionInput = {
       name: "Results review",
       cron: "0 13 * * 5",
       ownerRole: "editor",
+      skills: ["learning-from-results"],
       instruction:
         "Follow the learning-from-results skill. Read the numbers of each article that settled since the last review and has a reading on its work product. An article settles 28 days after it goes out, because search ranks a new page over weeks. Find the median of each number over the settled articles, and how much it moves from article to article. Take apart each article far above or far below the median: the search term, the page kind, the title, the opening and the headings. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
