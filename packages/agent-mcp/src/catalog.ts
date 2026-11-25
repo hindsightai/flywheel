@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -327,14 +327,14 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     call: (a, api) => api("POST", "/api/v1/agents/me/rules", a),
   }),
   /*
-   * Part 9: the plan of a business function. Only the team lead writes it, with a reason, under seven headings. The
-   * person accepts the first version, and nobody of the function is hired before that.
+   * Part 9: the plan of a business function. Only the team lead writes it, with a reason. Part F: it has no fixed
+   * headings. The rules decide whether a person accepts it. While a rule holds it, nobody of the function is hired.
    */
   define({
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, a complete plan is accepted when you write it, and the answer says so: then open the work. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
+      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so: then open the work. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
     input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), ...ReasonLinkInput },
     claims: [],
     sideEffect: "write",
@@ -344,7 +344,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "request_plan_approval",
     title: "Ask to accept the plan",
     description:
-      "Ask to accept the plan of your business function. Only the team lead may do this. Give businessFunctionId. Write every section of the plan first. The rules decide whether a person accepts the plan. With no rule, the server accepts the plan at once, and the answer says so. Then hire the agents the plan names, and file the first task of each process. With a rule, the request waits on your task and shows the current revision. Nobody is hired before the person accepts it. When they accept it, you are woken: open the work the same way. If they ask for a change, you are woken with their note. Revise the plan with write_plan, then call request_plan_approval again.",
+      "Ask to accept the plan of your business function. Only the team lead may do this. Give businessFunctionId. Write the plan first. The rules decide whether a person accepts the plan. With no rule, the server accepts the plan at once, and the answer says so. Then hire the agents the plan lists under Agents to hire, and put the first work of each goal on the schedule. With a rule, the request waits on your task and shows the current revision. Nobody is hired before the person accepts it. When they accept it, you are woken: open the work the same way. If they ask for a change, you are woken with their note. Revise the plan with write_plan, then call request_plan_approval again.",
     input: { businessFunctionId: Id },
     claims: ["governance:approvals:request"],
     sideEffect: "write",

@@ -4439,7 +4439,6 @@
     "whyChanged": "Why the plan changed",
     "band": "The plan",
     "sectionEmpty": "Nothing here yet.",
-    "missing": "Not written yet: {headings}.",
     "change": "Change",
     "history": "History",
     "revision": "Revision {n}",

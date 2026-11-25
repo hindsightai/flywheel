@@ -511,10 +511,10 @@ export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy 
 // ---- PLAN ----
 
 /**
- * Part 9, Task 9.1: the seven sections every plan has, in order, under the title `# Plan`.
+ * Part 9, Task 9.1: the seven sections of a catalog draft plan, in order, under the title `# Plan`.
  *
- * The team lead writes the plan of its business function. The person accepts the first version. Every run of the
- * function's agents carries it, after the rules.
+ * Part F: the server checks no heading. The lead writes the plan under headings of its own. Only the catalog drafts
+ * and the first plan of a team from nothing use these seven.
  */
 export const PLAN_HEADINGS = [
   "What we are trying to achieve",

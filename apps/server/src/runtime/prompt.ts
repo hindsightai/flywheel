@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleSource, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_MAX_CHARS, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleSource, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
 import { writtenTaskRefusal, type TeamOpenTask } from "../repos/function-of-task";
@@ -965,10 +965,9 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (planShown) lines.push(initiative);
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (p.byLead) {
-      const write = input.tools === "mcp" ? `call write_plan with businessFunctionId ${p.businessFunctionId}` : `POST /api/v1/agents/me/plan with businessFunctionId ${p.businessFunctionId}`;
-      lines.push(`To change it, ${write}. Send the whole body under the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give the reason.`);
-      const delivery = PLAN_HEADINGS[PLAN_HEADINGS.length - 1];
-      if (delivery && emptyPlanSections(p.body).includes(delivery)) lines.push(`Fill ${JSON.stringify(delivery)}: name each work product, who reads it, and the tool it goes to. Call list_connections first. Save it with write_plan and a reason.`);
+      // Part F: the plan has no fixed headings. The skill writing-a-plan teaches what the plan answers.
+      const write = input.tools === "mcp" ? "write_plan" : "POST /api/v1/agents/me/plan";
+      lines.push(`Change the plan with ${write}: businessFunctionId ${p.businessFunctionId}. Send the whole body each time. Give the reason.`);
       if (p.accepted) lines.push(PLAN_ACCEPTED);
       else {
         const ask = input.tools === "mcp" ? "request_plan_approval" : "POST /api/v1/agents/me/plan/approval";

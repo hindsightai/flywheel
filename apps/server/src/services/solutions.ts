@@ -887,8 +887,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     const documentIds: string[] = [];
     /*
-     * Part 9, Task 9.1: the plan first. Revision 1 is the entry's text. The lead writes the plan under its seven
-     * headings, and the person accepts it. Every run reads it right after the rules.
+     * Part 9, Task 9.1: the plan first. Revision 1 is the entry's text. The lead writes the plan, and the rules
+     * decide whether a person accepts it. Every run reads it right after the rules.
      */
     const plan = await deps.documents.createWithin(
       tx,

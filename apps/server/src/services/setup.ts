@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SetupAsk, Solution, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
-import { InteractionCreate, NorthStarAnswer, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { InteractionCreate, NorthStarAnswer, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -70,7 +70,7 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
           `The person reads "${strategy.title}" with the plan and accepts the two together. The plan's processes carry out the strategy.`,
         ]
       : []),
-    `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
+    "Write the plan. Follow the skill writing-a-plan.",
     ...(deliveries.length > 0
       ? [
           `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`).join("\n")}`,
@@ -91,7 +91,6 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     "When the plan is accepted, hire the agents the plan names, each with a charter you write for this job. Give hire_agent the roleKey of a role the plan's team suggests. The hire then gets that role's skills, stages and routines.",
     "Then file the first task of each process that needs no other result. File the rest when the results come back. Write each task for its subject: what to find out, from which sources, and which inputs to use.",
     "When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.",
-    "Follow the skill writing-a-plan.",
   ].join("\n\n");
 }
 

@@ -35,11 +35,11 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/plan",
     tags: ["Agent (plan)"],
-    summary: "write_plan: the team lead writes the whole plan under its seven headings, with the reason",
+    summary: "write_plan: the team lead writes the whole plan, with the reason",
     request: body(PlanWrite),
     responses: {
       200: json("Current revision. accepted is true when no rule held the plan and this write accepted it", PlanWritten),
-      400: errorResponse("No reason, a missing heading, or too long"),
+      400: errorResponse("No reason, no text, or too long"),
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),
       404: errorResponse("Business function not found"),
@@ -54,7 +54,7 @@ const r = {
     responses: {
       200: json("No rule holds the plan, so the server accepted it", PlanAcceptedNow),
       201: json("A rule holds the plan, so the person decides this request", TaskInteraction),
-      400: errorResponse("A missing heading, or no task"),
+      400: errorResponse("No plan written yet, or no task"),
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),
       404: errorResponse("Business function not found"),

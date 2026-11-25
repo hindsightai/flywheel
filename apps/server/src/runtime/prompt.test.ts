@@ -780,22 +780,19 @@ describe("the plan in the prompt", () => {
     expect(section).not.toMatch(/\S\n {0,3}(=+|-+)\s*(\n|$)/);
   });
 
-  it("tells the lead how to change it with write_plan, with the function's id and the seven headings", () => {
+  it("tells the lead how to change it with write_plan and the function's id, and names no heading", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan }).prompt);
-    expect(section).toContain("call write_plan with businessFunctionId 01a1-fn");
-    for (const heading of PLAN_HEADINGS) expect(section).toContain(JSON.stringify(heading));
+    expect(section).toContain("Change the plan with write_plan: businessFunctionId 01a1-fn. Send the whole body each time.");
+    for (const heading of PLAN_HEADINGS) expect(section).not.toContain(JSON.stringify(heading));
     expect(section).toContain(PLAN_ACCEPTED);
     expect(section).not.toContain("Tell the lead of SEO content what should change.");
-    expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("POST /api/v1/agents/me/plan with businessFunctionId 01a1-fn");
+    expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("Change the plan with POST /api/v1/agents/me/plan: businessFunctionId 01a1-fn. Send the whole body each time.");
   });
 
-  it("tells the lead to fill an empty delivery section, and nobody else", () => {
-    const last = PLAN_HEADINGS[PLAN_HEADINGS.length - 1]!;
+  /** Part F: the plan has no fixed headings, so the prompt asks the lead to fill none. */
+  it("asks the lead to fill no section of the plan", () => {
     const emptyDelivery = { ...plan, body: body.replace("Part 7.", "").replace(/### Next topics[^]*$/, "") };
-    const line = `Fill "${last}": name each work product, who reads it, and the tool it goes to. Call list_connections first. Save it with write_plan and a reason.`;
-    expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).toContain(line);
-    expect(sectionOf(buildRunPrompt({ ...base, plan }).prompt)).not.toContain(`Fill "${last}"`);
-    expect(sectionOf(buildRunPrompt({ ...base, plan: { ...emptyDelivery, byLead: false } }).prompt)).not.toContain(`Fill "${last}"`);
+    expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).not.toContain("Fill ");
   });
 
   it("tells the lead to ask to accept a plan that is not accepted, and that the rules decide whether a person accepts it", () => {

@@ -233,10 +233,10 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { summary, ...body } = c.req.valid("json");
     const reason = summary && summary.length > 0 ? summary : undefined;
-    // Part 9, Task 9.1: the plan is the lead's, with a reason, under its seven headings. `write_plan` checks the same.
+    // Part 9, Task 9.1: the plan is the lead's, with a reason. `write_plan` checks the same.
     if (body.ownerKind === "pipeline" && body.key === PLAN_DOCUMENT.key) {
       if (!body.ownerId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason and the headings.
+      // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason, the text and the length.
       const businessFunctionId = await functionOfPipeline(deps.db, p.companyId, body.ownerId);
       if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
       return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);

@@ -553,12 +553,12 @@ describe("result contract", () => {
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
     // Only the lead writes the plan. Every other agent tells the lead.
-    expect(byLead!.prompt).toContain(`call write_plan with businessFunctionId ${made.businessFunctionId}`);
+    expect(byLead!.prompt).toContain(`Change the plan with write_plan: businessFunctionId ${made.businessFunctionId}.`);
     expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(byOther!.prompt).toContain(`## Plan\nThe lead of ${fn!.name} owns this.\n`);
     expect(byOther!.prompt).toContain(`Tell the lead of ${fn!.name} what should change.`);
-    expect(byOther!.prompt).not.toContain("write_plan with businessFunctionId");
+    expect(byOther!.prompt).not.toContain("write_plan: businessFunctionId");
     const prompt = byLead!.prompt;
     expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);
     expect(prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);

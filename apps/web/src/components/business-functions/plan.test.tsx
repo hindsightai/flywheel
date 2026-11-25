@@ -228,10 +228,13 @@ describe("PlanPage", () => {
     expect(screen.getByRole("heading", { name: "The plan of Example channel" })).toBeInTheDocument();
   });
 
-  it("names the fixed headings a plan has not written yet", async () => {
-    renderPlan({ revisions: [revisionOf(1, { body: "# Mission\n\n## What we are trying to achieve\n\nMem0 first.\n\n## Our strategy now\n\nWatch twice a week." })] });
-    expect(await screen.findByTestId("plan-missing")).toHaveTextContent("Not written yet: The measures that multiply into it, The process for each measure, The team, What we do not know yet, What good looks like, Where the work is delivered.");
-    expect(screen.getByText("Our strategy now")).toBeInTheDocument();
+  /** Part F: the plan has no fixed headings, so the page names no heading as missing. */
+  it("shows a plan with any headings and names no heading as missing", async () => {
+    renderPlan({ revisions: [revisionOf(1, { body: "# Plan\n\n## Who the work is for\n\nTeams that compare tools.\n\n## Agents to hire\n\n- **Fact checker** (`researcher`). Checks each claim." })] });
+    expect(await screen.findByText("Who the work is for")).toBeInTheDocument();
+    expect(screen.getByText("Agents to hire")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-missing")).toBeNull();
+    expect(screen.queryByText(/Not written yet/)).toBeNull();
   });
 
   it("lists each revision with its reason, its author and its time", async () => {

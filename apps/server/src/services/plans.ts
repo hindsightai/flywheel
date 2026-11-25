@@ -37,7 +37,7 @@ export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire u
 /** Part C4: what the lead reads when no rule holds the plan, and the server accepts it at once. */
 /** Part C4: the note on the plan task when the server accepts the plan at once. */
 const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
-export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan names with hire_agent. Then file the first task of each process with create_task.";
+export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan lists under Agents to hire, with hire_agent. Then put the first work of each goal on the schedule.";
 
 export const PLAN_NEEDS_TEXT = "The plan has no text. Send the whole plan in body.";
 export const WRITE_THE_PLAN_FIRST = "Write the plan before you ask.";
@@ -274,8 +274,6 @@ export function createPlanService(deps: PlanServiceDeps) {
       const request = await newestRequest(db, companyId, businessFunctionId);
       return {
         businessFunctionId,
-        // Part F: the server checks no heading. Task F3 removes the field from the web.
-        headings: [],
         document: doc ? await deps.documents.get(companyId, doc.id) : null,
         acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString() : null,
         acceptedRevisionNumber: accepted?.revisionNumber ?? null,

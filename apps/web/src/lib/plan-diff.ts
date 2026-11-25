@@ -90,7 +90,7 @@ const keyOf = (heading: string | null) => (heading ?? "").trim().toLowerCase();
 /**
  * A revision of the plan against the revision before it, heading by heading.
  *
- * The plan has fixed headings, so a heading is the unit a person checks. The headings come in the revision's
+ * A heading is the unit a person checks. The headings come in the revision's
  * order. A heading the revision dropped comes last, marked as removed.
  */
 export function diffPlan(body: string, previous: string): PlanSectionDiff[] {

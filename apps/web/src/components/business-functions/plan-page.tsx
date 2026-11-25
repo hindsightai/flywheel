@@ -104,8 +104,6 @@ function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPl
   const accepted = plan.acceptedAt && plan.acceptedRevisionNumber !== null && plan.acceptedRevisionNumber !== current.revisionNumber ? plan.acceptedRevisionNumber : null;
   const [sinceOpen, setSinceOpen] = useState(useSearchParams().get("changes") === "accepted");
   const sections = planSections(current.body);
-  const written = new Set(sections.map((section) => section.heading?.toLowerCase()));
-  const missing = plan.headings.filter((heading) => !written.has(heading.toLowerCase()));
 
   return (
     <>
@@ -172,11 +170,6 @@ function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPl
               {section.text ? <Markdown>{section.text}</Markdown> : <p className="text-[13px] text-muted-foreground">{t("sectionEmpty")}</p>}
             </section>
           ))}
-          {missing.length > 0 ? (
-            <p data-testid="plan-missing" className="text-[12px] text-muted-foreground">
-              {t("missing", { headings: missing.join(", ") })}
-            </p>
-          ) : null}
         </div>
       )}
 

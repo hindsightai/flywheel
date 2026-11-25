@@ -97,7 +97,6 @@ describe("the plan is a document of the business function", () => {
     expect(body.document.key).toBe("plan");
     expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The person asked for three cards.", body: aPlan() });
     expect(body.acceptedAt).toBeNull();
-    expect(body.headings).toEqual([]);
   });
 
   it("accepts a plan with any headings, and refuses one with no reason, no text or over 20,000 characters", async () => {
@@ -152,8 +151,8 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain("request_plan_approval");
     expect(planTask.description).toContain("propose_rule");
     expect(planTask.description).toContain("writing-a-plan");
-    expect(planTask.description).toContain("Use the seven headings");
-    expect(planTask.description).toContain('"Where the work is delivered"');
+    expect(planTask.description).toContain("Write the plan. Follow the skill writing-a-plan.");
+    expect(planTask.description).not.toMatch(/seven headings|"Where the work is delivered"/);
   });
 
   /** Part 1, Task 8: before acceptance the lead does the cheap work. It reads first, then builds from what it can reach. */
@@ -171,7 +170,7 @@ describe("the lead writes the plan first", () => {
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",
       "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
       'Before you write the plan, do the research and write the document "Content strategy" with the skill content-strategy.',
-      "Write the plan of this business function",
+      "Write the plan. Follow the skill writing-a-plan.",
       "request_plan_approval",
     ];
     let last = -1;
@@ -481,6 +480,7 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect(written.status).toBe(200);
     // The lead learns at once that the plan is accepted, and the plan task records it.
     expect(await written.json()).toMatchObject({ accepted: true, message: PLAN_ACCEPTED_NOW });
+    expect(PLAN_ACCEPTED_NOW).toBe("No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan lists under Agents to hire, with hire_agent. Then put the first work of each goal on the schedule.");
     const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, planTask.id), eq(taskActivity.kind, "approval_decided")));
     expect(activity).toHaveLength(1);
     expect(activity[0]!.data).toMatchObject({ status: "accepted", note: "The plan was accepted. No rule holds it." });

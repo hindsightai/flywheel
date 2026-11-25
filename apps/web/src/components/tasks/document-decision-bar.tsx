@@ -15,7 +15,7 @@ import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decis
  * What accepting a plan starts, in one or two sentences: the revision, the roles the team lead hires next, and
  * whether each hire comes back to the person.
  *
- * The roles come from "The team" in the plan, less the lead who wrote it. A hire waits for the person only when a
+ * The roles come from "Agents to hire" in the plan, or "The team" in an older plan, less the lead who wrote it. A hire waits for the person only when a
  * rule of theirs holds `hire_agent`; the server holds no hire on its own. Null until the rules load.
  */
 function usePlanDetail(requested: RequestedDocument, companyId: string): string | null {

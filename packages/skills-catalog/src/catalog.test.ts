@@ -259,7 +259,7 @@ describe("the shipped skills", () => {
     });
 
     it("names no domain and supplies no answer in the north star and goal steps", () => {
-      const steps = [section(), body().slice(body().indexOf("## 6."), body().indexOf("## 7."))].join("\n");
+      const steps = [section(), body().slice(body().indexOf("## 4."), body().indexOf("## 5."))].join("\n");
       expect(steps).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
       expect(steps).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
       expect(body()).not.toMatch(/\b(video|channel|subscribers|followers|seo|newsletter)\b/i);
@@ -400,9 +400,13 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("18");
+    expect(String(skill.frontmatter.version)).toBe("19");
     const body = skill.files[0]!.body;
-    for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
+    // Part F: steps 2 to 7 are the questions the Boss chose, and the plan has no fixed headings.
+    for (const step of ["## 1. Find the measure", "## 2. Who the work is for", "## 3. How the measure grows", "## 4. Why the approach should reach the goal", "## 5. When to change the approach", "## 6. What does not count as progress", "## 7. Agents to hire", "## 8. Propose the rules", "## 9. Ask to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
+    expect(body).toContain("The Plan page and every run show the goals, hypotheses, routines and agents from their records. Do not copy them into the plan.");
+    expect(body).toContain('Use the heading "Agents to hire" word for word');
+    expect(body).not.toMatch(/seven sections|word for word:|What we are trying to achieve|The measures that multiply into it|The process for each measure|"The team"|What we do not know yet|What good looks like|Where the work is delivered|Name the goals in the plan|Name the processes you own/);
     // Part C4: the rules decide whether a person accepts the plan. The skill states no stop.
     expect(body).toContain("The rules decide whether a person accepts the plan.");
     expect(body).not.toMatch(/The person accepts it\.|Ask the person to accept|When the person accepts the plan, you are woken/);
@@ -431,9 +435,10 @@ describe("the shipped skills", () => {
   /** Connector kinds, Task 32: the plan names a home for each work product, from the organization's connections. */
   it("teach the lead to pick a home for each work product from the organization's connections", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
-    expect(body).toContain("The plan has seven sections");
-    expect(body).toContain("- Where the work is delivered");
-    expect(body).toContain("Prefer a tool the organization already connects");
+    const step = body.slice(body.indexOf("## 2. Who the work is for"), body.indexOf("## 3."));
+    expect(step).toContain("Then name a home for each work product.");
+    expect(step).toContain("`list_connections`");
+    expect(step).toContain("Prefer a tool the organization already connects");
   });
 
   /**
@@ -442,7 +447,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to hand the work over and suggest the tool when no tool of a kind is connected", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
-    const step = body.slice(body.indexOf("## 7. Say where the work is delivered"), body.indexOf("## 8. Propose the rules"));
+    const step = body.slice(body.indexOf("## 2. Who the work is for"), body.indexOf("## 3."));
     expect(step).toContain("do not ask the person which tool they use");
     expect(step).toContain('Name that home "handed over".');
     expect(step).toContain("`hand_over`");
@@ -494,7 +499,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("18");
+    expect(String(skill.frontmatter.version)).toBe("19");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
@@ -510,8 +515,11 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring")!;
-    expect(String(skill.frontmatter.version)).toBe("6");
+    expect(String(skill.frontmatter.version)).toBe("7");
     const body = skill.files[0]!.body;
+    // Part F: the plan lists the agents the team does not have yet under one heading.
+    expect(body).toContain("Hire the agents the plan lists under Agents to hire.");
+    expect(body).not.toContain("The team");
     expect(body).toContain("the hire starts at once");
     expect(body).toContain("a rule from the person holds hires");
     expect(body).toContain("Write the charter for this job");
@@ -562,16 +570,18 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-a-strategy")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `kept` with `value`: the value that won.");
     for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule", "start_experiment", "list_experiments", "decide_experiment"]) expect(body, tool).toContain(tool);
     expect(body).toContain("Compare two values that run at the same time.");
     expect(body).toContain("Keep everything else the same.");
     expect(body).toContain("It gives no other statistic.");
-    // Part 9: the test and its result go into the plan, which replaces the function's mission.
-    expect(body).toContain("What we do not know yet");
-    expect(body).toContain("The process for each measure");
+    // Part F: the lead records the result on the hypothesis, with its decision. The skill names no fixed heading.
+    expect(body).toContain("## 7. Record the result on the hypothesis");
+    expect(body).toContain("Then the lead records the result on the hypothesis, with its decision.");
+    expect(body).toContain("`decide_hypothesis`");
+    expect(body).not.toMatch(/What we do not know yet|The process for each measure/);
     expect(body).not.toMatch(/\bmission\b|upsert_document|What we are testing|What we learned/);
     expect(body).toContain("Do not propose it as a rule.");
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
@@ -690,7 +700,7 @@ describe("the shipped skills", () => {
       expect(body, slug).toContain("Name only a tool you can reach.");
       expect(body, slug).toContain("Tools you can reach");
       expect(body, slug).toContain("call `request_access` for it");
-      if (slug === "writing-a-plan") expect(body).toContain("follow step 7");
+      if (slug === "writing-a-plan") expect(body).toContain("follow step 2");
     }
   });
 });
