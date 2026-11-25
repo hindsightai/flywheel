@@ -3949,6 +3949,13 @@ export const routines = hos.table(
     skipWhenQuiet: boolean("skip_when_quiet").notNull().default(false),
     /** Part 6, Task 6.2: why the routine was created after the install. Null for a routine the install wrote. */
     reason: text("reason"),
+    /**
+     * The key of a routine that the server keeps for every business function, such as "plan-the-schedule".
+     *
+     * Nobody can delete a kept routine. The person can turn it off. Null for every other routine.
+     * The code makes sure that each function has at most one routine for each key.
+     */
+    keptKey: text("kept_key"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -3957,6 +3964,7 @@ export const routines = hos.table(
   (t) => [
     index("routines_company_enabled_idx").on(t.companyId, t.enabled),
     index("routines_company_agent_idx").on(t.companyId, t.agentId),
+    index("routines_function_kept_key_idx").on(t.businessFunctionId, t.keptKey),
     actorPair("routines_created_by_pair", t.createdByKind, t.createdById),
     check("routines_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
   ],

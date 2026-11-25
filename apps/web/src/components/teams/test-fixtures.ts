@@ -154,6 +154,7 @@ export const routine = (overrides: Partial<Routine> = {}): Routine => ({
   onOverlap: "skip",
   onMissed: "skip",
   skipWhenQuiet: false,
+  keptKey: null,
   skills: [],
   triggers: [],
   lastRun: null,

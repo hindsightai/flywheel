@@ -21,7 +21,7 @@ import type {
   TaskStatus,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import type { MemoryService } from "./memory";
@@ -270,6 +270,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap: row.onOverlap,
         onMissed: row.onMissed,
         skipWhenQuiet: row.skipWhenQuiet,
+        keptKey: row.keptKey,
         skills: skillsByRoutine.get(row.id) ?? [],
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
@@ -676,7 +677,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     },
 
     async remove(companyId: string, routineId: string, actor: RequestActor | null = null, reason?: string): Promise<void> {
-      await requireLeadOfRoutine(companyId, await loadRow(companyId, routineId), actor, reason);
+      const row = await loadRow(companyId, routineId);
+      await requireLeadOfRoutine(companyId, row, actor, reason);
+      // Part C: the server keeps this routine for every business function. The person can turn it off.
+      if (row.keptKey) throw new ConflictError("Every business function has this routine. Turn it off to stop it.", { routineId, keptKey: row.keptKey });
       if (actor?.kind === "agent") deps.log.info("the lead deleted a routine", { companyId, routineId, agentId: actor.id, reason });
       const deleted = await db.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).returning({ id: routines.id });
       if (deleted.length === 0) throw new NotFoundError("Routine not found", { routineId });
@@ -820,6 +824,17 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     },
 
     async removeTrigger(companyId: string, routineId: string, triggerId: string): Promise<void> {
+      // Part C: a kept routine keeps at least one schedule. Without one, it never runs again.
+      const routine = await loadRow(companyId, routineId);
+      if (routine.keptKey) {
+        const schedules = await db
+          .select({ id: routineTriggers.id })
+          .from(routineTriggers)
+          .where(and(eq(routineTriggers.routineId, routineId), eq(routineTriggers.kind, "schedule")));
+        if (schedules.length === 1 && schedules[0]!.id === triggerId) {
+          throw new ConflictError("This routine needs a schedule. Change the schedule, or turn the routine off.", { routineId, triggerId });
+        }
+      }
       const deleted = await db
         .delete(routineTriggers)
         .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))

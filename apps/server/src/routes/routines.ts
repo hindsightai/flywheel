@@ -35,6 +35,7 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "applicat
 const notFound = errorResponse("Not found");
 const invalid = errorResponse("Not a schedule this product can keep");
 const forbidden = errorResponse("Only the team lead changes the team's routines");
+const kept = errorResponse("The server keeps this routine for every business function");
 
 const TriggerParam = z.object({ companyId: z.uuid(), id: z.uuid(), triggerId: z.uuid() });
 const RevisionParam = z.object({ companyId: z.uuid(), id: z.uuid(), n: z.coerce.number().int().min(1) });
@@ -53,7 +54,7 @@ const routes = {
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines", tags, summary: "Write a recurring piece of work, with its first trigger", request: { params: CompanyIdParam, ...body(RoutineCreate) }, responses: { 201: json("Routine", Routine.extend({ secret: z.string().nullable() })), 400: invalid, 404: notFound } }),
   get: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "One routine", request: { params: CompanyScopedIdParam }, responses: { 200: json("Routine", Routine), 404: notFound } }),
   patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Change it; every change writes a revision", request: { params: CompanyScopedIdParam, ...body(RoutinePatch) }, responses: { 200: json("Routine", Routine), 400: invalid, 403: forbidden, 404: notFound } }),
-  remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Delete it. Turning it off is usually what was meant", request: { params: CompanyScopedIdParam, query: z.object({ reason: z.string().max(1000).optional() }) }, responses: { 204: { description: "Gone" }, 400: invalid, 403: forbidden, 404: notFound } }),
+  remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Delete it. Turning it off is usually what was meant", request: { params: CompanyScopedIdParam, query: z.object({ reason: z.string().max(1000).optional() }) }, responses: { 204: { description: "Gone" }, 400: invalid, 403: forbidden, 404: notFound, 409: kept } }),
 
   nextFires: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/next-fires", tags, summary: "The next five fires, and what the routine's policy does with each", request: { params: CompanyScopedIdParam }, responses: { 200: json("Next fires", RoutineNextFires), 404: notFound } }),
   revisions: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/revisions", tags, summary: "Every version of the definition, newest first", request: { params: CompanyScopedIdParam }, responses: { 200: json("Revisions", RoutineRevisionList), 404: notFound } }),
@@ -61,7 +62,7 @@ const routes = {
 
   addTrigger: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines/{id}/triggers", tags, summary: "A clock, or an address something outside can post to", request: { params: CompanyScopedIdParam, ...body(RoutineTriggerCreate) }, responses: { 201: json("Trigger", RoutineTriggerSecret.partial({ secret: true })), 400: invalid, 404: notFound } }),
   patchTrigger: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}/triggers/{triggerId}", tags, summary: "Change a schedule, or turn a trigger off", request: { params: TriggerParam, ...body(RoutineTriggerPatch) }, responses: { 200: json("Trigger", RoutineTrigger), 400: invalid, 404: notFound } }),
-  removeTrigger: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}/triggers/{triggerId}", tags, summary: "Remove a trigger", request: { params: TriggerParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
+  removeTrigger: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}/triggers/{triggerId}", tags, summary: "Remove a trigger", request: { params: TriggerParam }, responses: { 204: { description: "Gone" }, 404: notFound, 409: kept } }),
   rotate: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines/{id}/triggers/{triggerId}/rotate-secret", tags, summary: "A new secret; the previous one stops working at once", request: { params: TriggerParam }, responses: { 200: json("Trigger", RoutineTriggerSecret), 400: invalid, 404: notFound } }),
   testTrigger: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines/{id}/triggers/{triggerId}/test", tags, summary: "Prove the wiring without creating anything", request: { params: TriggerParam }, responses: { 200: json("Fired", RoutineFireResult), 404: notFound } }),
 

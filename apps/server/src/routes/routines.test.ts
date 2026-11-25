@@ -829,3 +829,49 @@ describe("the lead of a team creates a routine", () => {
     expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.id, created.id))).toEqual([]);
   });
 });
+
+describe("a routine that the server keeps (plan 2026-11-24, Part C)", () => {
+  const daily = { kind: "cron", expression: "0 7 * * *", timeZone: "America/Chicago" };
+  /** A routine of the lead's function, marked as kept. Task C3 creates these. The test marks one by hand. */
+  async function aKeptRoutine() {
+    const team = await aTeamFromNothing(ctx, companyId);
+    const created = await make({ agentId: team.leadId, businessFunctionId: team.made.businessFunctionId, trigger: { kind: "schedule", schedule: daily, enabled: true } });
+    await ctx.db.update(routinesTable).set({ keptKey: "plan-the-schedule" }).where(eq(routinesTable.id, created.id));
+    return { ...team, routine: created };
+  }
+
+  it("refuses to delete a routine the server keeps, for the person and for the lead", async () => {
+    const { lead, routine } = await aKeptRoutine();
+    expect((await json<Routine>("GET", `/routines/${routine.id}`)).keptKey).toBe("plan-the-schedule");
+    for (const actor of [undefined, lead]) {
+      const res = await ctx.request("DELETE", `${base()}/routines/${routine.id}?reason=${encodeURIComponent("It repeats the work.")}`, undefined, actor);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.message).toBe("Every business function has this routine. Turn it off to stop it.");
+    }
+    expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.id, routine.id))).toHaveLength(1);
+  });
+
+  it("lets the person turn it off and change its schedule", async () => {
+    const { routine } = await aKeptRoutine();
+    expect((await json<Routine>("PATCH", `/routines/${routine.id}`, { enabled: false })).enabled).toBe(false);
+    const later = { ...daily, expression: "0 9 * * *" };
+    const changed = await json<Routine>("PATCH", `/routines/${routine.id}`, { schedule: later });
+    expect(changed.triggers).toEqual([expect.objectContaining({ schedule: later })]);
+  });
+
+  it("refuses to remove the last schedule of a kept routine, and removes a schedule when another one stays", async () => {
+    const { routine } = await aKeptRoutine();
+    const [only] = routine.triggers;
+    const refused = await ctx.request("DELETE", `${base()}/routines/${routine.id}/triggers/${only!.id}`);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.message).toBe("This routine needs a schedule. Change the schedule, or turn the routine off.");
+
+    const second = await json<RoutineTrigger>("POST", `/routines/${routine.id}/triggers`, { kind: "schedule", schedule: { kind: "interval", everyMinutes: 60 } });
+    expect((await ctx.request("DELETE", `${base()}/routines/${routine.id}/triggers/${only!.id}`)).status).toBe(204);
+    expect((await json<Routine>("GET", `/routines/${routine.id}`)).triggers.map((trigger) => trigger.id)).toEqual([second.id]);
+  });
+
+  it("gives a routine that nobody keeps no key", async () => {
+    expect((await make()).keptKey).toBeNull();
+  });
+});
