@@ -661,6 +661,7 @@ describe("saved logins", () => {
     expect(taskRows).toHaveLength(1);
 
     // A check loads the site with the login: fine today, lapsed tomorrow.
+    const killedBeforeChecks = chromium.state.killed;
     chromium.state.account = true;
     const ok = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
     expect(ok).toMatchObject({ status: "signed_in" });
@@ -670,8 +671,11 @@ describe("saved logins", () => {
     expect(lapsed).toMatchObject({ status: "needs_sign_in" });
     expect(lapsed.statusDetail).toContain("sign-in page");
     expect(lapsed.statusDetail).not.toContain("li-secret");
-    // Every check browser is closed again.
-    expect(chromium.state.killed).toBeGreaterThanOrEqual(3);
+    // Each check is a tab in the browser that runs the login's profile, and closes its tab. Nothing kills the browser,
+    // and nothing copies the login into another profile.
+    const closedTabs = () => chromium.state.commands.filter((c) => c.method === "Target.closeTarget").length;
+    expect(closedTabs()).toBeGreaterThanOrEqual(2);
+    expect(chromium.state.killed).toBe(killedBeforeChecks);
 
     // A check whose page will not load says nothing about the login: a 409 the person reads, and the status,
     // its detail and the stamp as they were. The hourly check gets the same answer as a warning, and tries again.
@@ -680,14 +684,14 @@ describe("saved logins", () => {
     const before = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`)).json()).items.find((i: { id: string }) => i.id === identity.id);
     await ctx.db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The page shows an account", lastCheckedAt: new Date(Date.now() - 2 * 3600_000) }).where(eq(browserIdentities.id, identity.id));
     chromium.state.navigateFails = true;
-    const killedBefore = chromium.state.killed;
+    const closedBefore = closedTabs();
     const unloadable = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`);
     expect(unloadable.status).toBe(409);
     expect((await unloadable.json()).error.message).toContain("The check could not load the page: net::ERR_PROXY_CONNECTION_FAILED");
     const [kept] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, identity.id));
     expect(kept).toMatchObject({ status: "signed_in", statusDetail: "The page shows an account" });
     expect(Date.now() - kept!.lastCheckedAt!.getTime()).toBeGreaterThan(3600_000);
-    expect(chromium.state.killed).toBe(killedBefore + 1);
+    expect(closedTabs()).toBe(closedBefore + 1);
     expect(before.status).toBe("needs_sign_in");
     chromium.state.navigateFails = false;
 
@@ -1294,7 +1298,12 @@ describe("the company's egress proxy", () => {
     await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
 
-    // Cleared: the next browser leaves by no door in particular, and the login's own is still its own.
+    // Cleared: the next browser leaves by no door in particular, and the login's own is still its own. A running
+    // browser keeps the door it started with, so the sign-in browsers close first.
+    for (const signIn of [ownSignIn, plainSignIn]) {
+      const where = await signIn.json();
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/control`, { action: "end" });
+    }
     await setEgress(null);
     await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBeUndefined();

@@ -20,7 +20,7 @@ export interface ProcessLine {
 
 /** Every process of this machine, or only the one with `pid`. */
 export type ListProcesses = (pid?: number) => Promise<ProcessLine[]>;
-export type KillProcess = (pid: number) => void;
+export type KillProcess = (pid: number) => void | Promise<void>;
 
 /**
  * Every process of this machine, or only `pid`, read with `ps`. `lstart` is the start time in a fixed form of five
@@ -42,11 +42,33 @@ export const listProcesses: ListProcesses = (pid) =>
     });
   });
 
-export const killProcess: KillProcess = (pid) => {
+/** How long a left-over Chromium gets to shut down and write its profile before SIGKILL. */
+const EXIT_GRACE_MS = 10_000;
+/**
+ * SIGTERM first, so a left-over Chromium on a kept profile writes its cookies as it exits. On 2026-11-25 a SIGKILL
+ * lost a person's Google sign-in. SIGKILL comes only when the process is still there after the grace.
+ */
+export const killProcess: KillProcess = async (pid) => {
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return; // Gone already.
+  }
+  const until = Date.now() + EXIT_GRACE_MS;
+  while (alive() && Date.now() < until) await new Promise((done) => setTimeout(done, 100));
+  if (!alive()) return;
   try {
     process.kill(pid, "SIGKILL");
   } catch {
-    // Gone already.
+    // Gone between the check and the kill.
   }
 };
 
@@ -97,7 +119,7 @@ export async function killLeftovers(input: { browsersDir: string; ownPids: Reado
     if (!folder || (only && !only.has(folder))) continue;
     const now = (await list(line.pid)).find((again) => again.pid === line.pid);
     if (!now || now.args !== line.args || now.startedAt !== line.startedAt || input.ownPids.has(line.pid)) continue;
-    (input.kill ?? killProcess)(line.pid);
+    await (input.kill ?? killProcess)(line.pid);
     freed.push(folder);
   }
   return freed;
