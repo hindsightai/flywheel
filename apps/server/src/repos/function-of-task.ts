@@ -158,7 +158,8 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const [others] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), sql`${tasks.id} <> ${taskId}`, sql`${tasks.status} not in ('done', 'cancelled')`));
+      // Part E: a task written for the next stage waits for that stage. Done does not wait for it.
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), sql`${tasks.id} <> ${taskId}`, sql`${tasks.status} not in ('done', 'cancelled')`, eq(tasks.waitsForStage, false)));
     const forward = forwardOf(at);
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };

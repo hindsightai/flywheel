@@ -184,6 +184,19 @@ describe("rule 4: a done task can move the work product", () => {
     expect(row!.stageId).toBe(stages.get("draft"));
   });
 
+  /** Part E: an agent wrote the task of Review. It waits for Review, so it does not hold the move to Review. */
+  it("moves on when the only other open task is a written task of the next stage", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const written = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Review the draft", description: "1. Read it.", status: "backlog", priority: 0, assignee: { kind: "agent", id: editor.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! }, silentAssign: true, waitsForStage: true }),
+    );
+    const moved = await done(openedTask!.id);
+    expect(moved!.workProduct.stageId).toBe(stages.get("review"));
+    // The written task is the task of Review, so the move opens no second task.
+    expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("review")).map((task) => task.id)).toEqual([written.id]);
+  });
+
   it("does not move when the stage has two forward transitions", async () => {
     const stages = await stagesFor(
       articleTypeId,

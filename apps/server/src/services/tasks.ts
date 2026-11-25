@@ -66,7 +66,7 @@ import type { LibraryResearchSeam } from "./library";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
-import type { WorkProductService } from "./work-products";
+import { waitsForStageRefusal, type WorkProductService } from "./work-products";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -1253,6 +1253,11 @@ export function createTaskService(deps: TaskServiceDeps) {
          */
         if (actor.kind === "agent" && asked.status === "scheduled" && patch.status !== undefined && patch.status !== "scheduled") {
           throw new ConflictError(STARTS_AT_ITS_TIME, { status: asked.status, taskId: id });
+        }
+        // Part E: a task written for the next stage starts on entry to that stage. A person may still edit or cancel it.
+        if (patch.status === "todo" || patch.status === "in_progress") {
+          const waits = await waitsForStageRefusal(tx, asked);
+          if (waits) throw new ConflictError(waits, { code: "waits_for_stage", taskId: id });
         }
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });

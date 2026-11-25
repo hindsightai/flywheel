@@ -117,6 +117,13 @@ describe("the work product a task is a step of", () => {
     // The first stage has no hired owner, so it opened no task. This task is the only open one, and done moves it on.
     expect(found2!.done).toEqual({ kind: "moves", to: "Drafted" });
 
+    // Part E: a task written for the next stage waits for that stage. Done does not wait for it. Any other open task holds the done.
+    const written = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft the Mem0 card", status: "backlog", workProductId: workProduct.id }), operator);
+    await ctx.db.update(tasks).set({ waitsForStage: true }).where(eq(tasks.id, written.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted" });
+    await ctx.db.update(tasks).set({ waitsForStage: false }).where(eq(tasks.id, written.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "waits", open: 1 });
+
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
   });

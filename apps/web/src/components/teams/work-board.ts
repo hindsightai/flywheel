@@ -207,12 +207,14 @@ export function nextStep<S extends StageLike>(stages: readonly S[], transitions:
 export type DoneEffect<S extends StageLike = StageLike> = NextStep<S> | { kind: "waitsForOthers"; count: number };
 
 export function whatDoneDoes<S extends StageLike>(
-  detail: { stage: { id: string } | null; type: { isDeliverable: boolean }; stages: readonly S[]; transitions: readonly { fromStageId: string; toStageId: string }[]; tasks: { items: readonly Pick<WorkProductTask, "id" | "status">[] }; sentOutAt: string | null; closedAt: string | null },
+  detail: { stage: { id: string } | null; type: { isDeliverable: boolean }; stages: readonly S[]; transitions: readonly { fromStageId: string; toStageId: string }[]; tasks: { items: readonly Pick<WorkProductTask, "id" | "status" | "stageId">[] }; sentOutAt: string | null; closedAt: string | null },
   taskId: string,
 ): DoneEffect<S> {
   const task = detail.tasks.items.find((candidate) => candidate.id === taskId);
   if ((task && !isOpenTask(task)) || detail.sentOutAt !== null || detail.closedAt !== null) return { kind: "nothing" };
-  const others = detail.tasks.items.filter((candidate) => candidate.id !== taskId && isOpenTask(candidate)).length;
+  // Part E: a task in backlog for a later stage waits for that stage. Done does not wait for it.
+  const waitsForItsStage = (candidate: Pick<WorkProductTask, "status" | "stageId">) => candidate.status === "backlog" && candidate.stageId !== null && candidate.stageId !== (detail.stage?.id ?? null);
+  const others = detail.tasks.items.filter((candidate) => candidate.id !== taskId && isOpenTask(candidate) && !waitsForItsStage(candidate)).length;
   if (others > 0) return { kind: "waitsForOthers", count: others };
   return nextStep(detail.stages, detail.transitions, detail.stage?.id ?? null, detail.type.isDeliverable);
 }

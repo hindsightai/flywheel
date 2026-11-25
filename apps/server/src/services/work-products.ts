@@ -134,6 +134,16 @@ function forwardOf(graph: Graph, stageId: string): repo.StageRow[] {
 export const waitsForStage = (task: Pick<TaskRow, "status" | "waitsForStage">): boolean => reads.isOpen(task.status) && task.waitsForStage;
 
 /**
+ * Part E: the refusal for a start of a task that waits for its stage, or null when the task does not wait. Checkout
+ * and a status change to todo or in_progress give it. The stage starts the task on entry.
+ */
+export async function waitsForStageRefusal(db: Executor, task: Pick<TaskRow, "companyId" | "status" | "waitsForStage" | "workProductStageId">): Promise<string | null> {
+  if (!waitsForStage(task)) return null;
+  const stage = task.workProductStageId ? await repo.findStage(db, task.companyId, task.workProductStageId) : null;
+  return `This task waits until the work product reaches ${stage?.name ?? "its next stage"}.`;
+}
+
+/**
  * Rule 6: a stage with no forward transition is terminal.
  *
  * A pipeline with no transitions at all says nothing about its order, so the stage's own `isTerminal` flag decides.
@@ -353,7 +363,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     if (!task.workProductId) return null;
     const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId, { lock: true });
     if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
-    if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).length > 0) return null;
+    // Part E: a task written for the next stage waits for that stage. It does not hold the move.
+    if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).some((other) => !waitsForStage(other))) return null;
     const type = await typeOf(tx, task.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
     const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);

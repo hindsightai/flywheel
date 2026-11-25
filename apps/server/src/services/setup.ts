@@ -11,6 +11,7 @@ import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
 import type { MemoryService } from "./memory";
+import { waitsForStage } from "./work-products";
 import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
@@ -362,6 +363,8 @@ export function createSetupService(deps: SetupServiceDeps) {
     await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
     await catchUpRoutines(tx, companyId, businessFunctionId, now());
     for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
+      // Part E: a task written for the next stage waits for that stage. Entry to the stage starts it and wakes its agent.
+      if (waitsForStage(task)) continue;
       // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
       if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
       else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);

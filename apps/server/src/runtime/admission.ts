@@ -18,7 +18,7 @@ export interface AdmissionSnapshot {
   /** From `budgets.checkAdmission`: the first covering policy that refuses, or null. Loaded under the claim lock. */
   /** `retryAt` is the end of the window the policy counts in: when it is worth asking again without a raise. */
   budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null;
-  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
+  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null; /** Part E: an agent wrote the task for the next stage, and it waits for that stage (`waitsForStage`). */ waitsForStage: boolean } | null;
   /** Timer wakes only: the count of tasks the agent can act on. */
   actionableTasks?: number | undefined;
   noProgressStreak: number;
@@ -29,7 +29,7 @@ export interface AdmissionSnapshot {
 export type AdmissionDecision =
   | { kind: "admit" }
   | { kind: "refuse"; code: BlockedReasonCode; params: BlockedReasonParams; keep: boolean; notBefore?: Date; agentLevel?: boolean; /** Only the dependency gate moves the status (Decisions). */ setStatus?: "blocked"; /** No sentence on the task: the running run already explains it. */ silent?: boolean }
-  | { kind: "drop"; why: "task_closed" | "task_not_started" | "task_reassigned" | "agent_gone" };
+  | { kind: "drop"; why: "task_closed" | "task_not_started" | "task_waits_for_stage" | "task_reassigned" | "agent_gone" };
 
 const CHILDREN_GATED: readonly WakeReason[] = ["continuation", "children_completed", "timer"];
 /**
@@ -100,6 +100,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
     if (s.task.status === "scheduled") return { kind: "drop", why: "task_not_started" };
+    // Part E: a task written for the next stage starts when the work product enters that stage. Entry wakes its agent then.
+    if (s.task.waitsForStage) return { kind: "drop", why: "task_waits_for_stage" };
     /*
      * The answer on a person's task reaches the agent that asked for it.
      *

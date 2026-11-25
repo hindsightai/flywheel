@@ -15,6 +15,7 @@ import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
+import { waitsForStage } from "../services/work-products";
 import type { WakeService } from "../services/wakes";
 import { decideAdmission, usageRefusal } from "./admission";
 import type { Executor as RunExecutor } from "./executor";
@@ -148,6 +149,7 @@ export function createScheduler(deps: SchedulerDeps) {
         openChildren: await countOpenChildren(tx, wake.companyId, task.id),
         checkout: checkout ? { agentId: checkout.agentId, agentName: other?.name ?? agent.name, forced: checkout.forced } : null,
         runningRunId: (await findRunningRunForTask(tx, wake.companyId, task.id))?.id ?? null,
+        waitsForStage: waitsForStage(task),
       };
       const recent = await listRecentRunsForTask(tx, task.id);
       for (const run of recent) {

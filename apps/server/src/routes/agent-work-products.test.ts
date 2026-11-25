@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, tasks, workProductActivity } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, tasks, workProductActivity } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -374,6 +374,112 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     expect(await messageOf(res)).toBe("Drafted is not the next stage of Drafted. To send the work back, use move_work_product.");
     const backlog = await ctx.db.select().from(tasks).where(and(eq(tasks.workProductId, card.id), eq(tasks.status, "backlog")));
     expect(backlog).toEqual([]);
+  });
+});
+
+/** Part E: a written task waits until the work product enters its stage. Nothing starts it before that. */
+describe("a written task waits until its stage", () => {
+  const WAITS = "This task waits until the work product reaches Drafted.";
+  /** A card in Watched, and the task of Drafted that the Watcher wrote for the Writer. */
+  async function aWrittenTask(): Promise<{ card: WorkProductDetail; written: Task; key: Record<string, string> }> {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft the Mem0 card", description: "1. Read the fact sheet.", workProductId: card.id, stageKey: "drafted" }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    return { card, written: (await res.json()) as Task, key };
+  }
+  const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const runsOf = (taskId: string) => ctx.db.select().from(runs).where(eq(runs.taskId, taskId));
+  const statusOf = async (taskId: string) => (await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]?.status;
+
+  it("admission drops a wake of a waiting task: a comment, a mention and a reassign create no run", async () => {
+    const { written } = await aWrittenTask();
+    const [analystRow] = await ctx.db.select({ slug: agentsTable.slug }).from(agentsTable).where(eq(agentsTable.id, analyst.id));
+    expect((await ctx.request("POST", `${base()}/tasks/${written.id}/comments`, { body: "Use the pricing page." })).status).toBe(201);
+    expect((await ctx.request("POST", `${base()}/tasks/${written.id}/comments`, { body: `@${analystRow!.slug} read this too.` })).status).toBe(201);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { assignee: { kind: "agent", id: analyst.id } })).status).toBe(200);
+    const wakes = await wakesOf(written.id);
+    expect(wakes.map((wake) => wake.reason).sort()).toEqual(["commented", "commented", "mentioned", "reassigned"]);
+    await ctx.runtime.tick();
+    expect(await runsOf(written.id)).toEqual([]);
+    // Two wakes of one agent on one task merge into one. The wake service drops a mention before admission. Admission drops the rest for the wait.
+    const after = await wakesOf(written.id);
+    expect(after.filter((wake) => wake.status !== "coalesced").map((wake) => [wake.reason, wake.status, wake.refusedCode]).sort()).toEqual([
+      ["commented", "refused", "task_waits_for_stage"],
+      ["mentioned", "refused", "mention_only"],
+      ["reassigned", "refused", "task_waits_for_stage"],
+    ]);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("admission drops the wake when the last blocker of a waiting task closes", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const blocker = (await createTask(ctx, companyId, { title: "Find the pricing page", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } })) as Task;
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft the Mem0 card", workProductId: card.id, stageKey: "drafted", blockedByTaskIds: [blocker.id] }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const written = (await res.json()) as Task;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${blocker.id}`, { status: "done", resolution: "Found." })).status).toBe(200);
+    await ctx.runtime.tick();
+    expect(await runsOf(written.id)).toEqual([]);
+    expect((await wakesOf(written.id)).every((wake) => wake.status === "refused" && wake.refusedCode === "task_waits_for_stage")).toBe(true);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("checkout refuses a waiting task", async () => {
+    const { written } = await aWrittenTask();
+    // The Writer runs on another task. A run on the written task itself would start it.
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${written.id}/checkout`, {}, writerKey);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe(WAITS);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("update_task refuses todo or in_progress on a waiting task", async () => {
+    const { written, key } = await aWrittenTask();
+    for (const status of ["todo", "in_progress"]) {
+      const res = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status }, key);
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toBe(WAITS);
+    }
+    // The agent still changes the steps it wrote.
+    const edit = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { description: "1. Read the fact sheet.\n2. Cite the pricing page." }, key);
+    expect(edit.status, await edit.clone().text()).toBe(200);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("a person's change refuses todo or in_progress, and keeps the title, the description, the assignee and a cancel", async () => {
+    const { written } = await aWrittenTask();
+    for (const status of ["todo", "in_progress"]) {
+      const res = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status });
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toBe(WAITS);
+    }
+    const edit = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { title: "Draft the Mem0 card again", description: "1. Start over.", assignee: { kind: "agent", id: analyst.id } });
+    expect(edit.status, await edit.clone().text()).toBe(200);
+    expect((await edit.json()) as Task).toMatchObject({ status: "backlog", title: "Draft the Mem0 card again", description: "1. Start over.", assignee: expect.objectContaining({ id: analyst.id }) });
+    const cancel = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status: "cancelled" });
+    expect(cancel.status, await cancel.clone().text()).toBe(200);
+    expect(await statusOf(written.id)).toBe("cancelled");
+  });
+
+  it("a backlog task with no mark does not wait", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Draft the Zep card", status: "backlog", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, writerKey);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await statusOf(task.id)).toBe("in_progress");
+  });
+
+  it("an agent whose only open task waits cannot move the work product", async () => {
+    const { card, written } = await aWrittenTask();
+    // The Writer owns Drafted, but the card is in Watched. Its only task of the card is the written one.
+    // The Writer runs on another task. A run on the written task itself would start it.
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Ready." }, writerKey);
+    expect(res.status).toBe(403);
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("watched");
   });
 });
 

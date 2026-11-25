@@ -12,6 +12,7 @@ import { leadOfFunction, teamOfFunctionId } from "../repos/function-of-task";
 import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
+import { waitsForStage } from "./work-products";
 import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
 import { keyOf, type LessonTarget } from "./lessons";
@@ -150,7 +151,8 @@ export async function assertDoneAllowed(exec: Executor, companyId: string, task:
     const sentBack = (await listWorkProductActivity(exec, locked.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
     if (sentBack) {
       // A person can move the work back into the stage with no new version. With no other open task, this done moves it on.
-      if ((await openTasksOf(exec, companyId, locked.id, task.id)).length === 0) await assertFixWritten(exec, companyId, locked.id);
+      // Part E: a task written for the next stage waits for that stage. It does not hold the move.
+      if (!(await openTasksOf(exec, companyId, locked.id, task.id)).some((other) => !waitsForStage(other))) await assertFixWritten(exec, companyId, locked.id);
       return false;
     }
   }

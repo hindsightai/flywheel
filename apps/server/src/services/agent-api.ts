@@ -34,7 +34,7 @@ import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import type { WorkProductService } from "./work-products";
+import { waitsForStage, waitsForStageRefusal, type WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -308,7 +308,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const open = await openTasksOf(db, p.companyId, workProduct.id);
     if (open.length > 0) {
       const held = await Promise.all(open.map((task) => findTask(db, p.companyId, task.id)));
-      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId)) return { allowed: true, stage };
+      // Part E: a task that waits for a later stage gives no right to change the work product in this stage.
+      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId && !waitsForStage(task))) return { allowed: true, stage };
     }
     return { allowed: false, stage };
   }
@@ -449,6 +450,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") throw new ConflictError(`Task is ${task.status}`, { status: task.status });
         if (task.status === "scheduled") throw new ConflictError(STARTS_AT_ITS_TIME, { status: task.status, taskId });
+        // Part E: a task written for the next stage starts when the work product enters that stage.
+        const waits = await waitsForStageRefusal(tx, task);
+        if (waits) throw new ConflictError(waits, { code: "waits_for_stage", taskId });
         const blockers = await listOpenBlockersForTask(tx, p.companyId, taskId);
         if (blockers.length > 0) throw new ConflictError("Task has unresolved blockers", { unresolvedBlockers: blockers.map((b) => b.identifier) });
         const existing = await lockCheckout(tx, taskId);

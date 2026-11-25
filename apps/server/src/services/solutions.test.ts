@@ -1257,6 +1257,22 @@ describe("work that reads the answers", () => {
     for (const routine of installed) expect(routine.instructions.endsWith(ROUTINE_DECISION), routine.name).toBe(routine.name === "Weekly review");
   });
 
+  /** Part E: a task written for the next stage waits for that stage. The end of setup does not start it. */
+  it("the end of setup leaves a waiting task in backlog", () => withEntry(WATCH_SITE_REQUIRED, async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
+    const [agent] = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.companyId, companyId)).limit(1);
+    const written = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "1. Read the fact sheet.", status: "backlog", priority: 0, assignee: { kind: "agent", id: agent!.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, actor(), { silentAssign: true, waitsForStage: true }),
+    );
+    await settle();
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+    const [row] = await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, written.id));
+    expect(row?.status).toBe("backlog");
+    expect(await wakesOf(written.id)).toEqual([]);
+    expect((await listCommentsForTask(ctx.db, companyId, written.id)).filter((comment) => comment.body === SETUP_DONE)).toHaveLength(0);
+  }));
+
   /** Task 9.4: the answers start the plan, and nothing else. The lead files the first tasks after the person accepts it. */
   it("files no first task for a role of watch-competitors, before setup or after it", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
