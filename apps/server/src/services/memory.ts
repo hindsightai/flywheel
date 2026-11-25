@@ -28,6 +28,7 @@ import { median, newestPerDeliverable } from "./progress";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
 import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksModelId } from "./bank-template";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
+import { activeNorthStarOf } from "./north-stars";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
 import type { LessonInputSeam } from "./skill-loop";
@@ -450,7 +451,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     if (fn?.pipelineId) {
       const doc = await findDocumentByOwnerKey(db, companyId, "pipeline", fn.pipelineId, PLAN_DOCUMENT.key);
       const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
-      const purpose = revision ? purposeOfPlan(revision.body) : "";
+      const purpose = revision ? purposeOfPlan(revision.body, (await activeNorthStarOf(db, companyId, fn.id))?.statement ?? null) : "";
       if (purpose) return purpose.slice(0, 500);
     }
     return teamId ? (await teamBanks.missionOf(db, companyId, teamId)).slice(0, 500) : "";

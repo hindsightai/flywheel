@@ -74,6 +74,10 @@ export interface TaskChanges {
   resolution?: string | null;
   /** PRD 4.4: when a scheduled task starts. */
   startsAt?: Date | null;
+  /** Part E: entry to the stage clears the mark, and sets the stage's skill and repository. */
+  waitsForStage?: boolean;
+  skillId?: string | null;
+  repositoryId?: string | null;
 }
 
 /**

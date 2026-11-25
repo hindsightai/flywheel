@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "waits_for_stage" boolean DEFAULT false NOT NULL;

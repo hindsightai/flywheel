@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { PLAN_HEADINGS, type BusinessFunctionPlan, type DocumentDetail, type DocumentRevision, type TaskInteraction } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type BusinessFunctionPlan, type FunctionRecords, type DocumentDetail, type DocumentRevision, type TaskInteraction } from "@hindsight-os/shared";
 import { agent, api, company, documentRow, ids, interaction, me, task, taskDetail } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -112,11 +112,15 @@ describe("planSections and planSummary", () => {
   });
 
   it("summarises the first section as plain text", () => {
-    expect(planSummary(body("Process 1."), PLAN_HEADINGS)).toBe("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.");
+    expect(planSummary(body("Process 1."))).toBe("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.");
   });
 
   it("reads a heading at any level below the title, as a lead wrote one plan", () => {
-    expect(planSummary("#### What we are trying to achieve\n\nThree battlecards.\n\n#### Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Three battlecards.");
+    expect(planSummary("#### What we are trying to achieve\n\nThree battlecards.\n\n#### Our strategy now\n\nMem0 first.")).toBe("Three battlecards.");
+  });
+
+  it("summarises the first section with text, whatever its heading is", () => {
+    expect(planSummary("# Plan\n\n## Who the work is for\n\nTeams that compare memory tools.\n\n## What we are trying to achieve\n\nThree battlecards.")).toBe("Teams that compare memory tools.");
   });
 
   it("keeps a deeper heading inside its section", () => {
@@ -124,7 +128,7 @@ describe("planSections and planSummary", () => {
   });
 
   it("falls back to the first section with text when the plan has no first heading", () => {
-    expect(planSummary("# Mission\n\n## Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Mem0 first.");
+    expect(planSummary("# Mission\n\n## Our strategy now\n\n\n\n## What we learned\n\nMem0 first.")).toBe("Mem0 first.");
   });
 });
 
@@ -224,10 +228,13 @@ describe("PlanPage", () => {
     expect(screen.getByRole("heading", { name: "The plan of Example channel" })).toBeInTheDocument();
   });
 
-  it("names the fixed headings a plan has not written yet", async () => {
-    renderPlan({ revisions: [revisionOf(1, { body: "# Mission\n\n## What we are trying to achieve\n\nMem0 first.\n\n## Our strategy now\n\nWatch twice a week." })] });
-    expect(await screen.findByTestId("plan-missing")).toHaveTextContent("Not written yet: The measures that multiply into it, The process for each measure, The team, What we do not know yet, What good looks like, Where the work is delivered.");
-    expect(screen.getByText("Our strategy now")).toBeInTheDocument();
+  /** Part F: the plan has no fixed headings, so the page names no heading as missing. */
+  it("shows a plan with any headings and names no heading as missing", async () => {
+    renderPlan({ revisions: [revisionOf(1, { body: "# Plan\n\n## Who the work is for\n\nTeams that compare tools.\n\n## Agents to hire\n\n- **Fact checker** (`researcher`). Checks each claim." })] });
+    expect(await screen.findByText("Who the work is for")).toBeInTheDocument();
+    expect(screen.getByText("Agents to hire")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-missing")).toBeNull();
+    expect(screen.queryByText(/Not written yet/)).toBeNull();
   });
 
   it("lists each revision with its reason, its author and its time", async () => {
@@ -424,5 +431,73 @@ describe("The plan on the team pages", () => {
     expect(screen.queryByText("Mission")).toBeNull();
     // Each settings part is its own page, so the rules are not on this one.
     expect(screen.queryByTestId("team-rules")).toBeNull();
+  });
+});
+
+/** Plan 2026-11-24, Task G3: the Plan page shows the team's records under the plan, so the plan does not copy them. */
+describe("the records on the Plan page", () => {
+  const recordsPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/records`);
+  const routineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c01";
+  const records: FunctionRecords = {
+    goals: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c02", measureKey: "views", target: 5000, endOn: "2026-12-31", approach: "Two videos a day." }],
+    agents: [{ id: ids.cmo, name: "Casey Morgan", stages: ["Script", "Build"] }],
+    routines: [{ id: routineId, name: "Trend watch", schedule: "Every day at 07:00 (America/Denver)", agentName: "Casey Morgan", skills: ["researching-topics"], enabled: true }],
+    experiments: [
+      {
+        id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c03",
+        companyId: ids.company,
+        businessFunctionId: functionIds.shorts,
+        question: "Does a short hook bring more views?",
+        choiceField: "hook",
+        values: ["short", "long"],
+        measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c04",
+        expected: "Short hooks win.",
+        startedAt: "2026-11-20",
+        reviewOn: "2026-12-04",
+        status: "running",
+        result: null,
+        keptValue: null,
+        reviewTaskId: null,
+        createdByAgentId: null,
+        hypothesisId: null,
+        createdAt: "2026-11-20T10:00:00.000Z",
+        updatedAt: "2026-11-20T10:00:00.000Z",
+      },
+    ],
+    hypotheses: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c05", title: "Short hooks", statement: "Short hooks keep viewers past the first second.", status: "testing" }],
+  };
+
+  it("the Plan page lists the goals, agents, routines, experiments and open hypotheses from the records, and links each agent and each routine to its page", async () => {
+    const { routes } = planRoutes();
+    mockFetch(withTeam([{ path: recordsPath, body: records }, ...routes]));
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
+    const block = await screen.findByTestId("plan-records");
+    expect(within(block).getByRole("heading", { name: "From the team's records" })).toBeInTheDocument();
+    // The records come under the plan, before its history.
+    expect(screen.getByTestId("plan-sections").compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(screen.getByTestId("plan-history")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const group = (name: string) => within(block).getByTestId(`plan-records-${name}`);
+    expect(group("goals")).toHaveTextContent("Goals");
+    expect(group("goals")).toHaveTextContent("views to 5,000 by");
+    expect(group("goals")).toHaveTextContent("Two videos a day.");
+    expect(group("agents")).toHaveTextContent("Owns Script, Build");
+    expect(within(group("agents")).getByRole("link", { name: "Casey Morgan" })).toHaveAttribute("href", `/c/${company().slug}/teams/video-production/agents/${ids.cmo}`);
+    expect(group("routines")).toHaveTextContent("Every day at 07:00 (America/Denver)");
+    expect(group("routines")).toHaveTextContent("researching-topics");
+    expect(within(group("routines")).getByRole("link", { name: "Trend watch" })).toHaveAttribute("href", `/c/${company().slug}/routines/${routineId}`);
+    expect(group("experiments")).toHaveTextContent("Running experiments");
+    expect(group("experiments")).toHaveTextContent("Does a short hook bring more views?");
+    expect(group("hypotheses")).toHaveTextContent("Open hypotheses");
+    expect(group("hypotheses")).toHaveTextContent("Short hooks keep viewers past the first second.");
+    expect(group("hypotheses")).toHaveTextContent("Testing");
+  });
+
+  it("leaves out a list with no items, and the block with no records", async () => {
+    const { routes } = planRoutes();
+    mockFetch(withTeam([{ path: recordsPath, body: { goals: [], agents: [], routines: [], experiments: [], hypotheses: [] } }, ...routes]));
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
+    await screen.findByTestId("plan-history");
+    expect(screen.queryByTestId("plan-records")).toBeNull();
   });
 });

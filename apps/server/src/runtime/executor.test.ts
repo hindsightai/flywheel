@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
@@ -516,6 +516,25 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.\n");
     expect(call!.prompt).not.toMatch(/move_task|forStage|deliverableTypeId/);
   });
+  /** Part E: the prompt asks the stage owner for the next stage's task only when the run's claims give it create_task. */
+  it("asks the stage owner to write the next stage's task when its claims hold delegation:tasks:create, and not when they do not", async () => {
+    const { made } = await anOpenedTeam("One subject, one video each.");
+    const [video] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+    const [researcher] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "researcher")));
+    const writeLine = 'Before you mark it done, write the task of "Script" with create_task';
+    const promptOn = async (title: string) => {
+      const { task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: video!.id, title, fields: { title, "duration-seconds": 45, resolution: "1080x1920", hook: "A question", topic: title } });
+      expect(task?.assignee).toEqual({ kind: "agent", id: researcher!.id });
+      await run();
+      return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task!.id)!.prompt;
+    };
+    await ctx.db.update(agents).set({ permissions: { ...researcher!.permissions!, extraClaims: ["delegation:tasks:create"], revokedClaims: [] } }).where(eq(agents.id, researcher!.id));
+    expect(await promptOn("Octopus hearts")).toContain(writeLine);
+    await ctx.db.update(agents).set({ permissions: { ...researcher!.permissions!, extraClaims: [], revokedClaims: ["delegation:tasks:create"] } }).where(eq(agents.id, researcher!.id));
+    const without = await promptOn("Mantis shrimp eyes");
+    expect(without).not.toContain(writeLine);
+    expect(without).toContain('- When this task is done: it moves to "Script". That stage opens a task for its owner.');
+  });
   /**
    * Part 9, Task 9.1: the plan leads every run of the function.
    *
@@ -534,12 +553,12 @@ describe("result contract", () => {
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
     // Only the lead writes the plan. Every other agent tells the lead.
-    expect(byLead!.prompt).toContain(`call write_plan with businessFunctionId ${made.businessFunctionId}`);
+    expect(byLead!.prompt).toContain(`Change the plan with write_plan: businessFunctionId ${made.businessFunctionId}.`);
     expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(byOther!.prompt).toContain(`## Plan\nThe lead of ${fn!.name} owns this.\n`);
     expect(byOther!.prompt).toContain(`Tell the lead of ${fn!.name} what should change.`);
-    expect(byOther!.prompt).not.toContain("write_plan with businessFunctionId");
+    expect(byOther!.prompt).not.toContain("write_plan: businessFunctionId");
     const prompt = byLead!.prompt;
     expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);
     expect(prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
@@ -1176,6 +1195,55 @@ describe("the north star and the goals in the run prompt", () => {
     const prompt = await promptOf(leadId, null);
     expect(prompt).toContain(heading);
     expect(prompt).toContain(`Goal ${goalId}`);
+  });
+});
+
+/** Plan 2026-11-24, Task G2: the lead reads its team's records in its prompt. Another agent does not. */
+describe("the team's records in the run prompt", () => {
+  const heading = "## Your team, from its records";
+  let functionId: string;
+  let leadId: string;
+  beforeEach(async () => {
+    leadId = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })).id;
+    const teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [leadId, agentId] })).id;
+    functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
+    const pipeline = await ctx.services.pipelines.createPipeline(
+      companyId,
+      { key: "site-steps", name: "Steps", description: "", intakeForm: [], stages: [{ key: "draft", name: "Draft", description: "", ownerAgentId: agentId, isTerminal: true, slaMinutes: null, position: 0 }] },
+      { kind: "user", id: ctx.operator.id },
+    );
+    await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running", pipelineId: pipeline.id }).where(eq(businessFunctions.id, functionId));
+    const measureId = (await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }))).id;
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Readers stay on pages that answer the whole question.", measureKey: "readers", expected: {}, scope: "piece", status: "proposed" });
+    await ctx.db.insert(experiments).values({ id: newId(), companyId, businessFunctionId: functionId, question: "Does a long title bring more readers?", choiceField: "title", values: ["long", "short"], measureId, expected: "Long titles win.", startedAt: "2026-11-20", reviewOn: "2026-12-04", status: "running" });
+    const trigger = { kind: "schedule", schedule: { kind: "cron", expression: "0 7 * * *", timeZone: "America/Denver" } };
+    await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Trend watch", taskTitle: "Trend watch", agentId, businessFunctionId: functionId, trigger }), null);
+  });
+  const promptOf = async (agent: string, taskId: string) => {
+    await run();
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === agent && c.env.HOS_TASK_ID === taskId).at(-1);
+    expect(call, "a run of the agent").toBeDefined();
+    return call!.prompt;
+  };
+
+  it("the lead's prompt lists the agents, routines, experiments and open hypotheses of its function", async () => {
+    const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
+    const prompt = await promptOf(leadId, t.id);
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("\n## ", prompt.indexOf(heading) + heading.length));
+    for (const needle of [
+      heading,
+      "- Editor: owns no stage.",
+      "- Writer: owns Draft.",
+      "- Trend watch: every day at 07:00 (America/Denver), Writer.",
+      '- "Does a long title bring more readers?", review on 2026-12-04.',
+      '- "Long pages keep readers": "Readers stay on pages that answer the whole question." (proposed)',
+    ]) expect(section, needle).toContain(needle);
+  });
+
+  it("another agent's prompt has no records section", async () => {
+    const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+    expect(await promptOf(agentId, t.id)).not.toContain(heading);
   });
 });
 

@@ -66,7 +66,7 @@ import type { LibraryResearchSeam } from "./library";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
-import type { WorkProductService } from "./work-products";
+import { waitsForStageRefusal, type WorkProductService } from "./work-products";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -865,6 +865,29 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Part E: the work product entered the stage of a task that an agent wrote for it. The task starts, on the caller's
+   * transaction. The mark is cleared and the status set before the wake, because admission drops a wake of a task that waits.
+   *
+   * A task in `backlog` goes to `todo`. A task in another open status keeps it. Each note becomes a comment by the
+   * system, with no wake of its own. The one wake goes to the assignee, with reason `assigned`.
+   */
+  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; skillId: string | null; repositoryId: string | null; notes: string[] }, actor: RequestActor | null): Promise<Task> {
+    const current = await load(tx, companyId, taskId);
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    const after: Actor = { kind: "agent", id: start.assigneeAgentId };
+    const assign = !sameActor(before, after);
+    if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
+    const status = current.status === "backlog" ? "todo" : current.status;
+    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, skillId: start.skillId, repositoryId: start.repositoryId, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
+    const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
+    for (const body of start.notes) await addCommentInTx(tx, companyId, taskId, { body }, null, { silent: true });
+    await deps.wakes.enqueue(tx, { companyId, agentId: start.assigneeAgentId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "stage_entry" } });
+    return repo.toTask(updated);
+  }
+
+  /**
    * PRD 4.4: scheduled -> todo at the task's start, with one wake `scheduled_start` for its agent. The task was created
    * with no wake, so this wake is its first. Any other status is left alone. The caller holds the lock on the task.
    */
@@ -1086,8 +1109,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    * passes it when a work product enters a stage.
    *
    * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
+   *
+   * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -1149,6 +1174,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.noteSourceId ? { noteSourceId: extra.noteSourceId } : {}),
       // Plan Task C3: the work product a reflection looks back on. The task does not work on it.
       ...(extra.reflectsOnWorkProductId ? { reflectsOnWorkProductId: extra.reflectsOnWorkProductId } : {}),
+      // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
+      ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
@@ -1249,6 +1276,11 @@ export function createTaskService(deps: TaskServiceDeps) {
          */
         if (actor.kind === "agent" && asked.status === "scheduled" && patch.status !== undefined && patch.status !== "scheduled") {
           throw new ConflictError(STARTS_AT_ITS_TIME, { status: asked.status, taskId: id });
+        }
+        // Part E: a task written for the next stage starts on entry to that stage. A person may still edit or cancel it.
+        if (patch.status === "todo" || patch.status === "in_progress") {
+          const waits = await waitsForStageRefusal(tx, asked);
+          if (waits) throw new ConflictError(waits, { code: "waits_for_stage", taskId: id });
         }
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
@@ -1455,6 +1487,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     doneWithin,
     cancelWithin,
     releaseFromBacklogWithin,
+    startWrittenWithin,
     reassignWithin,
     reworkWithin,
     sendBackWithin,

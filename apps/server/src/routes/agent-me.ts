@@ -94,6 +94,8 @@ const CreateTaskBody = z.object({
   workProductId: unset(Id),
   /** Part 4: the key of the measure this work moves. A root task nobody asked for needs one. */
   moves: unset(Slug),
+  /** Part E: with workProductId, the key of the next stage. The new task is the task of that stage, and it waits. */
+  stageKey: unset(z.string().trim().min(1).max(120)),
   /** Gone with spec 2026-11-03. Each is read only to refuse it with the tool that replaced it. */
   deliverableTypeId: unset(Id),
   forStage: unset(z.string().max(64)),
@@ -183,9 +185,10 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   app.openapi(createTaskRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { deliverableTypeId, forStage, ...body } = c.req.valid("json");
-    // Spec 2026-11-03: a task has no type and no stage. The work product carries both.
+    // Spec 2026-11-03: a task has no type. The work product carries it. Part E: a task names its stage only with stageKey.
     if (deliverableTypeId) throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
-    if (forStage) throw new ValidationError("A task has no stage. For a new piece of work, use create_work_product. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
+    if (forStage) throw new ValidationError("create_task has no forStage. To write the task of the next stage, give workProductId and stageKey. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
+    if (body.stageKey !== undefined && body.workProductId === undefined) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
     // A step of a work product of its own team is no delegation: the work product names the work.
     const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
     if (!step) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
@@ -230,10 +233,10 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { summary, ...body } = c.req.valid("json");
     const reason = summary && summary.length > 0 ? summary : undefined;
-    // Part 9, Task 9.1: the plan is the lead's, with a reason, under its seven headings. `write_plan` checks the same.
+    // Part 9, Task 9.1: the plan is the lead's, with a reason. `write_plan` checks the same.
     if (body.ownerKind === "pipeline" && body.key === PLAN_DOCUMENT.key) {
       if (!body.ownerId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason and the headings.
+      // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason, the text and the length.
       const businessFunctionId = await functionOfPipeline(deps.db, p.companyId, body.ownerId);
       if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
       return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);

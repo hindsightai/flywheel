@@ -1,7 +1,7 @@
 ---
 name: hiring
 description: "Who to hire, how to write the hire's charter for the job, and what to do when a rule from the person holds the hire."
-version: 6
+version: 7
 tags: [doctrine, delegation]
 requires: [delegation-and-handoffs]
 ---
@@ -10,9 +10,9 @@ requires: [delegation-and-handoffs]
 
 ## When
 
-The plan decides who the work needs. Hire the agents the plan names under "The team". While a rule holds the plan, nobody is hired before the plan is accepted.
+The plan decides who the work needs. Hire the agents the plan lists under Agents to hire. While a rule holds the plan, nobody is hired before the plan is accepted.
 
-When the work needs an agent the plan does not name, revise the plan first. Say why the team needs the agent. Then hire.
+When the work needs an agent the plan does not list, revise the plan first. Say why the team needs the agent. Then hire.
 
 Do not hire to avoid a task.
 

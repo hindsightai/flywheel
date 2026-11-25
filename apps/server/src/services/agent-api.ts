@@ -34,7 +34,7 @@ import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import type { WorkProductService } from "./work-products";
+import { waitsForStage, waitsForStageRefusal, type WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -58,7 +58,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -115,6 +115,8 @@ export interface CreateTaskInput {
   workProductId?: string | undefined;
   /** Part 4: the key of the measure this work moves, in the task's function. */
   moves?: string | undefined;
+  /** Part E: with `workProductId`, the key of the next stage. The new task is the task of that stage, and it waits. */
+  stageKey?: string | undefined;
 }
 
 /** The `POST /agents/me/work-products` body (routes/agent-me.ts CreateWorkProductBody). */
@@ -306,7 +308,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const open = await openTasksOf(db, p.companyId, workProduct.id);
     if (open.length > 0) {
       const held = await Promise.all(open.map((task) => findTask(db, p.companyId, task.id)));
-      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId)) return { allowed: true, stage };
+      // Part E: a task that waits for a later stage gives no right to change the work product in this stage.
+      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId && !waitsForStage(task))) return { allowed: true, stage };
     }
     return { allowed: false, stage };
   }
@@ -447,6 +450,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") throw new ConflictError(`Task is ${task.status}`, { status: task.status });
         if (task.status === "scheduled") throw new ConflictError(STARTS_AT_ITS_TIME, { status: task.status, taskId });
+        // Part E: a task written for the next stage starts when the work product enters that stage.
+        const waits = await waitsForStageRefusal(tx, task);
+        if (waits) throw new ConflictError(waits, { code: "waits_for_stage", taskId });
         const blockers = await listOpenBlockersForTask(tx, p.companyId, taskId);
         if (blockers.length > 0) throw new ConflictError("Task has unresolved blockers", { unresolvedBlockers: blockers.map((b) => b.identifier) });
         const existing = await lockCheckout(tx, taskId);
@@ -576,6 +582,37 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const parentTaskId = await parentOfNewTask(p, input);
       const moves = await movesOf(p, input, parentTaskId);
       const assigneeAgentId = input.assigneeAgentId;
+      if (input.stageKey !== undefined) {
+        const { workProductId, stageKey } = input;
+        if (!workProductId) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
+        /*
+         * Part E: the task of the next stage, written by the agent that finishes this stage. It waits in backlog with no
+         * wake. The check and the insert share one transaction, and `nextStageFor` locks the work product in it.
+         * The stage's skill and repository go onto the task when the work product enters the stage.
+         */
+        const written = await db.transaction(async (tx) => {
+          const next = await deps.workProducts.nextStageFor(tx, p.companyId, workProductId, stageKey);
+          return deps.tasks.createWithin(
+            tx,
+            p.companyId,
+            {
+              title: input.title,
+              description: input.description,
+              status: "backlog",
+              priority: input.priority,
+              assignee: { kind: "agent", id: assigneeAgentId ?? next.ownerAgentId },
+              projectId: input.projectId ?? null,
+              parentTaskId: null,
+              dueDate: null,
+              businessFunctionId: next.workProduct.businessFunctionId,
+            },
+            actor,
+            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
+          );
+        });
+        for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: written.id, kind: "blocks" }, actor);
+        return written;
+      }
       const created = await deps.tasks.create(p.companyId, {
         title: input.title,
         description: input.description,

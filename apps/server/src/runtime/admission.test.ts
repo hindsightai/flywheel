@@ -9,7 +9,7 @@ const base: AdmissionSnapshot = {
   runsToday: 0,
   costTodayCents: 0,
   budget: null,
-  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", authorAgentId: null, openBlockers: [], openChildren: 0, checkout: null, runningRunId: null },
+  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", authorAgentId: null, openBlockers: [], openChildren: 0, checkout: null, runningRunId: null, waitsForStage: false },
   noProgressStreak: 0,
   lastRunFinishedAt: null,
   now: new Date("2026-10-19T12:00:00Z"),
@@ -70,6 +70,18 @@ describe("decideAdmission", () => {
   it("drops a task wake whose task is scheduled", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "scheduled" } })).toEqual({ kind: "drop", why: "task_not_started" });
     expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, task: { ...base.task!, status: "scheduled" } })).toEqual({ kind: "drop", why: "task_not_started" });
+  });
+  /** Part E: an agent wrote the task for the next stage. Nothing runs on it until the work product enters that stage. */
+  it("drops every wake of a task that waits for its stage", () => {
+    const waiting = { ...base.task!, status: "backlog" as const, waitsForStage: true };
+    for (const reason of ["assigned", "commented", "mentioned", "dependency_cleared"] as const) {
+      expect(decideAdmission({ ...base, wake: { reason, taskId: "t" }, task: waiting }), reason).toEqual({ kind: "drop", why: "task_waits_for_stage" });
+    }
+    // A mention wakes an agent that does not hold the task. The wait still comes first.
+    expect(decideAdmission({ ...base, wake: { reason: "mentioned", taskId: "t" }, task: { ...waiting, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_waits_for_stage" });
+  });
+  it("admits a wake of a backlog task with no mark", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, status: "backlog" } })).toEqual({ kind: "admit" });
   });
   it("drops a task wake whose task is closed or reassigned", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });

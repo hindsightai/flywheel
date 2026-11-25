@@ -147,6 +147,16 @@ describe("what a task's done does", () => {
     expect(whatDoneDoes(detail, open.id)).toEqual({ kind: "waitsForOthers", count: 1 });
   });
 
+  /** Part E: an agent wrote the task of the next stage. It waits in backlog for that stage, so done does not wait for it. */
+  it("does not wait for a written task of the next stage", () => {
+    const written = workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b04", status: "backlog", stageId: stageIds.done, completedAt: null });
+    const detail = workProductDetail({ tasks: { done: 1, total: 3, open: 2, items: [workTask(), open, written] } });
+    expect(whatDoneDoes(detail, open.id)).toMatchObject({ kind: "sendsOut", stage: { key: "done" } });
+    // A backlog task of the current stage still holds the done.
+    const sameStage = workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b05", status: "backlog", stageId: stageIds.working, completedAt: null });
+    expect(whatDoneDoes(workProductDetail({ tasks: { done: 1, total: 3, open: 2, items: [workTask(), open, sameStage] } }), open.id)).toEqual({ kind: "waitsForOthers", count: 1 });
+  });
+
   it("does nothing more for a task that is done, or for a work product that is out", () => {
     expect(whatDoneDoes(workProductDetail(), workTask().id)).toEqual({ kind: "nothing" });
     expect(whatDoneDoes(workProductDetail({ sentOutAt: "2026-10-29T09:00:00.000Z" }), open.id)).toEqual({ kind: "nothing" });

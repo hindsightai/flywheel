@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -37,11 +37,17 @@ export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire u
 /** Part C4: what the lead reads when no rule holds the plan, and the server accepts it at once. */
 /** Part C4: the note on the plan task when the server accepts the plan at once. */
 const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
-export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan names with hire_agent. Then file the first task of each process with create_task.";
+export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan lists under Agents to hire, with hire_agent. Then put the first work of each goal on the schedule.";
 
-/** The sentence for a plan that lacks some of the seven headings. */
-export function missingHeadingsSentence(missing: string[]): string {
-  return `The plan needs all seven headings. Add: ${missing.map((heading) => JSON.stringify(heading)).join(", ")}.`;
+export const PLAN_NEEDS_TEXT = "The plan has no text. Send the whole plan in body.";
+export const WRITE_THE_PLAN_FIRST = "Write the plan before you ask.";
+
+/** Part F: true when the body has a line that is not a heading. The server checks no heading. */
+export function planHasText(body: string): boolean {
+  return body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .some((line) => line.trim().length > 0 && !/^ {0,3}#{1,6}(\s|$)/.test(line));
 }
 
 /** The function whose pipeline this is, or null. */
@@ -51,17 +57,17 @@ export async function functionOfPipeline(db: Executor, companyId: string, pipeli
 }
 
 /**
- * Part 9, Task 9.1: what every agent write of a plan must pass. The lead writes it, with a reason, under the seven
- * headings and within the limit. Both doors use it: `write_plan` and `upsert_document` with key `plan`.
+ * Part 9, Task 9.1: what every agent write of a plan must pass. The lead writes it, with a reason, with text and
+ * within the limit. Part F: the server checks no heading. Both doors use it: `write_plan` and `upsert_document` with
+ * key `plan`.
  */
 export async function assertPlanWrite(db: Executor, companyId: string, agentId: string, pipelineId: string, body: string, reason: string | undefined): Promise<void> {
   const functionId = await functionOfPipeline(db, companyId, pipelineId);
   // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
   if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
   if (!reason?.trim()) throw new ValidationError(PLAN_NEEDS_REASON, { fields: [{ path: "reason", message: "required for the plan" }] });
+  if (!planHasText(body)) throw new ValidationError(PLAN_NEEDS_TEXT, { fields: [{ path: "body", message: "no text" }] });
   if (body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_TOO_LONG, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
-  const missing = missingPlanHeadings(body);
-  if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { fields: [{ path: "body", message: "missing headings" }], missing });
 }
 
 /** The hiring agent, as `assertMayHire` reads it. */
@@ -96,7 +102,7 @@ async function planPositionOf(db: Executor, companyId: string, businessFunctionI
  * Part C4: the rule that holds the acceptance of this function's plan, or null when none does.
  *
  * It is the strictest active rule with the act `accept_plan`. A rule with a sample of one in N holds the Nth plan of
- * the organization. With no rule, the server accepts the first complete plan at once.
+ * the organization. With no rule, the server accepts the first written plan at once.
  */
 export async function planHold(db: Executor, companyId: string, businessFunctionId: string, ignore: ReadonlySet<string> = NO_RULES): Promise<RuleRow | null> {
   const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan", ignore));
@@ -174,11 +180,8 @@ export function createPlanService(deps: PlanServiceDeps) {
   async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor = db, rule: RuleRow | null = null): Promise<ApprovePayload> {
     const doc = await planDocument(companyId, fn.pipelineId, ex);
     const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
-    if (!doc || !revision) throw new ValidationError(missingHeadingsSentence([...PLAN_HEADINGS]), { field: "body" });
-    const missing = missingPlanHeadings(revision.body);
-    if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { field: "body", missing });
-    const empty = emptyPlanSections(revision.body);
-    if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
+    // The install writes revision 1 of a plan from nothing with headings and no text. That revision counts as no plan.
+    if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
     const strategy = await strategyOf(companyId, fn, ex);
     const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
@@ -209,7 +212,7 @@ export function createPlanService(deps: PlanServiceDeps) {
 
   /**
    * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
-   * does. It throws a ValidationError while a section or the strategy is not written. Null when the plan was accepted.
+   * does. It throws a ValidationError while the plan or the strategy is not written. Null when the plan was accepted.
    */
   async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
     return db.transaction(async (tx) => {
@@ -271,7 +274,6 @@ export function createPlanService(deps: PlanServiceDeps) {
       const request = await newestRequest(db, companyId, businessFunctionId);
       return {
         businessFunctionId,
-        headings: [...PLAN_HEADINGS],
         document: doc ? await deps.documents.get(companyId, doc.id) : null,
         acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString() : null,
         acceptedRevisionNumber: accepted?.revisionNumber ?? null,
@@ -300,7 +302,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
       if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
-      // Part C4: with no rule, a complete plan is accepted at once. A plan with an empty section waits for the next write or ask.
+      // Part C4: with no rule, the plan is accepted at once. A function whose strategy is not written waits for the next write or ask.
       const acceptedNow =
         !fn.planAcceptedAt && !rule
           ? await acceptAtOnce(p.companyId, fn.id).catch((error: unknown) => {
@@ -314,7 +316,7 @@ export function createPlanService(deps: PlanServiceDeps) {
         await db.transaction(async (tx) => {
           const open = await newestRequest(tx, p.companyId, fn.id);
           if (open?.status !== "pending") return;
-          // A revision with an empty section leaves the card on the last whole revision. The lead fills the section and writes again.
+          // A strategy that is not written leaves the card where it is. The lead writes the strategy and asks again.
           const payload = await approvalPayloadOf(p.companyId, named, tx, rule).catch((error: unknown) => {
             if (error instanceof ValidationError) return null;
             throw error;

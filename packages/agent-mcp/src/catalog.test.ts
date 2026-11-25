@@ -154,6 +154,10 @@ describe("tool catalog", () => {
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     const write = CATALOG.find((t) => t.name === "write_plan")!;
     expect(write.description).toContain("Only the team lead may do this.");
+    // Part F: the plan has no fixed headings.
+    expect(write.description).toContain("Give body: the whole plan.");
+    expect(write.description).toContain("With no rule, the plan is accepted when you write it");
+    expect(write.description).not.toMatch(/seven headings|complete plan/);
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
     // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
@@ -165,6 +169,8 @@ describe("tool catalog", () => {
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("The rules decide whether a person accepts the plan.");
     expect(ask.description).not.toMatch(/Ask the person to accept/);
+    expect(ask.description).toContain("Write the plan first.");
+    expect(ask.description).toContain("Then hire the agents the plan lists under Agents to hire, and put the first work of each goal on the schedule.");
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.description).toContain("Write the charter for this job");

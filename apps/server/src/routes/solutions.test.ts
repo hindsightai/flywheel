@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
+import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { MeasureDefine, SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { purposeOfPlan } from "../services/team-banks";
@@ -149,6 +149,22 @@ describe("POST .../solutions/{key}/instantiate", () => {
   });
 });
 
+/** Part F: the purpose of a plan works without the seven headings. */
+describe("purposeOfPlan", () => {
+  it("uses the text under What we are trying to achieve when that heading exists", () => {
+    expect(purposeOfPlan("# Plan\n\n## Who the work is for\n\nSales teams.\n\n## What we are trying to achieve\n\nThree cards.\n\n## Agents to hire\n\nNone.", "Win deals.")).toBe("Three cards.");
+  });
+
+  it("else uses the statement of the active north star", () => {
+    expect(purposeOfPlan("# Plan\n\n## Who the work is for\n\nSales teams.", "Win deals.")).toBe("Win deals.");
+  });
+
+  it("else uses the first paragraph of the plan", () => {
+    expect(purposeOfPlan("# Plan\n\n## Who the work is for\n\nSales teams.\nThey read before a call.\n\nA second paragraph.\n\n## Agents to hire\n\nNone.", null)).toBe("Sales teams.\nThey read before a call.");
+    expect(purposeOfPlan("# Plan\n\n## Who the work is for\n\n", null)).toBe("");
+  });
+});
+
 /** Part A: the bank of the team an install made or joined. */
 const bankOf = (installed: { teamSlug: string }) => `hos-acme-${installed.teamSlug}`;
 
@@ -168,7 +184,7 @@ describe("the team's observation strategy", () => {
     const fn = await ctx.db.query.businessFunctions.findFirst({ where: (t, { eq: is }) => is(t.id, body.businessFunctionId) });
     const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
     const body1 = (await ctx.services.documents.get(companyId, plan.id)).currentRevision.body;
-    const purpose = purposeOfPlan(body1);
+    const purpose = purposeOfPlan(body1, null);
     expect(purpose.length).toBeGreaterThan(0);
     expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe(purpose);
     // A plan revision gives the bank the new purpose.
@@ -177,6 +193,28 @@ describe("the team's observation strategy", () => {
     const deadline = Date.now() + 2000;
     while (ctx.hindsight.banks.get(bankOf(body))?.reflectMission !== "Win every deal against the two largest rivals." && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe("Win every deal against the two largest rivals.");
+  });
+
+  it("the team bank's reflect mission is the north star, else the first paragraph, for a plan with no purpose heading", async () => {
+    const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const fn = await ctx.db.query.businessFunctions.findFirst({ where: (t, { eq: is }) => is(t.id, body.businessFunctionId) });
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const mission = () => ctx.hindsight.banks.get(bankOf(body))?.reflectMission;
+    const waitFor = async (text: string) => {
+      const deadline = Date.now() + 2000;
+      while (mission() !== text && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    };
+    await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, body.businessFunctionId));
+    const other = "# Plan\n\n## Who the work is for\n\nSales teams that compare memory tools.\nThey read one card before a call.\n\n## Agents to hire\n\nNone.";
+    await ctx.services.documents.revise(companyId, plan.id, { body: other, summary: "The lead wrote its own sections." }, by);
+    await waitFor("Sales teams that compare memory tools.\nThey read one card before a call.");
+    expect(mission()).toBe("Sales teams that compare memory tools.\nThey read one card before a call.");
+    await ctx.services.facts.define(companyId, body.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
+    await ctx.services.northStars.set(companyId, body.businessFunctionId, { statement: "Sales teams read a card before each call.", measureKey: "cards-read", doneValue: 100 });
+    await ctx.services.documents.revise(companyId, plan.id, { body: `${other}\n`, summary: "The north star is set." }, by);
+    await waitFor("Sales teams read a card before each call.");
+    expect(mission()).toBe("Sales teams read a card before each call.");
   });
 
   it("a second team's install goes into its own bank, and leaves the first team's strategy as it was", async () => {

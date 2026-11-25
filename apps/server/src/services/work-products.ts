@@ -1,5 +1,5 @@
 import { artifacts, newId, tasks as taskTable, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
 import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -10,6 +10,7 @@ import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-
 import { findFunction } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
+import { writtenTaskRefusal } from "../repos/function-of-task";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { listHoldingRules } from "../repos/rules";
@@ -36,7 +37,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
+  tasks: Pick<TaskService, "createWithin" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   /** Where the clones are. A Preview done reads the clone's HEAD. */
@@ -125,6 +126,22 @@ function forwardOf(graph: Graph, stageId: string): repo.StageRow[] {
   const at = graph.stages.findIndex((stage) => stage.id === stageId);
   const targets = new Set(graph.edges.filter((edge) => edge.fromStageId === stageId).map((edge) => edge.toStageId));
   return graph.stages.filter((stage, index) => index > at && targets.has(stage.id));
+}
+
+/**
+ * Part E: true when an agent wrote this open task for the next stage, and the task waits until the work product
+ * enters that stage. Only the mark counts. A `backlog` task without the mark does not wait.
+ */
+export const waitsForStage = (task: Pick<TaskRow, "status" | "waitsForStage">): boolean => reads.isOpen(task.status) && task.waitsForStage;
+
+/**
+ * Part E: the refusal for a start of a task that waits for its stage, or null when the task does not wait. Checkout
+ * and a status change to todo or in_progress give it. The stage starts the task on entry.
+ */
+export async function waitsForStageRefusal(db: Executor, task: Pick<TaskRow, "companyId" | "status" | "waitsForStage" | "workProductStageId">): Promise<string | null> {
+  if (!waitsForStage(task)) return null;
+  const stage = task.workProductStageId ? await repo.findStage(db, task.companyId, task.workProductStageId) : null;
+  return `This task waits until the work product reaches ${stage?.name ?? "its next stage"}.`;
 }
 
 /**
@@ -232,9 +249,12 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    *
    * The repository of the function's delivery goes onto the task when the owner can change code. Another owner's task names none.
    */
-  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined, approved = false): Promise<Task | null> {
+  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined, approved = false, onEntry = false): Promise<Task | null> {
     if (!stage.ownerAgentId) return null;
     const open = await repo.openTasksOf(tx, workProduct.companyId, workProduct.id);
+    // Part E: an agent wrote the task of this stage. Entry starts it, and opens no second task. A review inside the stage starts none.
+    const written = onEntry ? open.find((task) => task.workProductStageId === stage.id && waitsForStage(task)) : undefined;
+    if (written) return startWritten(tx, workProduct, stage, written.id, by, note, approved);
     if (open.some((task) => task.workProductStageId === stage.id && task.id !== besides)) return null;
     const repositoryId = await repo.repositoryForStageOwner(tx, workProduct.companyId, workProduct.businessFunctionId, stage.ownerAgentId);
     const task = await deps.tasks.createWithin(
@@ -255,6 +275,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}), ...(repositoryId ? { repositoryId } : {}), ...(stage.skillId ? { skillId: stage.skillId } : {}) },
     );
     return task;
+  }
+
+  /**
+   * Part E: the work product entered the stage of a task an agent wrote for it. The task gets the stage's skill and
+   * repository, the note of the move and the approval sentence as comments, and one wake.
+   *
+   * The task goes to the stage's current owner when its assignee is no longer active. The task does not record whether
+   * the writer named the assignee, so an active assignee keeps the task, even when the stage has a new owner.
+   */
+  async function startWritten(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, taskId: string, by: RequestActor | null, note: string | null, approved: boolean): Promise<Task> {
+    const owner = stage.ownerAgentId!;
+    const [row] = await tx.select({ assigneeKind: taskTable.assigneeKind, assigneeId: taskTable.assigneeId }).from(taskTable).where(and(eq(taskTable.companyId, workProduct.companyId), eq(taskTable.id, taskId)));
+    const assignee = row?.assigneeKind === "agent" && row.assigneeId ? await findAgent(tx, workProduct.companyId, row.assigneeId) : null;
+    const assigneeAgentId = assignee?.status === "active" ? assignee.id : owner;
+    const repositoryId = await repo.repositoryForStageOwner(tx, workProduct.companyId, workProduct.businessFunctionId, assigneeAgentId);
+    const notes = [note?.trim() ?? "", approved ? approvedByPerson(now()) : ""].filter((part) => part !== "");
+    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, skillId: stage.skillId ?? null, repositoryId: repositoryId ?? null, notes }, by);
   }
 
   /**
@@ -279,7 +316,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const revisionId = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
       if (revisionId) await tx.update(workProductsTable).set({ approvedRevisionId: revisionId }).where(and(eq(workProductsTable.companyId, workProduct.companyId), eq(workProductsTable.id, workProduct.id)));
     }
-    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved) };
+    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved, true) };
     return goOut(tx, workProduct, type, stage, by, taskId);
   }
 
@@ -335,8 +372,25 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     // the same file. Creating the work, or sending it back, approves nothing.
     const approved = !backward && (by?.kind === "user" || (await approvedSinceLastFile(tx, workProduct.companyId, workProduct.id)));
     const outcome = await enter(tx, moved, type, graph, to, by, note, taskId, approved);
+    await cancelWrittenOutOfReach(tx, outcome.workProduct, graph, to, by);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
     return outcome;
+  }
+
+  /**
+   * Part E: after a move, a written task can start only when its stage is the one next stage of the new stage. Each
+   * other written task is cancelled, with its activity. This covers a move back, a person's change request and a move out.
+   *
+   * It runs after the entry, so the task written for the new stage has started and has no mark.
+   */
+  async function cancelWrittenOutOfReach(tx: Executor, workProduct: repo.WorkProductRow, graph: Graph, to: repo.StageRow, by: RequestActor | null): Promise<void> {
+    const forward = isOut(workProduct) ? [] : forwardOf(graph, to.id);
+    const reachable = forward.length === 1 ? forward[0]!.id : null;
+    const actor = actorOf(by) ?? SYSTEM_ACTOR;
+    for (const task of await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)) {
+      if (!waitsForStage(task) || task.workProductStageId === reachable) continue;
+      await deps.tasks.cancelWithin(tx, workProduct.companyId, task.id, actor, `The work went to ${to.name}. This task is no longer needed.`);
+    }
   }
 
   /**
@@ -347,7 +401,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     if (!task.workProductId) return null;
     const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId, { lock: true });
     if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
-    if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).length > 0) return null;
+    // Part E: a task written for the next stage waits for that stage. It does not hold the move.
+    if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).some((other) => !waitsForStage(other))) return null;
     const type = await typeOf(tx, task.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
     const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
@@ -714,6 +769,40 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         }
       }
       return backward ? { ...outcome, sentBack: true } : outcome;
+    },
+
+    /**
+     * Part E: the stage an agent writes the task of with `create_task` and `stageKey`, with its owner and the work product.
+     *
+     * It locks the work product row, as `afterDone` does. Without the lock, a done can move the work product into that
+     * stage between this check and the insert. The task would then wait in the current stage, and nothing would start it.
+     * The server accepts only the one next stage, with an owner, that the server does not advance. One written task
+     * for each stage is enough.
+     */
+    async nextStageFor(tx: Executor, companyId: string, workProductId: string, stageKey: string): Promise<{ workProduct: repo.WorkProductRow; stage: repo.StageRow; ownerAgentId: string }> {
+      const workProduct = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
+      if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
+      if (isOut(workProduct)) throw new ValidationError("That work product is out. It has no next stage.", { field: "stageKey", workProductId });
+      const graph = await graphOf(tx, await typeOf(tx, companyId, workProduct.typeId));
+      const stages = graph?.stages ?? [];
+      const wanted = stageKey.trim().toLowerCase();
+      const stage = stages.find((candidate) => candidate.key.toLowerCase() === wanted || candidate.name.trim().toLowerCase() === wanted);
+      if (!graph || !stage) throw new ValidationError(`That work product has no stage ${stageKey}. Its stages: ${stages.map((candidate) => candidate.key).join(", ")}.`, { field: "stageKey", stageKeys: stages.map((candidate) => candidate.key) });
+      const current = graph.stages.find((candidate) => candidate.id === workProduct.stageId);
+      const forward = current ? forwardOf(graph, current.id) : [];
+      if (!current || !forward.some((candidate) => candidate.id === stage.id)) {
+        throw new ValidationError(`${stage.name} is not the next stage of ${current?.name ?? "this work product"}. To send the work back, use move_work_product.`, { field: "stageKey" });
+      }
+      // The prompt reads the same rules, so it asks for the task only when the server accepts it.
+      const refusal = writtenTaskRefusal(current.name, forward.length, { name: stage.name, owned: stage.ownerAgentId !== null, advancedByServer: stage.advancedByServer });
+      if (refusal) throw new ValidationError(refusal, { field: "stageKey" });
+      const [written] = await tx
+        .select({ identifier: taskTable.identifier })
+        .from(taskTable)
+        .where(and(eq(taskTable.companyId, companyId), eq(taskTable.workProductId, workProduct.id), eq(taskTable.workProductStageId, stage.id), eq(taskTable.waitsForStage, true), notInArray(taskTable.status, ["done", "cancelled"])))
+        .limit(1);
+      if (written) throw new ConflictError(`The task of ${stage.name} is written: ${written.identifier}. Change it with update_task.`, { field: "stageKey", identifier: written.identifier });
+      return { workProduct, stage, ownerAgentId: stage.ownerAgentId! };
     },
 
     /**

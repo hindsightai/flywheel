@@ -4244,7 +4244,7 @@
     "planDetail": {
       "revision": "Revision {n}.",
       "hires": "Next the team lead hires {roles}.",
-      "hiresTheTeam": "Next the team lead hires the team the plan names.",
+      "hiresTheTeam": "Next the team lead hires the agents the plan lists under Agents to hire.",
       "eachHireAsks": "Each hire comes back to you as its own approval.",
       "noRuleAsks": "No rule asks you first, so each hire starts at once."
     },
@@ -4415,6 +4415,24 @@
     "waitingTitle": "{count, plural, one {1 waits on you} other {# wait on you}}",
     "standardGuardrails": "{count, plural, one {1 standard guardrail} other {# standard guardrails}}"
   },
+  "planRecords": {
+    "records": "From the team's records",
+    "note": "The team keeps these as records. The plan does not copy them.",
+    "goals": "Goals",
+    "agents": "Agents",
+    "routines": "Routines",
+    "experiments": "Running experiments",
+    "hypotheses": "Open hypotheses",
+    "owns": "Owns {stages}",
+    "ownsNone": "Owns no stage",
+    "goalTarget": "{measure} to {target} by {date}",
+    "noSchedule": "No schedule",
+    "noAgent": "Nobody assigned",
+    "skills": "Skills: {skills}",
+    "off": "Turned off",
+    "reviewOn": "Review on {date}",
+    "loadFailed": "The team's records did not load."
+  },
   "plan": {
     "title": "The plan",
     "pageHeading": "The plan of {name}",
@@ -4439,7 +4457,6 @@
     "whyChanged": "Why the plan changed",
     "band": "The plan",
     "sectionEmpty": "Nothing here yet.",
-    "missing": "Not written yet: {headings}.",
     "change": "Change",
     "history": "History",
     "revision": "Revision {n}",

@@ -562,6 +562,32 @@ describe("the working rules a run is given", () => {
     expect(out).not.toContain("To send it back");
   });
 
+  /** Part E: the agent that finishes a stage writes the next stage's task. The server opens one only when no agent writes it. */
+  const writable = { kind: "moves", to: "Published", toKey: "published", owner: "Writer", advancedByServer: false, nextStages: 1, written: null } as const;
+  const doneLine = (done: TaskWorkProduct["done"], canCreateTasks: boolean) =>
+    buildRunPrompt({ ...base, canCreateTasks, task: { ...base.task, workProduct: workProduct(done) } })
+      .prompt.split("\n")
+      .find((line) => line.startsWith("- When this task is done:"));
+
+  it("tells the agent to write the next stage's task", () => {
+    expect(doneLine(writable, true)).toBe(
+      '- When this task is done: it moves to "Published". Before you mark it done, write the task of "Published" with create_task: workProductId 01a1-wp, stageKey "published". Write numbered steps for Writer. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage\'s description only.',
+    );
+  });
+
+  it("names the written task when it exists", () => {
+    expect(doneLine({ ...writable, written: "MYORGA-685" }, true)).toBe('- When this task is done: it moves to "Published". Its task is written: MYORGA-685.');
+  });
+
+  it("keeps today's line for a stage the server advances, a stage with no owner, two next stages, and an agent without create_task", () => {
+    const today = '- When this task is done: it moves to "Published". That stage opens a task for its owner.';
+    expect(doneLine({ ...writable, advancedByServer: true }, true)).toBe(today);
+    expect(doneLine({ ...writable, owner: null }, true)).toBe(today);
+    expect(doneLine({ ...writable, nextStages: 2 }, true)).toBe(today);
+    expect(doneLine(writable, false)).toBe(today);
+    expect(doneLine({ ...writable, written: "MYORGA-685" }, false)).toBe(today);
+  });
+
   it("names the stage the task was opened in when the work product has moved since", () => {
     const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "waits", open: 1 }, { stage: "Drafted", servedStage: "Review" }) } });
     expect(built.prompt).toContain('- Stage now: "Drafted". This task was opened in "Review".');
@@ -754,22 +780,19 @@ describe("the plan in the prompt", () => {
     expect(section).not.toMatch(/\S\n {0,3}(=+|-+)\s*(\n|$)/);
   });
 
-  it("tells the lead how to change it with write_plan, with the function's id and the seven headings", () => {
+  it("tells the lead how to change it with write_plan and the function's id, and names no heading", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan }).prompt);
-    expect(section).toContain("call write_plan with businessFunctionId 01a1-fn");
-    for (const heading of PLAN_HEADINGS) expect(section).toContain(JSON.stringify(heading));
+    expect(section).toContain("Change the plan with write_plan: businessFunctionId 01a1-fn. Send the whole body each time.");
+    for (const heading of PLAN_HEADINGS) expect(section).not.toContain(JSON.stringify(heading));
     expect(section).toContain(PLAN_ACCEPTED);
     expect(section).not.toContain("Tell the lead of SEO content what should change.");
-    expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("POST /api/v1/agents/me/plan with businessFunctionId 01a1-fn");
+    expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("Change the plan with POST /api/v1/agents/me/plan: businessFunctionId 01a1-fn. Send the whole body each time.");
   });
 
-  it("tells the lead to fill an empty delivery section, and nobody else", () => {
-    const last = PLAN_HEADINGS[PLAN_HEADINGS.length - 1]!;
+  /** Part F: the plan has no fixed headings, so the prompt asks the lead to fill none. */
+  it("asks the lead to fill no section of the plan", () => {
     const emptyDelivery = { ...plan, body: body.replace("Part 7.", "").replace(/### Next topics[^]*$/, "") };
-    const line = `Fill "${last}": name each work product, who reads it, and the tool it goes to. Call list_connections first. Save it with write_plan and a reason.`;
-    expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).toContain(line);
-    expect(sectionOf(buildRunPrompt({ ...base, plan }).prompt)).not.toContain(`Fill "${last}"`);
-    expect(sectionOf(buildRunPrompt({ ...base, plan: { ...emptyDelivery, byLead: false } }).prompt)).not.toContain(`Fill "${last}"`);
+    expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).not.toContain("Fill ");
   });
 
   it("tells the lead to ask to accept a plan that is not accepted, and that the rules decide whether a person accepts it", () => {
@@ -1259,6 +1282,102 @@ describe("the north star and the goals in the prompt", () => {
       expect(buildRunPrompt({ ...base, plan, outcome }).prompt).not.toContain("## Before you start");
       expect(buildRunPrompt({ ...base, plan, outcome, brief: "  \n" }).prompt).not.toContain("## Before you start");
     });
+  });
+});
+
+/** Plan 2026-11-24, Task G2: the lead reads its team's records, so the plan does not copy them. */
+describe("the team's records in the prompt", () => {
+  const heading = "## Your team, from its records";
+  const experiment = {
+    id: "exp-1",
+    companyId: "co",
+    businessFunctionId: "fn",
+    question: "Does a short hook bring more views?",
+    choiceField: "hook",
+    values: ["short", "long"] as [string, string],
+    measureId: "m",
+    expected: "Short hooks win.",
+    startedAt: "2026-11-20",
+    reviewOn: "2026-12-04",
+    status: "running" as const,
+    result: null,
+    keptValue: null,
+    reviewTaskId: null,
+    createdByAgentId: null,
+    hypothesisId: null,
+    createdAt: "2026-11-20T10:00:00.000Z",
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  };
+  const records = {
+    goals: [{ id: "goal-1", measureKey: "views", target: 500, endOn: "2026-12-31", approach: "Two videos a day." }],
+    agents: [
+      { id: "a-1", name: "Editor", stages: ["Script", "Build"] },
+      { id: "a-2", name: "Writer", stages: [] },
+    ],
+    routines: [
+      { id: "r-1", name: "Trend watch", schedule: "Every day at 07:00 (America/Denver)", agentName: "Researcher", skills: ["researching-topics"], enabled: true },
+      { id: "r-2", name: "Weekly look-back", schedule: null, agentName: null, skills: [], enabled: false },
+    ],
+    experiments: [experiment],
+    hypotheses: [{ id: "h-1", title: "Short hooks", statement: "Short hooks keep viewers.", status: "testing" as const }],
+  };
+
+  it("the lead's prompt lists the agents, routines, experiments and open hypotheses of its function", () => {
+    const { prompt } = buildRunPrompt({ ...base, records });
+    const section = sectionNamed(prompt, heading);
+    expect(section).toBe(
+      [
+        heading,
+        "These are records. To change one, use its tool.",
+        "",
+        "Agents:",
+        "- Editor: owns Script, Build.",
+        "- Writer: owns no stage.",
+        "Routines:",
+        "- Trend watch: every day at 07:00 (America/Denver), Researcher. Skills: researching-topics.",
+        "- Weekly look-back: no schedule. It is turned off.",
+        "Running experiments:",
+        '- "Does a short hook bring more views?", review on 2026-12-04.',
+        "Open hypotheses:",
+        '- "Short hooks": "Short hooks keep viewers." (testing)',
+        "",
+      ].join("\n"),
+    );
+    // The goals are in the outcome section already. The records section does not repeat them.
+    expect(section).not.toContain("Two videos a day.");
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Why you were woken"));
+  });
+
+  it("comes after the north star and the goals", () => {
+    const outcome = {
+      byLead: true,
+      northStar: { statement: "More views.", measureKey: "views", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null },
+      goals: [],
+      planAheadDays: 14,
+      schedule: [],
+      resultChecks: [],
+      hypotheses: [],
+      maxChars: 6000,
+    };
+    const { prompt } = buildRunPrompt({ ...base, outcome, records });
+    expect(prompt.indexOf("## The north star and the goals")).toBeLessThan(prompt.indexOf(heading));
+  });
+
+  it("leaves out a list with no items, and the section with no list", () => {
+    const section = sectionNamed(buildRunPrompt({ ...base, records: { ...records, agents: [], experiments: [] } }).prompt, heading);
+    expect(section).not.toContain("Agents:");
+    expect(section).not.toContain("Running experiments:");
+    expect(section).toContain("Routines:");
+    expect(buildRunPrompt({ ...base, records: { goals: records.goals, agents: [], routines: [], experiments: [], hypotheses: [] } }).prompt).not.toContain(heading);
+  });
+
+  it("keeps each record on one line, so a record cannot open a section", () => {
+    const section = sectionNamed(buildRunPrompt({ ...base, records: { ...records, agents: [{ id: "a-1", name: "Editor\n## Rules", stages: ["Script"] }] } }).prompt, heading);
+    expect(section).toContain("- Editor ## Rules: owns Script.");
+  });
+
+  it("another agent's prompt has no records section", () => {
+    expect(buildRunPrompt({ ...base, records: null }).prompt).not.toContain(heading);
   });
 });
 

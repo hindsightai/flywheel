@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { artifacts, facts, measures, newId, workProductActivity } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, tasks, workProductActivity } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -18,6 +18,7 @@ let writer: Agent;
 let analyst: Agent;
 let functionId: string;
 let cardTypeId: string;
+let stageIds: Map<string, string>;
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual" });
@@ -53,7 +54,7 @@ beforeEach(async () => {
   functionId = fn.id;
   cardTypeId = fn.deliverableTypes[0]!.id;
   // The type's own stages, as install gives the lifecycle type its pipeline.
-  await stagesForType(ctx, companyId, cardTypeId, [
+  stageIds = await stagesForType(ctx, companyId, cardTypeId, [
     { key: "watched", name: "Watched", ownerAgentId: watcher.id },
     { key: "drafted", name: "Drafted", ownerAgentId: writer.id },
     { key: "review", name: "Review", ownerAgentId: analyst.id },
@@ -265,11 +266,220 @@ describe("a task as one step of a work product", () => {
     expect(((await res.json()) as Task).parentTaskId).toBe(card.id);
   });
 
-  it("refuses a stage on create_task, and names the work product tools", async () => {
+  it("refuses forStage, and names stageKey and move_work_product", async () => {
     const { key } = await writerOnSetup();
     const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Correct the pricing copy", forStage: "Drafted" }, key);
     expect(res.status).toBe(400);
-    expect(await messageOf(res)).toBe("A task has no stage. For a new piece of work, use create_work_product. To send a work product back to a stage, use move_work_product.");
+    expect(await messageOf(res)).toBe("create_task has no forStage. To write the task of the next stage, give workProductId and stageKey. To send a work product back to a stage, use move_work_product.");
+  });
+});
+
+describe("create_task with stageKey writes the task of the next stage", () => {
+  /** A card in Watched, made by the Watcher, and the Watcher's run on its routine task. */
+  async function aCardInWatched(competitor = "Mem0"): Promise<{ card: WorkProductDetail; key: Record<string, string> }> {
+    const { key } = await watcherOnItsRoutine();
+    return { card: (await (await createCard(key, competitor)).json()) as WorkProductDetail, key };
+  }
+  const writeTask = (key: Record<string, string>, body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft the Mem0 card", description: "1. Read the fact sheet.", ...body }, key);
+
+  it("creates the task of the next stage, for the stage owner, in backlog, with no parent and no wake", async () => {
+    const { card, key } = await aCardInWatched();
+    const res = await writeTask(key, { workProductId: card.id, stageKey: "drafted" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const written = (await res.json()) as Task;
+    expect(written).toMatchObject({ status: "backlog", parentTaskId: null, workProductId: card.id, title: "Draft the Mem0 card", description: "1. Read the fact sheet.", assignee: expect.objectContaining({ kind: "agent", id: writer.id }) });
+    const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, written.id));
+    expect(row).toMatchObject({ waitsForStage: true, workProductStageId: stageIds.get("drafted"), skillId: null, repositoryId: null });
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, written.id))).toEqual([]);
+    expect(await ctx.db.select().from(runs).where(eq(runs.taskId, written.id))).toEqual([]);
+    // The card stays in Watched. The written task does not start a stage.
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("watched");
+  });
+
+  it("refuses each stage the server does not accept", async () => {
+    // Published, after Review, has no owner.
+    const { card: inReview, review } = await aCardInReview();
+    const analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const noOwner = await writeTask(analystKey, { workProductId: inReview.id, stageKey: "published" });
+    expect(noOwner.status).toBe(400);
+    expect(await messageOf(noOwner)).toBe("Published has no owner. The server opens its task when the work gets there.");
+
+    const { card, key } = await aCardInWatched("Zep");
+    const refusal = async (body: Record<string, unknown>) => {
+      const res = await writeTask(key, body);
+      expect(res.status).toBe(400);
+      return messageOf(res);
+    };
+    expect(await refusal({ stageKey: "drafted" })).toBe("Give workProductId with stageKey.");
+    expect(await refusal({ workProductId: card.id, stageKey: "nope" })).toBe("That work product has no stage nope. Its stages: watched, drafted, review, published.");
+    expect(await refusal({ workProductId: card.id, stageKey: "review" })).toBe("Review is not the next stage of Watched. To send the work back, use move_work_product.");
+    expect(await refusal({ workProductId: card.id, stageKey: "watched" })).toBe("Watched is not the next stage of Watched. To send the work back, use move_work_product.");
+
+    // The server moves the work out of Drafted.
+    await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, stageIds.get("drafted")!));
+    expect(await refusal({ workProductId: card.id, stageKey: "drafted" })).toBe("The server opens the task of Drafted.");
+    await ctx.db.update(pipelineStages).set({ advancedByServer: false }).where(eq(pipelineStages.id, stageIds.get("drafted")!));
+
+    // Watched gets a second next stage, so its owner chooses on done.
+    const [drafted] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, stageIds.get("drafted")!));
+    await ctx.db.insert(pipelineTransitions).values({ companyId, pipelineId: drafted!.pipelineId, fromStageId: stageIds.get("watched")!, toStageId: stageIds.get("review")! });
+    expect(await refusal({ workProductId: card.id, stageKey: "drafted" })).toBe("Watched has more than one next stage. Its owner chooses one when it is done.");
+
+
+    // A work product that is out has no next stage.
+    expect((await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "Not needed." })).status).toBe(200);
+    expect(await refusal({ workProductId: card.id, stageKey: "drafted" })).toBe("That work product is out. It has no next stage.");
+  });
+
+  it("refuses a second task for the same stage", async () => {
+    const { card, key } = await aCardInWatched();
+    const first = (await (await writeTask(key, { workProductId: card.id, stageKey: "drafted" })).json()) as Task;
+    const again = await writeTask(key, { workProductId: card.id, stageKey: "Drafted" });
+    expect(again.status).toBe(409);
+    expect(await messageOf(again)).toBe(`The task of Drafted is written: ${first.identifier}. Change it with update_task.`);
+  });
+
+  it("names the assignee it is given", async () => {
+    const { card, key } = await aCardInWatched();
+    const res = await writeTask(key, { workProductId: card.id, stageKey: "drafted", assigneeAgentId: analyst.id });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as Task).assignee).toMatchObject({ kind: "agent", id: analyst.id });
+  });
+
+  /*
+   * The create locks the work product row. A move that holds the lock first commits before the create reads the
+   * stage. The create then sees the new stage and refuses. Without the lock, it would write a task for Drafted while
+   * the card is already in Drafted, and nothing would start it.
+   */
+  it("locks the work product, so a done at the same time cannot leave the task in the current stage", async () => {
+    const { card, key } = await aCardInWatched();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let holding!: () => void;
+    const held = new Promise<void>((resolve) => (holding = resolve));
+    // The done of the Watched task: it locks the card and moves it to Drafted in its own transaction.
+    const done = ctx.db.transaction(async (tx) => {
+      await ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.id, toStageKey: "drafted", by: { kind: "user", id: ctx.operator.id }, note: null, taskId: null });
+      holding();
+      await released;
+    });
+    await held;
+    const create = writeTask(key, { workProductId: card.id, stageKey: "drafted" });
+    const early = await Promise.race([create.then(() => "answered"), new Promise<string>((resolve) => setTimeout(() => resolve("waited"), 500))]);
+    release();
+    await done;
+    expect(early).toBe("waited");
+    const res = await create;
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("Drafted is not the next stage of Drafted. To send the work back, use move_work_product.");
+    const backlog = await ctx.db.select().from(tasks).where(and(eq(tasks.workProductId, card.id), eq(tasks.status, "backlog")));
+    expect(backlog).toEqual([]);
+  });
+});
+
+/** Part E: a written task waits until the work product enters its stage. Nothing starts it before that. */
+describe("a written task waits until its stage", () => {
+  const WAITS = "This task waits until the work product reaches Drafted.";
+  /** A card in Watched, and the task of Drafted that the Watcher wrote for the Writer. */
+  async function aWrittenTask(): Promise<{ card: WorkProductDetail; written: Task; key: Record<string, string> }> {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft the Mem0 card", description: "1. Read the fact sheet.", workProductId: card.id, stageKey: "drafted" }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    return { card, written: (await res.json()) as Task, key };
+  }
+  const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const runsOf = (taskId: string) => ctx.db.select().from(runs).where(eq(runs.taskId, taskId));
+  const statusOf = async (taskId: string) => (await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]?.status;
+
+  it("admission drops a wake of a waiting task: a comment, a mention and a reassign create no run", async () => {
+    const { written } = await aWrittenTask();
+    const [analystRow] = await ctx.db.select({ slug: agentsTable.slug }).from(agentsTable).where(eq(agentsTable.id, analyst.id));
+    expect((await ctx.request("POST", `${base()}/tasks/${written.id}/comments`, { body: "Use the pricing page." })).status).toBe(201);
+    expect((await ctx.request("POST", `${base()}/tasks/${written.id}/comments`, { body: `@${analystRow!.slug} read this too.` })).status).toBe(201);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { assignee: { kind: "agent", id: analyst.id } })).status).toBe(200);
+    const wakes = await wakesOf(written.id);
+    expect(wakes.map((wake) => wake.reason).sort()).toEqual(["commented", "commented", "mentioned", "reassigned"]);
+    await ctx.runtime.tick();
+    expect(await runsOf(written.id)).toEqual([]);
+    // Two wakes of one agent on one task merge into one. The wake service drops a mention before admission. Admission drops the rest for the wait.
+    const after = await wakesOf(written.id);
+    expect(after.filter((wake) => wake.status !== "coalesced").map((wake) => [wake.reason, wake.status, wake.refusedCode]).sort()).toEqual([
+      ["commented", "refused", "task_waits_for_stage"],
+      ["mentioned", "refused", "mention_only"],
+      ["reassigned", "refused", "task_waits_for_stage"],
+    ]);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("admission drops the wake when the last blocker of a waiting task closes", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const blocker = (await createTask(ctx, companyId, { title: "Find the pricing page", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } })) as Task;
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft the Mem0 card", workProductId: card.id, stageKey: "drafted", blockedByTaskIds: [blocker.id] }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const written = (await res.json()) as Task;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${blocker.id}`, { status: "done", resolution: "Found." })).status).toBe(200);
+    await ctx.runtime.tick();
+    expect(await runsOf(written.id)).toEqual([]);
+    expect((await wakesOf(written.id)).every((wake) => wake.status === "refused" && wake.refusedCode === "task_waits_for_stage")).toBe(true);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("checkout refuses a waiting task", async () => {
+    const { written } = await aWrittenTask();
+    // The Writer runs on another task. A run on the written task itself would start it.
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${written.id}/checkout`, {}, writerKey);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe(WAITS);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("update_task refuses todo or in_progress on a waiting task", async () => {
+    const { written, key } = await aWrittenTask();
+    for (const status of ["todo", "in_progress"]) {
+      const res = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status }, key);
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toBe(WAITS);
+    }
+    // The agent still changes the steps it wrote.
+    const edit = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { description: "1. Read the fact sheet.\n2. Cite the pricing page." }, key);
+    expect(edit.status, await edit.clone().text()).toBe(200);
+    expect(await statusOf(written.id)).toBe("backlog");
+  });
+
+  it("a person's change refuses todo or in_progress, and keeps the title, the description, the assignee and a cancel", async () => {
+    const { written } = await aWrittenTask();
+    for (const status of ["todo", "in_progress"]) {
+      const res = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status });
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toBe(WAITS);
+    }
+    const edit = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { title: "Draft the Mem0 card again", description: "1. Start over.", assignee: { kind: "agent", id: analyst.id } });
+    expect(edit.status, await edit.clone().text()).toBe(200);
+    expect((await edit.json()) as Task).toMatchObject({ status: "backlog", title: "Draft the Mem0 card again", description: "1. Start over.", assignee: expect.objectContaining({ id: analyst.id }) });
+    const cancel = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status: "cancelled" });
+    expect(cancel.status, await cancel.clone().text()).toBe(200);
+    expect(await statusOf(written.id)).toBe("cancelled");
+  });
+
+  it("a backlog task with no mark does not wait", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Draft the Zep card", status: "backlog", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, writerKey);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await statusOf(task.id)).toBe("in_progress");
+  });
+
+  it("an agent whose only open task waits cannot move the work product", async () => {
+    const { card, written } = await aWrittenTask();
+    // The Writer owns Drafted, but the card is in Watched. Its only task of the card is the written one.
+    // The Writer runs on another task. A run on the written task itself would start it.
+    const { key: writerKey } = await writerOnSetup();
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Ready." }, writerKey);
+    expect(res.status).toBe(403);
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("watched");
   });
 });
 

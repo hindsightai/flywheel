@@ -10,10 +10,10 @@ import { PLAN_MAX_CHARS } from "./solutions";
  *
  * The plan is a document with key `plan` on the function's pipeline. The team lead writes it, with a reason on
  * every revision. While a rule with the act `accept_plan` holds it, the person accepts the first version, and nobody of
- * the function is hired by an agent before that. With no such rule, the first complete plan is accepted at once.
+ * the function is hired by an agent before that. With no such rule, the first written plan is accepted at once.
  */
 
-/** What the lead sends to `write_plan`: the whole body under the seven headings, and why it changed. */
+/** What the lead sends to `write_plan`: the whole body, and why it changed. */
 export const PlanWrite = z
   .object({
     businessFunctionId: Id,
@@ -59,7 +59,6 @@ export type PlanAcceptedNow = z.infer<typeof PlanAcceptedNow>;
 export const BusinessFunctionPlan = z
   .object({
     businessFunctionId: Id,
-    headings: z.array(z.string()),
     document: DocumentDetail.nullable(),
     acceptedAt: z.iso.datetime().nullable(),
     acceptedRevisionNumber: z.number().int().nullable(),

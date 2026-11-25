@@ -235,6 +235,7 @@ export const queryKeys = {
   decisions: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "decisions"] as const,
   /** Task 9.5: the plan of one function. Under the function, so an answer to its request refreshes it. */
   plan: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "plan"] as const,
+  records: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "records"] as const,
   /** Task 5.6: what one function's team learned, the mental models Hindsight writes. */
   learned: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "learned"] as const,
   /**

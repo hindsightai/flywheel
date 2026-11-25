@@ -119,6 +119,26 @@ describe("a person sends a held card back", () => {
     expect(prompt).toContain("Put the verdict first.");
   });
 
+  /** Part E: the Analyst wrote the task of Published before its done. Draft is far from Published, so the task goes. */
+  it("a person's change request cancels the task written for the next stage", async () => {
+    await holdEveryCard();
+    const { workProductId, reviewTaskId } = await aCardInReview();
+    const written = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(
+        tx,
+        companyId,
+        { title: "Publish the Mem0 card", description: "1. Publish the card.", status: "backlog", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        { kind: "agent", id: analyst.id },
+        { workProduct: { id: workProductId, stageId: stages.get("published")! }, silentAssign: true, waitsForStage: true },
+      ),
+    );
+    const { requestId } = await heldByTheAnalyst(reviewTaskId);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Put the verdict first." })).status).toBe(200);
+    expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("draft") });
+    expect(await taskOf(written.id)).toMatchObject({ status: "cancelled", resolution: "The work went to Draft. This task is no longer needed." });
+    expect(await wakesOn(written.id)).toHaveLength(0);
+  });
+
   it("after the rework, a second review and an approval, the card goes out and the look-back goes to the Writer", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();

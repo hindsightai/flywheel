@@ -31,10 +31,13 @@ afterAll(() => ctx.close());
 
 const BRIEF = "Write three battlecards against Mem0, Zep and Letta. Public sources only.";
 
-/** A complete plan under the seven headings. */
+/** A plan with a line of text under each heading. The server checks no heading, so these are any seven. */
 function aPlan(extra = ""): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, index) => [`## ${heading}`, "", `Section ${index + 1}. ${extra}`.trim(), ""])].join("\n");
 }
+
+/** Part F: a plan with none of the seven old headings. */
+const OTHER_PLAN = ["# Plan", "", "## Who the work is for", "", "Teams that compare memory tools.", "", "## Agents to hire", "", "- researcher: reads the public sources.", ""].join("\n");
 
 /** A team from nothing, set up with the brief. The lead has a key and a run on its first task. */
 async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, answer: string = BRIEF) {
@@ -94,17 +97,21 @@ describe("the plan is a document of the business function", () => {
     expect(body.document.key).toBe("plan");
     expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The person asked for three cards.", body: aPlan() });
     expect(body.acceptedAt).toBeNull();
-    expect(body.headings).toEqual([...PLAN_HEADINGS]);
   });
 
-  it("refuses a plan with no reason, with a missing heading, or over 20,000 characters", async () => {
-    const { writePlan } = await aTeamFromNothing();
+  it("accepts a plan with any headings, and refuses one with no reason, no text or over 20,000 characters", async () => {
+    const { writePlan, plan } = await aTeamFromNothing();
+    const other = await writePlan({ body: OTHER_PLAN, reason: "First version." });
+    expect(other.status, await other.clone().text()).toBe(200);
+    expect((await plan()).document.currentRevision.body).toBe(OTHER_PLAN);
     const noReason = await writePlan({ body: aPlan(), reason: " " });
     expect(noReason.status).toBe(400);
     expect((await noReason.json()).error.message).toBe("Say why the plan changed.");
-    const missing = await writePlan({ body: aPlan().replace(`## ${PLAN_HEADINGS[4]}`, "## Other"), reason: "First version." });
-    expect(missing.status).toBe(400);
-    expect((await missing.json()).error.message).toBe(`The plan needs all seven headings. Add: "${PLAN_HEADINGS[4]}".`);
+    for (const body of ["", "# Plan\n\n## Who the work is for\n\n"]) {
+      const noText = await writePlan({ body, reason: "First version." });
+      expect(noText.status).toBe(400);
+      expect((await noText.json()).error.message).toBe("The plan has no text. Send the whole plan in body.");
+    }
     const long = await writePlan({ body: aPlan("x".repeat(20_001)), reason: "First version." });
     expect(long.status).toBe(400);
     expect((await long.json()).error.message).toBe("The plan is too long. Keep it under 20,000 characters.");
@@ -144,8 +151,8 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain("request_plan_approval");
     expect(planTask.description).toContain("propose_rule");
     expect(planTask.description).toContain("writing-a-plan");
-    expect(planTask.description).toContain("Use the seven headings");
-    expect(planTask.description).toContain('"Where the work is delivered"');
+    expect(planTask.description).toContain("Write the plan. Follow the skill writing-a-plan.");
+    expect(planTask.description).not.toMatch(/seven headings|"Where the work is delivered"/);
   });
 
   /** Part 1, Task 8: before acceptance the lead does the cheap work. It reads first, then builds from what it can reach. */
@@ -163,7 +170,7 @@ describe("the lead writes the plan first", () => {
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",
       "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
       'Before you write the plan, do the research and write the document "Content strategy" with the skill content-strategy.',
-      "Write the plan of this business function",
+      "Write the plan. Follow the skill writing-a-plan.",
       "request_plan_approval",
     ];
     let last = -1;
@@ -272,13 +279,20 @@ describe("accepting the plan opens the work", () => {
     expect((await (await requestApproval()).json()).payload.subject.strategy).toBeNull();
   });
 
-  it("refuses to ask for approval of a plan with an empty section", async () => {
-    const { requestApproval, writePlan } = await aTeamFromNothing();
+  it("refuses to ask for approval of an empty plan", async () => {
+    const { requestApproval } = await aTeamFromNothing();
+    // The install writes revision 1 with headings and no text.
     const empty = await requestApproval();
     expect(empty.status).toBe(400);
-    expect((await empty.json()).error.message).toBe(`Write every section of the plan before you ask. Empty: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`);
-    await writePlan({ body: aPlan().replace("Section 5.", ""), reason: "First version." });
-    expect((await (await requestApproval()).json()).error.message).toBe(`Write every section of the plan before you ask. Empty: "${PLAN_HEADINGS[4]}".`);
+    expect((await empty.json()).error.message).toBe("Write the plan before you ask.");
+  });
+
+  it("asks for approval of a plan with any headings", async () => {
+    const { requestApproval, writePlan } = await aTeamFromNothing();
+    await writePlan({ body: OTHER_PLAN, reason: "First version." });
+    const res = await requestApproval();
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: OTHER_PLAN });
   });
 
   it("returns the plan to the lead with the person's note when they ask for a change, and the next ask reopens the same request", async () => {
@@ -357,16 +371,17 @@ describe("accepting the plan opens the work", () => {
     expect(again.payload.subject.body).toBe(aPlan("two"));
   });
 
-  it("leaves the card on the last whole revision when a revision has an empty section", async () => {
+  it("moves the card to a revision with an empty section, because the server checks no section", async () => {
     const team = await aTeamFromNothing();
     await team.writePlan({ body: aPlan("one"), reason: "First version." });
     const asked = await (await team.requestApproval()).json();
-    const res = await team.writePlan({ body: aPlan("two").replace("Section 5. two", ""), reason: "Half done." });
+    const half = aPlan("two").replace("Section 5. two", "");
+    const res = await team.writePlan({ body: half, reason: "Half done." });
     expect(res.status).toBe(200);
     const card = (await team.plan()).request;
     expect(card).toMatchObject({ id: asked.id, status: "pending" });
-    expect(card.payload.subject.revisionNumber).toBe(asked.payload.subject.revisionNumber);
-    expect(card.payload.subject.body).toBe(aPlan("one"));
+    expect(card.payload.subject.revisionNumber).toBe(asked.payload.subject.revisionNumber + 1);
+    expect(card.payload.subject.body).toBe(half);
   });
 
   it("gives the card the name the write gave", async () => {
@@ -435,7 +450,7 @@ describe("accepting the plan opens the work", () => {
 
 /**
  * Part C4: a person accepts the plan only while a rule with the act `accept_plan` holds it. Every team starts with
- * that guardrail. With no such rule, the lead's complete plan is accepted at once, and the work opens.
+ * that guardrail. With no such rule, the lead's written plan is accepted at once, and the work opens.
  */
 describe("the rules decide whether a person accepts the plan", () => {
   const acceptRules = (businessFunctionId: string) => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.businessFunctionId, businessFunctionId), eq(rules.act, "accept_plan")));
@@ -458,13 +473,14 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect(request.payload.detail).toContain("The rule says: Ask me before the team's plan is accepted.");
   });
 
-  it("accepts a complete plan at once when no rule holds it, and the function takes the plan's name and testing", async () => {
+  it("accepts a written plan at once when no rule holds it, and the function takes the plan's name and testing", async () => {
     const { made, writePlan, plan, planTask } = await aTeamFromNothing();
     await removeTheGuardrail(made.businessFunctionId);
     const written = await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards", tests: true });
     expect(written.status).toBe(200);
     // The lead learns at once that the plan is accepted, and the plan task records it.
     expect(await written.json()).toMatchObject({ accepted: true, message: PLAN_ACCEPTED_NOW });
+    expect(PLAN_ACCEPTED_NOW).toBe("No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan lists under Agents to hire, with hire_agent. Then put the first work of each goal on the schedule.");
     const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, planTask.id), eq(taskActivity.kind, "approval_decided")));
     expect(activity).toHaveLength(1);
     expect(activity[0]!.data).toMatchObject({ status: "accepted", note: "The plan was accepted. No rule holds it." });

@@ -1,7 +1,7 @@
 ---
 name: testing-a-strategy
-description: "How a team tests two values of one choice of its deliverables, reads the medians from list_experiments, decides on the review day, and writes the result into the plan."
-version: 5
+description: "How a team tests two values of one choice of its deliverables, reads the medians from list_experiments, decides on the review day, and records the result on the hypothesis."
+version: 6
 tags: [doctrine, numbers, plan]
 requires: [operating-principles, metrics-and-ledger]
 ---
@@ -20,9 +20,9 @@ Pick the number the test must move. Use a number your function reports.
 
 Decide how many deliverables each side needs before the test starts. Read the daily points from `read_progress` first. When the number changes a lot from one deliverable to the next, each side needs more deliverables.
 
-Write the test into the plan under "What we do not know yet". Name the choice, the two values, the number, the first day, the last day and the count each side needs. Give the reason.
+Decide the two values, the number, the first day, the last day and the count each side needs.
 
-Start the test with `start_experiment`. Give the question from the plan, the choice field, the two values, the number, what you expect and the review day.
+Start the test with `start_experiment`. Give the question from the plan, the choice field, the two values, the number, what you expect and the review day. Give `hypothesisId` when the test tests a hypothesis of the function.
 
 ## 2. Run the two values at the same time
 
@@ -62,24 +62,25 @@ Call it a tie when the two medians are close and the sample sizes are large. A t
 
 When the sample sizes of the two sides are far apart, say so with the result.
 
-## 7. Write the result into the plan
+## 7. Record the result on the hypothesis
 
-On the review day, the server opens a task that starts with "Decide the test". The team lead decides with `decide_experiment`. Then the lead writes the result into the plan with `write_plan`.
+On the review day, the server opens a task that starts with "Decide the test". The team lead decides with `decide_experiment`. Then the lead records the result on the hypothesis, with its decision.
 
-- Give `kept` when one value won. Give `kept` with `value`: the value that won. Give `dropped` when neither value won, and keep the process as it was. Give `extended` with a new review day when a side has too few deliverables.
+- Give `kept` when one value won. Give `kept` with `value`: the value that won. Give `dropped` when neither value won, and keep the work as it was. Give `extended` with a new review day when a side has too few deliverables.
 - Write the two medians, the two sample sizes and the dates in the result.
-- Remove the test from "What we do not know yet".
-- Put the value that won into "The process for each measure", under the process that sets the choice. Remove the value that lost.
-- Write the next test under "What we do not know yet", when there is one.
+- Call `decide_hypothesis` for the hypothesis the test tests. Give `held` when the value it expected won. Give `failed` when it did not. Give the decision with its numbers. An extended test decides no hypothesis yet.
+- Change the routine or the skill that sets the choice, so the team uses the value that won. Remove the value that lost.
+- When the plan names the test as a thing nobody has confirmed, revise the plan with `write_plan`.
+- Start the next test when there is one.
 
 Give the reason. The reason names the choice, the two values, the two medians, the two sample sizes and the dates.
 
 When you are not the lead, write the medians and the sample sizes on the review task. Tell the lead.
 
-Read the number again after the change. If it gets worse, write the earlier value back into the plan. Give that reason.
+Read the number again after the change. If it gets worse, change the routine or the skill back to the earlier value. Give that reason.
 
 ## 8. Propose a rule only when the person must decide
 
-The result of a test goes into the plan. It is a method. Do not propose it as a rule.
+The result of a test goes on the hypothesis and into the work. It is a method. Do not propose it as a rule.
 
 Propose a rule only when the value that won needs an act that only the person can allow. Use `propose_rule`. Give the medians and the sample sizes as the reason.

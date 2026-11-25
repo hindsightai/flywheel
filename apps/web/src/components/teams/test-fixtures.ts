@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -455,7 +455,6 @@ export const youtubeReadings = (): KpiReading[] => [
 /** Task 9.5: the plan of a function whose lead has not written it yet. */
 export const noPlan = (businessFunctionId: string = functionIds.shorts): BusinessFunctionPlan => ({
   businessFunctionId,
-  headings: [...PLAN_HEADINGS],
   document: null,
   acceptedAt: null,
   acceptedRevisionNumber: null,

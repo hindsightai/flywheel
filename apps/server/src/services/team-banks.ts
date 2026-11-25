@@ -1,6 +1,6 @@
 import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
-import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, PLAN_DOCUMENT, PLAN_HEADINGS, type Disposition, type SlotOrganization } from "@hindsight-os/shared";
+import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsight-os/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -9,6 +9,7 @@ import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { bankTemplate, templateModels } from "./bank-template";
 import { labelsOfTeam } from "./memory-labels";
+import { activeNorthStarOf } from "./north-stars";
 
 export interface TeamBankDeps {
   db: Database;
@@ -16,11 +17,11 @@ export interface TeamBankDeps {
   log: Logger;
 }
 
-/** The plan section that the team bank's reflect mission holds. */
-const PURPOSE_HEADING = PLAN_HEADINGS[0];
+/** The plan heading whose text is the purpose. An older plan and a catalog draft have it. */
+const PURPOSE_HEADING = "What we are trying to achieve";
 
 /** The text under "What we are trying to achieve" in a plan. Empty when the plan has no text there. */
-export function purposeOfPlan(body: string): string {
+function textUnderPurpose(body: string): string {
   const lines: string[] = [];
   let level: number | null = null;
   for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
@@ -38,6 +39,26 @@ export function purposeOfPlan(body: string): string {
   return lines.join("\n").trim();
 }
 
+/** The first paragraph of the plan that is not a heading. Empty when the plan has no text. */
+function firstParagraph(body: string): string {
+  const lines: string[] = [];
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const blank = line.trim().length === 0;
+    const heading = /^ {0,3}#{1,6}(\s|$)/.test(line);
+    if (lines.length > 0 && (blank || heading)) break;
+    if (!blank && !heading) lines.push(line);
+  }
+  return lines.join("\n").trim();
+}
+
+/**
+ * Part F: the purpose of a plan. The plan has no fixed headings, so three sources are read in order: the text under
+ * "What we are trying to achieve", then the statement of the active north star, then the first paragraph.
+ */
+export function purposeOfPlan(body: string, northStar: string | null): string {
+  return textUnderPurpose(body) || northStar?.trim() || firstParagraph(body);
+}
+
 /**
  * Part A: one Hindsight bank for each team.
  *
@@ -52,7 +73,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
   /** The purpose of each plan of the team's functions, in function order. Empty when no plan has one yet. */
   async function missionOf(executor: Executor, companyId: string, teamId: string): Promise<string> {
     const fns = await executor
-      .select({ pipelineId: businessFunctions.pipelineId })
+      .select({ id: businessFunctions.id, pipelineId: businessFunctions.pipelineId })
       .from(businessFunctions)
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)))
       .orderBy(businessFunctions.createdAt);
@@ -61,7 +82,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
       if (!fn.pipelineId) continue;
       const doc = await findDocumentByOwnerKey(executor, companyId, "pipeline", fn.pipelineId, PLAN_DOCUMENT.key);
       const revision = doc?.currentRevisionId ? await findRevisionById(executor, companyId, doc.currentRevisionId) : null;
-      const purpose = revision ? purposeOfPlan(revision.body) : "";
+      const purpose = revision ? purposeOfPlan(revision.body, (await activeNorthStarOf(executor, companyId, fn.id))?.statement ?? null) : "";
       if (purpose) purposes.push(purpose);
     }
     return purposes.join("\n\n");

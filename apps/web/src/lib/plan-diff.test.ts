@@ -62,7 +62,16 @@ describe("rolesInPlan", () => {
     expect(rolesInPlan(body)).toEqual(["Editor", "Researcher"]);
   });
 
-  it("gives no roles when the plan has no team heading", () => {
+  it("reads the bold name of each top-level item under Agents to hire", () => {
+    const body = plan({
+      "Who the work is for": "- **Not a role**",
+      "Agents to hire": "- **Fact checker** (`researcher`). Checks each claim.\n- **Editor** (`editor`). Edits the drafts.",
+    });
+    expect(rolesInPlan(body)).toEqual(["Fact checker", "Editor"]);
+  });
+
+  it("gives no roles when the plan has neither Agents to hire nor The team", () => {
     expect(rolesInPlan(plan({ "What we are trying to achieve": "More readers." }))).toEqual([]);
+    expect(rolesInPlan(plan({ "Who the work is for": "- **Editor** (`editor`). Edits the drafts." }))).toEqual([]);
   });
 });

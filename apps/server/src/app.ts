@@ -57,6 +57,7 @@ import { agentRoutes } from "./routes/agents";
 import { agentToolRoutes } from "./routes/agent-tools";
 import { budgetRoutes } from "./routes/budgets";
 import { businessFunctionRoutes } from "./routes/business-functions";
+import { recordsOfFunction } from "./services/function-records";
 import { planRoutes } from "./routes/plans";
 import { improvementRoutes } from "./routes/improvements";
 import { pullRequestRoutes } from "./routes/pull-requests";
@@ -1094,7 +1095,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor }));
-  app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
+  app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, records: (companyId, id) => recordsOfFunction(deps.db, companyId, id), currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", agentRecallRoutes({ memory, principal }));
