@@ -63,6 +63,7 @@ describe("tool catalog", () => {
       "change_goal",
       "decide_goal",
       "hold_plan",
+      "read_plan_needs",
       "start_team_test",
       "decide_team_test",
       "schedule_work",
@@ -378,6 +379,23 @@ describe("tool catalog", () => {
       { method: "PATCH", path: "/api/v1/agents/me/goals/g1", body: { target: 300, reason: "Why." } },
       { method: "POST", path: "/api/v1/agents/me/goals/g1/decide", body: { status: "missed", reason: "Why." } },
     ]);
+  });
+
+  /** Plan 2026-11-24, Task C2: step 1 of the routine "Plan the schedule" reads why the team needs a plan. */
+  it("read_plan_needs calls GET /api/v1/agents/me/plan-needs with the business function id", async () => {
+    const read = CATALOG.find((t) => t.name === "read_plan_needs")!;
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { reasons: [], goals: [] };
+    }) as Parameters<typeof read.call>[1];
+    expect(read.sideEffect).toBe("read");
+    expect(read.claims).toEqual([]);
+    expect(read.description).toBe("Read why your team needs a plan now. It lists goals with no work on the schedule. It lists result checks that finished since your last plan. It lists goals that ended with work in backlog. An empty list means nothing to plan.");
+    expect(describeToolCall("read_plan_needs").known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
+    await read.call({ businessFunctionId: "f1" }, api, env);
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/plan-needs?businessFunctionId=f1", body: undefined }]);
   });
 
   it("hold_plan reaches the agent route and takes any agent of the team (PRD 4.6)", async () => {

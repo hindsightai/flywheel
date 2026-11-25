@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
-import { MeasureDefine, PACING_DEFAULTS, type TaskStatus } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, routineRuns, routines as routinesTable, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
+import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type TaskStatus } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, goalReviewDescription, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "./outcome-loop";
@@ -401,6 +401,92 @@ describe("the outcome loop on the database", () => {
     await newDay();
     expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(1);
   });
+  /** Plan 2026-11-24, Task C2: the reasons to plan, as data. `read_plan_needs` returns them. */
+  describe("planReasonsOf", () => {
+    const reasonsOf = () => ctx.services.outcomeLoop.planReasonsOf(companyId, functionId, new Date());
+    /** A routine of the function that the server keeps as "Plan the schedule", and one task it made. */
+    const aKeptPlanTask = async () => {
+      const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: PLAN_TITLE, taskTitle: PLAN_TITLE, agentId: lead.id, businessFunctionId: functionId }), null);
+      await ctx.db.update(routinesTable).set({ keptKey: "plan-the-schedule" }).where(eq(routinesTable.id, routine.id));
+      const taskId = await scheduled(null, -1, { status: "done", completedAt: new Date(), title: PLAN_TITLE });
+      const runId = newId();
+      await ctx.db.insert(routineRuns).values({ id: runId, companyId, routineId: routine.id, trigger: "schedule", outcome: "materialised", taskId });
+      await ctx.db.update(tasks).set({ routineRunId: runId }).where(eq(tasks.id, taskId));
+      return taskId;
+    };
+
+    it("a goal with no work in its cover window is a reason, and it returns the active goals with their approach", async () => {
+      const goalId = await aGoal();
+      const needs = await reasonsOf();
+      expect(needs.reasons).toEqual([{ kind: "no-work", goalId, windowEnd: expect.any(String) }]);
+      expect(needs.goals).toEqual([expect.objectContaining({ id: goalId, measureKey: "readers", target: 200, endOn: dayAt(60), approach: "Two long pages each week." })]);
+    });
+
+    it("a goal with work in its cover window is no reason", async () => {
+      const goalId = await aGoal();
+      await scheduled(goalId, 3);
+      expect((await reasonsOf()).reasons).toEqual([]);
+    });
+
+    it("a result check that finished after the end of the last plan run is a reason", async () => {
+      const goalId = await aGoal();
+      await scheduled(goalId, 3);
+      // The lead ran a plan_ahead task, and the run ended two hours ago.
+      const plan = await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, [{ kind: "no-work", goalId, windowEnd: dayAt(14) }], new Date()));
+      const run = await startRun(ctx, companyId, lead.id, plan!.id);
+      await ctx.db.update(runs).set({ status: "completed", finishedAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(runs.id, run.id));
+      await ctx.db.update(tasks).set({ status: "done", completedAt: new Date() }).where(eq(tasks.id, plan!.id));
+      // A check that finished before the run ended is no reason.
+      await finishedResultCheck(goalId, new Date(Date.now() - 3 * 3_600_000));
+      expect((await reasonsOf()).reasons).toEqual([]);
+      const late = await finishedResultCheck(goalId, new Date(Date.now() - 3_600_000));
+      expect((await reasonsOf()).reasons).toEqual([expect.objectContaining({ kind: "result-read", taskId: late, goalId, title: "Read the result of Long page" })]);
+    });
+
+    it("the last run of a task of Plan the schedule, the routine the server keeps, is the last plan run too", async () => {
+      const goalId = await aGoal();
+      await scheduled(goalId, 3);
+      await finishedResultCheck(goalId, new Date(Date.now() - 3 * 3_600_000));
+      expect((await reasonsOf()).reasons).toHaveLength(1);
+      const run = await startRun(ctx, companyId, lead.id, await aKeptPlanTask());
+      await ctx.db.update(runs).set({ status: "completed", finishedAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(runs.id, run.id));
+      expect((await reasonsOf()).reasons).toEqual([]);
+    });
+
+    it("names at most maxPlanReasons result checks, and counts the others", async () => {
+      const goalId = await aGoal();
+      await scheduled(goalId, 3);
+      await ctx.db.update(businessFunctions).set({ pacing: { maxPlanReasons: 2 } }).where(eq(businessFunctions.id, functionId));
+      for (const hours of [1, 2, 3]) await finishedResultCheck(goalId, new Date(Date.now() - hours * 3_600_000));
+      const { reasons } = await reasonsOf();
+      expect(reasons.filter((reason) => reason.kind === "result-read")).toHaveLength(2);
+      expect(reasons.at(-1)).toEqual({ kind: "more-results", goalId: null, count: 1 });
+    });
+
+    it("a dropped goal with tasks in backlog is a reason", async () => {
+      const goalId = await aGoal({ status: "dropped" });
+      await scheduled(goalId, 3, { status: "backlog" });
+      expect((await reasonsOf()).reasons).toEqual([{ kind: "goal-ended", goalId, status: "dropped", tasks: 1, inBacklog: true }]);
+    });
+
+    it("AC 13: planAheadDays on the function changes the cover window", async () => {
+      const goalId = await aGoal();
+      await scheduled(goalId, 10);
+      expect(PACING_DEFAULTS.planAheadDays).toBeGreaterThan(10);
+      expect((await reasonsOf()).reasons).toEqual([]);
+      await ctx.db.update(businessFunctions).set({ pacing: { planAheadDays: 5 } }).where(eq(businessFunctions.id, functionId));
+      expect((await reasonsOf()).reasons).toEqual([expect.objectContaining({ kind: "no-work", goalId })]);
+    });
+
+    it("a quiet goal with a result check that finished since is a reason again, and the read changes no goal", async () => {
+      const goalId = await aGoal({ planQuietSince: new Date(Date.now() - DAY_MS) });
+      expect((await reasonsOf()).reasons).toEqual([]);
+      await finishedResultCheck(goalId, new Date());
+      expect((await reasonsOf()).reasons.map((reason) => reason.kind)).toEqual(["no-work", "result-read"]);
+      expect((await goalRow(goalId)).planQuietSince).not.toBeNull();
+    });
+  });
+
   /** PRD 4.1, 4.3 and AC 7, 14 and 17: the daily values, the goal review and the done value. */
   describe("the daily values and reviews", () => {
     const today = () => new Date().toISOString().slice(0, 10);
