@@ -1,6 +1,12 @@
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 import "@hindsight-os/ui/testing/jsdom-shims";
 import mockMessages from "./src/messages/en.json";
+
+// CI runs this suite on a busy runner, next to the tests of the other packages. A findBy or a waitFor gave up
+// after the default 1 second there, while the same render took under 100 ms on a laptop. This is a slow machine,
+// so each async query of Testing Library waits up to 5 seconds. A query that finds its element returns at once.
+configure({ asyncUtilTimeout: 5_000 });
 
 type Node = string | { [k: string]: Node };
 // Prefixed `mock*` so jest.mock factories may reference them under any transform.
