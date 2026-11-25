@@ -1287,21 +1287,24 @@ describe("the company's egress proxy", () => {
     // The device probe the creation opened has no login yet, so it left through the company's.
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
     const ownSignIn = await ctx.request("POST", `${identitiesPath()}/${own.id}/sign-in`);
-    expect(ownSignIn.status, await ownSignIn.clone().text()).toBe(200);
+    // The body is read once. A read of a clone, and later of the answer itself, failed once in the full suite with
+    // "Body has already been read".
+    const ownWhere = (await ownSignIn.json()) as { taskId: string; browserId: string };
+    expect(ownSignIn.status, JSON.stringify(ownWhere)).toBe(200);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
 
     // A login with none takes the company's, for the sign-in and for the check alike.
     const plain = await (await ctx.request("POST", identitiesPath(), { name: "Channel", origins: ["https://www.youtube.com"] })).json();
     const plainSignIn = await ctx.request("POST", `${identitiesPath()}/${plain.id}/sign-in`);
-    expect(plainSignIn.status, await plainSignIn.clone().text()).toBe(200);
+    const plainWhere = (await plainSignIn.json()) as { taskId: string; browserId: string };
+    expect(plainSignIn.status, JSON.stringify(plainWhere)).toBe(200);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
     await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
 
     // Cleared: the next browser leaves by no door in particular, and the login's own is still its own. A running
     // browser keeps the door it started with, so the sign-in browsers close first.
-    for (const signIn of [ownSignIn, plainSignIn]) {
-      const where = await signIn.json();
+    for (const where of [ownWhere, plainWhere]) {
       await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/control`, { action: "end" });
     }
     await setEgress(null);
