@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { businessFunctions, experiments, measures, newId, routineRevisions, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
+import { businessFunctions, experiments, measures, newId, routineRevisions, routineSkills, skills as skillsTable, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
 import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { nextDueAt } from "../services/routine-schedule";
@@ -82,6 +82,104 @@ describe("a routine", () => {
     const routine = await make();
     const other = (await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" })).id;
     expect((await ctx.request("GET", `/api/v1/companies/${other}/routines/${routine.id}`)).status).toBe(404);
+  });
+});
+
+describe("the skills of a routine (plan 2026-11-24, Part B)", () => {
+  /** A team with a function, and one skill row. `teamId` null makes an organization skill. */
+  async function aSkill(teamId: string | null, slug: string, description = `How to do ${slug}.`): Promise<string> {
+    const id = newId();
+    await ctx.db.insert(skillsTable).values({ id, companyId, teamId, slug, name: slug, description });
+    return id;
+  }
+  async function aFunction(slug: string): Promise<{ teamId: string; functionId: string }> {
+    const teamId = (await createTeam(ctx, companyId, { name: slug, slug: `${slug}-team` })).id;
+    const functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: slug, slug })).id;
+    return { teamId, functionId };
+  }
+
+  it("keeps the skills a routine names, and returns each with its description", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    const skillId = await aSkill(teamId, "writing-a-summary", "Write the summary of the week.");
+    const routine = await make({ businessFunctionId: functionId, skills: ["writing-a-summary"] });
+    expect(routine.skills).toEqual([{ id: skillId, slug: "writing-a-summary", name: "writing-a-summary", description: "Write the summary of the week." }]);
+    const read = await json<Routine>("GET", `/routines/${routine.id}`);
+    expect(read.skills).toEqual(routine.skills);
+    // A routine with no function reads organization skills only. It names none here.
+    expect((await make()).skills).toEqual([]);
+  });
+
+  it("a change to the skills writes a revision, and a restore brings the old list back", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    await aSkill(teamId, "first-skill");
+    await aSkill(teamId, "second-skill");
+    await aSkill(null, "organization-skill");
+    const routine = await make({ businessFunctionId: functionId, skills: ["first-skill"] });
+    const res = await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: ["second-skill", "organization-skill"] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as Routine).skills.map((skill) => skill.slug).sort()).toEqual(["organization-skill", "second-skill"]);
+    const revisions = (await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id))).sort((a, b) => a.revisionNumber - b.revisionNumber);
+    expect(revisions.map((revision) => revision.definition.skills)).toEqual([["first-skill"], ["organization-skill", "second-skill"]]);
+
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.skills.map((skill) => skill.slug)).toEqual(["first-skill"]);
+  });
+
+  it("skips a slug that no longer resolves when it restores a revision", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    const goneId = await aSkill(teamId, "gone-skill");
+    await aSkill(teamId, "kept-skill");
+    const routine = await make({ businessFunctionId: functionId, skills: ["gone-skill", "kept-skill"] });
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: [] });
+    await ctx.db.delete(skillsTable).where(eq(skillsTable.id, goneId));
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.skills.map((skill) => skill.slug)).toEqual(["kept-skill"]);
+  });
+
+  it("keeps the routine's skills when it restores a revision with no skills", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    await aSkill(teamId, "kept-skill");
+    const routine = await make({ businessFunctionId: functionId, skills: ["kept-skill"] });
+    // A revision from before Part B has no skills key.
+    const [first] = await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id));
+    const { skills: _skills, ...older } = first!.definition as Record<string, unknown>;
+    await ctx.db.update(routineRevisions).set({ definition: older }).where(eq(routineRevisions.id, first!.id));
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.skills.map((skill) => skill.slug)).toEqual(["kept-skill"]);
+
+    // A revision with an empty list still clears them.
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: [] });
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: ["kept-skill"] });
+    const cleared = await json<Routine>("POST", `/routines/${routine.id}/revisions/3/restore`);
+    expect(cleared.skills).toEqual([]);
+  });
+
+  it("refuses a skill of another team", async () => {
+    const { functionId } = await aFunction("site");
+    const other = await aFunction("shop");
+    await aSkill(other.teamId, "shop-skill");
+    const res = await ctx.request("POST", `${base()}/routines`, { name: "Morning standup", taskTitle: "Standup", businessFunctionId: functionId, skills: ["shop-skill"] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("Your team has no skill called shop-skill.");
+    expect(await ctx.db.select().from(routinesTable)).toEqual([]);
+
+    // A patch refuses it too, and leaves the list as it was.
+    const routine = await make({ businessFunctionId: functionId });
+    const patched = await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: ["shop-skill"] });
+    expect(patched.status).toBe(400);
+    expect((await patched.json()).error.message).toBe("Your team has no skill called shop-skill.");
+    // A routine with no function reads organization skills only.
+    const loose = await ctx.request("POST", `${base()}/routines`, { name: "Loose", taskTitle: "Loose", skills: ["shop-skill"] });
+    expect(loose.status).toBe(400);
+  });
+
+  it("a skill delete removes it from the routine", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    const skillId = await aSkill(teamId, "short-lived");
+    const routine = await make({ businessFunctionId: functionId, skills: ["short-lived"] });
+    await ctx.db.delete(skillsTable).where(eq(skillsTable.id, skillId));
+    expect((await json<Routine>("GET", `/routines/${routine.id}`)).skills).toEqual([]);
+    expect(await ctx.db.select().from(routineSkills).where(eq(routineSkills.routineId, routine.id))).toEqual([]);
   });
 });
 
@@ -581,6 +679,7 @@ describe("routines.createWithin", () => {
     skipWhenOpen: true,
     onMissed: "skip",
     skipWhenQuiet: false,
+    skills: [],
     trigger: null,
     ...over,
   });

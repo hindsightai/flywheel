@@ -649,6 +649,24 @@ describe("the timezone a pick uses", () => {
   });
 });
 
+/** Plan 2026-11-24, Part B: a solution routine names skills the solution ships, and its routine gives them to its task's run. */
+describe("the skills a solution routine names", () => {
+  it("gives the routine the skills it names, and no skills to the routines that name none", async () => {
+    const slug = RUN_A_YOUTUBE_CHANNEL.skills[0]!.slug;
+    const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "daily-report" ? { ...routine, skills: [slug] } : routine)) });
+    await withEntry(entry, () => pick());
+    const built = await ctx.services.routines.list(companyId);
+    const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : []);
+    for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(expected(routine.name));
+  });
+
+  it("reads a routine with no skills as a routine that names none", () => {
+    const routines = Solution.parse(RUN_A_YOUTUBE_CHANNEL).routines;
+    expect(routines.find((routine) => routine.key === "results-review")?.skills).toEqual(["learning-from-results"]);
+    expect(routines.filter((routine) => routine.key !== "results-review").every((routine) => routine.skills.length === 0)).toBe(true);
+  });
+});
+
 describe("a pick that fails part way through", () => {
   it("leaves no team, no agents, no function, no routines and no tasks", async () => {
     // The pipeline key is taken, so the pick fails at step 4, after the team and all six hires are written.

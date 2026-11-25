@@ -1239,6 +1239,22 @@ describe("the tools a team's lead shapes its work with", () => {
     ]);
   });
 
+  it("create_routine and update_routine post skills when the agent gives them (plan 2026-11-24, Part B)", async () => {
+    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The person asked for it." };
+    const [created] = await callOf("create_routine", { ...base, skills: ["writing-summaries"] });
+    expect(created?.body).toMatchObject({ skills: ["writing-summaries"] });
+    const [plain] = await callOf("create_routine", base);
+    expect(plain?.body).not.toHaveProperty("skills");
+    const [updated] = await callOf("update_routine", { routineId: "r9", skills: [], reason: "The skill moved to the agent." });
+    expect(updated?.body).toMatchObject({ skills: [] });
+    const [unchanged] = await callOf("update_routine", { routineId: "r9", enabled: false, reason: "The work stopped." });
+    expect(unchanged?.body).not.toHaveProperty("skills");
+    for (const name of ["create_routine", "update_routine"]) {
+      expect(tool(name).description, name).toContain("the slugs of the skills the routine's task uses");
+      expect(z.object(tool(name).input).safeParse({ ...base, routineId: "r9", skills: Array.from({ length: 21 }, (_, i) => `s${i}`) }).success, name).toBe(false);
+    }
+  });
+
   it("declare_measure posts a number read by an agent or on one page", async () => {
     expect(await callOf("declare_measure", { businessFunctionId: "f1", key: "summaries-read", name: "Summaries read", source: "agent", reason: "The person wants to know who reads them." })).toEqual([
       {

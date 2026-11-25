@@ -111,3 +111,26 @@ Run on 2026-11-24 at `e8420a32`. The two Producer runs test what the Editor run 
 - Each run deleted its `_skills/<runId>/` directory at the end.
 
 So the amendments reach the files, the stage limit holds, and an agent without code access reads its skills.
+
+## Task B6: a routine gives a skill to its task's run
+
+Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-b`, on `hos_a7`.
+
+### Setup
+
+- In `hos_a7`, every routine was turned off and every agent except the Producer was paused.
+- The migration id sequence of the copy was at 1 with 113 rows, so migration 0113 failed with a duplicate key. The
+  sequence was set to 113 in `hos_a7` only. The VM was not checked.
+- A new routine of the Producer, "Check the routine skills", named the skill `content-strategy`. That is an
+  organization skill the Producer does not have. The routine asked the Producer to read the skill's file and report
+  its first heading and one line.
+
+### Result
+
+Run `01a2105e-7c04-7533-919e-ce07741761c4` on MYORGA-998.
+
+- The skills section of the run prompt had 20 lines: the Producer's 19 skills and `content-strategy`.
+- The Producer read `content-strategy/SKILL.md` with Read. No read was denied.
+- It reported the heading "# Content strategy" and a line that is in the skill's SKILL.md.
+- It marked MYORGA-998 done.
+- After the run, `_skills/` held no directory.

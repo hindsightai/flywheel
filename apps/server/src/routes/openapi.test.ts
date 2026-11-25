@@ -1044,6 +1044,7 @@ describe("OpenAPI document", () => {
       "RoutineRun",
       "RoutineRunList",
       "RoutineSchedule",
+      "RoutineSkill",
       "RoutineTrigger",
       "RoutineTriggerCreate",
       "RoutineTriggerPatch",

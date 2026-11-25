@@ -4,6 +4,7 @@ import {
   agents,
   businessFunctions,
   newId,
+  routineSkills,
   runs,
   skillComments,
   skillFiles,
@@ -601,7 +602,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -609,6 +610,17 @@ export function createSkillService(deps: SkillServiceDeps) {
         .from(agentSkills)
         .innerJoin(skills, eq(skills.id, agentSkills.skillId))
         .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
+      // Plan 2026-11-24, Part B: the run of a routine's task reads the routine's skills too. The scope is the agent's
+      // team, so a skill of another team does not reach the run when a person moves the task to this agent.
+      if (run?.routineId) {
+        given.push(
+          ...(await db
+            .select({ skill: skills })
+            .from(routineSkills)
+            .innerJoin(skills, eq(skills.id, routineSkills.skillId))
+            .where(and(eq(routineSkills.routineId, run.routineId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)))),
+        );
+      }
       if (given.length === 0) return [];
       // A testing skill needs a function of the agent's team with testing on.
       const tests = teamId

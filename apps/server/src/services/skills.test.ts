@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, lessonSets, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, lessonSets, newId, skills } from "@hindsight-os/db";
+import { RoutineCreate } from "@hindsight-os/shared";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "./lessons";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -243,5 +244,58 @@ describe("plan Part A, Task A3: the files of a skill in an agent's prompt", () =
     const after = (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === first!.slug);
     expect(after?.files).toContainEqual({ path: "examples/check.md", body: "Check it." });
     expect(after?.files.map((file) => file.path)).not.toContain("SKILL.md");
+  });
+});
+
+describe("the skills a routine gives to the run of its task (plan 2026-11-24, Part B)", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+  /** One skill row with no version. `teamId` null makes an organization skill. */
+  const aSkill = async (teamId: string | null, slug: string) => {
+    const id = newId();
+    await ctx.db.insert(skills).values({ id, companyId, teamId, slug, name: slug, description: `How to do ${slug}.` });
+    return id;
+  };
+  const aRoutine = async (businessFunctionId: string, slugs: string[]) =>
+    (await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Weekly summary", taskTitle: "Summary", businessFunctionId, skills: slugs }), actor())).routine.id;
+  const slugsOf = async (agentId: string, routineId?: string) => (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: null, routineId: routineId ?? null })).map((skill) => skill.slug);
+
+  it("a run of a routine's task reads the routine's skills, and the agent's", async () => {
+    const one = await newTeam("Team one");
+    const lead = one.agentIds[0]!;
+    await aSkill(one.teamId, "routine-only-skill");
+    await aSkill(null, "organization-routine-skill");
+    const routineId = await aRoutine(one.businessFunctionId, ["routine-only-skill", "organization-routine-skill"]);
+    const own = await slugsOf(lead);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own).not.toContain("routine-only-skill");
+    const withRoutine = await slugsOf(lead, routineId);
+    expect(withRoutine).toEqual(expect.arrayContaining([...own, "routine-only-skill", "organization-routine-skill"]));
+
+    // An agent with no skills of its own still reads the routine's skills.
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
+    expect(await slugsOf(lead)).toEqual([]);
+    expect((await slugsOf(lead, routineId)).sort()).toEqual(["organization-routine-skill", "routine-only-skill"]);
+  });
+
+  it("a routine's skill of another team does not reach the run", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    await aSkill(two.teamId, "team-two-skill");
+    const routineId = await aRoutine(two.businessFunctionId, ["team-two-skill"]);
+    expect(await slugsOf(two.agentIds[0]!, routineId)).toContain("team-two-skill");
+    // A person moves the task to an agent of team one. The run of that agent does not read the skill.
+    expect(await slugsOf(one.agentIds[0]!, routineId)).not.toContain("team-two-skill");
+  });
+
+  it("a skill both give appears once", async () => {
+    const one = await newTeam("Team one");
+    const lead = one.agentIds[0]!;
+    const own = await slugsOf(lead);
+    const shared = own.find((slug) => slug !== "testing-a-strategy")!;
+    const routineId = await aRoutine(one.businessFunctionId, [shared]);
+    const withRoutine = await slugsOf(lead, routineId);
+    expect(withRoutine.filter((slug) => slug === shared)).toHaveLength(1);
+    expect(withRoutine).toEqual(own);
   });
 });

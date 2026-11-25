@@ -179,6 +179,7 @@ function CreateRoutineDialog({ open, onOpenChange, companyId }: { open: boolean;
                 skipWhenOpen: true,
                 onMissed: "skip",
                 skipWhenQuiet: false,
+                skills: [],
                 trigger: Number.isFinite(hours) && hours > 0 ? { kind: "schedule", schedule: { kind: "interval", everyMinutes: hours * 60 }, enabled: true } : null,
               },
               {

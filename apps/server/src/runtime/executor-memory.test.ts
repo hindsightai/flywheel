@@ -2,11 +2,12 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { businessFunctions, newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { aConnection, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { toolLessonsFor } from "../services/run-reads";
 import { runSkillsDir } from "./workdir";
+import { RoutineCreate } from "@hindsight-os/shared";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -187,6 +188,33 @@ describe("the skills of a run as files", () => {
       expect(prompt).not.toContain("Your skills are files.");
     } finally {
       fake.skillFiles = true;
+    }
+  });
+});
+
+/** Plan 2026-11-24, Part B, Task B3: the run of a routine's task reads the routine's skills. */
+describe("the skills of a routine's task", () => {
+  it("passes the routine of the task to forAgent, and lists the routine's skill", async () => {
+    const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: summing-a\ndescription: Use when a task asks for a sum.\n---\n\n# Summing\n\nThe body of summing-a.\n" }] });
+    expect(skill.status, await skill.clone().text()).toBeLessThan(300);
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Sums", slug: "sums" });
+    // A function that is still setting up skips its routines.
+    await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, fn.id));
+    const operator = { kind: "user" as const, id: ctx.operator.id };
+    const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Daily sum", taskTitle: "Sum", agentId, businessFunctionId: fn.id, skills: ["summing-a"] }), operator);
+    const spy = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      const fired = await ctx.services.routines.runNow(companyId, routine.id, operator);
+      expect(fired.taskId, fired.detail).not.toBeNull();
+      const prompt = await promptOfTask(fired.taskId!);
+      expect(spy).toHaveBeenCalledWith(companyId, agentId, expect.objectContaining({ routineId: routine.id }));
+      expect(prompt).toContain("- summing-a: Use when a task asks for a sum.");
+      // A task that no routine made reads no routine's skills.
+      const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      expect(await promptOfTask(plain.id)).not.toContain("summing-a");
+      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ routineId: null }));
+    } finally {
+      spy.mockRestore();
     }
   });
 });

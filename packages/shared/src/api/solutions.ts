@@ -467,6 +467,11 @@ export const SolutionRoutine = z
      * that reads no number leaves this empty.
      */
     reads: z.array(Slug).max(20).default([]),
+    /**
+     * Plan 2026-11-24, Part B: the slugs of the skills the routine gives to the run of its task.
+     * Each is a skill the solution ships or an organization skill. The install installs the solution's skills first.
+     */
+    skills: z.array(z.string()).max(20).default([]),
     /** False for a routine that ships paused. */
     enabled: z.boolean().default(true),
   })

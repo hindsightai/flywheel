@@ -385,6 +385,7 @@ const definition: SolutionInput = {
       name: "Results review",
       cron: "0 13 * * 1",
       ownerRole: "producer",
+      skills: ["learning-from-results"],
       instruction:
         "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },

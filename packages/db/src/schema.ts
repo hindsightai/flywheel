@@ -3996,6 +3996,24 @@ export const routineRevisions = hos.table(
 );
 
 /**
+ * Plan 2026-11-24, Part B: the skills a routine gives to the run of its task. The run reads them with the agent's
+ * own skills. A routine names a skill of its function's team or an organization skill.
+ */
+export const routineSkills = hos.table(
+  "routine_skills",
+  {
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.routineId, t.skillId] }), index("routine_skills_skill_idx").on(t.skillId)],
+);
+
+/**
  * What starts a routine: a clock this instance keeps, or a request from outside it.
  *
  * `nextDueAt` is stored rather than computed on read, for two reasons. The sweep then selects the due rows by

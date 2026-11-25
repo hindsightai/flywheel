@@ -4,6 +4,8 @@ import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { api, company, ids } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { skill } from "@/components/skills/test-fixtures";
+import { businessFunction, functionIds, teamIds } from "@/components/teams/test-fixtures";
 import { RoutinePage } from "./routine-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -45,6 +47,7 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   onOverlap: "skip",
   onMissed: "skip",
   skipWhenQuiet: false,
+  skills: [],
   triggers: [trigger()],
   lastRun: null,
   nextDueAt: "2026-10-23T09:00:00.000Z",
@@ -77,6 +80,8 @@ const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
 const routes = (current: Routine = routine(), extra: MockRoute[] = []): MockRoute[] => [
   ...extra,
   { path: `${base}/routines/${routineId}`, body: current },
+  { path: `${base}/skills`, body: { items: [] } },
+  { path: `${base}/business-functions`, body: { items: [] } },
   {
     path: `${base}/routines/${routineId}/next-fires`,
     body: {
@@ -175,6 +180,29 @@ describe("one routine", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ instructions: "Read the board and post a summary." });
+  });
+
+  it("shows each skill the routine can name, checks the routine's skills, and saves a changed list", async () => {
+    const teamSkill = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f50", teamId: teamIds.video, slug: "outline-a-script", name: "outline-a-script", description: "How the team outlines a script." });
+    const orgSkill = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f51", teamId: null, slug: "review-protocol", name: "review-protocol", description: "How a review is done here." });
+    const otherTeam = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f52", teamId: teamIds.marketing, slug: "write-an-ad", name: "write-an-ad", description: "How the other team writes an ad." });
+    const current = routine({ businessFunctionId: functionIds.shorts, skills: [{ id: orgSkill.id, slug: orgSkill.slug, name: orgSkill.name, description: orgSkill.description }] });
+    const calls = mockFetch(
+      routes(current, [
+        { path: `${base}/skills`, body: { items: [teamSkill, orgSkill, otherTeam] } },
+        { path: `${base}/business-functions`, body: { items: [businessFunction()] } },
+      ]),
+    );
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    const team = await screen.findByRole("group", { name: "Team skills" });
+    const organization = screen.getByRole("group", { name: "Organization skills" });
+    expect(within(team).getByRole("checkbox", { name: "outline-a-script" })).not.toBeChecked();
+    expect(within(team).getByText("How the team outlines a script.")).toBeInTheDocument();
+    expect(within(organization).getByRole("checkbox", { name: "review-protocol" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "write-an-ad" })).toBeNull();
+    await userEvent.click(within(team).getByRole("checkbox", { name: "outline-a-script" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skills: ["outline-a-script", "review-protocol"] }));
   });
 
   it("says a schedule in words rather than making anybody read cron", async () => {

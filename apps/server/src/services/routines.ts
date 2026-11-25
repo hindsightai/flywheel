@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Routine,
@@ -12,6 +12,7 @@ import type {
   RoutineRun,
   RoutineRunTrigger,
   RoutineSchedule,
+  RoutineSkill,
   RoutineTrigger,
   RoutineTriggerCreate,
   RoutineTriggerPatch,
@@ -28,6 +29,7 @@ import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
+import { bySlugFor, readableBy } from "../repos/skill-scope";
 
 export interface RoutineServiceDeps {
   db: Database;
@@ -72,8 +74,12 @@ interface RunTask {
   summary: string | null;
 }
 
-/** Only the fields a revision is about: the definition, not the bookkeeping. */
-const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
+/**
+ * Only the fields a revision is about: the definition, not the bookkeeping.
+ *
+ * A revision keeps the skills as slugs. A restore resolves them again.
+ */
+const definitionOf = (row: RoutineRow, skillSlugs: string[]): Record<string, unknown> => ({
   name: row.name,
   description: row.description,
   instructions: row.instructions,
@@ -86,7 +92,59 @@ const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
   onOverlap: row.onOverlap,
   onMissed: row.onMissed,
   skipWhenQuiet: row.skipWhenQuiet,
+  skills: skillSlugs,
 });
+
+/** What a routine does with a slug that names no skill its team reads: refuse the write, or leave the slug out. */
+type UnknownSkill = "refuse" | "skip";
+
+/** The message for a slug that names no skill of the routine's team and no organization skill. */
+export const NO_SUCH_SKILL = (slug: string) => `Your team has no skill called ${slug}.`;
+
+/**
+ * Plan 2026-11-24, Part B: the ids of the skills that the slugs name, as the run prompt reads them.
+ *
+ * The team is the team of the routine's function. A routine with no function reads organization skills only.
+ */
+async function resolveSkills(exec: Executor, companyId: string, businessFunctionId: string | null, slugs: readonly string[], unknown: UnknownSkill): Promise<string[]> {
+  const wanted = [...new Set(slugs)];
+  if (wanted.length === 0) return [];
+  const [fn] = businessFunctionId
+    ? await exec.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId))).limit(1)
+    : [];
+  const rows = await exec
+    .select({ id: skills.id, slug: skills.slug, teamId: skills.teamId })
+    .from(skills)
+    .where(and(eq(skills.companyId, companyId), inArray(skills.slug, wanted), readableBy(fn?.teamId ?? null)));
+  const bySlug = bySlugFor(rows);
+  const ids: string[] = [];
+  for (const slug of wanted) {
+    const found = bySlug.get(slug);
+    if (found) ids.push(found.id);
+    else if (unknown === "refuse") throw new ValidationError(NO_SUCH_SKILL(slug), { field: "skills", slug });
+  }
+  return ids;
+}
+
+/** Replace the routine's skills with these. */
+async function putSkills(tx: Executor, routineId: string, skillIds: readonly string[]): Promise<void> {
+  await tx.delete(routineSkills).where(eq(routineSkills.routineId, routineId));
+  if (skillIds.length > 0) await tx.insert(routineSkills).values(skillIds.map((skillId) => ({ routineId, skillId })));
+}
+
+/** The skills of each routine, by slug. */
+async function skillsOf(exec: Executor, routineIds: readonly string[]): Promise<Map<string, RoutineSkill[]>> {
+  const out = new Map<string, RoutineSkill[]>();
+  if (routineIds.length === 0) return out;
+  const rows = await exec
+    .select({ routineId: routineSkills.routineId, id: skills.id, slug: skills.slug, name: skills.name, description: skills.description })
+    .from(routineSkills)
+    .innerJoin(skills, eq(skills.id, routineSkills.skillId))
+    .where(inArray(routineSkills.routineId, [...routineIds]))
+    .orderBy(asc(skills.slug));
+  for (const { routineId, ...skill } of rows) out.set(routineId, [...(out.get(routineId) ?? []), skill]);
+  return out;
+}
 
 /**
  * `{date}`, `{time}` and `{name}` in the task title.
@@ -180,6 +238,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     const triggers = await db.select().from(routineTriggers).where(inArray(routineTriggers.routineId, ids)).orderBy(asc(routineTriggers.createdAt));
     const firings = await runRows(companyId, inArray(routineRuns.routineId, ids));
     const revisions = await db.select({ routineId: routineRevisions.routineId, revisionNumber: routineRevisions.revisionNumber }).from(routineRevisions).where(inArray(routineRevisions.routineId, ids));
+    const skillsByRoutine = await skillsOf(db, ids);
     const agentRows = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const projectRows = await db.select({ id: projects.id, name: projects.name }).from(projects).where(eq(projects.companyId, companyId));
     const agentName = new Map(agentRows.map((row) => [row.id, row.name]));
@@ -211,6 +270,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap: row.onOverlap,
         onMissed: row.onMissed,
         skipWhenQuiet: row.skipWhenQuiet,
+        skills: skillsByRoutine.get(row.id) ?? [],
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
         nextDueAt: due?.toISOString() ?? null,
@@ -262,12 +322,13 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       .orderBy(desc(routineRevisions.revisionNumber))
       .limit(1);
     const revisionNumber = (last?.revisionNumber ?? 0) + 1;
+    const skillSlugs = ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
     await tx.insert(routineRevisions).values({
       id: newId(),
       companyId,
       routineId: row.id,
       revisionNumber,
-      definition: definitionOf(row),
+      definition: definitionOf(row, skillSlugs),
       summary,
       authorKind: actor?.kind ?? null,
       authorId: actor?.id ?? null,
@@ -322,8 +383,9 @@ export function createRoutineService(deps: RoutineServiceDeps) {
    * It answers the id rather than a `Routine`, because `assemble` reads through `db` too and the row is not
    * committed yet.
    */
-  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ id: string; secret: string | null }> {
+  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ id: string; secret: string | null }> {
     const id = newId();
+    const skillIds = await resolveSkills(tx, companyId, input.businessFunctionId, input.skills ?? [], options.unknownSkills ?? "refuse");
     const onOverlap = overlapOf(input) ?? "skip";
     const [row] = await tx
       .insert(routines)
@@ -350,6 +412,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       })
       .returning();
     if (!row) throw new Error("the routine vanished after insert");
+    await putSkills(tx, id, skillIds);
     await writeRevision(tx, companyId, row, "Created", actor);
     if (!input.trigger) return { id, secret: null };
     return { id, secret: (await insertTrigger(tx, companyId, id, input.trigger)).secret };
@@ -543,7 +606,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     createWithin,
 
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
-    async create(companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ routine: Routine; secret: string | null }> {
+    /** `unknownSkills: "skip"` leaves out a slug that names no skill. An import uses it. The API refuses such a slug. */
+    async create(companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ routine: Routine; secret: string | null }> {
       await requireCompany(companyId);
       // Part 6, Task 6.2: an agent creates a routine only as the lead of a function's team, for an agent of that team.
       if (actor?.kind === "agent") {
@@ -553,7 +617,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       }
       // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
       // it again here would be a second place to keep in step, and the one that gets forgotten.
-      const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
+      const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
       // Part C3: the routine an agent created is a change of its team. `retainRoutineChange` never throws.
       if (actor?.kind === "agent" && deps.memory) void deps.memory.retainRoutineChange(companyId, id, 1);
       return { routine: await one(companyId, id), secret };
@@ -567,6 +631,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       // The schedule is checked before anything is written, so a refused clock leaves the routine as it was.
       const clock = input.schedule ? await scheduleTriggerOf(companyId, routineId) : null;
       const reason = await reasonColumnsOf(db, companyId, linkOf(input));
+      // The slugs are checked before anything is written, so a refused skill leaves the routine as it was.
+      const skillIds = input.skills ? await resolveSkills(db, companyId, before.businessFunctionId, input.skills, "refuse") : null;
       const changes: Record<string, unknown> = { updatedAt: now() };
       if (input.name !== undefined) changes.name = input.name.trim();
       if (input.description !== undefined) changes.description = input.description;
@@ -586,6 +652,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       const { after, revisionNumber } = await db.transaction(async (tx) => {
         const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
+        if (skillIds) await putSkills(tx, routineId, skillIds);
         return { after: updated, revisionNumber: await writeRevision(tx, companyId, updated, input.summary ?? null, actor, reason) };
       });
       // Part C3: a revision by an agent goes to memory with its reason. `retainRoutineChange` never throws.
@@ -634,7 +701,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      * history has to stay a record of what happened, and "we went back to 3" is a thing that happened.
      */
     async restore(companyId: string, routineId: string, revisionNumber: number, actor: RequestActor | null): Promise<Routine> {
-      await loadRow(companyId, routineId);
+      const current = await loadRow(companyId, routineId);
       const [revision] = await db
         .select()
         .from(routineRevisions)
@@ -642,6 +709,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         .limit(1);
       if (!revision) throw new NotFoundError("Revision not found", { revisionNumber });
       const definition = revision.definition as Record<string, unknown>;
+      // A revision from before Part B has no skills key. Its restore keeps the routine's skills as they are.
+      // A slug that no longer names a skill is left out.
+      const slugs = Array.isArray(definition.skills) ? definition.skills.filter((slug): slug is string => typeof slug === "string") : null;
+      const skillIds = slugs ? await resolveSkills(db, companyId, current.businessFunctionId, slugs, "skip") : null;
       await db.transaction(async (tx) => {
         const [updated] = await tx
           .update(routines)
@@ -673,6 +744,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
           .where(eq(routines.id, routineId))
           .returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
+        if (skillIds) await putSkills(tx, routineId, skillIds);
         await writeRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
       });
       return one(companyId, routineId);
