@@ -21,7 +21,7 @@ import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsFor
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
-import { findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from "../repos/tasks";
+import { findRoutineOfRun, findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
@@ -102,7 +102,7 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -555,12 +555,14 @@ export function createExecutor(deps: ExecutorDeps) {
     // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
     // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
     const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
+    // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
+    const routineId = task?.routineRunId ? ((await findRoutineOfRun(db, run.companyId, task.routineRunId))?.id ?? null) : null;
     // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
     // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId }).catch((err) => {
             log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
             return [];
           })
