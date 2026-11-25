@@ -115,17 +115,54 @@ describe("the work product a task is a step of", () => {
     expect(found2).toMatchObject({ id: workProduct.id, title: "Mem0", typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, servedStage: stage!.name, resolution: null });
     expect(found2!.stages.map((entry) => entry.name)).toEqual(["Watched", "Drafted", "Review", "Published"]);
     // The first stage has no hired owner, so it opened no task. This task is the only open one, and done moves it on.
-    expect(found2!.done).toEqual({ kind: "moves", to: "Drafted" });
+    expect(found2!.done).toMatchObject({ kind: "moves", to: "Drafted" });
 
     // Part E: a task written for the next stage waits for that stage. Done does not wait for it. Any other open task holds the done.
     const written = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft the Mem0 card", status: "backlog", workProductId: workProduct.id }), operator);
     await ctx.db.update(tasks).set({ waitsForStage: true }).where(eq(tasks.id, written.id));
-    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted" });
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", to: "Drafted" });
     await ctx.db.update(tasks).set({ waitsForStage: false }).where(eq(tasks.id, written.id));
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "waits", open: 1 });
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
+  });
+
+  /** Part E: the prompt asks for the next stage's task only when the server accepts it. The move says what the server reads. */
+  it("gives the next stage's key, owner and server flag, the count of next stages, and the task written for it", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const battlecard = (await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!))!.deliverables[0]!;
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
+    const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Check the Mem0 pricing", workProductId: workProduct.id }), operator);
+    const [first] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
+    const [drafted] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, first!.pipelineId), eq(pipelineStages.name, "Drafted")));
+    const [owner] = drafted!.ownerAgentId ? await ctx.db.select().from(agents).where(eq(agents.id, drafted!.ownerAgentId)) : [];
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted", toKey: drafted!.key, owner: owner?.name ?? null, advancedByServer: false, nextStages: 1, written: null });
+
+    // A marked open task of that stage is the written task. A cancelled one is not.
+    const written = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft the Mem0 card", status: "backlog", workProductId: workProduct.id }), operator);
+    await ctx.db.update(tasks).set({ waitsForStage: true, workProductStageId: drafted!.id }).where(eq(tasks.id, written.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", written: written.identifier });
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, written.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", written: null });
+  });
+
+  /** A last stage with an owner is work: the server moves the work product into it and opens a task for its owner. */
+  it("says done moves the work product into a last stage with an owner, and sends it out when the last stage has none", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const battlecard = (await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!))!.deliverables[0]!;
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
+    const [first] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
+    const stageOf = async (name: string) => (await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, first!.pipelineId), eq(pipelineStages.name, name))))[0]!;
+    await ctx.db.update(workProducts).set({ stageId: (await stageOf("Review")).id }).where(eq(workProducts.id, workProduct.id));
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.workProductId, workProduct.id));
+    const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Review the Mem0 card", workProductId: workProduct.id }), operator);
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "sends_out" });
+    const [anyAgent] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId)).limit(1);
+    await ctx.db.update(pipelineStages).set({ ownerAgentId: anyAgent!.id }).where(eq(pipelineStages.id, (await stageOf("Published")).id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", to: "Published", owner: anyAgent!.name });
   });
 });
 

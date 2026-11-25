@@ -10,6 +10,7 @@ import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-
 import { findFunction } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
+import { writtenTaskRefusal } from "../repos/function-of-task";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { listHoldingRules } from "../repos/rules";
@@ -792,16 +793,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (!current || !forward.some((candidate) => candidate.id === stage.id)) {
         throw new ValidationError(`${stage.name} is not the next stage of ${current?.name ?? "this work product"}. To send the work back, use move_work_product.`, { field: "stageKey" });
       }
-      if (forward.length > 1) throw new ValidationError(`${current.name} has more than one next stage. Its owner chooses one when it is done.`, { field: "stageKey" });
-      if (!stage.ownerAgentId) throw new ValidationError(`${stage.name} has no owner. The server opens its task when the work gets there.`, { field: "stageKey" });
-      if (stage.advancedByServer) throw new ValidationError(`The server opens the task of ${stage.name}.`, { field: "stageKey" });
+      // The prompt reads the same rules, so it asks for the task only when the server accepts it.
+      const refusal = writtenTaskRefusal(current.name, forward.length, { name: stage.name, owned: stage.ownerAgentId !== null, advancedByServer: stage.advancedByServer });
+      if (refusal) throw new ValidationError(refusal, { field: "stageKey" });
       const [written] = await tx
         .select({ identifier: taskTable.identifier })
         .from(taskTable)
         .where(and(eq(taskTable.companyId, companyId), eq(taskTable.workProductId, workProduct.id), eq(taskTable.workProductStageId, stage.id), eq(taskTable.waitsForStage, true), notInArray(taskTable.status, ["done", "cancelled"])))
         .limit(1);
       if (written) throw new ConflictError(`The task of ${stage.name} is written: ${written.identifier}. Change it with update_task.`, { field: "stageKey", identifier: written.identifier });
-      return { workProduct, stage, ownerAgentId: stage.ownerAgentId };
+      return { workProduct, stage, ownerAgentId: stage.ownerAgentId! };
     },
 
     /**

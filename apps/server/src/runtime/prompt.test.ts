@@ -562,6 +562,32 @@ describe("the working rules a run is given", () => {
     expect(out).not.toContain("To send it back");
   });
 
+  /** Part E: the agent that finishes a stage writes the next stage's task. The server opens one only when no agent writes it. */
+  const writable = { kind: "moves", to: "Published", toKey: "published", owner: "Writer", advancedByServer: false, nextStages: 1, written: null } as const;
+  const doneLine = (done: TaskWorkProduct["done"], canCreateTasks: boolean) =>
+    buildRunPrompt({ ...base, canCreateTasks, task: { ...base.task, workProduct: workProduct(done) } })
+      .prompt.split("\n")
+      .find((line) => line.startsWith("- When this task is done:"));
+
+  it("tells the agent to write the next stage's task", () => {
+    expect(doneLine(writable, true)).toBe(
+      '- When this task is done: it moves to "Published". Before you mark it done, write the task of "Published" with create_task: workProductId 01a1-wp, stageKey "published". Write numbered steps for Writer. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage\'s description only.',
+    );
+  });
+
+  it("names the written task when it exists", () => {
+    expect(doneLine({ ...writable, written: "MYORGA-685" }, true)).toBe('- When this task is done: it moves to "Published". Its task is written: MYORGA-685.');
+  });
+
+  it("keeps today's line for a stage the server advances, a stage with no owner, two next stages, and an agent without create_task", () => {
+    const today = '- When this task is done: it moves to "Published". That stage opens a task for its owner.';
+    expect(doneLine({ ...writable, advancedByServer: true }, true)).toBe(today);
+    expect(doneLine({ ...writable, owner: null }, true)).toBe(today);
+    expect(doneLine({ ...writable, nextStages: 2 }, true)).toBe(today);
+    expect(doneLine(writable, false)).toBe(today);
+    expect(doneLine({ ...writable, written: "MYORGA-685" }, false)).toBe(today);
+  });
+
   it("names the stage the task was opened in when the work product has moved since", () => {
     const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "waits", open: 1 }, { stage: "Drafted", servedStage: "Review" }) } });
     expect(built.prompt).toContain('- Stage now: "Drafted". This task was opened in "Review".');

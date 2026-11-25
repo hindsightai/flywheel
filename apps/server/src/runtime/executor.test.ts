@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
@@ -515,6 +515,25 @@ describe("result contract", () => {
     expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
     expect(call!.prompt).toContain("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.\n");
     expect(call!.prompt).not.toMatch(/move_task|forStage|deliverableTypeId/);
+  });
+  /** Part E: the prompt asks the stage owner for the next stage's task only when the run's claims give it create_task. */
+  it("asks the stage owner to write the next stage's task when its claims hold delegation:tasks:create, and not when they do not", async () => {
+    const { made } = await anOpenedTeam("One subject, one video each.");
+    const [video] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+    const [researcher] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "researcher")));
+    const writeLine = 'Before you mark it done, write the task of "Script" with create_task';
+    const promptOn = async (title: string) => {
+      const { task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: video!.id, title, fields: { title, "duration-seconds": 45, resolution: "1080x1920", hook: "A question", topic: title } });
+      expect(task?.assignee).toEqual({ kind: "agent", id: researcher!.id });
+      await run();
+      return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task!.id)!.prompt;
+    };
+    await ctx.db.update(agents).set({ permissions: { ...researcher!.permissions!, extraClaims: ["delegation:tasks:create"], revokedClaims: [] } }).where(eq(agents.id, researcher!.id));
+    expect(await promptOn("Octopus hearts")).toContain(writeLine);
+    await ctx.db.update(agents).set({ permissions: { ...researcher!.permissions!, extraClaims: [], revokedClaims: ["delegation:tasks:create"] } }).where(eq(agents.id, researcher!.id));
+    const without = await promptOn("Mantis shrimp eyes");
+    expect(without).not.toContain(writeLine);
+    expect(without).toContain('- When this task is done: it moves to "Script". That stage opens a task for its owner.');
   });
   /**
    * Part 9, Task 9.1: the plan leads every run of the function.

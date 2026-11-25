@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type Claim, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -220,7 +220,9 @@ export function createExecutor(deps: ExecutorDeps) {
     try {
       // One short-lived key per run, revoked at the end: the child never holds a standing credential.
       key = await deps.keys.issueForAgent(run.companyId, agent.id, `run ${runId}`, "run");
-      const built = await buildContext(run, agent, company);
+      // The prompt and the tool server read the same claims.
+      const claims = await grantedClaims(db, run.companyId, agent);
+      const built = await buildContext(run, agent, company, claims);
       await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
@@ -230,7 +232,7 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_COMPANY_ID: run.companyId,
         HOS_AGENT_ID: agent.id,
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
-        HOS_AGENT_CLAIMS: (await grantedClaims(db, run.companyId, agent)).join(","),
+        HOS_AGENT_CLAIMS: claims.join(","),
         // The tool server offers the pull request tools only to an agent that can change code.
         ...(agent.harness?.config.codeAccess === true ? { HOS_AGENT_CODE_ACCESS: "1" } : {}),
         HOS_RUN_ID: runId,
@@ -450,7 +452,7 @@ export function createExecutor(deps: ExecutorDeps) {
     }
   }
 
-  async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
+  async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow, claims: readonly Claim[]) {
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
     const wake = run.wakeId ? await findWake(db, run.wakeId) : null;
     const payload = (wake?.payload ?? {}) as { commentIds?: string[]; queuedCommentIds?: string[] };
@@ -696,6 +698,8 @@ export function createExecutor(deps: ExecutorDeps) {
       memory,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
+      // Part E: an agent that sees create_task writes the task of the next stage.
+      canCreateTasks: claims.includes("delegation:tasks:create"),
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.
       abilities: agentAbilities(agent.harness as AgentHarness | null),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),

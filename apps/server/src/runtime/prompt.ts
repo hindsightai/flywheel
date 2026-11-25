@@ -1,13 +1,17 @@
 import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleSource, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
-import type { TeamOpenTask } from "../repos/function-of-task";
+import { writtenTaskRefusal, type TeamOpenTask } from "../repos/function-of-task";
 import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructionsSection, toolLessonsLines, type LibraryListItem, type ToolLessonsOfTool } from "./memory-sections";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
   | { kind: "waits"; open: number }
-  | { kind: "moves"; to: string }
+  /**
+   * Part E: `toKey`, `owner`, `advancedByServer` and `nextStages` say whether the server accepts a task written for
+   * the next stage. `written` names the open task an agent already wrote for it.
+   */
+  | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; advancedByServer?: boolean | undefined; nextStages?: number | undefined; written?: string | null | undefined }
   | { kind: "sends_out" }
   | { kind: "closes" }
   | { kind: "choice"; owner: string | null; options: string[] }
@@ -176,6 +180,8 @@ export interface PromptInput {
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
   tools: "mcp" | "http";
+  /** Part E: true when the run's claims hold `delegation:tasks:create`, so the agent can call create_task. */
+  canCreateTasks?: boolean | undefined;
   /**
    * The one directory in the company that every task can read and write, where work product crosses.
    *
@@ -230,7 +236,7 @@ export interface PromptInput {
  * Spec 2026-11-03: the work product a task is one step of. The task has a status and no stage. The work product has
  * the stage, and done on the last open task of a stage moves it on. So the prompt says what done does.
  */
-function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): string[] {
+function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"], canCreateTasks: boolean): string[] {
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${flat(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
@@ -241,7 +247,13 @@ function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): str
   lines.push(...deliverableLines(wp, tools));
   const done = wp.done;
   if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
-  if (done.kind === "moves") lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);
+  if (done.kind === "moves") {
+    // Part E: the agent writes the next stage's task only when it sees create_task and the server accepts the task.
+    const writes = canCreateTasks && done.toKey !== undefined && done.nextStages !== undefined && writtenTaskRefusal(wp.stage ?? "", done.nextStages, { name: done.to, owned: Boolean(done.owner), advancedByServer: done.advancedByServer === true }) === null;
+    if (writes && done.written) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Its task is written: ${done.written}.`);
+    else if (writes) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Before you mark it done, write the task of ${JSON.stringify(done.to)} with create_task: workProductId ${wp.id}, stageKey ${JSON.stringify(done.toKey)}. Write numbered steps for ${flat(done.owner ?? "")}. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage's description only.`);
+    else lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);
+  }
   if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
   if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}.`);
@@ -1078,7 +1090,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
     const wp = t.workProduct;
-    if (wp) lines.push(...workProductLines(wp, input.tools));
+    if (wp) lines.push(...workProductLines(wp, input.tools, input.canCreateTasks === true));
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
     const fn = input.businessFunction;
     if (fn) {

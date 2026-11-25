@@ -98,12 +98,23 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
 /** What done on a task does to its work product, as the prompt says it. */
 export type DoneOnTask =
   | { kind: "waits"; open: number }
-  | { kind: "moves"; to: string }
+  | { kind: "moves"; to: string; toKey: string; owner: string | null; advancedByServer: boolean; nextStages: number; written: string | null }
   | { kind: "sends_out" }
   | { kind: "closes" }
   | { kind: "choice"; owner: string | null; options: string[] }
   | { kind: "out" }
   | { kind: "nothing" };
+
+/**
+ * Part E: why the server refuses a task written for the next stage, or null when it accepts it. `create_task` gives
+ * this refusal. The prompt asks the agent for that task only when this is null, so the two cannot disagree.
+ */
+export function writtenTaskRefusal(current: string, nextStages: number, next: { name: string; owned: boolean; advancedByServer: boolean }): string | null {
+  if (nextStages > 1) return `${current} has more than one next stage. Its owner chooses one when it is done.`;
+  if (!next.owned) return `${next.name} has no owner. The server opens its task when the work gets there.`;
+  if (next.advancedByServer) return `The server opens the task of ${next.name}.`;
+  return null;
+}
 
 /** The work product a task is one step of, for the prompt. */
 export interface WorkProductOfTask {
@@ -143,7 +154,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     .limit(1);
   if (!row) return null;
   const stages = row.pipelineId
-    ? await db.select({ id: pipelineStages.id, name: pipelineStages.name, isTerminal: pipelineStages.isTerminal, owner: agents.name }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, isTerminal: pipelineStages.isTerminal, advancedByServer: pipelineStages.advancedByServer, owner: agents.name }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
     : [];
   const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
   const at = stages.findIndex((stage) => stage.id === row.stageId);
@@ -164,8 +175,17 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
     else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name) };
-    else if (next && isTerminal(stages.indexOf(next))) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
-    else if (next) done = { kind: "moves", to: next.name };
+    // A last stage with an owner is work. The server moves the work product into it and opens a task for its owner.
+    else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
+    else if (next) {
+      // Part E: the open task an agent already wrote for the next stage, if any.
+      const [written] = await db
+        .select({ identifier: tasks.identifier })
+        .from(tasks)
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), eq(tasks.workProductStageId, next.id), eq(tasks.waitsForStage, true), sql`${tasks.status} not in ('done', 'cancelled')`))
+        .limit(1);
+      done = { kind: "moves", to: next.name, toKey: next.key, owner: next.owner ?? null, advancedByServer: next.advancedByServer, nextStages: forward.length, written: written?.identifier ?? null };
+    }
   }
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
   const [deliverable] = await db
