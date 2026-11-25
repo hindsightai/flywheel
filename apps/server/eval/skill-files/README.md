@@ -134,3 +134,24 @@ Run `01a2105e-7c04-7533-919e-ce07741761c4` on MYORGA-998.
 - It reported the heading "# Content strategy" and a line that is in the skill's SKILL.md.
 - It marked MYORGA-998 done.
 - After the run, `_skills/` held no directory.
+
+## Task C6: Plan the schedule as a routine, on a copy of the 2026-11-23 database
+
+Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-c`, with `HOS_FAKE_ADAPTER=1`. No paid run was made.
+
+- `hos_c6` is a copy of `hos_replay_live`. The migration id sequence of the copy was set to 113 first, as for `hos_a7`.
+- On start, the server applied 0113 and 0114 and logged "kept routines created", 3 of 3 functions.
+- Each function got one routine "Plan the schedule", assigned to its lead, with the skill `planning-the-schedule`, next
+  due at 07:00 in the function's timezone. None fired at start.
+
+| Function | Lead | Next due (UTC) |
+| --- | --- | --- |
+| Search content for vectorize.io | Editor | 2026-11-25 13:00 |
+| YouTube channel | Producer | 2026-11-25 14:00 |
+| Hindsight blog | Team lead | 2026-11-25 07:00 |
+
+- A run of the video routine from the API made MYORGA-995 for the Producer, with the 5 numbered steps as its
+  description. Its fake run completed.
+- `planReasonsOf` on a second copy, `hos_c6b` (migrated, no server start), gave no reason for any function on
+  2026-11-24. The video goal has 4 scheduled tasks from 2026-11-24, so it has work in its window. The old daily check
+  gave a reason on 2026-11-20 (MYORGA-566). The read cannot replay that day, because it reads the data of today.
