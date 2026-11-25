@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserSignedIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -84,6 +84,22 @@ export function useBrowserNavigate(companyId: string, taskId: string) {
   return useMutation({
     mutationFn: ({ browserId, url }: { browserId: string; url: string }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/navigate`, { method: "POST", body: { url }, schema: BrowserPage }),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["company", companyId, "tasks", "detail", taskId, "browsers"] }),
+    onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * "I have signed in". The server reads the page open now. A page with an account finishes the sign-in: the ask is
+ * answered and the person's sign-in browser closes. Anything else comes back as what the page showed.
+ */
+export function useConfirmSignIn(companyId: string, taskId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (browserId: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/signed-in`, { method: "POST", schema: BrowserSignedIn }),
+    onSuccess: (answer) => {
+      if (answer.signedIn) void client.invalidateQueries({ queryKey: ["company", companyId] });
+    },
     onError: (err) => toastError(err),
   });
 }

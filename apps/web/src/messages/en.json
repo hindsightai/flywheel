@@ -3694,20 +3694,8 @@
     },
     "fullView": "Full browser",
     "viewLost": "The live view was lost. Reconnecting…",
-    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. When you have signed in, click Save login. The team reuses that session, and the account you were asked for is answered.",
-    "saveLoginButton": "Save login",
-    "takeoverHintSignIn": "Click into the view and use your own mouse and keyboard to sign in. The team saves the login as you go.",
-    "saveLogin": {
-      "title": "Save this login",
-      "description": "Keep the sign-in you just made so agents can open this site signed in. The cookies go to the vault; nobody sees them, including the agents.",
-      "into": "Save into",
-      "newLogin": "A new saved login",
-      "name": "Name",
-      "namePlaceholder": "YouTube channel",
-      "cancel": "Cancel",
-      "save": "Save login",
-      "saved": "{name} saved. Agents allowed to use it can open the site signed in."
-    },
+    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The team's next browsers keep the sign-in.",
+    "takeoverHintSignIn": "Click into the view and use your own mouse and keyboard to sign in. Then press I have signed in at the top.",
     "identities": {
       "heading": "Saved logins",
       "subtitle": "A sign-in a person made through the live view, kept so agents can open the site as it. Ticked ones may be used by agents.",
@@ -3721,7 +3709,7 @@
       },
       "viaProxy": "Own egress",
       "signIn": "Sign in",
-      "signInOpened": "A browser is open for {name}. Sign in there, then press Save login.",
+      "signInOpened": "A browser is open for {name}. Sign in there, then press I have signed in.",
       "check": "Check",
       "checkedOk": "{name} is still signed in.",
       "checkedLapsed": "{name} needs you to sign in again.",
@@ -3737,7 +3725,7 @@
       "addProxy": "Use its own egress address (proxy)",
       "proxy": "Proxy",
       "proxyHint": "Sites tie a login to the address it came from. Give this login a proxy of its own and it is used every time, so the site sees one device.",
-      "newHint": "After adding, press Sign in: a browser opens at the site where you sign in yourself and press Save login.",
+      "newHint": "After adding, press Sign in. A browser opens at the site. Sign in there, then press I have signed in.",
       "created": "{name} added."
     },
     "page": {
@@ -3760,11 +3748,20 @@
     "go": "Go",
     "openWindow": "Open in a tab",
     "signInStatus": {
-      "waiting": "Sign in to {account} in the browser below. The team saves the login as you go. This line says when you are done.",
-      "done": "You are signed in to {account}. You are done. Leave this browser open: the team's browsers open as tabs in it.",
+      "blocker": "Sign in to {account} in this browser to unblock {agent}.",
+      "blockerNoAgent": "Sign in to {account} in this browser so the agents can use it.",
+      "thenPress": "When you have signed in, press I have signed in.",
+      "confirm": "I have signed in",
+      "checking": "Checking the page…",
+      "notYet": {
+        "sign_in_shown": "This page still shows a Sign in button. Sign in, then press I have signed in again.",
+        "blank": "This browser shows no page yet. Go to {site}, sign in, then press I have signed in again.",
+        "other_site": "This page is not on {site}. Go to {site}, then press I have signed in again.",
+        "no_account": "This page shows no account yet. Sign in, then press I have signed in again.",
+        "signed_in": "You are signed in."
+      },
       "doneClosed": "You are signed in to {account}. You are done.",
-      "close": "Done",
-      "closedNotDone": "This browser closed before the sign-in to {account} was confirmed. Open the ask again to sign in.",
+      "closedNotDone": "This browser closed before you pressed I have signed in. Open the ask again to sign in.",
       "theAccount": "the account"
     }
   },

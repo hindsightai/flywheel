@@ -3,16 +3,17 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BROWSER_VIEWPORT_PRESETS, type BrowserSignedIn, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { companyHref } from "@/components/nav-items";
-import { isLiveBrowser, useOpenBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useBrowserWindow, useTaskBrowsers } from "@/lib/api/browsers";
+import { isLiveBrowser, useOpenBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useBrowserWindow, useConfirmSignIn, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
-import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
 import { useBrowserIdentities } from "@/lib/api/browser-identities";
+import { useAccessRequests } from "@/lib/api/access-requests";
+import { useAgents } from "@/lib/api/agents";
 
 const PRESENCE_MS = 60_000;
 const STATUS_TONE = { starting: "neutral", running: "success", idle: "warning", stopping: "neutral", closed: "neutral", failed: "destructive" } as const;
@@ -40,7 +41,6 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
   const router = useRouter();
   const [preset, setPreset] = useState<BrowserViewportPreset>("fit");
   const [view, setView] = useState<{ browserId: string; url: string } | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const items = browsers.data?.items ?? [];
   // `browserId` is the one the caller is showing: the Browser page has several open on the one sign-in task, and
@@ -98,6 +98,10 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
 
   return (
     <section className="flex flex-col gap-3" data-testid="task-browser-panel">
+      {/* First, above the browser: what blocks the agent, and the one button that finishes the sign-in. */}
+      {current.identityId ? (
+        <SignInStatus companyId={companyId} taskId={taskId} connectionId={current.connectionId} identityId={current.identityId} browserId={watchableId} agentId={current.agentId} live={isLiveBrowser(current)} onDone={onDone} />
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <Badge variant={STATUS_TONE[current.status]}>{t(`status.${current.status}`)}</Badge>
         {/* Said only when it is the whole window (D8): the page view is the default and needs no label. */}
@@ -122,10 +126,6 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
           </Select>
         ) : null}
       </div>
-      {/* A person's sign-in browser says, in one line, whether the sign-in is done. */}
-      {signingIn && current.identityId ? (
-        <SignInStatus companyId={companyId} connectionId={current.connectionId} identityId={current.identityId} name={null} live={isLiveBrowser(current)} onDone={onDone} />
-      ) : null}
       {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
       {current.error ? <p className="text-[13px] text-danger-text">{current.error}</p> : null}
@@ -187,13 +187,6 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
                   {t("openWindow")}
                 </Button>
               ) : null}
-              {/* A sign-in browser saves the login as the person works, and the line above says when it holds. */}
-              {signingIn ? null : (
-                <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
-                  {t("saveLoginButton")}
-                </Button>
-              )}
-              <SaveLoginDialog open={saving} onOpenChange={setSaving} companyId={companyId} taskId={taskId} browserId={watchable.id} connectionId={current.connectionId} identityId={current.identityId} />
             </>
           ) : null}
           <span className="text-[12px] text-muted-foreground">{hint}</span>
@@ -222,36 +215,81 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
 }
 
 /**
- * Whether the person is done signing in.
+ * What blocks the agent, and the one button that finishes the sign-in.
  *
  * On 2026-11-18 a person signed in to Google and the browser said nothing. They could not tell whether they were
- * done, and the Save button sat among four others. The server now saves the login as the person works and checks
- * it when the page looks signed in. This line reads the saved login every few seconds and says when it holds.
+ * done, and the Save button sat among four others.
+ *
+ * On 2026-11-24 this line said "You are signed in to YouTube Channel. You are done." over a blank page, and
+ * youtube.com showed a Sign in button. Then the person could not tell what to do: Save login sat at the bottom,
+ * off the screen, and it did not close the browser. Now the line names the site and the agent it blocks, and
+ * "I have signed in" is the one action. The server reads the page open now. A page with an account answers the
+ * ask and closes the sign-in browser. Any other page comes back as what it shows. The line never says done by
+ * itself, because a stored mark can be stale.
+ *
+ * An agent's browser shows the line only while its login needs a sign-in. The agent drives that browser, so the
+ * button leaves it open.
  */
-function SignInStatus({ companyId, connectionId, identityId, name, live, onDone }: { companyId: string; connectionId: string; identityId: string; name: string | null; live: boolean; onDone?: (() => void) | undefined }) {
+function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, agentId, live, onDone }: { companyId: string; taskId: string; connectionId: string; identityId: string; browserId: string | null; agentId: string | null; live: boolean; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers.signInStatus");
   const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
+  const asks = useAccessRequests(companyId);
+  const agents = useAgents(companyId);
+  const confirm = useConfirmSignIn(companyId, taskId);
+  const [answer, setAnswer] = useState<BrowserSignedIn | null>(null);
   const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
-  const account = name ?? login?.name ?? t("theAccount");
-  if (login?.status === "signed_in") {
-    // 2026-11-19: the line said "Close the browser", and the button closed the browser but left the panel open.
-    // The browser stays open: the team's browsers open as tabs in it, with this sign-in. Done closes the panel.
+  if (agentId !== null && login?.status !== "needs_sign_in") return null;
+  const account = login?.name ?? t("theAccount");
+  const site = login?.origins[0] ? hostOf(login.origins[0]) : account;
+
+  if (!live) {
     return (
-      <div data-testid="sign-in-status" data-done="true" className="flex flex-wrap items-center gap-3 rounded-[10px] border border-success/40 bg-success/10 px-3 py-2">
-        <p className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{live ? t("done", { account }) : t("doneClosed", { account })}</p>
-        {onDone ? (
-          <Button size="sm" onClick={onDone}>
-            {t("close")}
-          </Button>
-        ) : null}
+      <div data-testid="sign-in-status" data-done={answer?.signedIn ? "true" : "false"} className={answer?.signedIn ? "rounded-[10px] border border-success/40 bg-success/10 px-3 py-2" : "rounded-[10px] border border-border/60 bg-muted/30 px-3 py-2"}>
+        <p className="text-[13px] text-foreground">{answer?.signedIn ? t("doneClosed", { account }) : t("closedNotDone", { account })}</p>
       </div>
     );
   }
+
+  // The agent the sign-in blocks: the one driving this browser, or the one whose ask names this login's site.
+  const sites = new Set((login?.origins ?? []).map(hostOf));
+  const ask = asks.data?.items.find((row) => row.status === "pending" && row.origins.some((origin) => sites.has(hostOf(origin))));
+  const blockedId = agentId ?? (ask?.requestedBy?.kind === "agent" ? ask.requestedBy.id : null);
+  const agentName = blockedId ? (agents.data?.find((row) => row.id === blockedId)?.name ?? null) : null;
+
   return (
-    <div data-testid="sign-in-status" data-done="false" className="rounded-[10px] border border-border/60 bg-muted/30 px-3 py-2">
-      <p className="text-[13px] text-foreground">{live ? t("waiting", { account }) : t("closedNotDone", { account })}</p>
+    <div data-testid="sign-in-status" data-done="false" className="flex flex-wrap items-center gap-3 rounded-[10px] border border-warning/40 bg-warning/10 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium text-foreground">{agentName ? t("blocker", { account, agent: agentName }) : t("blockerNoAgent", { account })}</p>
+        <p className="text-[13px] text-foreground" data-testid="sign-in-answer">
+          {answer && !answer.signedIn ? t(`notYet.${answer.reason}`, { site }) : t("thenPress")}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        disabled={browserId === null || confirm.isPending}
+        onClick={() => {
+          if (!browserId) return;
+          confirm.mutate(browserId, {
+            onSuccess: (next) => {
+              setAnswer(next);
+              if (next.signedIn && next.closed) onDone?.();
+            },
+          });
+        }}
+      >
+        {confirm.isPending ? t("checking") : t("confirm")}
+      </Button>
     </div>
   );
+}
+
+/** `https://studio.youtube.com/x` is `studio.youtube.com`. Text that is not a URL is itself. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
 
 /**

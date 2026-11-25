@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserSignedIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -171,6 +171,51 @@ const Ref = z.string().regex(/^e\d{1,4}$/, "a ref looks like e12");
 const LocalStartArgs = z.object({ url: z.string().url().optional(), identityId: z.string().min(1).max(200).optional(), profileId: z.string().min(1).max(200).optional() });
 /** Landing on one of these after loading an identity's check URL means the login has lapsed. */
 const SIGN_IN_URL_PATTERNS = [/accounts\.google\.com/i, /\/login\b/i, /\/signin\b/i, /\/sign-in\b/i, /\/i\/flow\/login/i, /login\.microsoftonline\.com/i, /\/accounts\/login/i, /\/auth\//i, /\/checkpoint\//i, /\/oauth\//i];
+/**
+ * A control that only a signed-in page shows: the account button, the avatar, Sign out. The name must start
+ * with it, so a video called "How to log out" is not one.
+ */
+const ACCOUNT_SHOWN = /- (?:link|button|img|menuitem) "(?:(?:sign out|log out|logout|your account|account menu|google account|manage your google account|switch account|your profile|view profile|avatar)\b[^"]*|account|my account)"/i;
+const SIGN_IN_OFFERED = /- (?:link|button) "(?:sign in|log in|login|sign up or log in)"/i;
+/** The page asks for a sign-in: a sign-in address, or a Sign in link or button near the top. */
+function asksToSignIn(url: string, tree: string): boolean {
+  return SIGN_IN_URL_PATTERNS.some((p) => p.test(url)) || SIGN_IN_OFFERED.test(tree.split("\n").slice(0, 80).join("\n"));
+}
+/**
+ * Did the login hold? The URL the page is on, then the page: signed in only when the page shows an account.
+ *
+ * On 2026-11-24 the sign-in browser said "You are signed in to YouTube Channel. You are done." over a blank page.
+ * youtube.com then showed a Sign in button. A page with no Sign in button counted as signed in, and so did a
+ * "Create" button. A blank page, a page still loading and a page with its Sign in button further down show no
+ * account, so none of them is signed in now.
+ */
+export function judge(url: string, tree: string): { status: "signed_in" | "needs_sign_in"; detail: string } {
+  if (SIGN_IN_URL_PATTERNS.some((p) => p.test(url))) return { status: "needs_sign_in", detail: `Landed on a sign-in page: ${new URL(url).hostname}` };
+  if (ACCOUNT_SHOWN.test(tree.split("\n").slice(0, 80).join("\n"))) return { status: "signed_in", detail: "The page shows an account" };
+  if (asksToSignIn(url, tree)) return { status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" };
+  return { status: "needs_sign_in", detail: "The page shows nothing of an account" };
+}
+/** The last two labels of a host: studio.youtube.com and www.youtube.com are one site. */
+const siteOf = (host: string) => host.split(".").slice(-2).join(".");
+/**
+ * The page asks for a sign-in to this login's site: the site itself shows a Sign in, or a sign-in page will
+ * go back to the site after. A blank page and another site's sign-in say nothing about this login.
+ */
+function asksToSignInFor(url: string, tree: string, origins: readonly string[]): boolean {
+  if (judge(url, tree).status === "signed_in" || !asksToSignIn(url, tree)) return false;
+  let host: string;
+  let back: string;
+  try {
+    host = new URL(url).hostname;
+    back = decodeURIComponent(url);
+  } catch {
+    return false;
+  }
+  return origins.some((origin) => {
+    const site = originOrNull(origin) ? new URL(origin).hostname : null;
+    return site !== null && (siteOf(site) === siteOf(host) || back.includes(`//${site}`));
+  });
+}
 const SIGN_IN_TASK_TITLE = "Browser sign-ins";
 const SIGN_IN_TASK_MARKER = "[browser-sign-ins]";
 const identityKeys = (id: string) => {
@@ -702,15 +747,6 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function defaultDevice(handle: LocalBrowserSession): Promise<BrowserDevice> {
     return { userAgent: await handle.userAgent(), width: DEFAULT_VIEWPORT.width, height: DEFAULT_VIEWPORT.height, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", locale: "en-US" };
   }
-  /** Did the login hold? The URL the check landed on, then the page: a sign-in page means no. */
-  function judge(url: string, tree: string): { status: "signed_in" | "needs_sign_in"; detail: string } {
-    if (SIGN_IN_URL_PATTERNS.some((p) => p.test(url))) return { status: "needs_sign_in", detail: `Landed on a sign-in page: ${new URL(url).hostname}` };
-    const top = tree.split("\n").slice(0, 80).join("\n");
-    const asksToSignIn = /- (link|button) "(sign in|log in|login|sign up or log in)"/i.test(top);
-    const looksSignedIn = /- (link|button|img|menuitem) "[^"]*(sign out|log out|logout|your account|account menu|profile|avatar|create)[^"]*"/i.test(top);
-    if (asksToSignIn && !looksSignedIn) return { status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" };
-    return { status: "signed_in", detail: looksSignedIn ? "The page shows an account" : "The page did not ask for a sign-in" };
-  }
   /**
    * A browser of the connection shows a site signed in: each saved login of that site that says it needs a sign-in
    * holds again. On 2026-11-23 a person signed in to YouTube Studio in a task's browser. The saved login kept
@@ -948,7 +984,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
     if (existing) return existing;
     if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
-    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press Save login.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
+    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
     return { id: created.id, identifier: created.identifier };
   }
 
@@ -1040,15 +1076,26 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    * A person's sign-in browser: no agent drives it, and it holds a saved login. Its login is saved as the person
    * works, so the person never has to press Save. When the open page looks signed in, a check with the saved login
    * confirms it, and the check answers the asks that waited on the login.
+   *
+   * A login already signed in is looked at too. On 2026-11-24 the sign-in browser said "You are signed in to
+   * YouTube Channel. You are done." over a blank page, and youtube.com showed a Sign in button. The mark was from
+   * an earlier browser, and this one never looked again. Now the open page of the login's site that asks for a
+   * sign-in marks the login as needing one.
    */
   async function keepSignIn(s: SessionRow, handle: LocalBrowserSession, now: Date): Promise<void> {
     if (s.agentId || !s.identityId) return;
     const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1);
     if (!identity || (identity.lastSavedAt && now.getTime() - identity.lastSavedAt.getTime() < SIGN_IN_SAVE_MS)) return;
     await writeBack(s, handle, identity);
-    if (identity.status === "signed_in") return;
     try {
       const page = await handle.snapshot();
+      if (identity.status === "signed_in") {
+        if (asksToSignInFor(page.url, page.tree, identity.origins)) {
+          await db.update(browserIdentities).set({ status: "needs_sign_in", statusDetail: "The sign-in browser shows the site asking for a sign-in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id));
+          log.info("a saved login needs a sign-in: the person's sign-in browser shows its site asking for one", { companyId: s.companyId, identityId: identity.id });
+        }
+        return;
+      }
       if (judge(page.url, page.tree).status === "signed_in") await service.checkIdentity(s.companyId, s.connectionId, identity.id);
     } catch (err) {
       // The check runs again on the next save. A sign-in the person finished is not lost meanwhile: its state is saved.
@@ -1925,6 +1972,39 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
       else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
       return identityView(updated!);
+    },
+    /**
+     * The person pressed "I have signed in". The login is saved from this browser, and the page open now is read
+     * with `judge`. Only a page of the login's site that shows an account counts.
+     *
+     * On 2026-11-24 the person signed in and could not tell what to do next. Save login sat at the bottom of the
+     * panel, off the screen, and it did not close the browser. This is now the one action that finishes a sign-in.
+     * A sign-in that holds closes the person's sign-in browser: every later browser opens with the saved login and
+     * the cookie jar, so nothing is lost. An agent's browser stays open, because the agent drives it.
+     * The route answers the ask that waited on the login.
+     */
+    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity | null }> {
+      const { s, handle } = await personBrowser(companyId, taskId, browserId);
+      if (!s.identityId) throw new ConflictError("This browser has no saved login to sign in");
+      const identity = await requireIdentity(companyId, s.connectionId, s.identityId);
+      await writeBack(s, handle, identity);
+      const page = await handle.snapshot();
+      const no = (reason: BrowserSignedIn["reason"]) => ({ result: { signedIn: false, reason, closed: false }, identity: null });
+      if (!page.url || page.url === "about:blank") return no("blank");
+      const verdict = judge(page.url, page.tree);
+      if (verdict.status !== "signed_in") return no(asksToSignIn(page.url, page.tree) ? "sign_in_shown" : "no_account");
+      const host = new URL(page.url).hostname;
+      if (!identity.origins.some((origin) => originOrNull(origin) !== null && siteOf(new URL(origin).hostname) === siteOf(host))) return no("other_site");
+      const now = new Date();
+      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The person signed in, and the page showed an account", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
+      // Allowed to agents, as a saved login always was once a person signed it in.
+      const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
+      if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
+      else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
+      const closed = !s.agentId;
+      if (closed) await closeLocal(s, now);
+      log.info("a person said they signed in, and the page showed an account", { companyId, identityId: identity.id, closed });
+      return { result: { signedIn: true, reason: "signed_in", closed }, identity: identityView(updated!) };
     },
     /**
      * Proof that an agent is on a page now (P3.3): the fact store asks before it writes a fact saying `browser`.

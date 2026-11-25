@@ -63,7 +63,9 @@ describe("the Browser page", () => {
     open();
     // The live view and its controls, which is the whole point of coming here.
     expect(await screen.findByTestId("task-browser-panel")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save login" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Close browser" })).toBeInTheDocument();
+    // 2026-11-24: Save login is gone. "I have signed in" at the top of a sign-in browser is the one action.
+    expect(screen.queryByRole("button", { name: "Save login" })).toBeNull();
     expect(screen.queryByTestId("browser-row")).toBeNull();
   });
 

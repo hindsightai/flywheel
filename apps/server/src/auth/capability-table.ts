@@ -183,6 +183,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   /** The address bar: the same hand as the mouse and keyboard that are already replayed in that browser. */
   ["POST", "tasks/{id}/browsers/{browserId}/navigate", "tasks:write"],
   ["POST", "tasks/{id}/browsers/{browserId}/save-login", "tasks:write"],
+  /** "I have signed in": the same hand that signed in, in that browser. */
+  ["POST", "tasks/{id}/browsers/{browserId}/signed-in", "tasks:write"],
   ["DELETE", "tasks/{id}/attachments/{attachmentId}", "tasks:write"],
   ["POST", "folders", "tasks:write"],
   ["PATCH", "folders/{id}", "tasks:write"],

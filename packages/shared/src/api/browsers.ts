@@ -241,6 +241,17 @@ export const BrowserSaveLogin = z
   .refine((v) => Boolean(v.identityId) !== Boolean(v.name), { message: "Name a new identity, or pick one that exists" })
   .meta({ id: "BrowserSaveLogin" });
 export type BrowserSaveLogin = z.infer<typeof BrowserSaveLogin>;
+/**
+ * The answer to "I have signed in": the page the person has open, read now.
+ *
+ * `reason` says what the page showed: an account on the login's site (`signed_in`), a Sign in prompt
+ * (`sign_in_shown`), nothing yet (`blank`), an account on another site (`other_site`), or no account (`no_account`).
+ * `closed` is true when the server closed the person's sign-in browser after the sign-in held.
+ */
+export const BrowserSignedInReason = z.enum(["signed_in", "sign_in_shown", "blank", "other_site", "no_account"]);
+export type BrowserSignedInReason = z.infer<typeof BrowserSignedInReason>;
+export const BrowserSignedIn = z.object({ signedIn: z.boolean(), reason: BrowserSignedInReason, closed: z.boolean() }).meta({ id: "BrowserSignedIn" });
+export type BrowserSignedIn = z.infer<typeof BrowserSignedIn>;
 /** Where a person goes to sign an identity in: a browser on the company's sign-in task, already at the site. */
 export const BrowserSignIn = z.object({ taskId: Id, taskIdentifier: z.string(), browserId: Id }).meta({ id: "BrowserSignIn" });
 export type BrowserSignIn = z.infer<typeof BrowserSignIn>;
