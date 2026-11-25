@@ -110,9 +110,9 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       },
     });
     await db.transaction(async (tx) => {
-      // The task row is locked first. The insert of the card takes a key-share lock on the task, and the blocker
-      // recompute after it takes the update lock. Two cards on one task at once, such as the task's brief and a
-      // comment, each held the first lock and waited on the other for the second: Postgres ended one as a deadlock.
+      // The task row is locked first, so two cards on one task at once, such as the task's brief and a comment,
+      // take turns. When the lock of the task was FOR UPDATE, each card held the key-share lock of its insert and
+      // waited on the other for the task lock: Postgres ended one as a deadlock. See `lockTask`.
       if (!(await lockTask(tx, note.companyId, note.taskId))) return;
       const [open] = await tx.execute<{ id: string }>(sql`select id from hindsight_os.task_interactions where company_id = ${note.companyId} and task_id = ${note.taskId} and idempotency_key = ${`note:${note.sourceId}`} limit 1`);
       if (open) return;
