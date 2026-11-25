@@ -733,7 +733,8 @@ describe("the review findings on the push", () => {
 
   it("M2: a body keeps its line ends", async () => {
     commitIn(clone, "page.md");
-    expect((await open(key, { body: "One.\n\n\tTwo." })).status).toBe(200);
+    const res = await open(key, { body: "One.\n\n\tTwo." });
+    expect(res.status, await res.clone().text()).toBe(200);
   });
 
   it("M3: a push that fails leaves the old preview path", async () => {

@@ -119,7 +119,8 @@ describe("a fault in the agent's own runtime", () => {
     }
     const restarts = (await runsOf(t.id)).filter((r: { invocationSource: string; attempt: number }) => r.attempt === 1 && r.invocationSource === "retry");
     expect(restarts).toHaveLength(1);
-  });
+    // About 30 scheduler ticks. They take 4 s on a laptop, and CI went over the default 5 s limit on 2026-11-23.
+  }, 20_000);
 
   it("a run with no fault shows no problem", async () => {
     await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
