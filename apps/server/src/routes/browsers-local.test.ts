@@ -1231,6 +1231,32 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${second.id}/decide`, { status: "declined" })).status).toBe(200);
     expect(await taskOf(declined.id)).toMatchObject({ status: "done", resolution: "Skipped. Linear is not connected." });
   });
+
+  /**
+   * 2026-11-25: the Publisher asked for the sign-in as a question on MYORGA-1022. The person signed in on that task
+   * and pressed I have signed in. Nothing answered the question, so the task stayed blocked.
+   */
+  it("I have signed in on a task answers the question the task waits on", async () => {
+    const identity = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://studio.youtube.com"] })).json();
+    const free = { id: "signin", prompt: "Please sign in to the channel.", selectionMode: "single" as const, required: true, options: [], allowOther: true };
+    const asked = await ctx.services.interactions.ask(companyId, agent.id, task.id, null, { kind: "questions", title: "Studio is signed out", payload: { questions: [free] } });
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: task.id, identityId: identity.id })).json();
+    expect(where.taskId).toBe(task.id);
+    const statusOf = async () => (await ctx.services.interactions.list(companyId, task.id)).items.find((row) => row.id === asked.id)!;
+
+    // The page shows no account yet: the question stays open.
+    chromium.state.url = "https://accounts.google.com/v3/signin/accountchooser";
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${where.browserId}/signed-in`);
+    expect((await statusOf()).status).toBe("pending");
+
+    chromium.state.url = "https://studio.youtube.com/channel/UC1";
+    chromium.state.account = true;
+    const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${where.browserId}/signed-in`);
+    expect(await done.json()).toMatchObject({ signedIn: true });
+    const answered = await statusOf();
+    expect(answered.status).toBe("answered");
+    expect(JSON.stringify(answered.result)).toContain("I signed in to Channel in this task's Browser tab.");
+  });
 });
 
 /** D6: the company's proxy is the door every self-hosted browser leaves by, unless a saved login has its own. */
