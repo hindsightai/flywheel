@@ -1,4 +1,8 @@
-import { killLeftovers, ownBrowserFolderOf, userDataDirOf, type ProcessLine } from "./chromium-leftovers";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { killLeftovers, killProcess, ownBrowserFolderOf, userDataDirOf, type ProcessLine } from "./chromium-leftovers";
 
 /**
  * Part E, Task E5: the guard. The server kills only a Chromium main process whose command line names a folder under
@@ -78,5 +82,21 @@ describe("killLeftovers", () => {
     const killed: number[] = [];
     expect(await killLeftovers({ browsersDir: BROWSERS, ownPids: new Set(), list: async () => [], kill: (pid) => void killed.push(pid) })).toEqual([]);
     expect(killed).toEqual([]);
+  });
+});
+
+/** 2026-11-25: a SIGKILL lost a person's Google sign-in. A left-over Chromium gets SIGTERM and time to write its profile. */
+describe("the kill of a left-over", () => {
+  it("sends SIGTERM and waits until the process has exited", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "leftover-kill-"));
+    const written = join(dir, "cookies-written");
+    try {
+      const child = spawn("sh", ["-c", `trap 'sleep 0.3; touch "${written}"; exit 0' TERM; while true; do sleep 0.05; done`], { stdio: "ignore" });
+      await new Promise((done) => setTimeout(done, 200));
+      await killProcess(child.pid!);
+      expect(existsSync(written)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

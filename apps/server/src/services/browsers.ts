@@ -672,6 +672,22 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     return { device: row.device, proxyUrl: proxyUrl ?? undefined, state: parsed };
   }
   /** What a fresh session's state is saved into: the session's own identity, or a new one made from what the page says. */
+  /**
+   * The kept profile a browser runs in. A login with a proxy of its own has a profile of its own: a proxy is set for
+   * the whole Chromium, and a site that sees its login leave by another address can sign it out. Every other browser
+   * of the connection shares the connection's profile.
+   */
+  const profileIdFor = (connectionId: string, identity: Pick<IdentityRow, "id" | "hasProxy"> | null): string => (identity?.hasProxy ? `identity-${identity.id}` : `connection-${connectionId}`);
+  /** True when a live browser of the connection runs in this profile but not in this process. Its Chromium holds the profile. */
+  async function heldElsewhere(local: LocalBrowserHost, connectionId: string, profileId: string): Promise<boolean> {
+    if (local.runs(profileId)) return false;
+    const live = await db
+      .select({ identityId: browserSessions.identityId, hasProxy: browserIdentities.hasProxy })
+      .from(browserSessions)
+      .leftJoin(browserIdentities, eq(browserIdentities.id, browserSessions.identityId))
+      .where(and(eq(browserSessions.connectionId, connectionId), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
+    return live.some((row) => profileIdFor(connectionId, row.identityId ? { id: row.identityId, hasProxy: row.hasProxy ?? false } : null) === profileId);
+  }
   async function writeBack(s: SessionRow, handle: LocalBrowserSession, identity: IdentityRow): Promise<void> {
     try {
       const state = await handle.exportState(identity.origins);
@@ -859,14 +875,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * Every browser of a connection runs in one kept profile, as a person's own browser does. On 2026-11-19 each
        * browser had a new profile with the saved cookies copied in, and Google signed the account out: its sign-in
        * belongs to the profile that made it. A second browser of the connection is a new tab in the browser that
-       * runs the profile. Only a browser another process runs, which Chrome's lock keeps out of reach, gets a
-       * profile of its own with the cookies copied in.
+       * runs the profile.
+       *
+       * Until 2026-11-25 a browser got a copied profile when another session row was live and this process did not
+       * run the profile. After every update the old rows still said running, so each new browser got a copy. Now no
+       * browser gets a copy. A left-over Chromium on the profile is shut down cleanly and the start tries again. A
+       * Chromium another live process runs keeps the profile, and the start fails.
        */
-      const profileId = `connection-${connection.id}`;
-      const [other] = await db.select({ id: browserSessions.id }).from(browserSessions).where(and(eq(browserSessions.connectionId, connection.id), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE), ne(browserSessions.id, id))).limit(1);
-      const kept = other && !local.runs(profileId) ? null : profileId;
-      const warmProfile = kept !== null && (await local.profiles()).includes(kept);
-      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id), ...(kept ? { profileId: kept, warmProfile } : {}) });
+      const profileId = profileIdFor(connection.id, input.identity);
+      const warmProfile = (await local.profiles()).includes(profileId);
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id), profileId, warmProfile });
       jarBaselines.set(id, fingerprintOf(await handle.cookies().catch(() => [])));
     } catch (err) {
       // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);
@@ -1893,15 +1911,22 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (settings?.allowedProfileIds.includes(id)) await db.update(browserSettings).set({ allowedProfileIds: settings.allowedProfileIds.filter((p) => p !== id), updatedAt: new Date() }).where(eq(browserSettings.connectionId, connectionId));
     },
     /**
-     * Does the login still hold? A throwaway browser opens with it and with the connection's cookie jar, as every
-     * browser of the connection does. It loads the check URL, and the page answers.
+     * Does the login still hold? The check loads the check URL in the connection's kept profile, and the page answers.
+     *
+     * Before 2026-11-25 the check ran in a throwaway profile with the cookies copied in. Google treats a copied session
+     * as a second device and can sign the account out, so a daily check could end the sign-in it checked. Now the check
+     * is a tab in the profile, and nothing is copied into a profile that has its own sign-ins. When another process
+     * holds the profile, the check waits for the next hour.
      */
     async checkIdentity(companyId: string, connectionId: string, id: string): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
-      requireLocal();
+      const local = requireLocal();
+      const profileId = profileIdFor(connectionId, row);
+      if (await heldElsewhere(local, connectionId, profileId)) throw new ConflictError("Another browser holds this login's profile. The check runs when it closes.", { identityId: id });
+      const warmProfile = (await local.profiles()).includes(profileId);
       type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
-      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId) }, async (handle): Promise<Verdict> => {
+      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId), profileId, warmProfile }, async (handle): Promise<Verdict> => {
         let page: PageSnapshot;
         try {
           page = await handle.navigate(row.checkUrl);
