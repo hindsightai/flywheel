@@ -1086,8 +1086,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    * passes it when a work product enters a stage.
    *
    * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
+   *
+   * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -1149,6 +1151,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.noteSourceId ? { noteSourceId: extra.noteSourceId } : {}),
       // Plan Task C3: the work product a reflection looks back on. The task does not work on it.
       ...(extra.reflectsOnWorkProductId ? { reflectsOnWorkProductId: extra.reflectsOnWorkProductId } : {}),
+      // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
+      ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
