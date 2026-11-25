@@ -917,11 +917,13 @@ describe("the company's browsers", () => {
     expect((await ctx.request("POST", `${path}/navigate`, { url: "http://127.0.0.1/" })).status).toBe(400);
   });
 
-  it("opens a blank one when no address is given, and one with a saved login when asked", async () => {
+  it("opens a blank one when no address is given, and one with a saved login at the login's site", async () => {
     const identity = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://studio.youtube.com"] })).json();
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).status).toBe(200);
     const withLogin = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { identityId: identity.id });
     expect(withLogin.status, await withLogin.clone().text()).toBe(200);
+    // On 2026-11-25 "Open a browser" on a sign-in opened a blank page. The person saw a white box and no site.
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://studio.youtube.com/");
     const where = await withLogin.json();
     const items = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/browsers`)).json()).items;
     expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ identityId: identity.id, identityName: "Channel" });
