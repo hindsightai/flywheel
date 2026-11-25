@@ -632,6 +632,11 @@ export const tasks = hos.table(
     reflectsOnWorkProductId: uuid("reflects_on_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     /** Plan Task F1: when the agent recorded the items of this reflection task. A reflection records its items once. */
     reflectionRecordedAt: tz("reflection_recorded_at"),
+    /**
+     * Part E: an agent wrote this task for the next stage. It waits until the work product enters that stage. Entry
+     * clears it.
+     */
+    waitsForStage: boolean("waits_for_stage").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
