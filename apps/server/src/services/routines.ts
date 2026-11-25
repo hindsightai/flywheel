@@ -384,7 +384,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
    * It answers the id rather than a `Routine`, because `assemble` reads through `db` too and the row is not
    * committed yet.
    */
-  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ id: string; secret: string | null }> {
+  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill; keptKey?: string } = {}): Promise<{ id: string; secret: string | null }> {
     const id = newId();
     const skillIds = await resolveSkills(tx, companyId, input.businessFunctionId, input.skills ?? [], options.unknownSkills ?? "refuse");
     const onOverlap = overlapOf(input) ?? "skip";
@@ -406,6 +406,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap,
         onMissed: input.onMissed ?? "skip",
         skipWhenQuiet: input.skipWhenQuiet ?? false,
+        // Part C: only the server sets the key, in `kept-routines.ts`. The API has no field for it.
+        keptKey: options.keptKey ?? null,
         // Part 6, Task 6.2: why the routine was created after the install. The progress route lists it.
         reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,
@@ -605,6 +607,21 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     get: one,
 
     createWithin,
+
+    /**
+     * Part C: the kept routines of a function that `fromAgentId` has go to `toAgentId`, on the caller's transaction.
+     *
+     * Each routine gets a revision. Answers how many routines moved.
+     */
+    async reassignKeptWithin(tx: Executor, companyId: string, businessFunctionId: string, fromAgentId: string, toAgentId: string): Promise<number> {
+      const moved = await tx
+        .update(routines)
+        .set({ agentId: toAgentId, updatedAt: now() })
+        .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), isNotNull(routines.keptKey), eq(routines.agentId, fromAgentId)))
+        .returning();
+      for (const row of moved) await writeRevision(tx, companyId, row, "The lead of the business function changed.", null);
+      return moved.length;
+    },
 
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
     /** `unknownSkills: "skip"` leaves out a slug that names no skill. An import uses it. The API refuses such a slug. */

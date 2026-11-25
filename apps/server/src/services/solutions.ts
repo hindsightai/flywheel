@@ -73,6 +73,7 @@ import type { InteractionService } from "./interactions";
 import type { PipelineService } from "./pipelines";
 import { catchUpRoutines, setupRequestOf, type SetupService } from "./setup";
 import { reach } from "./milestones";
+import type { KeptRoutineHook } from "./kept-routines";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
@@ -123,6 +124,8 @@ export interface SolutionServiceDeps {
   banks?: OrganizationBanks | undefined;
   /** Part 5, Task 5.5: the team's model "What works". Absent, an install creates none. */
   memory?: Pick<MemoryService, "createWhatWorks" | "retainNorthStar"> | undefined;
+  /** Part C: the routines the server keeps for the lead of each function. */
+  keptRoutines?: Pick<KeptRoutineHook, "ensureKeptRoutinesWithin"> | undefined;
 }
 
 /**
@@ -879,6 +882,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       );
       routineIds.push(created.id);
     }
+    // Part C: the routines the server keeps for the lead. The function create made them already. This call makes sure.
+    await deps.keptRoutines?.ensureKeptRoutinesWithin(tx, companyId, businessFunctionId);
 
     const documentIds: string[] = [];
     /*

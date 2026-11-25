@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -47,6 +47,8 @@ beforeEach(async () => {
   teamId = (await createTeam(ctx, companyId, { name: "Videos", slug: "videos-team", agentIds: [lead.id, writer.id] })).id;
   await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
   functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Videos", slug: "videos", deliverableTypes: [{ key: "script", label: "Script", isDeliverable: true }] })).id;
+  // Plan 2026-11-24, Part C: the function gets Plan the schedule and its skill. These tests sweep one skill, so the test deletes that skill.
+  await ctx.db.delete(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule")));
   skillId = await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, shipped, [writer.id], null));
 });
 afterAll(() => ctx.close());

@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/teams";
 import type { OrganizationBanks } from "../slots/banks";
+import type { KeptRoutineHook } from "./kept-routines";
 import { createTeamBanks } from "./team-banks";
 
 /**
@@ -19,6 +20,8 @@ export interface TeamServiceDeps {
   log: Logger;
   /** Part A: each team gets its own Hindsight bank when it is made. With none, a team gets its bank on its first memory. */
   banks?: OrganizationBanks | undefined;
+  /** Part C: a change of the team lead gives the kept routines of each function to the new lead. */
+  keptRoutines?: KeptRoutineHook | undefined;
   now?: () => Date;
 }
 
@@ -95,8 +98,10 @@ export function createTeamService(deps: TeamServiceDeps) {
     const current = await repo.findTeam(tx, companyId, teamId);
     if (!current) throw new NotFoundError("Team not found", { companyId, teamId });
     await requireAgents(tx, companyId, roster.leadAgentId ? [...roster.agentIds, roster.leadAgentId] : roster.agentIds);
+    const before = deps.keptRoutines ? await deps.keptRoutines.leadsOfTeamWithin(tx, companyId, teamId) : null;
     await repo.updateTeam(tx, companyId, teamId, { leadAgentId: roster.leadAgentId, updatedAt: now() });
     await repo.setTeamMembers(tx, companyId, teamId, roster.agentIds);
+    if (before) await deps.keptRoutines?.syncTeamWithin(tx, companyId, teamId, before);
   }
 
   /**
@@ -166,6 +171,8 @@ export function createTeamService(deps: TeamServiceDeps) {
         if (!current) throw new NotFoundError("Team not found", { companyId, teamId: id });
         const changes: repo.TeamChanges = { updatedAt: now() };
         if (patch.name !== undefined) changes.name = patch.name;
+        // Part C: the lead of each function before the change, so the kept routines can go to the new lead.
+        const before = patch.leadAgentId !== undefined && deps.keptRoutines ? await deps.keptRoutines.leadsOfTeamWithin(tx, companyId, id) : null;
         if (patch.leadAgentId !== undefined) {
           if (patch.leadAgentId) await requireAgents(tx, companyId, [patch.leadAgentId]);
           changes.leadAgentId = patch.leadAgentId;
@@ -175,6 +182,7 @@ export function createTeamService(deps: TeamServiceDeps) {
           await requireAgents(tx, companyId, patch.agentIds);
           await repo.setTeamMembers(tx, companyId, id, patch.agentIds);
         }
+        if (before) await deps.keptRoutines?.syncTeamWithin(tx, companyId, id, before);
       });
       return one(companyId, id);
     },

@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { businessFunctions, experiments, measures, newId, routineRevisions, routineSkills, skills as skillsTable, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
 import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
@@ -766,6 +766,9 @@ describe("the lead of a team creates a routine", () => {
     const expected = nextDueAt({ kind: "cron", expression: "0 9 * * 1", timeZone: "America/Chicago" }, new Date(due.getTime() - 60_000));
     expect(due.getTime()).toBe(expected?.getTime());
 
+    // Plan 2026-11-24, Part C: the function also has Plan the schedule at 07:00. The test turns off its clock, so the sweep counts only this routine.
+    const [kept] = await ctx.db.select({ id: routinesTable.id }).from(routinesTable).where(and(eq(routinesTable.businessFunctionId, made.businessFunctionId), eq(routinesTable.keptKey, "plan-the-schedule")));
+    await ctx.db.update(routineTriggers).set({ enabled: false }).where(eq(routineTriggers.routineId, kept!.id));
     // The sweep fires it when it is due, and not before. The run makes a task for the agent it names.
     expect(await ctx.services.routines.sweep(new Date(due.getTime() - 60_000))).toEqual({ fired: 0 });
     expect(await ctx.services.routines.sweep(new Date(due.getTime() + 1_000))).toEqual({ fired: 1 });
@@ -778,7 +781,8 @@ describe("the lead of a team creates a routine", () => {
     const res = await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId), other);
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("Only the team lead shapes the team's work.");
-    expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.businessFunctionId, made.businessFunctionId))).toEqual([]);
+    // Plan 2026-11-24, Part C: the server's own Plan the schedule is the only routine of the function.
+    expect(await ctx.db.select().from(routinesTable).where(and(eq(routinesTable.businessFunctionId, made.businessFunctionId), isNull(routinesTable.keptKey)))).toEqual([]);
   });
 
   it("answers 201 for a routine the lead gives to an agent it hired", async () => {

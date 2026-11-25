@@ -155,7 +155,8 @@ describe("delete one business function", () => {
       agents: made.agentIds.length,
       openTasks: open,
       closedTasks: made.taskIds.length - open,
-      routines: made.routineIds.length,
+      // Plan 2026-11-24, Part C: the function also has Plan the schedule.
+      routines: made.routineIds.length + 1,
       measures: made.measureIds.length,
       rules: made.ruleIds.length,
       documents: made.documentIds.length,
