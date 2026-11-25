@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress, FunctionRecords } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -50,6 +50,18 @@ export function usePlan(companyId: string, functionId: string | null) {
   return useQuery({
     queryKey: queryKeys.plan(companyId, functionId ?? ""),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/plan`, { schema: BusinessFunctionPlan, signal }),
+    enabled: companyId !== "" && functionId !== null && functionId !== "",
+  });
+}
+
+/**
+ * Plan 2026-11-24, Task G3: the records of one function. The Plan page shows them under the plan: the active goals,
+ * the agents with their stages, the routines, the running tests and the open hypotheses.
+ */
+export function useFunctionRecords(companyId: string, functionId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.records(companyId, functionId ?? ""),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/records`, { schema: FunctionRecords, signal }),
     enabled: companyId !== "" && functionId !== null && functionId !== "",
   });
 }

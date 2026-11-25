@@ -4415,6 +4415,24 @@
     "waitingTitle": "{count, plural, one {1 waits on you} other {# wait on you}}",
     "standardGuardrails": "{count, plural, one {1 standard guardrail} other {# standard guardrails}}"
   },
+  "planRecords": {
+    "records": "From the team's records",
+    "note": "The team keeps these as records. The plan does not copy them.",
+    "goals": "Goals",
+    "agents": "Agents",
+    "routines": "Routines",
+    "experiments": "Running experiments",
+    "hypotheses": "Open hypotheses",
+    "owns": "Owns {stages}",
+    "ownsNone": "Owns no stage",
+    "goalTarget": "{measure} to {target} by {date}",
+    "noSchedule": "No schedule",
+    "noAgent": "Nobody assigned",
+    "skills": "Skills: {skills}",
+    "off": "Turned off",
+    "reviewOn": "Review on {date}",
+    "loadFailed": "The team's records did not load."
+  },
   "plan": {
     "title": "The plan",
     "pageHeading": "The plan of {name}",

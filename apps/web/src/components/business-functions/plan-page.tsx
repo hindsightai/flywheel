@@ -16,6 +16,7 @@ import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { LastRevision, planSections, PlanState, useAuthorLabel } from "@/components/business-functions/plan";
 import { PlanChangesView } from "@/components/business-functions/plan-changes";
+import { PlanRecords } from "@/components/business-functions/plan-records";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -79,9 +80,12 @@ export function PlanPage({ functionSlug }: { functionSlug: string }) {
       </header>
 
       {plan.data.document ? (
-        <PlanDocument plan={plan.data} documentId={plan.data.document.id} fn={fn} lead={team?.team.leadAgentId ? { id: team.team.leadAgentId, name: team.team.leadAgentName } : null} />
+        <PlanDocument plan={plan.data} documentId={plan.data.document.id} fn={fn} teamSlug={team?.team.slug ?? null} lead={team?.team.leadAgentId ? { id: team.team.leadAgentId, name: team.team.leadAgentName } : null} />
       ) : (
-        <EmptyState icon={FileText} title={t("writing")} description={t("writingDetail")} />
+        <>
+          <EmptyState icon={FileText} title={t("writing")} description={t("writingDetail")} />
+          <PlanRecords functionId={fn.id} teamSlug={team?.team.slug ?? null} />
+        </>
       )}
     </PageContainer>
   );
@@ -93,7 +97,7 @@ interface Lead {
   name: string | null;
 }
 
-function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPlan; documentId: string; fn: BusinessFunction; lead: Lead | null }) {
+function PlanDocument({ plan, documentId, fn, teamSlug, lead }: { plan: BusinessFunctionPlan; documentId: string; fn: BusinessFunction; teamSlug: string | null; lead: Lead | null }) {
   const t = useTranslations("plan");
   const company = useCompany();
   const [changing, setChanging] = useState(false);
@@ -172,6 +176,9 @@ function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPl
           ))}
         </div>
       )}
+
+      {/* Plan 2026-11-24, Task G3: under the plan, the records the plan does not copy. */}
+      <PlanRecords functionId={fn.id} teamSlug={teamSlug} />
 
       <PlanHistory documentId={documentId} currentNumber={current.revisionNumber} />
     </>
