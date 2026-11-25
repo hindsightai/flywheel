@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -99,6 +99,21 @@ async function done(taskId: string): Promise<WorkProductOutcome | null> {
   });
 }
 
+/** Part E: the task an agent wrote for a later stage. It waits in backlog with the mark, and nobody is woken. */
+const aWrittenTask = (workProductId: string, stageId: string, assigneeId: string) =>
+  ctx.db.transaction((tx) =>
+    ctx.services.tasks.createWithin(
+      tx,
+      companyId,
+      { title: "Review the draft", description: "1. Read the draft.", status: "backlog", priority: 0, assignee: { kind: "agent", id: assigneeId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+      { kind: "agent", id: writer.id },
+      { workProduct: { id: workProductId, stageId }, silentAssign: true, waitsForStage: true },
+    ),
+  );
+
+const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+const commentsOf = (taskId: string) => ctx.db.select().from(taskComments).where(eq(taskComments.taskId, taskId));
+
 const wouldSendOut = (taskId: string) =>
   ctx.db.transaction(async (tx) => {
     const [row] = await tx.select().from(tasksTable).where(eq(tasksTable.id, taskId));
@@ -152,6 +167,102 @@ describe("rule 3: entering a stage opens a task", () => {
     const back = await moveTo(workProduct.id, "draft", "Name the source.");
     expect(back.openedTask).toBeNull();
     expect((await tasksOf(workProduct.id)).filter((task) => task.title.endsWith("(Draft)"))).toHaveLength(1);
+  });
+
+  /** Part E: the Writer wrote the task of Review before its done. Entry to Review starts that task. */
+  it("on entry, starts the written task: todo, the stage's skill, the owner woken, and no second task", async () => {
+    const stages = await articleStages();
+    const skillId = newId();
+    await ctx.db.insert(skillsTable).values({ id: skillId, companyId, slug: "reviewing", name: "Reviewing" });
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("review")!));
+    const { workProduct, openedTask } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    expect(await wakesOf(written.id)).toHaveLength(0);
+    const moved = await done(openedTask!.id);
+    expect(moved!.workProduct.stageId).toBe(stages.get("review"));
+    expect(moved!.openedTask?.id).toBe(written.id);
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "todo", waitsForStage: false, skillId, description: "1. Read the draft.", assigneeId: editor.id });
+    expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("review")).map((task) => task.id)).toEqual([written.id]);
+    expect((await wakesOf(written.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[editor.id, "assigned"]]);
+    // The mark is clear before the wake, so admission admits the wake and a run starts.
+    await ctx.runtime.tick();
+    expect((await wakesOf(written.id)).map((wake) => wake.refusedCode)).toEqual([null]);
+    expect(await ctx.db.select().from(runs).where(eq(runs.taskId, written.id))).toHaveLength(1);
+  });
+
+  it("on entry with a note, adds the note to the written task", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    await moveTo(workProduct.id, "review", "Check the numbers in section 2.");
+    expect((await commentsOf(written.id)).map((comment) => [comment.authorKind, comment.body])).toContainEqual([null, "Check the numbers in section 2."]);
+  });
+
+  it("on an approved entry, adds the approval sentence to the written task", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    // A person moves the work forward, so the person approves it.
+    await moveTo(workProduct.id, "review");
+    const bodies = (await commentsOf(written.id)).map((comment) => comment.body);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatch(/^The person approved this work on \d{4}-\d{2}-\d{2}, when it moved to this stage\./);
+  });
+
+  it("a review inside the stage does not start a written task", async () => {
+    const stages = await stagesFor(
+      articleTypeId,
+      "review-in-stage",
+      [
+        { key: "draft", name: "Draft", ownerAgentId: writer.id },
+        { key: "review", name: "Review", ownerAgentId: editor.id },
+        { key: "published", name: "Published", ownerAgentId: writer.id, isTerminal: true },
+      ],
+      [
+        ["draft", "review"],
+        ["review", "published"],
+      ],
+    );
+    const { workProduct } = await anArticle();
+    const reviewTask = (await moveTo(workProduct.id, "review")).openedTask!;
+    await ctx.db.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, reviewTask.id));
+    // The Writer reviews the work in Review, from its own task there. The Editor wrote the task of Published.
+    const own = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Read the build", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! } }),
+    );
+    const written = await aWrittenTask(workProduct.id, stages.get("published")!, writer.id);
+    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "review", by: { kind: "agent", id: writer.id }, note: "Fix the title.", taskId: own.id }));
+    expect(back.openedTask).toMatchObject({ assignee: { kind: "agent", id: editor.id } });
+    expect(back.openedTask!.id).not.toBe(written.id);
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "backlog", waitsForStage: true });
+    expect(await wakesOf(written.id)).toHaveLength(0);
+  });
+
+  it("on entry, gives the written task to the stage's new owner when the assignee is no longer active", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    // The Editor retires, and a new agent owns Review.
+    const reviewer = await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } });
+    await ctx.db.update(pipelineStages).set({ ownerAgentId: reviewer.id }).where(eq(pipelineStages.id, stages.get("review")!));
+    await ctx.db.update(agentsTable).set({ status: "retired" }).where(eq(agentsTable.id, editor.id));
+    await done(openedTask!.id);
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "todo", assigneeId: reviewer.id });
+    expect((await wakesOf(written.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[reviewer.id, "assigned"]]);
+  });
+
+  it("on entry, keeps the assignee the writer named while that agent is active", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    // The Writer names itself for Review. The Editor owns Review.
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, writer.id);
+    await done(openedTask!.id);
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "todo", assigneeId: writer.id });
+    expect((await wakesOf(written.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[writer.id, "assigned"]]);
   });
 
   it("refuses fields the type does not declare", async () => {

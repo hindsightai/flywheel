@@ -865,6 +865,29 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Part E: the work product entered the stage of a task that an agent wrote for it. The task starts, on the caller's
+   * transaction. The mark is cleared and the status set before the wake, because admission drops a wake of a task that waits.
+   *
+   * A task in `backlog` goes to `todo`. A task in another open status keeps it. Each note becomes a comment by the
+   * system, with no wake of its own. The one wake goes to the assignee, with reason `assigned`.
+   */
+  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; skillId: string | null; repositoryId: string | null; notes: string[] }, actor: RequestActor | null): Promise<Task> {
+    const current = await load(tx, companyId, taskId);
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    const after: Actor = { kind: "agent", id: start.assigneeAgentId };
+    const assign = !sameActor(before, after);
+    if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
+    const status = current.status === "backlog" ? "todo" : current.status;
+    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, skillId: start.skillId, repositoryId: start.repositoryId, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
+    const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
+    for (const body of start.notes) await addCommentInTx(tx, companyId, taskId, { body }, null, { silent: true });
+    await deps.wakes.enqueue(tx, { companyId, agentId: start.assigneeAgentId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "stage_entry" } });
+    return repo.toTask(updated);
+  }
+
+  /**
    * PRD 4.4: scheduled -> todo at the task's start, with one wake `scheduled_start` for its agent. The task was created
    * with no wake, so this wake is its first. Any other status is left alone. The caller holds the lock on the task.
    */
@@ -1464,6 +1487,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     doneWithin,
     cancelWithin,
     releaseFromBacklogWithin,
+    startWrittenWithin,
     reassignWithin,
     reworkWithin,
     sendBackWithin,

@@ -36,7 +36,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
+  tasks: Pick<TaskService, "createWithin" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   /** Where the clones are. A Preview done reads the clone's HEAD. */
@@ -248,9 +248,12 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    *
    * The repository of the function's delivery goes onto the task when the owner can change code. Another owner's task names none.
    */
-  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined, approved = false): Promise<Task | null> {
+  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined, approved = false, onEntry = false): Promise<Task | null> {
     if (!stage.ownerAgentId) return null;
     const open = await repo.openTasksOf(tx, workProduct.companyId, workProduct.id);
+    // Part E: an agent wrote the task of this stage. Entry starts it, and opens no second task. A review inside the stage starts none.
+    const written = onEntry ? open.find((task) => task.workProductStageId === stage.id && waitsForStage(task)) : undefined;
+    if (written) return startWritten(tx, workProduct, stage, written.id, by, note, approved);
     if (open.some((task) => task.workProductStageId === stage.id && task.id !== besides)) return null;
     const repositoryId = await repo.repositoryForStageOwner(tx, workProduct.companyId, workProduct.businessFunctionId, stage.ownerAgentId);
     const task = await deps.tasks.createWithin(
@@ -271,6 +274,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}), ...(repositoryId ? { repositoryId } : {}), ...(stage.skillId ? { skillId: stage.skillId } : {}) },
     );
     return task;
+  }
+
+  /**
+   * Part E: the work product entered the stage of a task an agent wrote for it. The task gets the stage's skill and
+   * repository, the note of the move and the approval sentence as comments, and one wake.
+   *
+   * The task goes to the stage's current owner when its assignee is no longer active. The task does not record whether
+   * the writer named the assignee, so an active assignee keeps the task, even when the stage has a new owner.
+   */
+  async function startWritten(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, taskId: string, by: RequestActor | null, note: string | null, approved: boolean): Promise<Task> {
+    const owner = stage.ownerAgentId!;
+    const [row] = await tx.select({ assigneeKind: taskTable.assigneeKind, assigneeId: taskTable.assigneeId }).from(taskTable).where(and(eq(taskTable.companyId, workProduct.companyId), eq(taskTable.id, taskId)));
+    const assignee = row?.assigneeKind === "agent" && row.assigneeId ? await findAgent(tx, workProduct.companyId, row.assigneeId) : null;
+    const assigneeAgentId = assignee?.status === "active" ? assignee.id : owner;
+    const repositoryId = await repo.repositoryForStageOwner(tx, workProduct.companyId, workProduct.businessFunctionId, assigneeAgentId);
+    const notes = [note?.trim() ?? "", approved ? approvedByPerson(now()) : ""].filter((part) => part !== "");
+    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, skillId: stage.skillId ?? null, repositoryId: repositoryId ?? null, notes }, by);
   }
 
   /**
@@ -295,7 +315,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const revisionId = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
       if (revisionId) await tx.update(workProductsTable).set({ approvedRevisionId: revisionId }).where(and(eq(workProductsTable.companyId, workProduct.companyId), eq(workProductsTable.id, workProduct.id)));
     }
-    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved) };
+    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved, true) };
     return goOut(tx, workProduct, type, stage, by, taskId);
   }
 
