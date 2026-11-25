@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, stop it, add a step, say who outside the organization holds the work, and send it out."
-version: 19
+version: 20
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -73,6 +73,8 @@ Send it back first. Then mark your own task done, with a resolution that says wh
 The owner of the stage, the team lead, or an agent with an open task of the work product moves it. The server refuses anybody else, and the refusal names the owner. Then leave it where it is. To ask the owner for something, comment on its open task.
 
 A forward move needs a transition somebody drew. `move_work_product` refuses any other forward move, and the refusal names both stages.
+
+A forward move with `move_work_product` writes the task of the stage it enters, in `task`. Give it a title and a description. Say what to do this time, what to read first, and what done means. When that stage already has an open task or a written task, the move needs none.
 
 ## Stopping it
 

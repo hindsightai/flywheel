@@ -761,3 +761,83 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     expect(valueOn(values.readings, values.combine, new Date(), (reading, settleDays) => isSettled(reading, settleDays, new Date()))).toBeNull();
   });
 });
+
+/**
+ * Part E, after Short 8 on 2026-11-25. The Producer sent Short 8 back from its review task in Script, and that task
+ * stayed open. Then the Producer moved the work to Script with move_work_product. The Editor's task got only the stage line.
+ */
+describe("the task of the next stage after a send-back and a move", () => {
+  let producer: { id: string };
+  const asProducer = () => ({ kind: "agent" as const, id: producer.id });
+
+  beforeEach(async () => {
+    producer = (await hireAgent(ctx, companyId, { name: "Producer", title: "P", harness: { kind: "fake", config: {} } })) as typeof producer;
+  });
+
+  /** A task of the Producer in Review, the stage the Editor owns. */
+  const aProducerTaskInReview = (workProductId: string, stageId: string) =>
+    ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(
+        tx,
+        companyId,
+        { title: "Review the draft", description: "Read the draft.", status: "todo", priority: 0, assignee: { kind: "agent", id: producer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        asProducer(),
+        { workProduct: { id: workProductId, stageId } },
+      ),
+    );
+
+  const agentMove = (workProductId: string, toStageKey: string, extra: { note?: string; taskId?: string; task?: { title: string; description: string } } = {}) =>
+    ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: asProducer(), note: extra.note ?? null, taskId: extra.taskId ?? null, task: extra.task ?? null }));
+
+  it("a send-back from a task of another agent than the stage owner marks that task done, and the done of the earlier stage moves the work on", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const review = (await done(openedTask!.id))!.openedTask!;
+    const producerTask = await aProducerTaskInReview(workProduct.id, stages.get("review")!);
+    expect((await done(review.id))?.workProduct.stageId ?? stages.get("review")).toBe(stages.get("review"));
+
+    const back = await agentMove(workProduct.id, "draft", { note: "Name the source.", taskId: producerTask.id });
+    const [sender] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, producerTask.id));
+    expect(sender).toMatchObject({ status: "done", resolution: "Sent the work back to Draft. Name the source." });
+    expect(back.workProduct.stageId).toBe(stages.get("draft"));
+
+    const forward = await done(back.openedTask!.id);
+    expect(forward?.workProduct.stageId).toBe(stages.get("review"));
+    expect(forward?.openedTask?.assignee).toEqual({ kind: "agent", id: editor.id });
+  });
+
+  it("a done of a task of another stage does not move the work", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const stray = await aProducerTaskInReview(workProduct.id, stages.get("review")!);
+    await ctx.db.update(tasksTable).set({ status: "cancelled" }).where(eq(tasksTable.id, openedTask!.id));
+    expect(await done(stray.id)).toBeNull();
+    const [row] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id));
+    expect(row!.stageId).toBe(stages.get("draft"));
+  });
+
+  it("an agent's move forward opens the task it wrote, with the stage's done line after the text", async () => {
+    await articleStages();
+    const { workProduct } = await anArticle();
+    const moved = await agentMove(workProduct.id, "review", { task: { title: "Review the draft of Agent memory", description: "1. Check each number against its source." } });
+    expect(moved.openedTask).toMatchObject({ title: "Review the draft of Agent memory", assignee: { kind: "agent", id: editor.id } });
+    expect(moved.openedTask!.description).toMatch(/^1\. Check each number against its source\.\n\n/);
+  });
+
+  it("an agent's move forward with no task is refused, and the work stays", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    await expect(agentMove(workProduct.id, "review")).rejects.toThrow("Write the task of Review for its owner.");
+    const [row] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id));
+    expect(row!.stageId).toBe(stages.get("draft"));
+  });
+
+  it("an agent's move forward needs no task when one was written for the stage, and refuses a second", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    await expect(agentMove(workProduct.id, "review", { task: { title: "Again", description: "Again." } })).rejects.toThrow(`The task of Review is written: ${written.identifier}.`);
+    const moved = await agentMove(workProduct.id, "review");
+    expect(moved.openedTask?.id).toBe(written.id);
+  });
+});

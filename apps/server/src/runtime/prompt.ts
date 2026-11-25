@@ -261,7 +261,7 @@ function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"], canC
   }
   if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
-  if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}.`);
+  if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}. The move gives the task of that stage in task.`);
   if (done.kind === "out") lines.push("- It is out. Done on this task does not move it.");
   if (done.kind !== "out" && wp.stages.length > 0) {
     lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");    // On 2026-11-20 the Editor decided at Outline that no page was needed. Done would have moved it to Draft.
@@ -1070,7 +1070,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "",
       "## A work product waits for you to choose its next stage",
       `${JSON.stringify(String(choice.title ?? "A work product"))} (workProductId ${String(choice.workProductId ?? "?")}) is in ${String(choice.stage ?? "your stage")}, and its last task, ${String(choice.identifier ?? "?")}, is done.`,
-      `It can go to ${options.join(" or ")}. Move it to one of them with move_work_product.`,
+      `It can go to ${options.join(" or ")}. Move it to one of them with move_work_product. Write the task of that stage in task: what to do this time, what to read first, and what done means.`,
     );
   }
   // Part 5, Task 5.3: a deliverable closed after a bad outcome. The look-back is why the run exists.

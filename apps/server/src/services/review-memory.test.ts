@@ -207,7 +207,7 @@ describe("a failed review", () => {
 
   it("a forward move retains no review", async () => {
     const { card, key } = await aCard();
-    const res = await move(card.id, { stageKey: "drafted" }, key);
+    const res = await move(card.id, { stageKey: "drafted", task: { title: "Draft the card", description: "Write the first draft from the sources." } }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     await settle();
     expect(reviews()).toHaveLength(0);

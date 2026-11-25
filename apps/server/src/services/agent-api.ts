@@ -737,7 +737,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /** Rule 5: a move to a later stage needs a transition, and a move to an earlier stage is a send-back with its note. */
-    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined }): Promise<WorkProductDetail> {
+    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined; task?: { title: string; description: string } | undefined }): Promise<WorkProductDetail> {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
@@ -745,7 +745,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
       const { moved, round, failed } = await db.transaction(async (tx) => {
-        const outcome = await deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId });
+        const outcome = await deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId, task: input.task ?? null });
         // Plan Part B, Task B2: a send-back from the agent's own task is a failed review. The move holds the lock on
         // the work product, so the count of the task's send-backs on it, this one included, is the round.
         // Plan Part F: a move forward of a version that failed a check in a send-back waits for a new version.
