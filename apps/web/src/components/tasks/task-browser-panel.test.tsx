@@ -131,6 +131,18 @@ describe("the task's Browser tab", () => {
     expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/browsers"))?.body).toEqual({ taskId: ids.task1, identityId: ids.connection });
   });
 
+  // 2026-11-25: the person opened the Browser tab of a task and found a closed browser and a button to press.
+  it("in the task's tab, a closed browser opens again by itself with the same saved login, and no button waits", async () => {
+    const calls = mockFetch([
+      { path: base, body: { items: [browser({ provider: "self_hosted", status: "closed", runStatus: null, identityId: ids.connection })] } },
+      { method: "POST", path: api(`/companies/${ids.company}/browsers`), body: { taskId: ids.task1, taskIdentifier: "ACME-9", browserId } },
+    ]);
+    renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={() => undefined} />, { company: co });
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-9?tab=browser&browser=${browserId}`));
+    expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/browsers")).map((c) => c.body)).toEqual([{ taskId: ids.task1, identityId: ids.connection }]);
+    expect(screen.queryByRole("button", { name: "Open a browser" })).not.toBeInTheDocument();
+  });
+
   it("a closed browser shows its result and no frame; a failed one shows the sentence", async () => {
     mockFetch([{ path: base, body: { items: [browser({ id: sessionId, status: "closed", runStatus: "completed", result: "Renewed for a year. Confirmation 4471.", progress: null })] } }]);
     open();

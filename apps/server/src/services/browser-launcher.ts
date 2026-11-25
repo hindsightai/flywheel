@@ -147,7 +147,7 @@ export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill
         // The debugging socket is loopback only: nothing but this process reaches it.
         endpoint: { launcher: "local", wsUrl: launched.wsUrl, portable: false },
         async kill() {
-          launched.kill();
+          await launched.kill();
           ownPids.delete(pid);
           if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
         },
