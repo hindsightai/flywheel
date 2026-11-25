@@ -801,7 +801,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       deliverableTypes: typesOf(solution),
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
-    }, actor, { awaitsPlan: true, leadAgentId });
+      // An entry with no promise has no commitment, so the kept routines get the zone here.
+    }, actor, { awaitsPlan: true, leadAgentId, timeZone: solution.promises?.timezone ?? zone });
     // PRD 4.12 and 8: the entry's settings, where its kind of work differs from the defaults. The person can change each one.
     // Media parity, Task B2: the grant. Each later hire of one of these roles gets code access from it.
     await tx.update(functionRows).set({ codeAccessRoles: codeAccessRolesOf(solution) }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));

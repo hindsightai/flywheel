@@ -51,8 +51,11 @@ export async function keptRoutineOf(tx: Executor, companyId: string, businessFun
 
 /** What the team and the business function services call when a function gets a lead or its lead changes. */
 export interface KeptRoutineHook {
-  /** Creates each kept routine that the function does not have. Answers how many it created. */
-  ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<number>;
+  /**
+   * Creates each kept routine that the function does not have. Answers how many it created. A routine reads `timeZone`
+   * when the caller gives one, else the zone of the function's commitment, else UTC.
+   */
+  ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string, timeZone?: string): Promise<number>;
   /** After a change of the lead: creates the missing routines, and moves the routines of the old lead to the new lead. */
   syncKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void>;
   /**
@@ -107,7 +110,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     return given;
   }
 
-  async function ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<number> {
+  async function ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string, timeZone?: string): Promise<number> {
     // The lock on the function row keeps two callers from creating the same routine twice.
     const [fn] = await tx
       .select({ name: businessFunctions.name, teamId: businessFunctions.teamId })
@@ -145,7 +148,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
           onMissed: "skip",
           skipWhenQuiet: false,
           skills: slugs,
-          trigger: { kind: "schedule", schedule: { kind: "cron", expression: entry.cron, timeZone: await zoneOf(tx, businessFunctionId) }, enabled: true },
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: entry.cron, timeZone: timeZone ?? (await zoneOf(tx, businessFunctionId)) }, enabled: true },
         },
         SYSTEM_ACTOR,
         { keptKey: entry.key, unknownSkills: "skip" },

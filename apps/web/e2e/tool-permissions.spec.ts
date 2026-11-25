@@ -7,8 +7,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Task C4 of the tool permissions plan. An agent calls a tool that is set to Ask me first. The person sees the card
 // with the tool's phrase and its setting, and clicks "Approve and allow this tool". The team's Tools page shows Allow
 // and "This team". A second call runs with no card. The person sets the tool to Off, and the agent's next call is
-// refused. The connector is the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as destructive, so
-// its permission asks first by its default.
+// refused. The connector is the in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow by default,
+// so the person first sets `run_code` to Ask me first for every team.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E permissions ${stamp}`;
@@ -112,11 +112,20 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     const toolsPage = `/c/${company.slug}/teams/${team.slug}/settings/tools`;
     const row = () => page.locator('[data-testid="permission-row"][data-tool="run_code"]');
 
-    await test.step("the organization's Tools page and the connector page show the tool's permission for every team", async () => {
+    await test.step("the person sets the tool to Ask me first for every team, and the connector page shows it", async () => {
       await page.goto(`/c/${company.slug}/settings/tools`);
       const everyTeam = page.getByTestId("every-team-permissions");
       await expect(everyTeam.getByRole("heading", { name: "Every team" })).toBeVisible();
-      await expect(everyTeam.locator('[data-testid="permission-row"][data-tool="run_code"]').getByRole("combobox", { name: "Permission of Run code" })).toHaveText("Ask me first");
+      const everyTeamMenu = everyTeam.locator('[data-testid="permission-row"][data-tool="run_code"]').getByRole("combobox", { name: "Permission of Run code" });
+      // Every tool of a connection is Allow by default.
+      await expect(everyTeamMenu).toHaveText("Allow");
+      const asked = page.waitForResponse((res) => res.url().includes("/tool-permissions") && res.request().method() === "PUT");
+      await everyTeamMenu.click();
+      await page.getByRole("option", { name: "Ask me first", exact: true }).click();
+      const put = await asked;
+      expect(put.ok()).toBe(true);
+      expect(put.request().postDataJSON()).toMatchObject({ businessFunctionId: null, connectionId, toolName: "run_code", permission: "ask" });
+      await expect(everyTeamMenu).toHaveText("Ask me first");
       await expect(page.getByTestId("limits").getByRole("heading", { name: "Limits" })).toBeVisible();
       await expect(page.getByText("Remembered permissions")).toHaveCount(0);
       await shotBothThemes(page, "organization-tools", ["Run code", "No limits yet."]);

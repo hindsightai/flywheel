@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun } from "./live-run";
 
 // Roadmap P3 as one flow: hire an agent, take its key from the 201, have it ask for an approval over the agent door
 // and a question on its task, answer both in the UI, and watch the task's sentence appear and clear — then let one
@@ -16,8 +17,12 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
     if (!lookup.ok()) return;
     id = ((await lookup.json()) as { id: string }).id;
   }
+  // A 409 is a lock conflict, and the server says to send the same request again. A run that ends at the same time
+  // still writes its last rows.
+  let status = 409;
+  for (let attempt = 0; attempt < 3 && status === 409; attempt += 1) status = (await request.delete(`${apiUrl}/api/v1/companies/${id}?deleteBank=true`)).status();
   // Soft so a cleanup failure never masks the step that actually failed.
-  expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${id}?deleteBank=true`)).status());
+  expect.soft([204, 404]).toContain(status);
 }
 
 async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(): Promise<unknown>; text(): Promise<string> }>): Promise<T> {
@@ -34,6 +39,7 @@ interface BudgetPolicyJson {
 
 test("P3 flow: an approval, a question, and a budget hard stop, asked by an agent and answered by the operator", async ({ page, request }) => {
   let companyId: string | null = null;
+  let agentId: string | null = null;
   try {
     // The company, the agent, and the task are set up through the API: the UI paths for all three are the P0 flow's job.
     const created = await request.post(`${apiUrl}/api/v1/companies`, { data: { name: company.name, slug: company.slug } });
@@ -44,6 +50,7 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
     expect(hired.status()).toBe(201);
     // The plaintext key is in the hire's 201 body, this once (Task 1 of P2).
     const agent = (await hired.json()) as { id: string; apiKey: { token: string } };
+    agentId = agent.id;
     const token = agent.apiKey.token;
     expect(token).toBeTruthy();
     const asAgent = { Authorization: `Bearer ${token}` };
@@ -209,6 +216,9 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await expect(page.getByRole("table").getByText("Writer")).toBeVisible();
     });
   } finally {
+    // Each answer wakes the agent, so a run can be live at the end. A delete of the company while a run writes met a
+    // deadlock and answered 409. So every live run ends first, as in the other flows.
+    if (companyId && agentId) await endEveryRun(request, apiUrl, companyId, [agentId]);
     await removeCompany(request, companyId);
   }
 });

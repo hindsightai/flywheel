@@ -222,7 +222,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    * Every new function gets the guardrails, whoever makes it. The function takes the organization lock first, as a
    * rule change does. Returns the id and the ids of the standard guardrails, in guardrail order.
    */
-  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { awaitsPlan?: boolean; leadAgentId?: string | null } = {}): Promise<{ id: string; guardrailIds: string[] }> {
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { awaitsPlan?: boolean; leadAgentId?: string | null; timeZone?: string } = {}): Promise<{ id: string; guardrailIds: string[] }> {
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
@@ -250,7 +250,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     for (const type of input.deliverableTypes) await addType(tx, companyId, id, type);
     if (input.commitment) await setCommitment(tx, companyId, id, input.commitment);
     const guardrailIds = await writeGuardrailsOfNewFunctionWithin(deps.rules, tx, companyId, id, actor);
-    await deps.keptRoutines?.ensureKeptRoutinesWithin(tx, companyId, id);
+    await deps.keptRoutines?.ensureKeptRoutinesWithin(tx, companyId, id, options.timeZone);
     log.info("business function created", { companyId, businessFunctionId: id, slug: input.slug, solutionKey: input.solutionKey });
     return { id, guardrailIds };
   }

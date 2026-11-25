@@ -402,8 +402,10 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (current.pauseReason === reason) return current;
       return (await repo.updateAgent(tx, companyId, id, { pauseReason: reason }))!;
     }
-    const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date(), pauseReason: reason });
+    // The wakes go first and the agent row second. The scheduler's claim locks a wake and then writes the agent's
+    // last_run_at. When the pause locked the agent first, each waited on the other and Postgres ended one as a deadlock.
     await refusePendingWakesForAgent(tx, companyId, id, "agent_paused");
+    const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date(), pauseReason: reason });
     // A budget stop says so on the agent and on its tasks; the operator's own pause keeps P2's sentence.
     if (reason === "budget") await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "budget_hard_stop", params: { agent: current.name, scope: current.name, window: "month" }, mirrorToTasks: true });
     else await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });

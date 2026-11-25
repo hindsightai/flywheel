@@ -6,8 +6,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
-// The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as
-// destructive, so its permission asks first. One yes sets the tool to Allow, so no count comes first.
+// The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow
+// by default, so the person sets `run_code` to Ask me first. One yes sets the tool to Allow, so no count comes first.
 // The second flow is a hire by an agent.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
@@ -154,7 +154,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
 
   // The plan of tool permissions: a tool no longer needs the offer of a rule, because one yes sets the tool to Allow.
   test("a held tool call: the person approves it and allows the tool, and the next call runs with no request", async ({ page, request }) => {
-    // The stub's code runner reads as destructive, so its permission asks first by its default.
+    // Every tool of a connection is Allow by default. The person sets the code runner to Ask me first for the team.
+    await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     expect((await runCode(request, await asWriter(request), 'print("rows", 1)')).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
     await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
@@ -165,7 +166,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // Part B: the card names the tool's setting, where it comes from, and where to change it.
     const why = card.getByTestId("held-why");
     await expect(why).toContainText('Ask me first is set for "run code" in Sandbox.');
-    await expect(why).toContainText("This is the default for a tool that can delete or change data.");
+    await expect(why).toContainText("You set this.");
     await expect(why.getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", `/c/${company.slug}/teams/${team.slug}/settings/tools`);
     await expect(card.getByTestId("held-allow")).toContainText('Approve and allow this tool: the call runs. "run code" is set to Allow for Sandbox team. You can change it in Tools.');
     await expect(card.getByTestId("form-actions").getByRole("button")).toHaveText(["Decline", "Approve and allow this tool", "Approve once"]);

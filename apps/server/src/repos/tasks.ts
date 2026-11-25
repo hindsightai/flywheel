@@ -159,11 +159,16 @@ export async function findRoutineOfRun(db: Executor, companyId: string, routineR
  * still asking for an answer to a question already answered, permanently, because the only thing that clears such a
  * sentence is the answer the operator had already given. `governance-race.test.ts` is that interleaving, written out.
  *
- * Callers must already be in a transaction: `FOR UPDATE` outside one is released by the statement that took it, which
+ * The lock is `FOR NO KEY UPDATE`, the lock that an UPDATE of the row takes. Two of them on one task take turns. It
+ * does not wait for the key-share lock that an insert of a comment, an activity row or a card takes on its task.
+ * With `FOR UPDATE`, two transactions that each inserted such a row and then locked the task waited on each other,
+ * and Postgres ended one of them as a deadlock. The governance e2e flow failed 5 times in 12 runs on it.
+ *
+ * Callers must already be in a transaction: a lock outside one is released by the statement that took it, which
  * looks like a lock and is not. `blockers.block` and `clear` open their own when the caller passes no executor.
  */
 export async function lockTask(db: Executor, companyId: string, id: string): Promise<TaskRow | null> {
-  const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).limit(1).for("update");
+  const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).limit(1).for("no key update");
   return row ?? null;
 }
 
