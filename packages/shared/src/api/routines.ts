@@ -102,6 +102,15 @@ export type RoutineOnOverlap = z.infer<typeof RoutineOnOverlap>;
 export const RoutineOnMissed = z.enum(["skip", "catch_up"]).meta({ id: "RoutineOnMissed" });
 export type RoutineOnMissed = z.infer<typeof RoutineOnMissed>;
 
+/** A skill a routine names. Its description says when to use it. */
+export const RoutineSkill = z
+  .object({ id: Id, slug: z.string(), name: z.string(), description: z.string() })
+  .meta({ id: "RoutineSkill" });
+export type RoutineSkill = z.infer<typeof RoutineSkill>;
+
+/** The slugs of the skills a routine names. Each is a skill of the function's team or an organization skill. */
+const RoutineSkillSlugs = z.array(z.string().min(1).max(200)).max(20);
+
 /**
  * A recurring piece of work, written once.
  *
@@ -129,6 +138,8 @@ export const Routine = z
     onMissed: RoutineOnMissed,
     /** Skip a firing when no task of the routine's function changed since its last task. */
     skipWhenQuiet: z.boolean(),
+    /** Plan 2026-11-24, Part B: the skills the routine gives to the run of its task, with the agent's own skills. */
+    skills: z.array(RoutineSkill),
     triggers: z.array(RoutineTrigger),
     /** The last firing, so the list can say when and how it went without a second request. */
     lastRun: RoutineRun.nullable(),
@@ -172,6 +183,8 @@ export const RoutineCreate = z
     onOverlap: RoutineOnOverlap.optional(),
     onMissed: RoutineOnMissed.default("skip"),
     skipWhenQuiet: z.boolean().default(false),
+    /** The slugs of the skills the routine gives to the run of its task. */
+    skills: RoutineSkillSlugs.default([]),
     /** Created with its first trigger, so a routine is never a definition with no way to start. */
     trigger: RoutineTriggerCreate.nullable().default(null),
     /** Part 6, Task 6.2: why the team needs the routine. An agent must give one. The progress route lists it. */
@@ -195,6 +208,8 @@ export const RoutinePatch = z
     onOverlap: RoutineOnOverlap.optional(),
     onMissed: RoutineOnMissed.optional(),
     skipWhenQuiet: z.boolean().optional(),
+    /** The slugs of the skills the routine gives to its task's run. The list replaces the whole list. */
+    skills: RoutineSkillSlugs.optional(),
     /** A new clock for the routine's one schedule trigger. A routine with no schedule trigger, or with two, is refused. */
     schedule: RoutineSchedule.optional(),
     /** The sentence that goes on the revision this patch writes. An agent must give it: it is the reason for the change. */

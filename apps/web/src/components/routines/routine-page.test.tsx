@@ -45,6 +45,7 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   onOverlap: "skip",
   onMissed: "skip",
   skipWhenQuiet: false,
+  skills: [],
   triggers: [trigger()],
   lastRun: null,
   nextDueAt: "2026-10-23T09:00:00.000Z",

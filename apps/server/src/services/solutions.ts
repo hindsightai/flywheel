@@ -870,6 +870,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           skipWhenOpen: true,
           onMissed: "skip",
           skipWhenQuiet: false,
+          // Part B4 gives a solution routine its skills. Until then it names none.
+          skills: [],
           trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs },
         },
         // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.

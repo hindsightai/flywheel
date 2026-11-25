@@ -79,6 +79,8 @@ export const BundleRoutine = z
     onOverlap: RoutineOnOverlap.optional(),
     onMissed: RoutineOnMissed.default("skip"),
     skipWhenQuiet: z.boolean().default(false),
+    /** Plan 2026-11-24, Part B: the slugs of the skills the routine names. A bundle written before Part B has none. */
+    skills: z.array(Slug).default([]),
     /** A public trigger travels as its kind and nothing else: the new company mints its own address and secret. */
     triggers: z.array(z.object({ kind: z.string(), schedule: z.record(z.string(), z.unknown()).nullable(), enabled: z.boolean() })),
   })

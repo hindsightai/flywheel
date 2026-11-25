@@ -267,6 +267,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
           onOverlap: r.onOverlap,
           onMissed: r.onMissed,
           skipWhenQuiet: r.skipWhenQuiet,
+          skills: r.skills.map((skill) => skill.slug),
           triggers: r.triggers.map((t) => ({ kind: t.kind, schedule: (t.schedule as Record<string, unknown> | null) ?? null, enabled: t.enabled })),
         }))
       : [];
@@ -557,6 +558,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
 
         // Skills, given to the agents that had them.
         const skillIdBySlug = new Map<string, string>();
+        /** The slug each bundle skill got here. A skill created under a new name keeps its routines. */
+        const skillSlugByRef = new Map<string, string>();
         if (include.skills) {
           for (const skill of bundle.skills) {
             const p = planOf(preview.skills, skill.slug)!;
@@ -567,6 +570,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
             const files = p.plannedRef === skill.slug ? skill.files : skill.files.map((f) => (f.path === "SKILL.md" ? { ...f, body: f.body.replace(/^name:\s*.*$/m, `name: ${p.plannedRef}`) } : f));
             const made = await deps.skills.create(tid, { files }, actor);
             skillIdBySlug.set(skill.slug, made.id);
+            skillSlugByRef.set(skill.slug, made.slug);
             if (!skill.enabled) await deps.skills.patch(tid, made.id, { enabled: false }, user.id);
             const holders = bundle.agents.filter((a) => a.skillSlugs.includes(skill.slug)).flatMap((a) => (agentRef(a.slug) ? [agentRef(a.slug)!] : []));
             if (holders.length > 0) await deps.skills.putAgents(tid, made.id, holders, user.id);
@@ -625,9 +629,13 @@ export function createPortabilityService(deps: PortabilityDeps) {
             const [first, ...rest] = routine.triggers;
             const made = await deps.routines.create(
               tid,
-              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), businessFunctionId: null, priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, onOverlap: routine.onOverlap, onMissed: routine.onMissed, skipWhenQuiet: routine.skipWhenQuiet, trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
+              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), businessFunctionId: null, priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, onOverlap: routine.onOverlap, onMissed: routine.onMissed, skipWhenQuiet: routine.skipWhenQuiet, skills: routine.skills.map((slug) => skillSlugByRef.get(slug) ?? slug), trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
               actor,
+              // The routine has no function here, so it reads organization skills. A slug that names none is left out.
+              { unknownSkills: "skip" },
             );
+            const kept = new Set(made.routine.skills.map((skill) => skill.slug));
+            for (const slug of routine.skills) if (!kept.has(skillSlugByRef.get(slug) ?? slug)) warnings.push(`${routine.name} named the skill ${slug}, which is not here. It arrives without it.`);
             for (const trigger of rest) await deps.routines.addTrigger(tid, made.routine.id, { kind: trigger.kind, schedule: trigger.schedule, enabled: trigger.enabled } as never);
             routineIdByName.set(routine.name, made.routine.id);
             result.routines.push({ ref: routine.name, id: made.routine.id, action: "created", plannedRef: made.routine.name, reason: p.reason });
