@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type Claim, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type Claim, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -11,7 +11,8 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
 import { lessonsForReviewer } from "../services/reviews";
 import { libraryListFor, ownLessonsOf, teamInstructionsOf, toolLessonsFor } from "../services/run-reads";
@@ -647,6 +648,8 @@ export function createExecutor(deps: ExecutorDeps) {
           return null;
         })
       : null;
+    // Plan 2026-11-24, Task G2: the lead of the run's function reads its team's records. Another agent reads none.
+    const records = learnedFunctionId && (await leadOfFunction(db, run.companyId, learnedFunctionId)) === agent.id ? await quietly("the team's records", null as FunctionRecords | null, () => recordsOfFunction(db, run.companyId, learnedFunctionId)) : null;
     // The settings of the run's function. A run with no function uses the organization's settings.
     const pacingFunction = learnedFunctionId ? await findFunction(db, run.companyId, learnedFunctionId) : null;
     const pacing = pacingOf(pacingFunction?.pacing, company.pacing);
@@ -691,6 +694,7 @@ export function createExecutor(deps: ExecutorDeps) {
       rules,
       plan,
       outcome,
+      records,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
       brief,

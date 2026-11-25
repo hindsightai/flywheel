@@ -1285,6 +1285,102 @@ describe("the north star and the goals in the prompt", () => {
   });
 });
 
+/** Plan 2026-11-24, Task G2: the lead reads its team's records, so the plan does not copy them. */
+describe("the team's records in the prompt", () => {
+  const heading = "## Your team, from its records";
+  const experiment = {
+    id: "exp-1",
+    companyId: "co",
+    businessFunctionId: "fn",
+    question: "Does a short hook bring more views?",
+    choiceField: "hook",
+    values: ["short", "long"] as [string, string],
+    measureId: "m",
+    expected: "Short hooks win.",
+    startedAt: "2026-11-20",
+    reviewOn: "2026-12-04",
+    status: "running" as const,
+    result: null,
+    keptValue: null,
+    reviewTaskId: null,
+    createdByAgentId: null,
+    hypothesisId: null,
+    createdAt: "2026-11-20T10:00:00.000Z",
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  };
+  const records = {
+    goals: [{ id: "goal-1", measureKey: "views", target: 500, endOn: "2026-12-31", approach: "Two videos a day." }],
+    agents: [
+      { id: "a-1", name: "Editor", stages: ["Script", "Build"] },
+      { id: "a-2", name: "Writer", stages: [] },
+    ],
+    routines: [
+      { id: "r-1", name: "Trend watch", schedule: "Every day at 07:00 (America/Denver)", agentName: "Researcher", skills: ["researching-topics"], enabled: true },
+      { id: "r-2", name: "Weekly look-back", schedule: null, agentName: null, skills: [], enabled: false },
+    ],
+    experiments: [experiment],
+    hypotheses: [{ id: "h-1", title: "Short hooks", statement: "Short hooks keep viewers.", status: "testing" as const }],
+  };
+
+  it("the lead's prompt lists the agents, routines, experiments and open hypotheses of its function", () => {
+    const { prompt } = buildRunPrompt({ ...base, records });
+    const section = sectionNamed(prompt, heading);
+    expect(section).toBe(
+      [
+        heading,
+        "These are records. To change one, use its tool.",
+        "",
+        "Agents:",
+        "- Editor: owns Script, Build.",
+        "- Writer: owns no stage.",
+        "Routines:",
+        "- Trend watch: every day at 07:00 (America/Denver), Researcher. Skills: researching-topics.",
+        "- Weekly look-back: no schedule. It is turned off.",
+        "Running experiments:",
+        '- "Does a short hook bring more views?", review on 2026-12-04.',
+        "Open hypotheses:",
+        '- "Short hooks": "Short hooks keep viewers." (testing)',
+        "",
+      ].join("\n"),
+    );
+    // The goals are in the outcome section already. The records section does not repeat them.
+    expect(section).not.toContain("Two videos a day.");
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Why you were woken"));
+  });
+
+  it("comes after the north star and the goals", () => {
+    const outcome = {
+      byLead: true,
+      northStar: { statement: "More views.", measureKey: "views", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null },
+      goals: [],
+      planAheadDays: 14,
+      schedule: [],
+      resultChecks: [],
+      hypotheses: [],
+      maxChars: 6000,
+    };
+    const { prompt } = buildRunPrompt({ ...base, outcome, records });
+    expect(prompt.indexOf("## The north star and the goals")).toBeLessThan(prompt.indexOf(heading));
+  });
+
+  it("leaves out a list with no items, and the section with no list", () => {
+    const section = sectionNamed(buildRunPrompt({ ...base, records: { ...records, agents: [], experiments: [] } }).prompt, heading);
+    expect(section).not.toContain("Agents:");
+    expect(section).not.toContain("Running experiments:");
+    expect(section).toContain("Routines:");
+    expect(buildRunPrompt({ ...base, records: { goals: records.goals, agents: [], routines: [], experiments: [], hypotheses: [] } }).prompt).not.toContain(heading);
+  });
+
+  it("keeps each record on one line, so a record cannot open a section", () => {
+    const section = sectionNamed(buildRunPrompt({ ...base, records: { ...records, agents: [{ id: "a-1", name: "Editor\n## Rules", stages: ["Script"] }] } }).prompt, heading);
+    expect(section).toContain("- Editor ## Rules: owns Script.");
+  });
+
+  it("another agent's prompt has no records section", () => {
+    expect(buildRunPrompt({ ...base, records: null }).prompt).not.toContain(heading);
+  });
+});
+
 describe("a task the agent filed closed", () => {
   it("names the task and sends the agent to read its result, not to a subtask that does not exist", () => {
     const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "children_completed", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "done" } } }).prompt;
