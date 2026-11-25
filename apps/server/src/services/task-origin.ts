@@ -17,7 +17,7 @@ export async function originOf(tx: Executor, companyId: string, row: repo.TaskRo
   for (let steps = 0; current && steps <= MAX_ORIGIN_STEPS; steps++) {
     if (current.routineRunId) {
       const routine = await repo.findRoutineOfRun(tx, companyId, current.routineRunId);
-      return routine ? { kind: "routine", routine, run: current.routineRunId, via } : null;
+      return routine ? { kind: "routine", routine: { id: routine.id, name: routine.name }, run: current.routineRunId, via } : null;
     }
     if (current.createdByKind === "user" && current.createdById) return { kind: "person", by: { kind: "user", id: current.createdById }, via, run: row.createdByRunId };
     if (current.createdByKind === "system") {
