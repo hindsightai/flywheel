@@ -16,8 +16,11 @@ import { join } from "node:path";
 export interface ChromiumLaunch {
   wsUrl: string;
   pid: number;
-  kill(): void;
+  /** Ends the process. A real Chromium gets time to write its profile before it is killed. */
+  kill(): void | Promise<void>;
 }
+/** How long Chromium gets to shut down and write its cookies before SIGKILL. */
+export const CHROMIUM_EXIT_GRACE_MS = 10_000;
 /**
  * `onSpawn` is called with the pid as soon as the process exists, before Chromium is ready. Part E, Task E5: a reap
  * that runs while a browser starts must know the pid is this server's own.
@@ -145,7 +148,21 @@ export function createChromiumLauncher(binary: string, options: { noSandbox?: bo
         if (match) {
           settled = true;
           clearTimeout(timer);
-          resolve({ wsUrl: match[1]!, pid: child.pid ?? 0, kill: () => child.kill("SIGKILL") });
+          /*
+           * SIGTERM first. Chromium shuts down cleanly on it and writes its cookie file. On 2026-11-25 a SIGKILL right
+           * after Browser.close lost a person's Google sign-in: the kept profile kept the cookies of the day before.
+           */
+          const kill = () =>
+            new Promise<void>((done) => {
+              if (child.exitCode !== null || child.signalCode !== null) return done();
+              const late = setTimeout(() => child.kill("SIGKILL"), CHROMIUM_EXIT_GRACE_MS);
+              child.once("exit", () => {
+                clearTimeout(late);
+                done();
+              });
+              child.kill("SIGTERM");
+            });
+          resolve({ wsUrl: match[1]!, pid: child.pid ?? 0, kill });
         }
       });
       child.on("exit", (code) => {

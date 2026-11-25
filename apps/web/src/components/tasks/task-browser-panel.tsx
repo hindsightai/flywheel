@@ -52,6 +52,25 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
   const watchable = current && isLiveBrowser(current) && current.id !== current.sessionId ? current : null;
   const watchableId = watchable?.id ?? null;
 
+  /*
+   * A closed browser in the task's tab opens again by itself, with the same saved login. On 2026-11-25 the person
+   * opened the Browser tab and found a closed browser and a button to press. The Browser page has no `onDone` and
+   * lists closed browsers on purpose, so it opens nothing.
+   */
+  const closedHere = onDone && current && !isLiveBrowser(current) && current.provider === "self_hosted" ? current : null;
+  const [reopenedFrom, setReopenedFrom] = useState<string | null>(null);
+  const openAgain = () => {
+    if (!closedHere) return;
+    setReopenedFrom(closedHere.id);
+    reopen.mutate({ taskId, ...(closedHere.identityId ? { identityId: closedHere.identityId } : {}) }, {
+      onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
+    });
+  };
+  useEffect(() => {
+    if (closedHere && reopenedFrom !== closedHere.id) openAgain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per closed browser
+  }, [closedHere?.id]);
+
   // The view is asked for once per browser; a closed one drops it, and the sweep's answer is what the footer shows.
   useEffect(() => {
     if (!watchableId) {
@@ -195,19 +214,24 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
       {/* A closed browser is not a dead end: a new one opens with every cookie the organization's browsers saved. */}
       {!isLiveBrowser(current) && current.provider === "self_hosted" ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-border/60 p-4" data-testid="browser-closed">
-          <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{t("closedHint")}</p>
-          <Button
-            size="sm"
-            variant="gradient"
-            disabled={reopen.isPending}
-            onClick={() =>
-              reopen.mutate({ taskId, ...(current.identityId ? { identityId: current.identityId } : {}) }, {
-                onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
-              })
-            }
-          >
-            {reopen.isPending ? t("reopening") : t("reopen")}
-          </Button>
+          <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{closedHere && !reopen.isError ? t("reopening") : t("closedHint")}</p>
+          {/* The button is there when the browser could not open by itself, and on the Browser page. */}
+          {!closedHere || reopen.isError ? (
+            <Button
+              size="sm"
+              variant="gradient"
+              disabled={reopen.isPending}
+              onClick={() =>
+                closedHere
+                  ? openAgain()
+                  : reopen.mutate({ taskId, ...(current.identityId ? { identityId: current.identityId } : {}) }, {
+                      onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
+                    })
+              }
+            >
+              {reopen.isPending ? t("reopening") : t("reopen")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </section>

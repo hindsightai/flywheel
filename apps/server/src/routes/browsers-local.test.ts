@@ -1155,7 +1155,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * 2026-11-24: the person signed in and could not tell what to do next. Save login sat at the bottom of the
    * panel, off the screen, and it did not close the browser. Now one button at the top says "I have signed in".
    */
-  it("I have signed in: checks the open page, and only a page with an account answers the ask, closes the browser and keeps the login", async () => {
+  it("I have signed in: checks the open page, and only a page with an account answers the ask and keeps the login, with the browser open", async () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Connect YouTube" });
     const connectTask = (await res.json()) as { id: string };
     const ask = (await ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account: "YouTube", purpose: "The Publisher uploads the videos", origins: ["https://studio.youtube.com"] }, null, { taskId: connectTask.id })))!;
@@ -1183,19 +1183,19 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.account = true;
     expect(await (await confirm()).json()).toEqual({ signedIn: false, reason: "other_site", closed: false });
 
-    // Signed in on the site: the login holds, the ask and its task are answered, and the browser closes.
+    // Signed in on the site: the login holds, and the ask and its task are answered. The browser stays open.
     chromium.state.url = "https://studio.youtube.com/channel/UC1";
     chromium.state.cookies = [{ name: "SID", value: "yt-secret", domain: ".youtube.com", path: "/" }];
     const done = await confirm();
-    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: true });
+    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
     expect(await askStatus()).toBe("connected");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${connectTask.id}`)).json()).status).toBe("done");
-    const [instance] = await ctx.db.select().from(browserInstances).where(eq(browserInstances.id, where.browserId));
-    expect(instance).toMatchObject({ status: "stopped" });
+    expect(await browserStatus()).toBe("running");
     const login = (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId)!;
     expect(login).toMatchObject({ status: "signed_in", hasState: true });
 
     // An agent's browser opened later carries the login in before its first page, with this browser closed.
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/control`, { action: "end" });
     chromium.state.cookies = [];
     chromium.state.commands.length = 0;
     const later = await call("browser_start", { identityId: where.identityId, url: "https://studio.youtube.com/" });

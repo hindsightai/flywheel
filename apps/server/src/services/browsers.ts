@@ -1983,9 +1983,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
      * with `judge`. Only a page of the login's site that shows an account counts.
      *
      * On 2026-11-24 the person signed in and could not tell what to do next. Save login sat at the bottom of the
-     * panel, off the screen, and it did not close the browser. This is now the one action that finishes a sign-in.
-     * A sign-in that holds closes the person's sign-in browser: every later browser opens with the saved login and
-     * the cookie jar, so nothing is lost. An agent's browser stays open, because the agent drives it.
+     * panel, off the screen. This is now the one action that finishes a sign-in. The browser stays open.
      * The route answers the ask that waited on the login.
      */
     async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity | null }> {
@@ -2006,8 +2004,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
       else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
-      const closed = !s.agentId;
-      if (closed) await closeLocal(s, now);
+      /*
+       * The browser stays open. On 2026-11-25 the close after a sign-in lost the person's Google cookies, and the person
+       * then found a closed browser in the Browser tab. Agents' browsers open as tabs in this one, in the same profile.
+       */
+      const closed = false;
       log.info("a person said they signed in, and the page showed an account", { companyId, identityId: identity.id, closed });
       return { result: { signedIn: true, reason: "signed_in", closed }, identity: identityView(updated!) };
     },
