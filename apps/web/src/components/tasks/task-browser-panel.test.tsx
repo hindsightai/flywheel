@@ -247,12 +247,21 @@ describe("signing in from the Browser tab", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("closes the panel when the page shows the account", async () => {
+  // 2026-11-25: the server keeps the browser open after a sign-in. The panel waited for a close and did nothing.
+  it("closes the panel when the page shows the account, with the browser left open for the agents", async () => {
     const onDone = jest.fn();
-    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: true } }));
+    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: false } }));
     renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
     await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it("on the Browser page, which has nothing to close, says the sign-in is done", async () => {
+    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: false } }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
+    expect(await screen.findByText("You are signed in to YouTube. The agents use this sign-in now.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "I have signed in" })).toBeNull();
   });
 
   it("an agent's browser with a login that holds shows no banner", async () => {

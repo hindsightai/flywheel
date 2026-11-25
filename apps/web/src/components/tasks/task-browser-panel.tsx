@@ -248,8 +248,8 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
  * youtube.com showed a Sign in button. Then the person could not tell what to do: Save login sat at the bottom,
  * off the screen, and it did not close the browser. Now the line names the site and the agent it blocks, and
  * "I have signed in" is the one action. The server reads the page open now. A page with an account answers the
- * ask and closes the sign-in browser. Any other page comes back as what it shows. The line never says done by
- * itself, because a stored mark can be stale.
+ * ask and the question of the task, and closes this panel. The browser stays open for the agents. Any other page
+ * comes back as what it shows. The line never says done by itself, because a stored mark can be stale.
  *
  * An agent's browser shows the line only while its login needs a sign-in. The agent drives that browser, so the
  * button leaves it open.
@@ -280,6 +280,15 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
   const blockedId = agentId ?? (ask?.requestedBy?.kind === "agent" ? ask.requestedBy.id : null);
   const agentName = blockedId ? (agents.data?.find((row) => row.id === blockedId)?.name ?? null) : null;
 
+  // A sign-in that held. The browser stays open for the agents, so the line says done here and the panel closes.
+  if (answer?.signedIn) {
+    return (
+      <div data-testid="sign-in-status" data-done="true" className="rounded-[10px] border border-success/40 bg-success/10 px-3 py-2">
+        <p className="text-[13px] text-foreground">{t("doneOpen", { account })}</p>
+      </div>
+    );
+  }
+
   return (
     <div data-testid="sign-in-status" data-done="false" className="flex flex-wrap items-center gap-3 rounded-[10px] border border-warning/40 bg-warning/10 px-3 py-2">
       <div className="min-w-0 flex-1">
@@ -296,7 +305,8 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
           confirm.mutate(browserId, {
             onSuccess: (next) => {
               setAnswer(next);
-              if (next.signedIn && next.closed) onDone?.();
+              // On 2026-11-25 the browser stayed open after a sign-in, and the panel did nothing the person could see.
+              if (next.signedIn) onDone?.();
             },
           });
         }}

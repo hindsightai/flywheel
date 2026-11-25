@@ -3761,6 +3761,7 @@
         "signed_in": "You are signed in."
       },
       "doneClosed": "You are signed in to {account}. You are done.",
+      "doneOpen": "You are signed in to {account}. The agents use this sign-in now.",
       "closedNotDone": "This browser closed before you pressed I have signed in. Open the ask again to sign in.",
       "theAccount": "the account"
     }
