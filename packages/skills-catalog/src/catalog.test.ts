@@ -400,11 +400,11 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("19");
+    expect(String(skill.frontmatter.version)).toBe("20");
     const body = skill.files[0]!.body;
     // Part F: steps 2 to 7 are the questions the Boss chose, and the plan has no fixed headings.
     for (const step of ["## 1. Find the measure", "## 2. Who the work is for", "## 3. How the measure grows", "## 4. Why the approach should reach the goal", "## 5. When to change the approach", "## 6. What does not count as progress", "## 7. Agents to hire", "## 8. Propose the rules", "## 9. Ask to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
-    expect(body).toContain("The Plan page and every run show the goals, hypotheses, routines and agents from their records. Do not copy them into the plan.");
+    expect(body).toContain("The Plan page and your own runs show the goals, hypotheses, routines and agents from their records. Do not copy them into the plan.");
     expect(body).toContain('Use the heading "Agents to hire" word for word');
     expect(body).not.toMatch(/seven sections|word for word:|What we are trying to achieve|The measures that multiply into it|The process for each measure|"The team"|What we do not know yet|What good looks like|Where the work is delivered|Name the goals in the plan|Name the processes you own/);
     // Part C4: the rules decide whether a person accepts the plan. The skill states no stop.
@@ -499,7 +499,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("19");
+    expect(String(skill.frontmatter.version)).toBe("20");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");

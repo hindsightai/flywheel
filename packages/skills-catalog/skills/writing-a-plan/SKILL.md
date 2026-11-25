@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, who the work is for, how the measure grows, why the approach should reach the goal, when to change the approach, what does not count as progress, and the agents to hire. Then the rules, the acceptance of the plan, the hires and the first tasks."
-version: 19
+version: 20
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -14,7 +14,7 @@ The plan says how the team will reach the outcome, and when the team changes its
 
 The plan answers the questions of steps 2 to 7. Answer each one in your own words. Choose your own headings. Use the heading "Agents to hire" word for word, because the approval of the plan reads it.
 
-The Plan page and every run show the goals, hypotheses, routines and agents from their records. Do not copy them into the plan.
+The Plan page and your own runs show the goals, hypotheses, routines and agents from their records. Do not copy them into the plan.
 
 Write the whole plan with `write_plan`. Send the whole body each time. Give the reason for each revision.
 
