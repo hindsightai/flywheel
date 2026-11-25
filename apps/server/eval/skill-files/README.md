@@ -155,3 +155,30 @@ Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-c`, with `HOS_FAKE
 - `planReasonsOf` on a second copy, `hos_c6b` (migrated, no server start), gave no reason for any function on
   2026-11-24. The video goal has 4 scheduled tasks from 2026-11-24, so it has work in its window. The old daily check
   gave a reason on 2026-11-20 (MYORGA-566). The read cannot replay that day, because it reads the data of today.
+
+## Task E6: the agent that finishes a stage writes the next stage's task
+
+Run on 2026-11-25 on branch `plan/skills-routines-stage-tasks-e`, with `HOS_FAKE_ADAPTER=1`. No paid run was made.
+
+### Setup
+
+- `hos_e6` is a copy of `hos_replay_live`, with the migration id sequence set to 113. The server applied 0113 to 0115.
+- In `hos_e6`, Short 5 was put back in Script, and MYORGA-681 (the Producer's script review) was set to
+  `in_progress`. Every agent except the Producer and the Editor was paused, and every routine was turned off.
+- The agent API accepts a write only from a running run. So a `running` run row was added for the Producer on
+  MYORGA-681, and later one for the Editor on MYORGA-989. Each agent got a test key on the copy.
+
+### Result
+
+| Step | Result |
+| --- | --- |
+| The Producer calls `create_task` with stageKey `build` and the text of its comment of 20:00:42 UTC | MYORGA-989: `backlog`, marked, for the Editor, no parent, no wake |
+| The same call again | 409 "The task of Build is written: MYORGA-989. Change it with update_task." |
+| The Producer marks MYORGA-681 done | Short 5 moves to Build. No second Build task. MYORGA-989 is `todo`, the mark is clear, and the Editor's `assigned` wake is admitted and its run starts |
+| The Editor writes the Upload task | MYORGA-991: `backlog`, marked |
+| The Editor moves Short 5 back to Script with a note | MYORGA-991 is cancelled: "The work went to Script. This task is no longer needed." Script opens MYORGA-992 |
+
+- The Build stage has no skill in this pipeline, so MYORGA-989 has no skill, the same as MYORGA-685.
+- MYORGA-989 got the approval sentence as a comment, because the card of Script was accepted in the copy.
+- MYORGA-989 stays open after the move back. That is the rule of today: an agent that moves the work keeps its own task
+  and marks it done after the move. A person's change request would cancel it.
