@@ -7,8 +7,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Task D5, changed by Task A5 of the tool permissions plan: the tool's permission lets a team use a tool without
 // asking. The first flow shows that the team's rules screen links to the Tools page for that. The second flow
 // approves a held call, sets its tool to Allow, and the next call runs. The connector is the
-// in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool runs code and reads as destructive, so its permission asks
-// first by its default. The function starts with the standard guardrails. The retire guardrail is the rule row the
+// in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow by default, so the second flow first sets
+// its `run_code` tool to Ask me first for the team. The function starts with the standard guardrails. The retire guardrail is the rule row the
 // flows read. 0098 dropped the delete guardrail, so no new team has it.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
@@ -77,6 +77,7 @@ async function guardrailOf(request: APIRequestContext, companyId: string, functi
 test.describe.serial("allow rules: a person lets a team use a tool without asking", () => {
   let companyId = "";
   let functionId = "";
+  let connectionId = "";
   let writer: Hired;
   let wakes = 0;
   // The task wakes the Writer. A later run gets a task of its own.
@@ -100,6 +101,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     const connection = await json<{ id: string }>(
       request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections`, { data: { applicationId: application.id, name: "Sandbox", transport: "mcp_http", config: { url: "https://sandbox.example/mcp" } } }),
     );
+    connectionId = connection.id;
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog/refresh`, { data: {} }));
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}`, { data: { enabled: true, status: "active" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { data: { kind: "agent", agentId: writer.id } }));
@@ -132,7 +134,8 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   });
 
   test("the person approves a held call and allows its tool; the rules screen shows no allow rule, and the next call runs", async ({ page, request }) => {
-    // The stub's code runner reads as destructive, so its permission asks first by its default.
+    // Every tool of a connection is Allow by default. The person sets the code runner to Ask me first for the team.
+    await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     const held = await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 12)');
     expect(held.status).toBe("awaiting_approval");
     // The answer goes through the route the card uses. The flow of trust-grows.spec.ts clicks the card.

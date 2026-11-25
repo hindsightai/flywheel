@@ -5,7 +5,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Roadmap P5a as one flow, from the operator's chair and the agent's: store a credential, connect a tool and
 // refresh what it can reach, give one agent access and write the two rules, then let the agent read (it just
 // works) and write (it stops and the operator reads the call itself). A rule that asks keeps asking after a yes.
-// A code call asks first by its tool's default permission. A yes that says do not ask again sets that tool to
+// Every tool is Allow by default, so the operator sets the code runner to Ask me first, and a code call asks. A yes
+// that says do not ask again sets that tool to
 // Allow for the agent's team, and the next code call runs. The flow ends where a reviewed agent finds the fence. The second test is the other
 // direction: an agent asks for a credential it has not got, and the operator answers once.
 //
@@ -208,11 +209,12 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${(await onlyHeld()).id}/accept`, { data: {} }));
     });
 
-    await test.step("a code call waits by its tool's default, and a yes that says do not ask again lets the next one through", async () => {
+    await test.step("a code call set to Ask me first waits, and a yes that says do not ask again lets the next one through", async () => {
       // No rule names the code runner. A profile that allows every tool lets the CTO reach it, as allow-rules.spec.ts
-      // does. The code runner reads as destructive, so its permission asks first by its default.
+      // does. Every tool is Allow by default, so the operator sets the code runner to Ask me first for every team.
       const profile = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles`, { data: { key: `every-tool-${stamp}`, name: "Every tool", defaultAction: "allow" } }));
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, { data: { targetType: "company", targetId: null } }));
+      await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: null, connectionId, toolName: "run_code", permission: "ask" } }));
       const code = await runAgentTool(request, await asCto(request), "notion__run_code", { code: 'print("rows", 1)' });
       expect(code.status).toBe("awaiting_approval");
       // The request card has no "do not ask again" choice. The API takes it, so the yes goes through the API.
