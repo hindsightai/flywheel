@@ -1683,20 +1683,25 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
         here = task;
       }
+      /*
+       * A browser for a saved login opens at the login's site, as the sign-in flow does. On 2026-11-25 it opened on a
+       * blank page, and the person saw a white box and no site to sign in to.
+       */
+      const url = input.url ?? identity?.checkUrl ?? undefined;
       // One window: the browser already open goes where they asked, rather than a second one being refused. It
       // moves to the task the person is on.
       const already = await openBrowserOfPerson(companyId, connection.id, identity);
       if (already) {
         if (here && already.taskId !== here.id) await db.update(browserSessions).set({ taskId: here.id, updatedAt: new Date() }).where(eq(browserSessions.id, already.id));
         const handle = await reach(already);
-        if (handle && input.url) await handle.navigate(input.url).catch(() => undefined);
+        if (handle && url) await handle.navigate(url).catch(() => undefined);
         const open = await instanceOf(already.id);
         const taskId = here?.id ?? already.taskId;
         const [where] = here ? [here] : await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
         return { taskId, taskIdentifier: where?.identifier ?? "", browserId: open?.id ?? already.id };
       }
       const task = here ?? (await signInTask(companyId, user));
-      const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(input.url ? { url: input.url } : {}) });
+      const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(url ? { url } : {}) });
       const instance = await instanceOf(opened.session.id);
       return { taskId: task.id, taskIdentifier: task.identifier, browserId: instance?.id ?? opened.session.id };
     },
