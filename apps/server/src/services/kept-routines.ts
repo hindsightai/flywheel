@@ -39,6 +39,16 @@ export const KEPT_ROUTINES: readonly KeptRoutine[] = [
   },
 ];
 
+/** The kept routine of the function with the key. Null when the function has none, as a function with no lead. */
+export async function keptRoutineOf(tx: Executor, companyId: string, businessFunctionId: string, key: string): Promise<{ id: string } | null> {
+  const [row] = await tx
+    .select({ id: routines.id })
+    .from(routines)
+    .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.keptKey, key)))
+    .limit(1);
+  return row ?? null;
+}
+
 /** What the team and the business function services call when a function gets a lead or its lead changes. */
 export interface KeptRoutineHook {
   /** Creates each kept routine that the function does not have. Answers how many it created. */

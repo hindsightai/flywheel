@@ -448,7 +448,7 @@ interface HeldActServiceDeps {
   rules: Pick<RuleService, "createWithin">;
   /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf" | "prepareFunctionBank">;
-  /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
+  /** PRD 4.6 and Task C4: runs "Plan the schedule" soon when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** PRD 4.15.4: the checks and the write of a team page. */
   teamPages?: Pick<TeamPageService, "checkWithin" | "applyWithin"> | undefined;
