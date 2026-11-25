@@ -151,6 +151,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   review_checks: "runtime",
   routine_revisions: "derived",
   routine_runs: "runtime",
+  /** Plan 2026-11-24, Part B: the skills a routine names. The bundle routine carries them as slugs. */
+  routine_skills: "exported",
   routine_triggers: "exported",
   routines: "exported",
   /** Part C: what each note of the person did to the rules. A record of notes here. */
