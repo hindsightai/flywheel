@@ -668,6 +668,24 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       return "due";
     },
 
+    /**
+     * Part C: reads the slugs of the routine's skills, with `add`, against the team of its function now. A slug that
+     * the team cannot read is left out. A slug that the team has names the team's copy. A change writes a revision
+     * with `summary`. Answers the slugs the routine gives after the call.
+     */
+    async resolveSkillsAgainWithin(tx: Executor, companyId: string, routineId: string, add: readonly string[], summary: string): Promise<string[]> {
+      const [row] = await tx.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId)));
+      if (!row) throw new NotFoundError("Routine not found", { routineId });
+      const before = (await skillsOf(tx, [row.id])).get(row.id) ?? [];
+      const ids = await resolveSkills(tx, companyId, row.businessFunctionId, [...before.map((skill) => skill.slug), ...add], "skip");
+      const same = ids.length === before.length && before.every((skill) => ids.includes(skill.id));
+      if (!same) {
+        await putSkills(tx, row.id, ids);
+        await writeRevision(tx, companyId, row, summary, null);
+      }
+      return ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
+    },
+
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
     /** `unknownSkills: "skip"` leaves out a slug that names no skill. An import uses it. The API refuses such a slug. */
     async create(companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ routine: Routine; secret: string | null }> {

@@ -1,4 +1,4 @@
-import { agentSkills, routines as routinesTable, routineTriggers, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, routines as routinesTable, routineSkills, routineTriggers, skills } from "@hindsight-os/db";
 import type { Routine } from "@hindsight-os/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -100,6 +100,38 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
     expect(after.map((routine) => ({ id: routine.id, agentId: routine.agentId }))).toEqual([{ id: had!.id, agentId: newLead }]);
     const revisions = await ctx.services.routines.revisions(companyId, had!.id);
     expect(revisions.map((revision) => revision.summary)).toContain("The lead of the business function changed.");
+  });
+
+  it("a function that moves to another team gives its routine the new team's planning-the-schedule, and drops the old team's copy", async () => {
+    const oldLead = await anAgent("Old lead");
+    const newLead = await anAgent("New lead");
+    const oldTeam = await aTeam("media", oldLead);
+    const functionId = await aFunction(oldTeam);
+    const skillOf = async (teamId: string) => (await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule"))))[0];
+    const [had] = await keptOf(functionId);
+    expect(had!.skills.map((skill) => skill.id)).toEqual([(await skillOf(oldTeam))!.id]);
+    const newTeam = await aTeam("studio", newLead);
+    expect(await skillOf(newTeam)).toBeUndefined();
+    await patch(`/business-functions/${functionId}`, { teamId: newTeam });
+    // The new team gets the skill for its lead, and the routine gives that copy.
+    const installed = await skillOf(newTeam);
+    expect(installed).toMatchObject({ origin: "catalog" });
+    expect(await ctx.db.select().from(agentSkills).where(and(eq(agentSkills.skillId, installed!.id), eq(agentSkills.agentId, newLead)))).toHaveLength(1);
+    const rows = await ctx.db.select().from(routineSkills).where(eq(routineSkills.routineId, had!.id));
+    expect(rows.map((row) => row.skillId)).toEqual([installed!.id]);
+    const revisions = await ctx.services.routines.revisions(companyId, had!.id);
+    expect(revisions.map((revision) => revision.summary)).toContain("The business function moved to another team.");
+  });
+
+  it("a function that moves to a team with no lead drops the skill that the new team cannot read", async () => {
+    const oldLead = await anAgent("Old lead");
+    const functionId = await aFunction(await aTeam("media", oldLead));
+    const [had] = await keptOf(functionId);
+    await ctx.db.update(businessFunctions).set({ leadAgentId: null }).where(eq(businessFunctions.id, functionId));
+    await patch(`/business-functions/${functionId}`, { teamId: await aTeam("studio", null) });
+    expect(await ctx.db.select().from(routineSkills).where(eq(routineSkills.routineId, had!.id))).toEqual([]);
+    // With no lead, the routine stays with the agent it had.
+    expect((await keptOf(functionId)).map((routine) => routine.agentId)).toEqual([oldLead]);
   });
 
   it("a routine the Boss gave to another agent stays with that agent when the lead changes", async () => {

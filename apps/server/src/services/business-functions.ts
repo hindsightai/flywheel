@@ -262,7 +262,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       const current = await repo.findFunctionForUpdate(tx, companyId, id);
       if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
       const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
-      // Part C: a new team can give the function a new lead. The kept routines go to that lead.
+      // Part C: a new team can give the function a new lead. The kept routines go to that lead, with the new team's skills.
       const leadBefore = patch.teamId !== undefined && patch.teamId !== current.teamId && deps.keptRoutines ? await leadOfFunction(tx, companyId, id) : undefined;
       if (patch.teamId !== undefined) {
         await requireTeam(tx, companyId, patch.teamId);
@@ -281,7 +281,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (patch.pacing !== undefined) changes.pacing = mergePacing(PacingChange, current.pacing, patch.pacing);
       if (patch.resultReaderAgentId !== undefined) changes.resultReaderAgentId = patch.resultReaderAgentId;
       await repo.updateFunction(tx, companyId, id, changes);
-      if (leadBefore !== undefined && (await leadOfFunction(tx, companyId, id)) !== leadBefore) await deps.keptRoutines?.syncKeptRoutinesWithin(tx, companyId, id, leadBefore);
+      if (leadBefore !== undefined) await deps.keptRoutines?.teamChangedWithin(tx, companyId, id, leadBefore);
       // After the write, so a new team in the same patch is the team the reader must work on.
       if (patch.resultReaderAgentId) {
         const readerId = patch.resultReaderAgentId;

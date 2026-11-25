@@ -55,6 +55,11 @@ export interface KeptRoutineHook {
   ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<number>;
   /** After a change of the lead: creates the missing routines, and moves the routines of the old lead to the new lead. */
   syncKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void>;
+  /**
+   * After a function moves to another team: syncs the lead as `syncKeptRoutinesWithin` does. Then each kept routine
+   * reads its skills from the new team. The new lead gets each skill of the entry that the new team does not have.
+   */
+  teamChangedWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void>;
   /** The lead of each function of the team, before a change of the team lead. */
   leadsOfTeamWithin(tx: Executor, companyId: string, teamId: string): Promise<Map<string, string | null>>;
   /** After a change of the team lead: syncs each function of the team whose lead is different from `before`. */
@@ -64,7 +69,7 @@ export interface KeptRoutineHook {
 export interface KeptRoutineDeps {
   db: Database;
   log: Logger;
-  routines: Pick<RoutineService, "createWithin" | "reassignKeptWithin">;
+  routines: Pick<RoutineService, "createWithin" | "reassignKeptWithin" | "resolveSkillsAgainWithin">;
   skills: Pick<SkillService, "entryFor" | "installForAgentsWithin">;
 }
 
@@ -159,6 +164,23 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     await deps.routines.reassignKeptWithin(tx, companyId, businessFunctionId, oldLeadId, leadId);
   }
 
+  async function teamChangedWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void> {
+    const leadId = await leadOfFunction(tx, companyId, businessFunctionId);
+    if (leadId !== oldLeadId) await syncKeptRoutinesWithin(tx, companyId, businessFunctionId, oldLeadId);
+    const [fn] = await tx.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
+    if (!fn) return;
+    const kept = await tx
+      .select({ id: routines.id, keptKey: routines.keptKey })
+      .from(routines)
+      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), isNotNull(routines.keptKey)));
+    for (const routine of kept) {
+      const entry = KEPT_ROUTINES.find((candidate) => candidate.key === routine.keptKey);
+      // With no lead, the server installs nothing. The routine keeps only the skills that the new team reads.
+      const add = entry && leadId ? await installSkills(tx, companyId, fn.teamId, leadId, entry) : [];
+      await deps.routines.resolveSkillsAgainWithin(tx, companyId, routine.id, add, "The business function moved to another team.");
+    }
+  }
+
   async function leadsOfTeamWithin(tx: Executor, companyId: string, teamId: string): Promise<Map<string, string | null>> {
     const rows = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
     const leads = new Map<string, string | null>();
@@ -176,6 +198,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
   return {
     ensureKeptRoutinesWithin,
     syncKeptRoutinesWithin,
+    teamChangedWithin,
     leadsOfTeamWithin,
     syncTeamWithin,
 

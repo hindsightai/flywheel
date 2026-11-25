@@ -773,7 +773,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P2: the team an agent works in, and the business functions that team owns. The work is tasks, so these
   // sit beside the pipeline service and own no table of work.
   // Part C: the routines the server keeps for each lead. They need the skill service, which is built below.
-  const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
+  const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, teamChangedWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, memory, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
@@ -836,7 +836,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   const keptRoutines = createKeptRoutines({ db: deps.db, log: deps.log, routines, skills: skillsService });
-  Object.assign(keptRoutinesRef, { ensureKeptRoutinesWithin: keptRoutines.ensureKeptRoutinesWithin, syncKeptRoutinesWithin: keptRoutines.syncKeptRoutinesWithin, leadsOfTeamWithin: keptRoutines.leadsOfTeamWithin, syncTeamWithin: keptRoutines.syncTeamWithin });
+  Object.assign(keptRoutinesRef, { ensureKeptRoutinesWithin: keptRoutines.ensureKeptRoutinesWithin, syncKeptRoutinesWithin: keptRoutines.syncKeptRoutinesWithin, teamChangedWithin: keptRoutines.teamChangedWithin, leadsOfTeamWithin: keptRoutines.leadsOfTeamWithin, syncTeamWithin: keptRoutines.syncTeamWithin });
   /**
    * P2: picking a solution. Built on the eight services it writes through, because the whole pick is one
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
