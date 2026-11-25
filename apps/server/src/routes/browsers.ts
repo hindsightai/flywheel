@@ -1,10 +1,11 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserSignedIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserSignedIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, QuestionsPayload, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
 import type { BrowserService } from "../services/browsers";
 import type { CompanyService } from "../services/companies";
+import type { InteractionService } from "../services/interactions";
 import { ConflictError } from "../errors";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -16,6 +17,8 @@ export interface BrowserRouteDeps {
   principal: PrincipalResolver;
   /** A saved login answers whatever the team asked for on those sites, so nobody has to say so twice. */
   accessRequests: Pick<AccessRequestService, "noteSignedIn">;
+  /** A sign-in on a task answers the question the task waits on, so the agent wakes and goes on. */
+  interactions: Pick<InteractionService, "list" | "respond">;
   currentActor: CurrentActorResolver;
 }
 
@@ -184,7 +187,26 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const { companyId, id, browserId } = c.req.valid("param");
     const { result, identity } = await browsers.confirmSignIn(companyId, id, browserId);
     // The same answer the person's Save gave: an ask that waited on one of these sites is connected, and its task done.
-    if (identity) await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, await deps.currentActor(c));
+    if (identity) {
+      const actor = await deps.currentActor(c);
+      await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, actor);
+      /*
+       * On 2026-11-25 the person signed in on MYORGA-1022 and pressed I have signed in. The Publisher had asked for the
+       * sign-in as a question, so the task stayed blocked. Each open question on this task now gets the answer.
+       */
+      const text = `I signed in to ${identity.name} in this task's Browser tab. The login is saved. Go on.`;
+      for (const asked of await deps.interactions.list(companyId, id).then((list) => list.items)) {
+        if (asked.status !== "pending" || asked.kind !== "questions") continue;
+        const parsed = QuestionsPayload.safeParse(asked.payload);
+        if (!parsed.success) continue;
+        const questions = parsed.data.questions;
+        // A question that takes only its options cannot take this answer. The person answers it.
+        if (questions.some((question) => !question.allowOther && question.options.length > 0)) continue;
+        await deps.interactions.respond(companyId, asked.id, { answers: questions.map((question) => ({ questionId: question.id, optionIds: [], otherText: text })) }, actor).catch((err) => {
+          if (!(err instanceof ConflictError)) throw err;
+        });
+      }
+    }
     return c.json(result, 200);
   });
   app.openapi(r.listIdentities, async (c) => {
