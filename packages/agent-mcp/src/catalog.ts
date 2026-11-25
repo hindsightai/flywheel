@@ -810,7 +810,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "use_skill",
     title: "Name the skill of a task",
     description:
-      "Name the skill you use on your task. Give skill: the slug of one of your skills, as its heading in your instructions names it. Call it at the start of a task. A task keeps the skill it has. A task on a stage that names a skill has that skill already. What people and reviewers say about the work then goes to the lessons of that skill.",
+      "Name the skill you use on your task. Give skill: the slug of one of your skills, as your instructions name it. Call it at the start of a task. A task keeps the skill it has. A task on a stage that names a skill has that skill already. What people and reviewers say about the work then goes to the lessons of that skill.",
     input: { taskId: Id.optional(), skill: z.string().min(1).max(100) },
     claims: [],
     sideEffect: "write",

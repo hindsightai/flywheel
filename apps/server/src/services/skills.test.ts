@@ -230,3 +230,18 @@ describe("review of Part B: lesson text stays inside its skill", () => {
     expect(after[0]!.body.split("#### Lessons")[1]!.split("\n").filter(opensABlock)).toEqual([]);
   });
 });
+
+describe("plan Part A, Task A3: the files of a skill in an agent's prompt", () => {
+  it("forAgent returns the other files of a skill, and not SKILL.md", async () => {
+    const made = await installEntry("start-from-nothing");
+    const agentId = made.agentIds[0]!;
+    const [first] = await ctx.services.skills.forAgent(companyId, agentId);
+    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, first!.slug)));
+    const detail = await ctx.services.skills.get(companyId, row!.id, null);
+    const files = [...detail.files.filter((file) => file.path !== "examples/check.md"), { path: "examples/check.md", body: "Check it." }];
+    await ctx.services.skills.write(companyId, row!.id, { files, summary: "Add an example" }, { kind: "user", id: ctx.operator.id });
+    const after = (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === first!.slug);
+    expect(after?.files).toContainEqual({ path: "examples/check.md", body: "Check it." });
+    expect(after?.files.map((file) => file.path)).not.toContain("SKILL.md");
+  });
+});

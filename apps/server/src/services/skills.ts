@@ -107,6 +107,8 @@ export interface PromptSkill {
   slug: string;
   description: string;
   body: string;
+  /** The other files of the current version. `SKILL.md` is not among them. */
+  files: { path: string; body: string }[];
 }
 
 /**
@@ -658,7 +660,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       for (const row of ordered) {
         const body = (await read(row)).body;
         const section = lessonsSection(lessonsOf.get(row.id) ?? []);
-        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body });
+        const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
+        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files });
       }
       return out;
     },

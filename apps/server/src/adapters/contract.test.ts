@@ -19,6 +19,18 @@ describe("detection detail", () => {
   });
 });
 
+describe("skill files", () => {
+  const modules = createAdapterRegistry({ includeFake: true, detect: false }).list();
+  const flag = (kind: string) => modules.find((m) => m.kind === kind)?.skillFiles;
+
+  it("claude_local and codex_local read skill files; process and http do not", () => {
+    expect(flag("claude_local")).toBe(true);
+    expect(flag("codex_local")).toBe(true);
+    expect(flag("process")).toBe(false);
+    expect(flag("http")).toBe(false);
+  });
+});
+
 describe("coding harnesses", () => {
   const modules = createAdapterRegistry({ includeFake: true, detect: false }).list();
 

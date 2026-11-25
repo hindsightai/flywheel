@@ -205,12 +205,12 @@ describe("who has it", () => {
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     const prompt = ctx.fakeAdapter.calls[0]?.prompt ?? "";
+    // The fake reads skill files, so each skill is one line that names its file. The body is in the file.
     expect(prompt).toContain("## How this company works");
-    expect(prompt).toContain("### Skill: review-protocol");
-    expect(prompt).toContain("Read the description first.");
+    expect(prompt).toContain("- review-protocol: What review-protocol is for. Read ");
     // The requirement is there too, and before the skill that needs it.
-    expect(prompt).toContain("### Skill: operating-principles");
-    expect(prompt.indexOf("### Skill: operating-principles")).toBeLessThan(prompt.indexOf("### Skill: review-protocol"));
+    expect(prompt).toContain("- operating-principles: What operating-principles is for. Read ");
+    expect(prompt.indexOf("- operating-principles:")).toBeLessThan(prompt.indexOf("- review-protocol:"));
   });
 
   it("leaves a skill that is turned off out of the prompt", async () => {
@@ -221,7 +221,7 @@ describe("who has it", () => {
     await createTask(ctx, companyId, { title: "Work", assignee: { kind: "agent", id: agent.id } });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").not.toContain("### Skill: review-protocol");
+    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").not.toContain("- review-protocol:");
   });
 });
 
@@ -502,7 +502,7 @@ describe("trying a skill", () => {
     expect(["passed", "failed"]).toContain(settled.status);
     expect(settled.runId).not.toBeNull();
     // The skill was in the prompt the test ran with.
-    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").toContain("### Skill: review-protocol");
+    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").toContain("- review-protocol:");
   });
 
   it("cancels a queued try, and deletes one with its task", async () => {

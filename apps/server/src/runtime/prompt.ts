@@ -114,7 +114,7 @@ export interface PromptInput {
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
    * them does not know it. They sit above the task, so the agent reads them before what the task asks.
    */
-  skills: { slug: string; description: string; body: string }[];
+  skills: { slug: string; description: string; body: string; path?: string | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
   /** Plan Task F3: what earlier runs learned about the tools this agent can reach, the most written first. */
@@ -1050,9 +1050,16 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       sent.add(id);
       return true;
     });
-  const skills = fresh(input.skills, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body));
+  // The path is part of the fingerprint. Each run has new paths, so a resumed session gets the list again.
+  const skills = fresh(input.skills, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body, ...(skill.path === undefined ? [] : [skill.path])));
   const heldSkills = input.skills.filter((skill) => !skills.includes(skill));
-  if (input.skills.length > 0) {
+  // Plan Part A, Task A4: the executor sets a path on every skill or on none. A harness that reads files gets one line per skill.
+  const asFiles = input.skills.length > 0 && input.skills.every((skill) => skill.path !== undefined);
+  if (asFiles) {
+    lines.push("", "## How this company works", "Your skills are files. Each line names a skill, when to use it, and its file. Read the file before you do that work. Follow it.");
+    if (heldSkills.length > 0) lines.push(`These skills are earlier in this conversation and did not change: ${heldSkills.map((skill) => skill.slug).join(", ")}. Follow them as written there.`);
+    for (const skill of skills) lines.push(`- ${skill.slug}: ${skill.description} Read ${skill.path} before you do that work.`);
+  } else if (input.skills.length > 0) {
     // The one section that is instructions rather than data, and it says so. Each skill is its own
     // sub-heading, named by its slug, so the agent can refer to it and a reader of the prompt can find it.
     lines.push("", "## How this company works", "These skills are part of your instructions. Follow them.");

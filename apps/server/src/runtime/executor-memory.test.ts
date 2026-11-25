@@ -1,8 +1,12 @@
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { aConnection, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { toolLessonsFor } from "../services/run-reads";
+import { runSkillsDir } from "./workdir";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -15,9 +19,11 @@ let ctx: TestContext;
 let companyId: string;
 let agentId: string;
 let teamId: string;
+const instanceDir = mkdtempSync(join(tmpdir(), "hos-executormemory-"));
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "executormemory" });
+  // The suite's own instance directory, so the skill files of a run never land in the home directory.
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual", databaseSuffix: "executormemory" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -114,5 +120,73 @@ describe("the tool lessons of the tools a run reaches", () => {
     expect(tools[0]!.lessons.map((lesson) => lesson.mistake)).toEqual(["Often.", "Rare."]);
     expect(tools[0]!.commonError).toEqual({ code: "timeout", times: 2 });
     expect(tools[1]!.lessons.map((lesson) => lesson.mistake)).toEqual(["By name."]);
+  });
+});
+
+/** Plan Part A, Task A4: a harness that reads files gets each skill as a line that names its file. */
+describe("the skills of a run as files", () => {
+  const giveSkill = async () => {
+    const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: counting-a\ndescription: Use when a task asks for a count.\n---\n\n# Counting\n\nThe body of counting-a.\n" }] });
+    expect(skill.status, await skill.clone().text()).toBeLessThan(300);
+    const skillId = ((await skill.json()) as { id: string }).id;
+    const given = await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skillId}/agents`, { agentIds: [agentId] });
+    expect(given.status, await given.clone().text()).toBeLessThan(300);
+  };
+
+  it("lists the skill by its file, writes the file for the run, and deletes the directory after the run", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    try {
+      await ctx.runtime.tick();
+      // The run sleeps inside the fake, so the file is read while the run is live.
+      const call = await vi.waitFor(() => {
+        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+        if (!found) throw new Error("no run on the task yet");
+        return found;
+      });
+      const path = /- counting-a: Use when a task asks for a count\. Read (\S+) before you do that work\./.exec(call.prompt)?.[1];
+      expect(path, call.prompt).toBeDefined();
+      expect(path).toBe(join(runSkillsDir({ instanceDir, companyId, runId: call.runId }), "counting-a", "SKILL.md"));
+      expect(existsSync(path!)).toBe(true);
+      expect(readFileSync(path!, "utf8")).toContain("The body of counting-a.");
+      expect(call.prompt).not.toContain("The body of counting-a.");
+      expect(call.prompt).not.toContain("### Skill: counting-a");
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+      expect(existsSync(runSkillsDir({ instanceDir, companyId, runId: call.runId }))).toBe(false);
+    } finally {
+      ctx.fakeAdapter.behave({});
+      await ctx.fakeAdapter.releaseAll();
+    }
+  });
+
+  it("deletes the directory of a run that fails", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed" });
+    try {
+      await run();
+      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+      expect(call?.prompt).toContain("- counting-a: Use when a task asks for a count.");
+      expect(existsSync(runSkillsDir({ instanceDir, companyId, runId: call!.runId }))).toBe(false);
+    } finally {
+      ctx.fakeAdapter.behave({});
+    }
+  });
+
+  it("gives the skill body in the prompt to a harness that does not read files", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const fake = ctx.fakeAdapter as { skillFiles: boolean };
+    fake.skillFiles = false;
+    try {
+      const prompt = await promptOfTask(task.id);
+      expect(prompt).toContain("### Skill: counting-a");
+      expect(prompt).toContain("The body of counting-a.");
+      expect(prompt).not.toContain("Your skills are files.");
+    } finally {
+      fake.skillFiles = true;
+    }
   });
 });

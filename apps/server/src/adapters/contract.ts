@@ -46,6 +46,11 @@ export interface AdapterExecutionContext {
    */
   sharedDir: string | null;
   forceFreshSession: boolean;
+  /**
+   * The absolute directory that holds this run's skill files, one subdirectory per skill. Null when the prompt carries
+   * the skill bodies. A harness that cannot read files by default must allow reads of this directory.
+   */
+  skillsDir: string | null;
   /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
   exec: ExecutionBackend;
   signal: AbortSignal;
@@ -125,6 +130,11 @@ export interface AdapterModule {
    * kind with `coding: true` (the fake harness aside, which is a test harness) is in `CODING_HARNESS_KINDS`.
    */
   coding: boolean;
+  /**
+   * True when the agent of this harness reads a file at an absolute path. The skills section then lists each skill
+   * by its file.
+   */
+  skillFiles: boolean;
   /** What the binary probe says; harnesses with nothing to probe answer ready. */
   binary: string | null;
   install: string | null;
