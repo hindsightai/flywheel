@@ -709,9 +709,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         .limit(1);
       if (!revision) throw new NotFoundError("Revision not found", { revisionNumber });
       const definition = revision.definition as Record<string, unknown>;
-      // A revision from before Part B has no skills. A slug that no longer names a skill is left out.
-      const slugs = Array.isArray(definition.skills) ? definition.skills.filter((slug): slug is string => typeof slug === "string") : [];
-      const skillIds = await resolveSkills(db, companyId, current.businessFunctionId, slugs, "skip");
+      // A revision from before Part B has no skills key. Its restore keeps the routine's skills as they are.
+      // A slug that no longer names a skill is left out.
+      const slugs = Array.isArray(definition.skills) ? definition.skills.filter((slug): slug is string => typeof slug === "string") : null;
+      const skillIds = slugs ? await resolveSkills(db, companyId, current.businessFunctionId, slugs, "skip") : null;
       await db.transaction(async (tx) => {
         const [updated] = await tx
           .update(routines)
@@ -743,7 +744,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
           .where(eq(routines.id, routineId))
           .returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
-        await putSkills(tx, routineId, skillIds);
+        if (skillIds) await putSkills(tx, routineId, skillIds);
         await writeRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
       });
       return one(companyId, routineId);

@@ -136,6 +136,24 @@ describe("the skills of a routine (plan 2026-11-24, Part B)", () => {
     expect(restored.skills.map((skill) => skill.slug)).toEqual(["kept-skill"]);
   });
 
+  it("keeps the routine's skills when it restores a revision with no skills", async () => {
+    const { teamId, functionId } = await aFunction("site");
+    await aSkill(teamId, "kept-skill");
+    const routine = await make({ businessFunctionId: functionId, skills: ["kept-skill"] });
+    // A revision from before Part B has no skills key.
+    const [first] = await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id));
+    const { skills: _skills, ...older } = first!.definition as Record<string, unknown>;
+    await ctx.db.update(routineRevisions).set({ definition: older }).where(eq(routineRevisions.id, first!.id));
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.skills.map((skill) => skill.slug)).toEqual(["kept-skill"]);
+
+    // A revision with an empty list still clears them.
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: [] });
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { skills: ["kept-skill"] });
+    const cleared = await json<Routine>("POST", `/routines/${routine.id}/revisions/3/restore`);
+    expect(cleared.skills).toEqual([]);
+  });
+
   it("refuses a skill of another team", async () => {
     const { functionId } = await aFunction("site");
     const other = await aFunction("shop");
