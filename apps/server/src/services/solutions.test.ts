@@ -156,6 +156,9 @@ describe("the fields of the Start form", () => {
     expect(await answersBody(made)).toContain("in the timezone Europe/Lisbon.");
     const routine = await ctx.services.routines.get(companyId, made.routineIds[0]!);
     expect(zoneOf(routine as never)).toBe("Europe/Lisbon");
+    // The entry names no promise, so the function has no commitment. The kept routine reads the same zone.
+    const kept = (await ctx.services.routines.list(companyId)).filter((item) => item.businessFunctionId === made.businessFunctionId && item.keptKey !== null);
+    expect(kept.map((item) => zoneOf(item as never))).toEqual(["Europe/Lisbon"]);
   });
 
   it("refuses what the form cannot send, and writes nothing", async () => {
