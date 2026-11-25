@@ -77,8 +77,37 @@ Run `01a21005-8127-715f-a370-96e1f06e00e1`, `claude_local`, Opus, 13 turns, 58 s
 - The run ended with MYORGA-995 `blocked`. The server refused done, because the task is on Short 7 and no video was
   handed over. That comes from the test setup.
 
-### Not shown
+### Not shown in the Editor run
 
 - Amendments. The copy has 51 `skill_amendments` rows with status `active`. All 51 belong to 11 rules whose current
   row is `dropped`. So no amendment reaches any run in this copy, and no file had an amendment note.
 - The Read rule of Task A5. The video Editor has code access, so it has Read on every file without the rule.
+
+## Task A7, second part: two Producer runs on `hos_a7`
+
+Run on 2026-11-24 at `e8420a32`. The two Producer runs test what the Editor run did not.
+
+### Setup
+
+- In `hos_a7`, two dropped rules were set to `active` again:
+  - `01a203f2-5523-7209-abcb-12e22453c043`, "Production team members must adhere strictly to the provided script",
+    limited to the Build stage.
+  - `01a203ec-e233-7625-9920-da843d244226`, "Always use the latest version of ElevenLabs technology", with no stage.
+- The Producer `01a1f1bc-85d8-75d0-9d28-e97ed270cbb1` was set to `active`. It has no code access, and its role does
+  not deny Read. So it reads a skill file only by the rule of Task A5.
+- Each task asked the Producer to read operating-principles and script-craft, and to quote each line marked as
+  amended.
+
+### Result
+
+| Task | Stage | Amendments in the two files | Lines the Producer quoted | Read denied |
+| --- | --- | --- | --- | --- |
+| MYORGA-996 | Build, on Short 7 | 6: 4 of the Build rule, 2 of the ElevenLabs rule | the same 6 | 0 |
+| MYORGA-997 | none | 2: the ElevenLabs rule only | the same 2 | 0 |
+
+- At Build, the run's 19 skill files held 20 amendment notes in 8 skills.
+- Both runs read the files with Read under the rule `Read(//<skills directory>/**)`. No read was denied.
+- Both runs marked their task done.
+- Each run deleted its `_skills/<runId>/` directory at the end.
+
+So the amendments reach the files, the stage limit holds, and an agent without code access reads its skills.
