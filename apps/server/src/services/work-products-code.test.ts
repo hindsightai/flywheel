@@ -746,3 +746,30 @@ describe("moveByServer", () => {
     expect(outcome.workProduct.sentOutAt).toBeInstanceOf(Date);
   });
 });
+
+/** Part E: an agent writes the task of the stage after the merge while the work product waits in the gate stage. */
+describe("a merge and the task written for the stage after it", () => {
+  it("a merge on GitHub while the work product is in the gate stage starts the task written for the stage after the gate", async () => {
+    // Published gets an owner, so its task is work and the server accepts a written task for it.
+    await ctx.db.update(pipelineStages).set({ ownerAgentId: writer.id }).where(eq(pipelineStages.id, stages.get("published")!));
+    const { workProductId } = await inPullRequest();
+    const written = await ctx.db.transaction(async (tx) => {
+      const next = await ctx.services.workProducts.nextStageFor(tx, companyId, workProductId, "published");
+      return ctx.services.tasks.createWithin(
+        tx,
+        companyId,
+        { title: "Publish the page", description: "1. Check the live page.", status: "backlog", priority: 0, assignee: { kind: "agent", id: next.ownerAgentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        { kind: "agent", id: engineer.id },
+        { workProduct: { id: workProductId, stageId: next.stage.id }, silentAssign: true, waitsForStage: true },
+      );
+    });
+    const moved = await ctx.services.workProducts.moveByServer(companyId, workProductId, { resolution: "The pull request merged." });
+    expect(moved.workProduct.stageId).toBe(stages.get("published"));
+    expect(moved.openedTask?.id).toBe(written.id);
+    expect(await taskRow(written.id)).toMatchObject({ status: "todo", waitsForStage: false, assigneeId: writer.id });
+    const published = (await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProductId))).filter((row) => row.workProductStageId === stages.get("published"));
+    expect(published.map((row) => row.id)).toEqual([written.id]);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, written.id));
+    expect(wakes.map((wake) => [wake.agentId, wake.reason])).toEqual([[writer.id, "assigned"]]);
+  });
+});

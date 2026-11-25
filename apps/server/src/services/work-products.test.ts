@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskActivity, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -112,6 +112,7 @@ const aWrittenTask = (workProductId: string, stageId: string, assigneeId: string
   );
 
 const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+const taskActivityOf = (taskId: string) => ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, taskId));
 const commentsOf = (taskId: string) => ctx.db.select().from(taskComments).where(eq(taskComments.taskId, taskId));
 
 const wouldSendOut = (taskId: string) =>
@@ -379,6 +380,40 @@ describe("rule 5: a send-back moves it back", () => {
     await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: by(), note: "Name the source.", taskId: reviewTask.id }));
     const review = (await tasksOf(workProduct.id)).find((task) => task.id === reviewTask.id);
     expect(review!.status).not.toBe("cancelled");
+  });
+
+  /** Part E: from Draft, the next stage is Review. The task written for Published can no longer start. */
+  it("a move back from Review to Draft cancels the task written for Published", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    await moveTo(workProduct.id, "review");
+    const written = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
+    await moveTo(workProduct.id, "draft", "Name the source.");
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "cancelled", resolution: "The work went to Draft. This task is no longer needed." });
+    expect(await taskActivityOf(written.id)).toContainEqual(expect.objectContaining({ kind: "status_changed", data: { before: "backlog", after: "cancelled" } }));
+  });
+
+  it("a move keeps the task written for the next stage of the new stage", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
+    // Published is the next stage of Review, so the move to Review keeps the task.
+    await moveTo(workProduct.id, "review");
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
+    expect(row).toMatchObject({ status: "backlog", waitsForStage: true });
+  });
+
+  it("a move out cancels every written task", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    await moveTo(workProduct.id, "review");
+    const forDraft = await aWrittenTask(workProduct.id, stages.get("draft")!, writer.id);
+    const forPublished = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
+    const out = await moveTo(workProduct.id, "published");
+    expect(out.workProduct.sentOutAt).not.toBeNull();
+    const rows = await ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProduct.id));
+    for (const id of [forDraft.id, forPublished.id]) expect(rows.find((row) => row.id === id)).toMatchObject({ status: "cancelled", resolution: "The work went to Published. This task is no longer needed." });
   });
 
   it("refuses a forward move with no transition", async () => {

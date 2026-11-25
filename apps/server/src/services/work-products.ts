@@ -371,8 +371,25 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     // the same file. Creating the work, or sending it back, approves nothing.
     const approved = !backward && (by?.kind === "user" || (await approvedSinceLastFile(tx, workProduct.companyId, workProduct.id)));
     const outcome = await enter(tx, moved, type, graph, to, by, note, taskId, approved);
+    await cancelWrittenOutOfReach(tx, outcome.workProduct, graph, to, by);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
     return outcome;
+  }
+
+  /**
+   * Part E: after a move, a written task can start only when its stage is the one next stage of the new stage. Each
+   * other written task is cancelled, with its activity. This covers a move back, a person's change request and a move out.
+   *
+   * It runs after the entry, so the task written for the new stage has started and has no mark.
+   */
+  async function cancelWrittenOutOfReach(tx: Executor, workProduct: repo.WorkProductRow, graph: Graph, to: repo.StageRow, by: RequestActor | null): Promise<void> {
+    const forward = isOut(workProduct) ? [] : forwardOf(graph, to.id);
+    const reachable = forward.length === 1 ? forward[0]!.id : null;
+    const actor = actorOf(by) ?? SYSTEM_ACTOR;
+    for (const task of await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)) {
+      if (!waitsForStage(task) || task.workProductStageId === reachable) continue;
+      await deps.tasks.cancelWithin(tx, workProduct.companyId, task.id, actor, `The work went to ${to.name}. This task is no longer needed.`);
+    }
   }
 
   /**
