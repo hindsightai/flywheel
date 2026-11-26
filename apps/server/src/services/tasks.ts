@@ -128,12 +128,7 @@ export interface TaskWorkProductSeam {
   choiceAfterDoneWithin: WorkProductService["choiceAfterDoneWithin"];
   wouldSendOut: WorkProductService["wouldSendOut"];
   sendBackWithin: WorkProductService["sendBackWithin"];
-  serverMovesOut: WorkProductService["serverMovesOut"];
-  previewRefusal: WorkProductService["previewRefusal"];
   fileRefusal: WorkProductService["fileRefusal"];
-  approvalRefusal: WorkProductService["approvalRefusal"];
-  leadsToServerStage: WorkProductService["leadsToServerStage"];
-  recordApprovalWithin: WorkProductService["recordApprovalWithin"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -799,19 +794,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
-  /**
-   * The server closes a task in a stage with `advancedByServer`, because a merge finished it. `goesOut` says that the
-   * move after this close sends the work product out, and the mark counts that. Answers the closed task.
-   */
-  async function doneByServerWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, goesOut: boolean): Promise<repo.TaskRow> {
-    const current = await load(tx, companyId, taskId);
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
-    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
-    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
-    return updated;
-  }
-
   /** The look-back after the server sent a work product out. With no closed task, the newest task of the work product stands in. */
   async function lookBackWithin(tx: Executor, companyId: string, closed: repo.TaskRow | null, workProduct: workProductRepo.WorkProductRow, by: RequestActor): Promise<void> {
     const newest = closed ?? [...(await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
@@ -871,14 +853,14 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task in `backlog` goes to `todo`. A task in another open status keeps it. Each note becomes a comment by the
    * system, with no wake of its own. The one wake goes to the assignee, with reason `assigned`.
    */
-  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; skillId: string | null; repositoryId: string | null; notes: string[] }, actor: RequestActor | null): Promise<Task> {
+  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; skillId: string | null; notes: string[] }, actor: RequestActor | null): Promise<Task> {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     const after: Actor = { kind: "agent", id: start.assigneeAgentId };
     const assign = !sameActor(before, after);
     if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
     const status = current.status === "backlog" ? "todo" : current.status;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, skillId: start.skillId, repositoryId: start.repositoryId, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
+    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, skillId: start.skillId, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
     const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
@@ -1108,11 +1090,9 @@ export function createTaskService(deps: TaskServiceDeps) {
    * `extra.workProduct` links the task to a work product and names the stage it serves. The work products service
    * passes it when a work product enters a stage.
    *
-   * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
-   *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -1159,8 +1139,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       setupOptional: extra.setupOptional ?? false,
       workProductId: linked?.id ?? null,
       workProductStageId: linked?.stageId ?? null,
-      ...(extra.waitingOn ? { waitingOn: extra.waitingOn, waitingSince: new Date() } : {}),
-      ...(extra.repositoryId ? { repositoryId: extra.repositoryId } : {}),
       ...(extra.startsAt ? { startsAt: extra.startsAt } : {}),
       ...(extra.goalId ? { goalId: extra.goalId } : {}),
       ...(extra.plannedTypeId ? { plannedTypeId: extra.plannedTypeId } : {}),
@@ -1285,11 +1263,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
-        // A merge leaves a stage with `advancedByServer`, and a Preview done needs its pull request. These come before any hold.
+        // A done needs its handed-over file. This comes before any hold.
         if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
-          if (await deps.workProducts.serverMovesOut(tx, asked)) throw new ConflictError("A merge moves this forward. The engineer merges with merge_pull_request. The rules decide whether a person approves the merge.", { code: "merge_moves_this", taskId: id });
-          const refusal = await deps.workProducts.previewRefusal(tx, asked, actor);
-          if (refusal) throw new ConflictError(refusal, { code: "preview_not_ready", taskId: id });
           const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
@@ -1474,7 +1449,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     reassignWithin,
     reworkWithin,
     sendBackWithin,
-    doneByServerWithin,
     lookBackWithin,
     lookBackOnEndWithin,
     reworkerOf,

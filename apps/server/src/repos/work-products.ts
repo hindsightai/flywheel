@@ -1,5 +1,5 @@
-import { and, asc, eq, isNotNull, notInArray, sql } from "drizzle-orm";
-import { agents, functionDeliveries, newId, pipelineStages, pipelineTransitions, pullRequests, repositories, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { newId, pipelineStages, pipelineTransitions, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, TaskStatus } from "@hindsight-os/shared";
 import { notifyOrganization } from "./organization-notify";
 
@@ -7,7 +7,6 @@ export type WorkProductRow = typeof workProducts.$inferSelect;
 export type NewWorkProductRow = typeof workProducts.$inferInsert;
 export type WorkProductActivityRow = typeof workProductActivity.$inferSelect;
 export type StageRow = typeof pipelineStages.$inferSelect;
-export type PullRequestRow = typeof pullRequests.$inferSelect;
 
 export type WorkProductActivityKind = "created" | "moved" | "sent_back" | "sent_out" | "closed" | "fields_changed";
 
@@ -86,43 +85,6 @@ export async function openTasksOf(db: Executor, companyId: string, workProductId
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), notInArray(tasks.status, CLOSED)));
   return exceptTaskId ? rows.filter((row) => row.id !== exceptTaskId) : rows;
-}
-
-/** The pull request of a work product, or null. */
-export async function pullRequestOfWorkProduct(db: Executor, companyId: string, workProductId: string): Promise<PullRequestRow | null> {
-  const [row] = await db
-    .select()
-    .from(pullRequests)
-    .where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
-  return row ?? null;
-}
-
-/** The commit a person approved. */
-export async function setApprovedCommit(db: Executor, companyId: string, workProductId: string, commit: string): Promise<void> {
-  await db.update(pullRequests).set({ approvedSha: commit }).where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
-}
-
-/** The repository a pull request is on. */
-export async function repositoryOfPullRequest(db: Executor, pull: Pick<PullRequestRow, "companyId" | "repositoryId">): Promise<{ owner: string; name: string } | null> {
-  const [row] = await db
-    .select({ owner: repositories.owner, name: repositories.name })
-    .from(repositories)
-    .where(and(eq(repositories.companyId, pull.companyId), eq(repositories.id, pull.repositoryId)));
-  return row ?? null;
-}
-
-/** The repository a function delivers to, when this agent can change code. Null otherwise. */
-export async function repositoryForStageOwner(db: Executor, companyId: string, businessFunctionId: string, agentId: string): Promise<string | null> {
-  const [agent] = await db
-    .select({ harness: agents.harness })
-    .from(agents)
-    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
-  if (agent?.harness?.config.codeAccess !== true) return null;
-  const [delivery] = await db
-    .select({ repositoryId: functionDeliveries.repositoryId })
-    .from(functionDeliveries)
-    .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, businessFunctionId), isNotNull(functionDeliveries.repositoryId)));
-  return delivery?.repositoryId ?? null;
 }
 
 /** One stage, by its id. */

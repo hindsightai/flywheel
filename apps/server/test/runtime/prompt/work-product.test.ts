@@ -43,7 +43,7 @@ describe("the working rules a run is given", () => {
   });
 
   /** Part E: the agent that finishes a stage writes the next stage's task. The server opens one only when no agent writes it. */
-  const writable = { kind: "moves", to: "Published", toKey: "published", owner: "Writer", advancedByServer: false, nextStages: 1, written: null } as const;
+  const writable = { kind: "moves", to: "Published", toKey: "published", owner: "Writer", nextStages: 1, written: null } as const;
 
   const doneLine = (done: TaskWorkProduct["done"], canCreateTasks: boolean) =>
     buildRunPrompt({ ...base, canCreateTasks, task: { ...base.task, workProduct: workProduct(done) } })
@@ -60,9 +60,8 @@ describe("the working rules a run is given", () => {
     expect(doneLine({ ...writable, written: "MYORGA-685" }, true)).toBe('- When this task is done: it moves to "Published". Its task is written: MYORGA-685.');
   });
 
-  it("keeps today's line for a stage the server advances, a stage with no owner, two next stages, and an agent without create_task", () => {
+  it("keeps today's line for a stage with no owner, two next stages, and an agent without create_task", () => {
     const today = '- When this task is done: it moves to "Published". That stage opens a task for its owner.';
-    expect(doneLine({ ...writable, advancedByServer: true }, true)).toBe(today);
     expect(doneLine({ ...writable, owner: null }, true)).toBe(today);
     expect(doneLine({ ...writable, nextStages: 2 }, true)).toBe(today);
     expect(doneLine(writable, false)).toBe(today);

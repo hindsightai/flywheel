@@ -17,7 +17,7 @@ const workProduct: TaskWorkProduct = {
     { name: "Review", owner: "Reviewer" },
     { name: "Published", owner: "Editor" },
   ],
-  done: { kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", advancedByServer: false, nextStages: 1, written: null },
+  done: { kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: null },
   resolution: null,
   deliverable: { version: 2, note: "Outline" },
 };
@@ -78,9 +78,9 @@ const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput =>
 
 /** Each kind of run, by the name of its stored file. */
 export const kinds: Record<string, PromptInput> = {
-  "stage-task-first": stageTask({ kind: "moves", to: "Draft", toKey: "draft", owner: "Writer", advancedByServer: false, nextStages: 1, written: null }, "Brief"),
+  "stage-task-first": stageTask({ kind: "moves", to: "Draft", toKey: "draft", owner: "Writer", nextStages: 1, written: null }, "Brief"),
   "stage-task-middle": base,
-  "stage-task-middle-next-written": stageTask({ kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", advancedByServer: false, nextStages: 1, written: "ACME-12" }, "Draft"),
+  "stage-task-middle-next-written": stageTask({ kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: "ACME-12" }, "Draft"),
   "stage-task-before-last": stageTask({ kind: "sends_out" }, "Review"),
   "stage-task-last": stageTask({ kind: "closes" }, "Published"),
   "stage-task-choice": stageTask({ kind: "choice", owner: "Editor", options: ["Draft", "Dropped"] }, "Brief"),

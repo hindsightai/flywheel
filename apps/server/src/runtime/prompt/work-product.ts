@@ -18,7 +18,7 @@ export function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"
   if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
   if (done.kind === "moves") {
     // Part E: the agent writes the next stage's task only when it sees create_task and the server accepts the task.
-    const writes = canCreateTasks && done.toKey !== undefined && done.nextStages !== undefined && writtenTaskRefusal(wp.stage ?? "", done.nextStages, { name: done.to, owned: Boolean(done.owner), advancedByServer: done.advancedByServer === true }) === null;
+    const writes = canCreateTasks && done.toKey !== undefined && done.nextStages !== undefined && writtenTaskRefusal(wp.stage ?? "", done.nextStages, { name: done.to, owned: Boolean(done.owner) }) === null;
     if (writes && done.written) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Its task is written: ${done.written}.`);
     else if (writes) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Before you mark it done, write the task of ${JSON.stringify(done.to)} with create_task: workProductId ${wp.id}, stageKey ${JSON.stringify(done.toKey)}. Write numbered steps for ${flat(done.owner ?? "")}. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage's description only.`);
     else lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);

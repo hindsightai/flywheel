@@ -6,10 +6,10 @@ import type { LibraryListItem, ToolLessonsOfTool } from "./memory";
 export type TaskDone =
   | { kind: "waits"; open: number }
   /**
-   * Part E: `toKey`, `owner`, `advancedByServer` and `nextStages` say whether the server accepts a task written for
+   * Part E: `toKey`, `owner` and `nextStages` say whether the server accepts a task written for
    * the next stage. `written` names the open task an agent already wrote for it.
    */
-  | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; advancedByServer?: boolean | undefined; nextStages?: number | undefined; written?: string | null | undefined }
+  | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; nextStages?: number | undefined; written?: string | null | undefined }
   | { kind: "sends_out" }
   | { kind: "closes" }
   | { kind: "choice"; owner: string | null; options: string[] }

@@ -315,11 +315,6 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     expect(await refusal({ workProductId: card.id, stageKey: "review" })).toBe("Review is not the next stage of Watched. To send the work back, use move_work_product.");
     expect(await refusal({ workProductId: card.id, stageKey: "watched" })).toBe("Watched is not the next stage of Watched. To send the work back, use move_work_product.");
 
-    // The server moves the work out of Drafted.
-    await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, stageIds.get("drafted")!));
-    expect(await refusal({ workProductId: card.id, stageKey: "drafted" })).toBe("The server opens the task of Drafted.");
-    await ctx.db.update(pipelineStages).set({ advancedByServer: false }).where(eq(pipelineStages.id, stageIds.get("drafted")!));
-
     // Watched gets a second next stage, so its owner chooses on done.
     const [drafted] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, stageIds.get("drafted")!));
     await ctx.db.insert(pipelineTransitions).values({ companyId, pipelineId: drafted!.pipelineId, fromStageId: stageIds.get("watched")!, toStageId: stageIds.get("review")! });

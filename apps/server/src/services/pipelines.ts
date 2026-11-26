@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
@@ -228,25 +228,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     await tx.update(pipelines).set({ businessFunctionId, updatedAt: now() }).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId)));
   }
 
-  /** A new stage on the caller's transaction. `addStage` writes through `db` and cannot set `advancedByServer`. Answers its id. */
-  async function addStageWithin(tx: Executor, companyId: string, pipelineId: string, input: PipelineStageCreate & { advancedByServer?: boolean }): Promise<string> {
-    const id = newId();
-    await tx.insert(pipelineStages).values({ id, companyId, pipelineId, key: input.key, name: input.name.trim(), description: input.description, position: input.position, ownerAgentId: input.ownerAgentId, isTerminal: input.isTerminal, slaMinutes: input.slaMinutes, advancedByServer: input.advancedByServer ?? false });
-    return id;
-  }
-
-  /** Makes room in a pipeline: each stage at or after `position` moves later by `by`. */
-  async function shiftStagesWithin(tx: Executor, companyId: string, pipelineId: string, position: number, by: number): Promise<void> {
-    await tx
-      .update(pipelineStages)
-      .set({ position: sql`${pipelineStages.position} + ${by}`, updatedAt: now() })
-      .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), gte(pipelineStages.position, position)));
-  }
-
   const service = {
     // ---- the transactional seams the install writes through ----
-    addStageWithin,
-    shiftStagesWithin,
 
     createPipelineWithin,
     putTransitionsWithin,

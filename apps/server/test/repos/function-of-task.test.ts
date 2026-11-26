@@ -138,7 +138,7 @@ describe("the work product a task is a step of", () => {
     const [first] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
     const [drafted] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, first!.pipelineId), eq(pipelineStages.name, "Drafted")));
     const [owner] = drafted!.ownerAgentId ? await ctx.db.select().from(agents).where(eq(agents.id, drafted!.ownerAgentId)) : [];
-    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted", toKey: drafted!.key, owner: owner?.name ?? null, advancedByServer: false, nextStages: 1, written: null });
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted", toKey: drafted!.key, owner: owner?.name ?? null, nextStages: 1, written: null });
 
     // A marked open task of that stage is the written task. A cancelled one is not.
     const written = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft the Mem0 card", status: "backlog", workProductId: workProduct.id }), operator);
