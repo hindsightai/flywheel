@@ -1,0 +1,1470 @@
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { sql as raw } from "drizzle-orm";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
+import { agents, companies, companySecrets, tasks, users } from "../src/schema";
+import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
+import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
+import { newId } from "../src/ids";
+import { EXPECTED_TABLES } from "../src/tables";
+import postgres from "postgres";
+import { createDatabase } from "../src/client";
+import { createTestDatabase, DEFAULT_DATABASE_URL, testDatabaseName, type TestDatabase } from "../src/testing";
+
+export { EXPECTED_TABLES };
+
+const tableNames = async (): Promise<string[]> =>
+  (
+    await t.sql<{ table_name: string }[]>`
+    select table_name from information_schema.tables
+    where table_schema = 'hindsight_os' and table_type = 'BASE TABLE' order by table_name`
+  ).map((r) => r.table_name);
+
+const columnNames = async (table: string): Promise<string[]> =>
+  (
+    await t.sql<{ column_name: string }[]>`
+    select column_name from information_schema.columns
+    where table_schema = 'hindsight_os' and table_name = ${table} order by column_name`
+  ).map((r) => r.column_name);
+
+const indexNames = async (): Promise<string[]> =>
+  (await t.sql<{ indexname: string }[]>`select indexname from pg_indexes where schemaname = 'hindsight_os' order by indexname`).map((r) => r.indexname);
+
+/**
+ * No drift: ask drizzle-kit to generate into a throwaway directory and assert it emitted nothing.
+ *
+ * Three things the CLI forces, each the reason for a line below:
+ * - The directory is seeded with the package's `migrations/meta` first. drizzle-kit diffs the schema against the
+ *   newest snapshot it finds there, so an empty output directory would make it re-emit the whole schema and the probe
+ *   would prove nothing.
+ * - `--out` on the command line puts the CLI into "params only" mode, where `dialect` and `schema` are suddenly
+ *   missing and `schemaFilter` cannot be given at all (there is no flag for it) — so the override goes through a
+ *   throwaway config file instead, which is also the only way to keep `schemaFilter: ["hindsight_os"]`.
+ * - That config's `out` must be relative: the CLI prefixes `./` to whatever it is handed.
+ *
+ * `--name` is required by the CLI even when nothing is produced; the temp dir is removed either way.
+ */
+const noPendingMigrations = async (): Promise<boolean> => {
+  const out = await mkdtemp(join(tmpdir(), "hos-drizzle-"));
+  const cwd = fileURLToPath(new URL("..", import.meta.url));
+  try {
+    await cp(join(cwd, "migrations", "meta"), join(out, "meta"), { recursive: true });
+    const config = join(out, "drift.config.ts");
+    await writeFile(
+      config,
+      `import { defineConfig } from "drizzle-kit";\nexport default defineConfig({ dialect: "postgresql", schema: ${JSON.stringify(join(cwd, "src", "schema.ts"))}, out: ${JSON.stringify(relative(cwd, out))}, schemaFilter: ["hindsight_os"] });\n`,
+    );
+    execFileSync("pnpm", ["exec", "drizzle-kit", "generate", "--config", config, "--name", "drift_probe"], { cwd, stdio: "pipe" });
+    return (await readdir(out)).filter((f) => f.endsWith(".sql")).length === 0;
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+};
+
+function pgCode(err: unknown): string | undefined {
+  let cursor: unknown = err;
+  while (cursor instanceof Error) {
+    const code = (cursor as Error & { code?: string }).code;
+    if (code) return code;
+    cursor = (cursor as Error & { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+let t: TestDatabase;
+
+beforeAll(async () => {
+  // fresh: drop and recreate, so this file proves the migration applies to an empty database. The suffix keeps that
+  // drop off the database the server suite shares — WITH (FORCE) would disconnect it mid-run.
+  t = await createTestDatabase({ fresh: true, suffix: "migrate" });
+});
+
+afterAll(async () => {
+  await t.close();
+});
+
+describe("migrate", () => {
+  it("0055 adds its columns to tables that hold rows, and each row keeps what it had", async () => {
+    const statements = (await readFile(join(MIGRATIONS_DIR, "0055_pull_request_review_faults.sql"), "utf8")).split("--> statement-breakpoint");
+    const [company, repository, pull] = [newId(), newId(), newId()];
+    await t.sql.begin(async (tx) => {
+      // Back to the state before this migration, with a row in each table. The foreign keys are off, because only the columns matter here.
+      await tx.unsafe(`set local session_replication_role = replica`);
+      await tx.unsafe(`alter table hindsight_os.pull_requests drop column approved_sha, drop column closed_seen_at, drop column missing_reads`);
+      await tx.unsafe(`alter table hindsight_os.repositories drop column preview_host`);
+      await tx.unsafe(`insert into hindsight_os.repositories (id, company_id, provider, owner, name, default_branch, installation_id, endpoint_id) values ('${repository}', '${company}', 'github', 'acme', 'site', 'main', '1', '${newId()}')`);
+      await tx.unsafe(`insert into hindsight_os.pull_requests (id, company_id, repository_id, work_product_id, number, state, head_sha) values ('${pull}', '${company}', '${repository}', '${newId()}', 7, 'draft', 'abc')`);
+      for (const statement of statements) await tx.unsafe(statement);
+      const [row] = await tx.unsafe(`select number, state, head_sha, approved_sha, closed_seen_at, missing_reads from hindsight_os.pull_requests where id = '${pull}'`);
+      expect(row).toEqual({ number: 7, state: "draft", head_sha: "abc", approved_sha: null, closed_seen_at: null, missing_reads: 0 });
+      const [host] = await tx.unsafe(`select name, preview_host from hindsight_os.repositories where id = '${repository}'`);
+      expect(host).toEqual({ name: "site", preview_host: null });
+      await tx.unsafe(`delete from hindsight_os.pull_requests where id = '${pull}'`);
+      await tx.unsafe(`delete from hindsight_os.repositories where id = '${repository}'`);
+    });
+  });
+
+  it("0086 drops each current first-use guardrail as a person's drop does, keeps a rule the person wrote, and a second run writes nothing", async () => {
+    const statement = await readFile(join(MIGRATIONS_DIR, "0086_first_use_guardrail_dropped.sql"), "utf8");
+    const [company, fn, guardrail, own, other] = [newId(), newId(), newId(), newId(), newId()];
+    await t.sql.begin(async (tx) => {
+      await tx.unsafe(`set local session_replication_role = replica`);
+      const insert = (id: string, text: string, act: string, source: string) =>
+        tx.unsafe(`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, effect, source, status, created_by_kind, created_by_id) values ('${id}', '${company}', '${fn}', '${text}', '${act}', 'hold', '${source}', 'active', 'user', '${newId()}')`);
+      await insert(guardrail, "Ask me the first time the team does a new kind of outside act.", "new_kind_of_act", "guardrail");
+      await insert(own, "Ask me before the first post on a new account.", "new_kind_of_act", "person");
+      await insert(other, "Ask me before you spend money or start a paid plan.", "spend", "guardrail");
+      await tx.unsafe(statement);
+      await tx.unsafe(statement);
+      const rows = await tx.unsafe(`select id, act::text, status, retired_at is not null as retired, replaces_rule_id, created_by_kind::text from hindsight_os.rules where company_id = '${company}' order by created_at, id`);
+      const byId = new Map(rows.map((row) => [row.id as string, row]));
+      expect(byId.get(guardrail)).toMatchObject({ status: "active", retired: true });
+      expect(byId.get(own)).toMatchObject({ status: "active", retired: false });
+      expect(byId.get(other)).toMatchObject({ status: "active", retired: false });
+      const dropped = rows.filter((row) => row.replaces_rule_id === guardrail);
+      expect(dropped).toHaveLength(1);
+      expect(dropped[0]).toMatchObject({ act: "new_kind_of_act", status: "dropped", retired: false, created_by_kind: "system" });
+      await tx.unsafe(`delete from hindsight_os.rules where company_id = '${company}'`);
+    });
+  });
+
+  it("creates every §5 table in schema hindsight_os", async () => {
+    const rows = await t.sql<{ table_name: string }[]>`
+      select table_name from information_schema.tables
+      where table_schema = 'hindsight_os' and table_type = 'BASE TABLE' order by table_name`;
+    expect(rows.map((r) => r.table_name)).toEqual(EXPECTED_TABLES);
+  });
+
+  /**
+   * Every `CHECK … IN (…)` the live database holds, against the list `schema.ts` declares.
+   *
+   * This exists because of a defect it would have caught, and that nothing else did. Two branches each rewrote
+   * `chat_endpoints_provider` from its own base — 0019 to ('slack','email'), 0020 to ('slack','discord',
+   * 'telegram','teams') — and the second one applied silently removed the first one's provider. Nothing
+   * conflicted in the merge, because the two never touched the same line of SQL; `drizzle-kit` was happy;
+   * typecheck was happy; `EXPECTED_TABLES` was happy. An email install simply failed on a check constraint with
+   * every line of its own code correct.
+   *
+   * A constraint rewritten wholesale by two branches is the shape that does this, so the assertion is
+   * membership rather than exact text: the live constraint must accept every value the enum in `schema.ts`
+   * names. A narrowing merge fails here instead of in production.
+   */
+  it("every value the code can store is a value the database accepts", async () => {
+    const declared: Record<string, readonly string[]> = {
+      chat_endpoints_provider: CHAT_PROVIDERS,
+      chat_external_principals_provider: CHAT_PROVIDERS,
+      aggregator_accounts_provider: AGGREGATOR_PROVIDERS,
+    };
+    const rows = await t.sql<{ conname: string; def: string }[]>`
+      select conname, pg_get_constraintdef(oid) as def from pg_constraint
+      where connamespace = 'hindsight_os'::regnamespace and contype = 'c' order by conname`;
+    const found = new Map(rows.map((row) => [row.conname, row.def]));
+    for (const [name, values] of Object.entries(declared)) {
+      const def = found.get(name);
+      expect(def, `${name} is not in the database`).toBeDefined();
+      // Named one at a time so a failure says which value went missing rather than printing two SQL strings.
+      for (const value of values) expect(def, `${name} must accept '${value}'`).toContain(`'${value}'`);
+    }
+  });
+
+  it("is idempotent", async () => {
+    await expect(migrate(t.db)).resolves.toBeUndefined();
+  });
+
+  it("gives agents the heartbeat default and task_status the labels of the shared list", async () => {
+    const [col] = await t.sql<{ column_default: string }[]>`select column_default from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'agents' and column_name = 'heartbeat'`;
+    // Postgres re-serializes the jsonb default with spaces after the colons.
+    expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
+    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status' order by e.enumsortorder`;
+    expect(labels.map((l) => l.enumlabel)).toEqual([...TASK_STATUSES]);
+  });
+
+  it("creates the governance and money tables, the partial unique index, and the pause and permission columns", async () => {
+    const tables = await t.sql<{ table_name: string }[]>`
+      select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name in
+      ('task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
+      order by table_name`;
+    expect(tables.map((r) => r.table_name)).toEqual([
+      "budget_incidents", "budget_policies", "budget_reservations", "cost_events",
+      "run_usage_receipts", "supervisor_actions", "task_interactions",
+    ]);
+    const [open] = await t.sql<{ indexdef: string }[]>`select indexdef from pg_indexes where schemaname = 'hindsight_os' and indexname = 'budget_incidents_open_unique'`;
+    expect(open?.indexdef).toMatch(/WHERE \(status = 'open'/);
+    const cols = await t.sql<{ table_name: string; column_name: string }[]>`select table_name, column_name from information_schema.columns where table_schema = 'hindsight_os' and column_name in ('pause_reason','permissions','source_trust') order by table_name, column_name`;
+    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "companies.pause_reason", "documents.source_trust", "projects.pause_reason", "task_comments.source_trust"]);
+    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_activity_kind'`;
+    expect(labels.map((l) => l.enumlabel)).toEqual(expect.arrayContaining(["approval_requested", "approval_decided", "question_asked", "question_answered", "budget_incident", "supervisor_action", "promoted"]));
+    const wakeLabels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'wake_reason'`;
+    expect(wakeLabels.map((l) => l.enumlabel)).toContain("question_answered");
+    expect(wakeLabels.map((l) => l.enumlabel).sort()).toEqual([...WakeReason.options].sort());
+  });
+
+  it("seeds exactly one operator user and leaves it alone afterwards", async () => {
+    const first = await seed(t.db);
+    expect(first.created).toBe(false); // createTestDatabase already seeded
+    expect(first.userId).toBe(t.operatorId);
+    const all = await t.db.select().from(users);
+    expect(all).toHaveLength(1);
+    expect(all[0]?.displayName).toBe(OPERATOR_DISPLAY_NAME);
+  });
+});
+
+describe("constraints", () => {
+  const company = () => ({
+    id: newId(),
+    slug: `acme-${newId().slice(-6)}`,
+    name: "Acme",
+    settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
+    taskKey: "ACME",
+  });
+
+  beforeEach(async () => {
+    await t.reset();
+  });
+
+  it("enforces the actor pair (both set or both null)", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const half = { id: newId(), companyId: c.id, identifier: "ACME-1", title: "Video 1", assigneeKind: "user" as const, assigneeId: null };
+    await expect(t.db.insert(tasks).values(half)).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.db.insert(tasks).values({ ...half, assigneeId: t.operatorId })).resolves.toBeDefined();
+    await expect(t.db.insert(tasks).values({ ...half, id: newId(), identifier: "ACME-2", assigneeKind: null, assigneeId: null })).resolves.toBeDefined();
+  });
+
+  it("enforces unique company slugs and unique agent slugs per company", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    await expect(t.db.insert(companies).values({ ...c, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    const agent = { id: newId(), companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" };
+    await t.db.insert(agents).values(agent);
+    await expect(t.db.insert(agents).values({ ...agent, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+  });
+
+  it("rejects a malformed task key", async () => {
+    await expect(t.db.insert(companies).values({ ...company(), taskKey: "ab" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
+  });
+
+  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles; a hire by an agent can be pending_approval", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const [agent] = await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "ceo", name: "CEO", title: "Chief Executive Officer", avatarSeed: "c" }).returning();
+    expect(agent?.status).toBe("active");
+    expect(agent?.role).toBe("general");
+    const [task] = await t.db.insert(tasks).values({ id: newId(), companyId: c.id, identifier: "ACME-1", title: "First" }).returning();
+    expect(task?.status).toBe("todo");
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'agent_role'
+      order by e.enumsortorder`;
+    expect(labels.map((row) => row.enumlabel)).toEqual([...AGENT_ROLES]);
+    // P1: the status an agent's hire lands in, and the column that records who asked for it.
+    const statuses = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'agent_status'`;
+    expect(statuses.map((row) => row.enumlabel)).toContain("pending_approval");
+    const [hire] = await t.db
+      .insert(agents)
+      .values({ id: newId(), companyId: c.id, slug: "engineer", name: "Engineer", title: "Engineer", avatarSeed: "e", status: "pending_approval", hiredByAgentId: agent!.id })
+      .returning();
+    expect(hire).toMatchObject({ status: "pending_approval", hiredByAgentId: agent!.id });
+  });
+
+  it("keeps one secret per company and key, rejects a malformed key, and cascades on company delete", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const row = { id: newId(), companyId: c.id, key: "ANTHROPIC_API_KEY", ciphertext: "v1:a:b:c" };
+    await t.db.insert(companySecrets).values(row);
+    await expect(t.db.insert(companySecrets).values({ ...row, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    await expect(t.db.insert(companySecrets).values({ ...row, id: newId(), key: "lower_case" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
+    expect(await t.db.select().from(companySecrets)).toHaveLength(0);
+  });
+
+  it("refuses to delete a chat endpoint or a repository that an open pull request depends on", async () => {
+    const rows = await t.sql<{ conname: string; confdeltype: string }[]>`
+      select conname, confdeltype from pg_constraint
+      where conname in ('repositories_endpoint_id_chat_endpoints_id_fk', 'pull_requests_repository_id_repositories_id_fk')`;
+    // "a" is no action: the delete is refused, but only at the end of the statement.
+    expect(rows.map((row) => row.confdeltype)).toEqual(["a", "a"]);
+  });
+
+  it("lets a company delete remove a parent and its child in one statement, while a direct parent delete fails", async () => {
+    // The same shape as endpoint, repository and pull request, in a scratch schema: no action, with the company on top.
+    await t.sql`create schema delete_rules`;
+    await t.sql`create table delete_rules.company (id int primary key)`;
+    await t.sql`create table delete_rules.parent (id int primary key, company_id int references delete_rules.company(id) on delete cascade)`;
+    await t.sql`create table delete_rules.child (id int primary key, company_id int references delete_rules.company(id) on delete cascade, parent_id int references delete_rules.parent(id) on delete no action)`;
+    await t.sql`insert into delete_rules.company values (1)`;
+    await t.sql`insert into delete_rules.parent values (1, 1)`;
+    await t.sql`insert into delete_rules.child values (1, 1, 1)`;
+    await expect(t.sql`delete from delete_rules.parent where id = 1`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+    await t.sql`delete from delete_rules.company where id = 1`;
+    expect(await t.sql`select * from delete_rules.child`).toHaveLength(0);
+    expect(await t.sql`select * from delete_rules.parent`).toHaveLength(0);
+    await t.sql`drop schema delete_rules cascade`;
+  });
+
+  it("cascades a company delete to its agents", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" });
+    await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
+    expect(await t.db.select().from(agents)).toHaveLength(0);
+  });
+});
+
+describe("secrets and tool access", () => {
+  it("creates every P5a table in the hindsight_os schema", async () => {
+    // Belt and braces: EXPECTED_TABLES above already asserts the whole list by equality, so this one exists to
+    // name P5a's twenty-two in the failure message when the equality diff is 59 names long and unreadable.
+    expect(await tableNames()).toEqual(
+      expect.arrayContaining([
+        "company_secret_versions", "company_secret_bindings", "company_secret_proposals", "secret_access_events",
+        "secret_provider_configs", "user_secret_definitions",
+        "tool_applications", "tool_connections", "tool_catalog_entries", "tool_profiles", "tool_profile_entries",
+        "tool_profile_bindings", "tool_policies", "connection_grants", "connection_grant_delegations",
+        "tool_invocations", "tool_call_events", "tool_action_requests", "tool_rate_limit_counters",
+        "tool_runtime_slots", "tool_stdio_templates", "tool_access_audit_events",
+      ]),
+    );
+  });
+
+  it("keeps the current ciphertext on company_secrets and adds the columns a version history needs", async () => {
+    const columns = await columnNames("company_secrets");
+    expect(columns).toEqual(expect.arrayContaining(["ciphertext", "name", "description", "scope", "provider", "latest_version", "fingerprint", "last_rotated_at", "last_used_at", "owner_user_id", "user_secret_definition_id"]));
+  });
+
+  it("an approval-gated call has somewhere to keep its sealed arguments", async () => {
+    // Task 10 needs this column and cannot add it without a second migration; it ships in 0008 or not at all.
+    expect(await columnNames("tool_action_requests")).toEqual(expect.arrayContaining(["canonical_arguments_hash", "sealed_arguments", "signature", "arguments_preview", "expires_at"]));
+  });
+
+  it("refuses two active secrets with the same key in a company, and two connections with the same name", async () => {
+    const indexes = await indexNames();
+    expect(indexes).toEqual(expect.arrayContaining(["company_secrets_company_key_unique", "company_secrets_user_key_unique", "tool_connections_company_name_uq", "tool_applications_company_key_uq", "tool_rate_limit_counters_window_uq"]));
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0009 environments and sandboxes", () => {
+  it("0009 gives every company exactly one local environment slot and one default slot", async () => {
+    const indexes = await t.sql<{ indexname: string }[]>`
+      select indexname from pg_indexes where schemaname = 'hindsight_os' and tablename = 'environments' order by indexname
+    `;
+    expect(indexes.map((r) => r.indexname)).toEqual(
+      expect.arrayContaining(["environments_company_default_uq", "environments_company_local_uq", "environments_company_name_uq"]),
+    );
+  });
+
+  it("0009 keeps a lease row when its environment is deleted, because the row is the teardown reference", async () => {
+    const [column] = await t.sql<{ delete_rule: string }[]>`
+      select rc.delete_rule
+      from information_schema.referential_constraints rc
+      join information_schema.key_column_usage kcu on kcu.constraint_name = rc.constraint_name
+      where kcu.table_schema = 'hindsight_os' and kcu.table_name = 'environment_leases' and kcu.column_name = 'environment_id'
+    `;
+    expect(column?.delete_rule).toBe("SET NULL");
+  });
+});
+
+describe("0021 the inbound public MCP server", () => {
+  it("makes a grant name a user, so an inbound caller cannot be a subject of its own", async () => {
+    const columns = await columnNames("public_mcp_grants");
+    expect(columns).toEqual(expect.arrayContaining(["company_id", "user_id", "client_id", "scopes", "consent_shown", "revoked_at"]));
+    // The point of the whole design, asserted as a schema fact: there is no permission, role, claim or boundary
+    // column on a grant. If one is ever added, this fails and whoever added it has to say why the subject's own
+    // authority was not enough.
+    expect(columns.filter((c) => /permission|role|claim|boundary|preset/.test(c))).toEqual([]);
+    // Not nullable: a grant with nobody behind it is a principal of its own, which is the thing this refuses to be.
+    const [userId] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'public_mcp_grants' and column_name = 'user_id'`;
+    expect(userId?.is_nullable).toBe("NO");
+  });
+
+  it("makes PKCE a schema fact: the challenge is not nullable and there is no method column to say 'plain'", async () => {
+    const [challenge] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'public_mcp_requests' and column_name = 'code_challenge'`;
+    expect(challenge?.is_nullable).toBe("NO");
+    expect(await columnNames("public_mcp_requests")).not.toContain("code_challenge_method");
+  });
+
+  it("stores a token as a hash and nothing else, with a kind the check constraint pins", async () => {
+    const columns = await columnNames("public_mcp_tokens");
+    expect(columns).toEqual(expect.arrayContaining(["token_hash", "kind", "expires_at", "used_at", "revoked_at"]));
+    // No column a plaintext could be put in, by any name. A token that can be read back is a token that leaks.
+    expect(columns.filter((c) => /^(token|access_token|refresh_token|secret|plaintext)$/.test(c))).toEqual([]);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["public_mcp_tokens_token_hash_unique", "public_mcp_requests_code_hash_uq"]));
+  });
+});
+
+describe("0001 teams, business functions, their types and their promises", () => {
+  it("gives a business function one team it cannot be without, and the seven traits as columns", async () => {
+    const [team] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'business_functions' and column_name = 'team_id'`;
+    // Decision 1: one team owns a function. A nullable column would make a function nobody owns legal.
+    expect(team?.is_nullable).toBe("NO");
+    expect(await columnNames("business_functions")).toEqual(
+      expect.arrayContaining(["reviewable_output", "owed_to_a_person", "has_stages", "waits_outside", "has_window", "has_arms", "many_instances"]),
+    );
+  });
+
+  it("keeps timing in one table with a kind, one row per function, and a size limit per type", async () => {
+    // Decision 2: one table. The columns the kind does not use are nullable.
+    expect(await columnNames("commitments")).toEqual(
+      expect.arrayContaining(["kind", "times", "timezone", "count", "period_minutes", "within_minutes", "wip_cap"]),
+    );
+    const nullable = await t.sql<{ column_name: string; is_nullable: string }[]>`
+      select column_name, is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'commitments' and column_name in ('timezone', 'count', 'period_minutes', 'within_minutes', 'wip_cap')`;
+    expect(nullable.every((row) => row.is_nullable === "YES")).toBe(true);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["teams_company_slug_uq", "business_functions_company_slug_uq", "deliverable_types_function_key_uq", "commitment_slots_function_at_uq"]));
+    // Decision 3: the limit is a column on the type, so there is no one number for a video and an invoice.
+    expect(await columnNames("deliverable_types")).toEqual(expect.arrayContaining(["key", "label", "fields", "completed_by", "max_bytes", "is_deliverable"]));
+  });
+
+  it("links a task to its function and its work product, and the work product carries the stage", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["business_function_id", "work_product_id", "work_product_stage_id"]));
+    for (const gone of ["deliverable_type_id", "stage_id", "entered_stage_at"]) expect(await columnNames("tasks")).not.toContain(gone);
+    expect(await columnNames("work_products")).toEqual(expect.arrayContaining(["type_id", "stage_id", "entered_stage_at"]));
+    expect(await columnNames("pipelines")).toEqual(expect.arrayContaining(["business_function_id"]));
+    expect(await columnNames("pipelines")).not.toContain("next_case_number");
+    expect(await columnNames("companies")).not.toContain("next_case_number");
+    expect(await columnNames("access_requests")).not.toContain("case_id");
+    expect(await columnNames("agents")).toEqual(expect.arrayContaining(["team_id"]));
+  });
+
+  it("refuses a skipped slot with no reason, and a second record of the same slot", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Media Network', 'media-network')`;
+    const functionId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${functionId}, ${c.id}, ${teamId}, 'Example channel', 'example-channel')`;
+    const slot = "2026-10-28T18:00:00.000Z";
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'skipped')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status, reason)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'skipped', 'nothing was approved by 18:00')`).resolves.toBeDefined();
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status, reason)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'filled', '')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    // A function belongs to one team, and losing the team takes the function with it.
+    await t.sql`delete from hindsight_os.teams where id = ${teamId}`;
+    expect(await t.sql`select id from hindsight_os.business_functions where id = ${functionId}`).toHaveLength(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0003 the fact store and the KPIs", () => {
+  /** One company, one team, one function and one measure, as raw rows. The service layer is tested elsewhere. */
+  async function aMeasure(): Promise<{ companyId: string; functionId: string; measureId: string }> {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Media Network', 'media-network')`;
+    const functionId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${functionId}, ${c.id}, ${teamId}, 'Example channel', 'example-channel')`;
+    const measureId = newId();
+    await t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, from_name, origin, read_at_clock)
+      values (${measureId}, ${c.id}, ${functionId}, 'video-views', 'Video views', 'browser', 'YouTube Studio', 'https://studio.youtube.com', '07:00')`;
+    return { companyId: c.id, functionId, measureId };
+  }
+
+  it("accepts every source the code can store, including the page read", async () => {
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'report_source'
+      order by e.enumsortorder`;
+    // Exact equality: a value the shared list names and the database does not is a write that fails at runtime.
+    expect(labels.map((row) => row.enumlabel)).toEqual([...REPORT_SOURCES]);
+    const units = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'measure_unit'
+      order by e.enumsortorder`;
+    expect(units.map((row) => row.enumlabel)).toEqual([...MEASURE_UNITS]);
+  });
+
+  it("names each measure once per function, and keeps the reading time apart from the writing time", async () => {
+    const { companyId, functionId, measureId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, origin)
+      values (${newId()}, ${companyId}, ${functionId}, 'video-views', 'Video views again', 'browser', 'https://studio.youtube.com')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    // Two readings of one measure, at two reading times. Both survive, and neither edits the other.
+    const older = "2026-10-27T12:00:00.000Z";
+    const newer = "2026-10-28T12:00:00.000Z";
+    for (const readAt of [older, newer]) {
+      await t.sql`
+        insert into hindsight_os.facts (id, company_id, measure_id, business_function_id, value, source, read_at)
+        values (${newId()}, ${companyId}, ${measureId}, ${functionId}, 22140, 'browser', ${readAt})`;
+    }
+    const rows = await t.sql<{ read_at: string; created_at: string }[]>`select read_at, created_at from hindsight_os.facts order by read_at`;
+    expect(rows).toHaveLength(2);
+    // `read_at` is when the number was true and `created_at` is when we wrote it. Both readings were written now.
+    expect(new Date(rows[0]!.read_at).toISOString()).toBe(older);
+    expect(new Date(rows[0]!.created_at).getTime()).toBeGreaterThan(new Date(rows[0]!.read_at).getTime());
+    expect(await indexNames()).toEqual(expect.arrayContaining(["facts_measure_read_at_idx", "measures_function_key_uq", "kpis_function_key_uq"]));
+  });
+
+  it("refuses a fact with half an actor, and a ratio KPI with no denominator", async () => {
+    const { companyId, functionId, measureId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.facts (id, company_id, measure_id, business_function_id, value, source, read_at, recorded_by_kind)
+      values (${newId()}, ${companyId}, ${measureId}, ${functionId}, 1, 'agent', now(), 'agent')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.kpis (id, company_id, business_function_id, key, name, measure_id, combine)
+      values (${newId()}, ${companyId}, ${functionId}, 'views', 'Views', ${measureId}, 'ratio')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.kpis (id, company_id, business_function_id, key, name, measure_id, combine, ratio_denominator_measure_id)
+      values (${newId()}, ${companyId}, ${functionId}, 'views', 'Views', ${measureId}, 'ratio', ${measureId})`).resolves.toBeDefined();
+    // Losing the function takes its measures, its KPIs and every reading with it.
+    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
+    expect(await t.sql`select id from hindsight_os.measures where id = ${measureId}`).toHaveLength(0);
+    expect(await t.sql`select id from hindsight_os.kpis where business_function_id = ${functionId}`).toHaveLength(0);
+  });
+
+  /**
+   * 0004: a page read names its page.
+   *
+   * The server grants `browser` by comparing the page the measure names to the origin the agent's browser is
+   * on. A row that says `browser` and names no page could never be checked, so the table refuses one.
+   */
+  it("refuses a measure read in the browser that names no page", async () => {
+    const { companyId, functionId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
+      values (${newId()}, ${companyId}, ${functionId}, 'engaged-views', 'Engaged views', 'browser')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    // Every other source needs no page: nobody reads a count on one.
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
+      values (${newId()}, ${companyId}, ${functionId}, 'videos-published', 'Videos published', 'count')`).resolves.toBeDefined();
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0006 one stop table, and rules in its place", () => {
+  /** Task 1.4: a rule holds a deliverable, so the stops table and its setting type are gone. */
+  it("has dropped the stops table and its setting type", async () => {
+    expect(await tableNames()).not.toContain("stops");
+    const types = await t.sql<{ typname: string }[]>`
+      select ty.typname from pg_type ty join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'stop_setting'`;
+    expect(types).toHaveLength(0);
+  });
+
+  /** A rule's act, source and status are Postgres types. Each one must hold the same labels as the shared list. */
+  it("carries the act kinds, the rule effects, the rule sources and the rule statuses the code can store", async () => {
+    const labelsOf = async (type: string) =>
+      (
+        await t.sql<{ enumlabel: string }[]>`
+        select e.enumlabel from pg_enum e
+        join pg_type ty on ty.oid = e.enumtypid
+        join pg_namespace n on n.oid = ty.typnamespace
+        where n.nspname = 'hindsight_os' and ty.typname = ${type}
+        order by e.enumsortorder`
+      ).map((row) => row.enumlabel);
+    expect(await labelsOf("act_kind")).toEqual([...ACT_KINDS]);
+    expect(await labelsOf("rule_effect")).toEqual([...RULE_EFFECTS]);
+    expect(await labelsOf("rule_source")).toEqual([...RULE_SOURCES]);
+    expect(await labelsOf("rule_status")).toEqual([...RULE_STATUSES]);
+  });
+
+  /** A person's setting for one tool is a Postgres type. It holds the same labels as the shared list. */
+  it("carries the tool permissions the code can store, and a column for the annotations of a catalog tool", async () => {
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'tool_permission'
+      order by e.enumsortorder`;
+    expect(labels.map((row) => row.enumlabel)).toEqual([...TOOL_PERMISSIONS]);
+    expect(await columnNames("tool_permissions")).toEqual(expect.arrayContaining(["company_id", "business_function_id", "connection_id", "tool_name", "permission", "set_by_kind", "set_by_id"]));
+    expect(await columnNames("tool_catalog_entries")).toContain("annotations");
+  });
+
+  /** P5 leaves one approval mechanism on an act. The per-edge flag nothing consulted is gone. */
+  it("has dropped the transition flag that nothing consulted", async () => {
+    expect(await columnNames("pipeline_transitions")).not.toContain("requires_approval");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("one person in open source", () => {
+  it("gives the seeded operator a handle, so a profile URL exists before anyone has signed in", async () => {
+    const [operator] = await t.sql<{ slug: string; display_name: string }[]>`
+      select slug, display_name from hindsight_os.users order by created_at, id limit 1`;
+    expect(operator?.display_name).toBe(OPERATOR_DISPLAY_NAME);
+    expect(operator?.slug).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+  });
+
+  it("treats two spellings of one address as one person, and still allows users with no address at all", async () => {
+    const a = newId();
+    await t.db.insert(users).values({ id: a, slug: `case-a-${a.slice(0, 8)}`, displayName: "Case A", email: "Dana@Example.com", avatarSeed: a });
+    const b = newId();
+    await expect(
+      t.db.insert(users).values({ id: b, slug: `case-b-${b.slice(0, 8)}`, displayName: "Case B", email: "dana@example.com", avatarSeed: b }),
+    ).rejects.toThrow();
+    // Two users with no address are two users: the index is partial, which is what lets the local operator exist.
+    const c = newId();
+    const d = newId();
+    await t.db.insert(users).values({ id: c, slug: `none-c-${c.slice(0, 8)}`, displayName: "None C", email: null, avatarSeed: c });
+    await expect(
+      t.db.insert(users).values({ id: d, slug: `none-d-${d.slice(0, 8)}`, displayName: "None D", email: null, avatarSeed: d }),
+    ).resolves.toBeDefined();
+  });
+
+  it("gives each cloud user id at most one row, and lets every open-source row have none", async () => {
+    const a = newId();
+    await t.db.insert(users).values({ id: a, slug: `ext-a-${a.slice(0, 8)}`, displayName: "External A", externalId: "cloud-user-1", avatarSeed: a });
+    const b = newId();
+    await expect(t.db.insert(users).values({ id: b, slug: `ext-b-${b.slice(0, 8)}`, displayName: "External B", externalId: "cloud-user-1", avatarSeed: b })).rejects.toThrow();
+    const [operator] = await t.sql<{ external_id: string | null }[]>`select external_id from hindsight_os.users order by created_at, id limit 1`;
+    expect(operator?.external_id).toBeNull();
+  });
+
+  // The table list test above already fails on a people table that comes back. This one checks their types.
+  it("has dropped the types of the removed people tables", async () => {
+    const types = await t.sql<{ typname: string }[]>`
+      select ty.typname from pg_type ty join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os'`;
+    for (const type of ["member_role", "invite_type", "join_request_kind", "join_request_status", "instance_role", "cli_auth_status", "resource_kind", "verification_purpose"]) {
+      expect(types.map((row) => row.typname), type).not.toContain(type);
+    }
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+
+  /** A server reloaded with new code asks this before its first query, so it must agree with what the migrator did. */
+  it("knows which migrations are pending: none after migrate, and one the journal names that the database has not seen", async () => {
+    expect(await pendingMigrations(t.db)).toEqual([]);
+    const dir = await mkdtemp(join(tmpdir(), "hos-journal-"));
+    try {
+      await cp(join(MIGRATIONS_DIR, "meta"), join(dir, "meta"), { recursive: true });
+      const journal = JSON.parse(await readFile(join(dir, "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; version: string; when: number; tag: string; breakpoints: boolean }> };
+      const last = journal.entries.at(-1)!;
+      journal.entries.push({ idx: last.idx + 1, version: last.version, when: last.when + 1000, tag: "9999_not_yet", breakpoints: true });
+      await writeFile(join(dir, "meta", "_journal.json"), JSON.stringify(journal));
+      expect(await pendingMigrations(t.db, { dir })).toEqual(["9999_not_yet"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** The UPDATE statements of one migration file, in file order. */
+async function fillStatementsOf(fileName: string): Promise<string[]> {
+  const file = await readFile(join(MIGRATIONS_DIR, fileName), "utf8");
+  return file
+    .split("--> statement-breakpoint")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((s) => /^UPDATE\b/i.test(s));
+}
+
+/** Every statement of one custom migration file, in file order, with its comment lines dropped. */
+async function customStatements(fileName: string): Promise<string[]> {
+  const file = await readFile(join(MIGRATIONS_DIR, fileName), "utf8");
+  return file
+    .split("--> statement-breakpoint")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((s) => s.length > 0);
+}
+
+describe("0035 functional teams", () => {
+  /** The UPDATE statements of 0035, in file order. They fill the two columns and move the old SEO key. */
+  const fillStatements = (): Promise<string[]> => fillStatementsOf("0035_functional_teams.sql");
+
+  it("0035 gives a function its lead and an agent its function, and fills both from the team", async () => {
+    expect(await columnNames("business_functions")).toContain("lead_agent_id");
+    expect(await columnNames("agents")).toContain("business_function_id");
+  });
+
+  it("0035 fills the lead and the agents of a team with one function, and moves the old SEO key", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+
+    // Team A has a lead, two agents and one function.
+    const leadId = newId();
+    const writerId = newId();
+    await t.db.insert(agents).values([
+      { id: leadId, companyId: c.id, slug: "lead", name: "Lead", title: "Lead", avatarSeed: "l" },
+      { id: writerId, companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" },
+    ]);
+    const teamA = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug, lead_agent_id) values (${teamA}, ${c.id}, 'Marketing', 'marketing', ${leadId})`;
+    await t.sql`update hindsight_os.agents set team_id = ${teamA} where id in (${leadId}, ${writerId})`;
+    const seoId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${seoId}, ${c.id}, ${teamA}, 'SEO', 'seo', 'grow-organic-traffic')`;
+
+    // Team B has one agent and two functions.
+    const otherId = newId();
+    await t.db.insert(agents).values({ id: otherId, companyId: c.id, slug: "other", name: "Other", title: "Other", avatarSeed: "o" });
+    const teamB = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamB}, ${c.id}, 'Sales', 'sales')`;
+    await t.sql`update hindsight_os.agents set team_id = ${teamB} where id = ${otherId}`;
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${newId()}, ${c.id}, ${teamB}, 'Outbound', 'outbound'), (${newId()}, ${c.id}, ${teamB}, 'Renewals', 'renewals')`;
+
+    const statements = await fillStatements();
+    expect(statements).toHaveLength(3);
+    // Run the fill twice. The second run must change nothing.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const statement of statements) await t.db.execute(raw.raw(statement));
+    }
+
+    const [seo] = await t.sql<{ lead_agent_id: string | null; solution_key: string }[]>`
+      select lead_agent_id, solution_key from hindsight_os.business_functions where id = ${seoId}`;
+    expect(seo?.lead_agent_id).toBe(leadId);
+    expect(seo?.solution_key).toBe("automate-seo-strategy");
+
+    const rows = await t.sql<{ id: string; business_function_id: string | null }[]>`
+      select id, business_function_id from hindsight_os.agents where company_id = ${c.id}`;
+    const functionOf = new Map(rows.map((r) => [r.id, r.business_function_id]));
+    expect(functionOf.get(leadId)).toBe(seoId);
+    expect(functionOf.get(writerId)).toBe(seoId);
+    // Team B has two functions, so the fill cannot choose one for its agent.
+    expect(functionOf.get(otherId)).toBeNull();
+
+    const teamBLeads = await t.sql<{ lead_agent_id: string | null }[]>`
+      select lead_agent_id from hindsight_os.business_functions where team_id = ${teamB}`;
+    expect(teamBLeads.every((r) => r.lead_agent_id === null)).toBe(true);
+    expect(await t.sql`select id from hindsight_os.business_functions where solution_key = 'grow-organic-traffic'`).toHaveLength(0);
+  });
+
+  it("0035 sets a function's lead to null when the lead agent is deleted, and an agent's function to null when the function is deleted", async () => {
+    const rules = await t.sql<{ table_name: string; column_name: string; delete_rule: string }[]>`
+      select kcu.table_name, kcu.column_name, rc.delete_rule
+      from information_schema.referential_constraints rc
+      join information_schema.key_column_usage kcu on kcu.constraint_name = rc.constraint_name
+      where kcu.table_schema = 'hindsight_os'
+        and ((kcu.table_name = 'business_functions' and kcu.column_name = 'lead_agent_id')
+          or (kcu.table_name = 'agents' and kcu.column_name = 'business_function_id'))`;
+    expect(rules.map((r) => r.delete_rule)).toEqual(["SET NULL", "SET NULL"]);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0036 a connect task carries its slot", () => {
+  it("0036 adds the slot key and the picked tool to a task", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["setup_slot_key", "setup_tool_identity"]));
+  });
+
+  it("0036 fills the slot key from today's title, once, and only for the entry that wrote the title", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Finance team', 'finance-team')`;
+    const cash = newId();
+    const other = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${cash}, ${c.id}, ${teamId}, 'Cash', 'cash', 'order-to-cash'), (${other}, ${c.id}, ${teamId}, 'Docs', 'docs', 'keep-documentation-up-to-date')`;
+    const task = async (functionId: string, title: string, n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, businessFunctionId: functionId });
+      return id;
+    };
+    const hubspot = await task(cash, "Connect HubSpot", 1);
+    const filed = await task(cash, "Pick where invoices are filed", 2);
+    const plan = await task(cash, "Write the plan", 3);
+    // The title belongs to order-to-cash. The same title on another entry's function gets no key.
+    const stray = await task(other, "Connect HubSpot", 4);
+
+    const statements = await fillStatementsOf("0036_connect_task_slot.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; setup_slot_key: string | null }[]>`select id, setup_slot_key from hindsight_os.tasks where company_id = ${c.id}`;
+    const keyOf = new Map(rows.map((row) => [row.id, row.setup_slot_key]));
+    expect(keyOf.get(hubspot)).toBe("crm");
+    expect(keyOf.get(filed)).toBe("accounting");
+    expect(keyOf.get(plan)).toBeNull();
+    expect(keyOf.get(stray)).toBeNull();
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0037 who can reach a tool", () => {
+  it("0037 adds the scope, the team list and the agent switch per connection and tool, and the pending connect", async () => {
+    expect(await tableNames()).toEqual(expect.arrayContaining(["connector_scopes", "connector_scope_teams", "connector_agent_off", "pending_connects"]));
+    expect(await columnNames("connector_scopes")).toEqual(["company_id", "connection_id", "created_at", "identity", "scope", "updated_at"]);
+    expect(await columnNames("connector_scope_teams")).toEqual(["company_id", "connection_id", "created_at", "identity", "team_id"]);
+    expect(await columnNames("connector_agent_off")).toEqual(["agent_id", "company_id", "connection_id", "created_at", "identity"]);
+    expect(await columnNames("tool_connections")).not.toContain("scope");
+    expect(await columnNames("access_requests")).toEqual(expect.arrayContaining(["identity", "kind"]));
+    expect(await columnNames("pending_connects")).toEqual(["company_id", "created_at", "id", "identity", "oauth_state", "provider", "return_path", "user_id"]);
+  });
+
+  it("0037 refuses a scope other than organization or teams", async () => {
+    const checks = await t.sql<{ conname: string }[]>`select conname from pg_constraint where conname = 'connector_scopes_scope'`;
+    expect(checks).toHaveLength(1);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0039 an open connect task names the kind", () => {
+  it("0039 renames an open task with its first title, and its pending setup request, once", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing team', 'marketing-team')`;
+    const fn = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${fn}, ${c.id}, ${teamId}, 'Long form', 'long-form', 'publish-long-form-content')`;
+    const task = async (title: string, status: "todo" | "done", n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, status, businessFunctionId: fn, setupSlotKey: "google-analytics", description: "Sign in at https://analytics.google.com." });
+      return id;
+    };
+    const open = await task("Connect Google Analytics", "todo", 1);
+    const done = await task("Connect Google Analytics", "done", 2);
+    const renamed = await task("Read our numbers", "todo", 3);
+    const request = newId();
+    await t.sql`
+      insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload)
+      values (${request}, ${c.id}, ${open}, 'confirmation', 'pending', 'Connect Google Analytics',
+        ${JSON.stringify({ setup: true, prompt: "Sign in to Google Analytics.", details: "Sign in at https://analytics.google.com.", acceptLabel: "I connected it" })}::jsonb)`;
+
+    const statements = await customStatements("0039_connect_task_kind_title.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; title: string; description: string | null }[]>`select id, title, description from hindsight_os.tasks where company_id = ${c.id}`;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(open)?.title).toBe("Connect web analytics");
+    expect(byId.get(open)?.description).toContain("Connect a tool for web analytics.");
+    expect(byId.get(done)?.title).toBe("Connect Google Analytics");
+    expect(byId.get(renamed)?.title).toBe("Read our numbers");
+    const [asked] = await t.sql<{ title: string; payload: Record<string, unknown> }[]>`select title, payload from hindsight_os.task_interactions where id = ${request}`;
+    expect(asked?.title).toBe("Connect web analytics");
+    expect(asked?.payload).toMatchObject({ setup: true, acceptLabel: "I connected it", prompt: "Connect a tool for web analytics. The team suggests Google Analytics. Read the visits to each long-form page." });
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0040 a task a delivery home filed is closed", () => {
+  it("0040 closes an open task of a slot that became a delivery home, and its pending setup request, once", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing team', 'marketing-team')`;
+    const fn = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${fn}, ${c.id}, ${teamId}, 'Long form', 'long-form', 'publish-long-form-content')`;
+    const task = async (title: string, slot: string, n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, businessFunctionId: fn, setupSlotKey: slot });
+      return id;
+    };
+    const site = await task("Pick where your pages are published", "site", 1);
+    const analytics = await task("Connect web analytics", "google-analytics", 2);
+    const request = newId();
+    await t.sql`
+      insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload)
+      values (${request}, ${c.id}, ${site}, 'confirmation', 'pending', 'Pick where your pages are published', ${JSON.stringify({ setup: true, acceptLabel: "I connected it" })}::jsonb)`;
+
+    const statements = await customStatements("0040_close_delivery_slot_tasks.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; status: string; resolution: string | null }[]>`select id, status, resolution from hindsight_os.tasks where company_id = ${c.id}`;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(site)).toMatchObject({ status: "done", resolution: "Skipped. The lead picks where the work is delivered, in the plan." });
+    expect(byId.get(analytics)?.status).toBe("todo");
+    const [asked] = await t.sql<{ status: string }[]>`select status from hindsight_os.task_interactions where id = ${request}`;
+    expect(asked?.status).toBe("rejected");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0038 the plan's seventh heading", () => {
+  async function aPlan(body: string) {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const documentId = newId();
+    const revisionId = newId();
+    await t.sql`insert into hindsight_os.documents (id, company_id, owner_kind, owner_id, key, title) values (${documentId}, ${c.id}, 'pipeline', ${newId()}, 'plan', 'Plan')`;
+    await t.sql`insert into hindsight_os.document_revisions (id, company_id, document_id, revision_number, body) values (${revisionId}, ${c.id}, ${documentId}, 1, ${body})`;
+    await t.sql`update hindsight_os.documents set current_revision_id = ${revisionId} where id = ${documentId}`;
+    return documentId;
+  }
+  const SIX = ["# Plan", "", ...PLAN_HEADINGS.slice(0, 6).flatMap((heading) => [`## ${heading}`, "", "Text.", ""])].join("\n");
+
+  it("0038 adds the heading to a six-heading plan once, as a system revision with the reason", async () => {
+    await t.reset();
+    const six = await aPlan(SIX);
+    const seven = await aPlan(`${SIX}\n## Where the work is delivered\n\nThe card store.\n`);
+    const statements = await customStatements("0038_plan_delivery_heading.sql");
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const revisions = await t.sql<{ document_id: string; revision_number: number; body: string; author_kind: string | null; author_id: string | null; summary: string | null }[]>`
+      select document_id, revision_number, body, author_kind, author_id, summary from hindsight_os.document_revisions order by document_id, revision_number`;
+    const ofSix = revisions.filter((row) => row.document_id === six);
+    expect(ofSix.map((row) => row.revision_number)).toEqual([1, 2]);
+    expect(ofSix[1]).toMatchObject({ author_kind: "system", author_id: "00000000-0000-0000-0000-000000000000", summary: "Added the heading Where the work is delivered." });
+    expect(ofSix[1]!.body.endsWith("## Where the work is delivered\n")).toBe(true);
+    expect(missingPlanHeadings(ofSix[1]!.body)).toEqual([]);
+    const [doc] = await t.sql<{ current_revision_id: string }[]>`select current_revision_id from hindsight_os.documents where id = ${six}`;
+    const [current] = await t.sql<{ revision_number: number }[]>`select revision_number from hindsight_os.document_revisions where id = ${doc!.current_revision_id}`;
+    expect(current?.revision_number).toBe(2);
+    expect(revisions.filter((row) => row.document_id === seven)).toHaveLength(1);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0041 the slot of a raised connect task, and milestones", () => {
+  it("0041 adds the slot to a task and the milestone table", async () => {
+    expect(await columnNames("tasks")).toContain("setup_slot");
+    expect(await tableNames()).toContain("function_milestones");
+    expect(await columnNames("function_milestones")).toEqual(["business_function_id", "company_id", "detail", "key", "reached_at"]);
+  });
+
+  it("0041 keeps one row per function and key, and drops the rows of a deleted function", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${c.id}, ${teamId}, 'SEO', 'seo')`;
+    await t.sql`insert into hindsight_os.function_milestones (company_id, business_function_id, key, reached_at) values (${c.id}, ${functionId}, 'installed', now())`;
+    await t.sql`insert into hindsight_os.function_milestones (company_id, business_function_id, key, reached_at) values (${c.id}, ${functionId}, 'installed', now()) on conflict do nothing`;
+    const [row] = await t.sql<{ n: number; detail: unknown }[]>`select count(*)::int as n, min(detail::text)::jsonb as detail from hindsight_os.function_milestones where business_function_id = ${functionId}`;
+    expect(row).toEqual({ n: 1, detail: {} });
+    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
+    const [after] = await t.sql<{ n: number }[]>`select count(*)::int as n from hindsight_os.function_milestones`;
+    expect(after?.n).toBe(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0042 a setup task that holds nothing", () => {
+  it("0042 adds setup_optional to a task, false by default", async () => {
+    expect(await columnNames("tasks")).toContain("setup_optional");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+/**
+ * The standard guardrails as the migrations up to 0097 knew them: the list of today with the delete guardrail in
+ * third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
+ */
+const GUARDRAILS_BEFORE_0098 = [
+  ...STANDARD_GUARDRAILS.slice(0, 2),
+  { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const },
+  ...STANDARD_GUARDRAILS.slice(2),
+];
+
+/**
+ * The standard guardrails as the migrations up to 0085 knew them: the list before 0098 with the first-use guardrail in
+ * sixth place. 0086 dropped that guardrail, so the tests of the earlier data migrations read this list.
+ */
+const GUARDRAILS_BEFORE_0086 = [
+  ...GUARDRAILS_BEFORE_0098.slice(0, 5),
+  { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" as const },
+  ...GUARDRAILS_BEFORE_0098.slice(5),
+];
+
+describe("0067 existing functions keep every stop", () => {
+  const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
+  /** The six guardrails an install wrote before Part C. */
+  const SIX = GUARDRAILS_BEFORE_0086.slice(0, 6);
+
+  async function anOrganization() {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    return { companyId: c.id, teamId };
+  }
+
+  /** A function with the six guardrails. `dropped` names the acts whose current row the person dropped. */
+  async function aFunction(org: { companyId: string; teamId: string }, slug: string, dropped: string[] = []) {
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    for (const guardrail of SIX) {
+      const status = dropped.includes(guardrail.act) ? "dropped" : "active";
+      await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${functionId}, ${guardrail.text}, ${guardrail.act}, 'guardrail', ${status}, 'user', ${org.companyId})`;
+    }
+    return functionId;
+  }
+
+  async function actsOf(companyId: string, functionId: string | null) {
+    const rows = await t.sql<{ act: string; text: string; effect: string; source: string; status: string; created_by_kind: string; created_by_id: string }[]>`
+      select act, text, effect, source, status, created_by_kind, created_by_id from hindsight_os.rules
+      where company_id = ${companyId} and business_function_id is not distinct from ${functionId} and act::text <> all(${SIX.map((g) => g.act)})`;
+    return [...rows].sort((a, b) => (a.act < b.act ? -1 : a.act > b.act ? 1 : 0));
+  }
+
+  it("0067 writes one row of each new act for a function with guardrail 6, and a second run writes none", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const kept = await aFunction(org, "seo");
+    const noSix = await aFunction(org, "social", ["new_kind_of_act"]);
+    const other = await anOrganization();
+    const onlyNoSix = await aFunction(other, "ads", ["new_kind_of_act"]);
+    // A function that installed after Part C and whose person dropped the preview guardrail keeps it dropped.
+    const newer = await aFunction(org, "docs");
+    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${newer}, 'Ask me to approve the preview of a pull request before it can be merged.', 'approve_preview', 'guardrail', 'dropped', 'user', ${org.companyId})`;
+
+    const statements = await customStatements("0067_guardrails_for_old_stops.sql");
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await actsOf(org.companyId, kept);
+    expect(rows.map((r) => r.act)).toEqual(NEW_ACTS);
+    for (const row of rows) {
+      expect(row).toMatchObject({ effect: "hold", source: "guardrail", status: "active", created_by_kind: "user", created_by_id: org.companyId });
+      // 0070 changes the text of the repository guardrail. 0067 writes the text it had then.
+      expect(row.text).toBe(row.act === "choose_repository" ? OLD_REPOSITORY_TEXT : GUARDRAILS_BEFORE_0086.find((g) => g.act === row.act)!.text);
+    }
+    expect(await actsOf(org.companyId, noSix)).toEqual([]);
+    expect((await actsOf(org.companyId, newer)).map((r) => `${r.act}:${r.status}`)).toEqual(NEW_ACTS.map((act) => `${act}:${act === "approve_preview" ? "dropped" : "active"}`));
+    expect(await actsOf(other.companyId, onlyNoSix)).toEqual([]);
+
+    const organizationRows = await actsOf(org.companyId, null);
+    expect(organizationRows.map((r) => r.act)).toEqual(["create_function"]);
+    expect(organizationRows[0]).toMatchObject({ text: "Ask me before an agent creates a team, a function or installs a catalog entry.", source: "guardrail", status: "active" });
+    expect(await actsOf(other.companyId, null)).toEqual([]);
+  });
+});
+
+/** The text of the repository guardrail before 0070. */
+const OLD_REPOSITORY_TEXT = "Ask me before the lead picks or changes the repository.";
+
+describe("0070 every function keeps every stop", () => {
+  const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
+  const SYSTEM_ID = "00000000-0000-0000-0000-000000000000";
+
+  async function anOrganization() {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    return { companyId: c.id, teamId };
+  }
+
+  async function aFunction(org: { companyId: string; teamId: string }, slug: string) {
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    return functionId;
+  }
+
+  async function aRule(companyId: string, functionId: string | null, act: string, text: string, status: string, source = "guardrail", by = companyId) {
+    const id = newId();
+    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${id}, ${companyId}, ${functionId}, ${text}, ${act}, ${source}, ${status}, 'user', ${by})`;
+    return id;
+  }
+
+  async function rowsOf(companyId: string, functionId: string | null) {
+    const rows = await t.sql<{ act: string; text: string; status: string; source: string; created_by_kind: string; created_by_id: string }[]>`
+      select act, text, status, source, created_by_kind, created_by_id from hindsight_os.rules
+      where company_id = ${companyId} and business_function_id is not distinct from ${functionId} order by act::text, created_at`;
+    return [...rows];
+  }
+
+  async function run0070(passes = 1) {
+    const statements = await customStatements("0070_guardrails_for_every_function.sql");
+    expect(statements).toHaveLength(4);
+    for (let pass = 0; pass < passes; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+  }
+
+  it("0070 writes each new act for a function made by hand and for a function with no guardrail 6, and a second run writes none", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const byHand = await aFunction(org, "by-hand");
+    const noSix = await aFunction(org, "no-six");
+    const person = newId();
+    await aRule(org.companyId, noSix, "new_kind_of_act", GUARDRAILS_BEFORE_0086.find((g) => g.act === "new_kind_of_act")!.text, "dropped", "guardrail", person);
+    const empty = await anOrganization();
+
+    await run0070(2);
+
+    for (const [functionId, kind, id] of [[byHand, "system", SYSTEM_ID], [noSix, "user", person]] as const) {
+      const rows = (await rowsOf(org.companyId, functionId)).filter((row) => NEW_ACTS.includes(row.act));
+      expect(rows.map((row) => row.act)).toEqual(NEW_ACTS);
+      for (const row of rows) {
+        expect(row).toMatchObject({ source: "guardrail", status: "active", created_by_kind: kind, created_by_id: id });
+        expect(row.text).toBe(GUARDRAILS_BEFORE_0086.find((g) => g.act === row.act)!.text);
+      }
+    }
+    for (const companyId of [org.companyId, empty.companyId]) {
+      expect((await rowsOf(companyId, null)).map((row) => `${row.act}:${row.status}`)).toEqual(["create_function:active"]);
+    }
+  });
+
+  it("0070 keeps a dropped row as the person left it, and writes no organization row where one was dropped", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    await aRule(org.companyId, fn, "merge_pull_request", "Ask me before a pull request is merged.", "dropped");
+    await aRule(org.companyId, fn, "approve_preview", "Show me each preview.", "active", "person");
+    await aRule(org.companyId, null, "create_function", "Ask me before an agent creates a team, a function or installs a catalog entry.", "dropped");
+
+    await run0070();
+
+    const rows = await rowsOf(org.companyId, fn);
+    expect(rows.filter((row) => row.act === "merge_pull_request").map((row) => row.status)).toEqual(["dropped"]);
+    expect(rows.filter((row) => row.act === "approve_preview").map((row) => [row.text, row.source])).toEqual([["Show me each preview.", "person"]]);
+    expect(rows.filter((row) => NEW_ACTS.includes(row.act))).toHaveLength(NEW_ACTS.length);
+    expect((await rowsOf(org.companyId, null)).map((row) => row.status)).toEqual(["dropped"]);
+  });
+
+  it("0070 writes the guardrail when the only row of the act is an agent's proposal that the person declined", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    // The chain of a declined proposal: the proposal, retired, then the dropped row that replaced it.
+    const proposal = await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "proposed", "proposed");
+    await t.sql`update hindsight_os.rules set retired_at = now() where id = ${proposal}`;
+    await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "dropped", "proposed");
+    // An agent's proposal that still waits for the person.
+    await aRule(org.companyId, fn, "merge_pull_request", "Ask me before each merge.", "proposed", "proposed");
+
+    await run0070();
+
+    const rows = await rowsOf(org.companyId, fn);
+    for (const act of ["approve_preview", "merge_pull_request"]) {
+      expect(rows.filter((row) => row.act === act && row.source === "guardrail").map((row) => [row.status, row.text]), act).toEqual([["active", GUARDRAILS_BEFORE_0086.find((g) => g.act === act)!.text]]);
+    }
+  });
+
+  it("0070 gives the repository guardrail its new text, and keeps a person's text", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    const other = await aFunction(org, "docs");
+    await aRule(org.companyId, fn, "choose_repository", OLD_REPOSITORY_TEXT, "active");
+    await aRule(org.companyId, other, "choose_repository", OLD_REPOSITORY_TEXT, "active", "person");
+
+    await run0070();
+
+    const text = GUARDRAILS_BEFORE_0086.find((g) => g.act === "choose_repository")!.text;
+    expect(text).not.toBe(OLD_REPOSITORY_TEXT);
+    expect((await rowsOf(org.companyId, fn)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([text]);
+    expect((await rowsOf(org.companyId, other)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([OLD_REPOSITORY_TEXT]);
+  });
+
+  it("0070 names the rule on each pending preview and plan request that names none, when exactly one rule holds it", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    const two = await aFunction(org, "two-rules");
+    await aRule(org.companyId, two, "accept_plan", "Ask me before the plan is accepted.", "active", "person");
+    await aRule(org.companyId, two, "accept_plan", "Show me the plan.", "active", "person");
+
+    let number = 0;
+    async function aRequest(functionId: string, payload: Record<string, unknown>, status = "pending") {
+      const taskId = newId();
+      number += 1;
+      await t.db.insert(tasks).values({ id: taskId, companyId: org.companyId, identifier: `ACME-${number}`, title: "Work", businessFunctionId: functionId });
+      const id = newId();
+      await t.sql`insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload) values (${id}, ${org.companyId}, ${taskId}, 'approve', ${status}, 'Approve', ${JSON.stringify(payload)}::jsonb)`;
+      return id;
+    }
+    const preview = await aRequest(fn, { title: "Approve", effect: { kind: "send_out", taskId: newId() }, previewWorkProductId: newId() });
+    const plan = await aRequest(fn, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: fn, documentId: newId(), revisionId: newId() } });
+    const sendOut = await aRequest(fn, { title: "Send", effect: { kind: "send_out", taskId: newId() } });
+    const done = await aRequest(fn, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: fn, documentId: newId(), revisionId: newId() } }, "accepted");
+    const twoRules = await aRequest(two, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: two, documentId: newId(), revisionId: newId() } });
+
+    await run0070();
+
+    const ruleOf = async (requestId: string) => (await t.sql<{ rule_id: string | null }[]>`select payload->>'ruleId' as rule_id from hindsight_os.task_interactions where id = ${requestId}`)[0]!.rule_id;
+    const [previewRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'approve_preview'`;
+    const [planRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'accept_plan'`;
+    expect(await ruleOf(preview)).toBe(previewRule!.id);
+    expect(await ruleOf(plan)).toBe(planRule!.id);
+    expect(await ruleOf(sendOut)).toBeNull();
+    expect(await ruleOf(done)).toBeNull();
+    expect(await ruleOf(twoRules)).toBeNull();
+  });
+});
+
+describe("migrate commits a file that adds an enum label before the next file", () => {
+  it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
+    const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;
+    const name = testDatabaseName(baseUrl, "upgrade");
+    const url = new URL(baseUrl);
+    const maintenance = postgres({ host: url.hostname, port: Number(url.port || 5432), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database: "postgres", max: 1, onnotice: () => {} });
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await maintenance.unsafe(`CREATE DATABASE "${name}"`);
+    url.pathname = `/${name}`;
+    const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    const dir = await mkdtemp(join(tmpdir(), "hos-upgrade-"));
+    try {
+      // The migrations up to 0065, as a database had them before Part C.
+      await cp(MIGRATIONS_DIR, dir, { recursive: true });
+      const journalPath = join(dir, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
+      await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((entry) => entry.idx <= 65) }));
+      const db = createDatabase(sql);
+      await migrate(db, { dir });
+      expect(await pendingMigrations(db)).toEqual(expect.arrayContaining(["0066_act_kinds", "0067_guardrails_for_old_stops"]));
+
+      const [companyId, teamId, functionId] = [newId(), newId(), newId()];
+      await sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${companyId}, 'acme', 'Acme', ${JSON.stringify({ disposition: { skepticism: 3, literalism: 3, empathy: 3 } })}::jsonb, 'ACME')`;
+      await sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Marketing', 'marketing')`;
+      await sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${companyId}, ${teamId}, 'SEO', 'seo')`;
+      await sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${companyId}, ${functionId}, 'Ask me the first time the team does a new kind of outside act.', 'new_kind_of_act', 'guardrail', 'active', 'user', ${companyId})`;
+
+      // The full migrate also applies 0073, 0074 and 0075, which write the change_pacing, change_north_star and set_goal guardrails.
+      // 0086 drops the first-use guardrail, so its current row is the dropped one.
+      await migrate(db);
+      const rows = await sql<{ act: string; status: string }[]>`select act, status from hindsight_os.rules where company_id = ${companyId} and retired_at is null`;
+      expect(rows.filter((r) => r.status === "dropped").map((r) => r.act)).toEqual(["new_kind_of_act"]);
+      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_north_star", "change_pacing", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request", "set_goal"].sort());
+      expect(await pendingMigrations(db)).toEqual([]);
+    } finally {
+      await sql.end({ timeout: 5 });
+      await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await maintenance.end({ timeout: 2 });
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("0095 an installed type reads at the catalog's offsets", () => {
+  async function aType(companyId: string, teamId: string, solutionKey: string, key: string, readsAt: number[] | null) {
+    const functionId = newId();
+    const typeId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key) values (${functionId}, ${companyId}, ${teamId}, ${key}, ${`fn-${functionId.slice(-8)}`}, ${solutionKey})`;
+    await t.sql`insert into hindsight_os.deliverable_types (id, company_id, business_function_id, key, label, result_after_hours, result_reads_at_hours) values (${typeId}, ${companyId}, ${functionId}, ${key}, ${key}, 168, ${readsAt})`;
+    return typeId;
+  }
+  const readsAtOf = async (typeId: string) => (await t.sql<{ r: number[] | null }[]>`select result_reads_at_hours as r from hindsight_os.deliverable_types where id = ${typeId}`)[0]!.r;
+
+  it("sets the offsets of the catalog's short video and article when they are null, and keeps every other type", async () => {
+    await t.reset();
+    const companyId = newId();
+    const teamId = newId();
+    await t.db.insert(companies).values({ id: companyId, slug: `acme-${companyId.slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" });
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Media', 'media')`;
+    const video = await aType(companyId, teamId, "run-a-youtube-channel", "short-video", null);
+    const article = await aType(companyId, teamId, "automate-seo-strategy", "article", null);
+    const changed = await aType(companyId, teamId, "run-a-youtube-channel", "short-video", [48]);
+    const byHand = await aType(companyId, teamId, "", "short-video", null);
+    const otherEntry = await aType(companyId, teamId, "run-social-media", "article", null);
+
+    const statements = (await customStatements("0095_acoustic_juggernaut.sql")).filter((statement) => statement.startsWith("UPDATE"));
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    expect(await readsAtOf(video)).toEqual([24, 72, 168]);
+    expect(await readsAtOf(article)).toEqual([168, 336, 672]);
+    expect(await readsAtOf(changed)).toEqual([48]);
+    expect(await readsAtOf(byHand)).toBeNull();
+    expect(await readsAtOf(otherEntry)).toBeNull();
+  });
+});
+
+describe("0072 the north star, goals, hypotheses and team tests", () => {
+  async function aFunction(): Promise<{ companyId: string; teamId: string; functionId: string }> {
+    await t.reset();
+    const [companyId, teamId, functionId] = [newId(), newId(), newId()];
+    await t.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${companyId}, ${`acme-${companyId.slice(-6)}`}, 'Acme', ${JSON.stringify({ disposition: { skepticism: 3, literalism: 3, empathy: 3 } })}::jsonb, 'ACME')`;
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Marketing', 'marketing')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${companyId}, ${teamId}, 'SEO', 'seo')`;
+    return { companyId, teamId, functionId };
+  }
+
+  async function aHypothesis(companyId: string, teamId: string, functionId: string, slug: string): Promise<string> {
+    const id = newId();
+    await t.sql`
+      insert into hindsight_os.hypotheses (id, company_id, team_id, business_function_id, slug, title, statement, measure_key, expected, scope)
+      values (${id}, ${companyId}, ${teamId}, ${functionId}, ${slug}, 'Shorter titles', 'Shorter titles get more clicks because they fit the screen.', 'views', ${JSON.stringify({ direction: "up" })}::jsonb, 'piece')`;
+    return id;
+  }
+
+  it("creates the seven tables with the columns of PRD section 6", async () => {
+    expect(await columnNames("north_stars")).toEqual(["business_function_id", "company_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
+    expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
+    expect(await columnNames("goals")).toEqual(
+      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_reason", "plan_quiet_since", "shape", "start_measured", "start_on", "start_value", "status", "target", "updated_at"],
+    );
+    expect(await columnNames("goal_paces")).toEqual(["actual_rate", "actual_rate_kind", "current", "day", "expected_now", "goal_id", "needed_rate", "needed_rate_kind", "projected", "status"]);
+    expect(await columnNames("hypotheses")).toEqual(
+      ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decided_on", "decision", "evidence", "expected", "id", "measure_key", "scope", "slug", "statement", "status", "team_id", "title", "updated_at"],
+    );
+    expect(await columnNames("team_tests")).toEqual(
+      ["alternate", "business_function_id", "change", "company_id", "created_at", "decided_at", "decision", "hypothesis_id", "id", "measure_key", "other_causes_checked", "period_days", "reason", "result", "review_on", "review_task_id", "start_on", "status"],
+    );
+    expect(await columnNames("memory_pages")).toEqual(
+      ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "read_by", "reason", "retired_at", "slug", "source_query", "tags", "team_id", "updated_at"],
+    );
+  });
+
+  it("adds the new columns, with the defaults that keep old rows valid", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["starts_at", "goal_id"]));
+    expect(await columnNames("deliverable_types")).toContain("result_after_hours");
+    expect(await columnNames("experiments")).toContain("hypothesis_id");
+    expect(await columnNames("business_functions")).toEqual(expect.arrayContaining(["pacing", "result_reader_agent_id", "outcome_daily_on"]));
+    const { companyId, functionId } = await aFunction();
+    const [fn] = await t.sql<{ pacing: unknown }[]>`select pacing from hindsight_os.business_functions where id = ${functionId}`;
+    expect(fn!.pacing).toEqual({});
+    const [org] = await t.sql<{ pacing: unknown }[]>`select pacing from hindsight_os.companies where id = ${companyId}`;
+    expect(org!.pacing).toEqual({});
+    const measureId = newId();
+    await t.sql`insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source) values (${measureId}, ${companyId}, ${functionId}, 'views', 'Views', 'agent')`;
+    const [measure] = await t.sql<{ settle_days: number }[]>`select settle_days from hindsight_os.measures where id = ${measureId}`;
+    expect(measure!.settle_days).toBe(0);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "memory_pages_function_slug_uq", "tasks_goal_idx", "memory_pages_owner_idx", "hypotheses_function_idx", "experiments_hypothesis_idx"]));
+  });
+
+  it("keeps one active north star per function, and any number of ended ones", async () => {
+    const { companyId, functionId } = await aFunction();
+    const star = (status: string) => t.sql`
+      insert into hindsight_os.north_stars (id, company_id, business_function_id, statement, measure_key, status)
+      values (${newId()}, ${companyId}, ${functionId}, 'Reach many readers', 'views', ${status})`;
+    await star("ended");
+    await star("ended");
+    await star("active");
+    await expect(star("active")).rejects.toSatisfy((err) => pgCode(err) === "23505");
+  });
+
+  it("names a hypothesis once per team, and the same slug in another team is fine", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    await aHypothesis(companyId, teamId, functionId, "short-titles");
+    await expect(aHypothesis(companyId, teamId, functionId, "short-titles")).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    const [otherTeam, otherFunction] = [newId(), newId()];
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${otherTeam}, ${companyId}, 'Sales', 'sales')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${otherFunction}, ${companyId}, ${otherTeam}, 'Outreach', 'outreach')`;
+    await expect(aHypothesis(companyId, otherTeam, otherFunction, "short-titles")).resolves.toBeDefined();
+  });
+
+  it("keeps a page slug once per function, a pace row once per goal and day, and clears a task's goal when the goal goes", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    const page = () => t.sql`
+      insert into hindsight_os.memory_pages (id, company_id, team_id, business_function_id, kind, slug, name, source_query)
+      values (${newId()}, ${companyId}, ${teamId}, ${functionId}, 'tried', 'tried', 'What we tried', 'What did the team try?')`;
+    await page();
+    await expect(page()).rejects.toSatisfy((err) => pgCode(err) === "23505");
+
+    const hypothesisId = await aHypothesis(companyId, teamId, functionId, "short-titles");
+    const goalId = newId();
+    await t.sql`
+      insert into hindsight_os.goals (id, company_id, business_function_id, hypothesis_id, measure_key, start_value, target, start_on, end_on, shape, approach, status)
+      values (${goalId}, ${companyId}, ${functionId}, ${hypothesisId}, 'views', 100, 120, '2026-11-01', '2026-12-01', 'linear', 'Write shorter titles.', 'active')`;
+    const pace = () => t.sql`
+      insert into hindsight_os.goal_paces (goal_id, day, current, expected_now, status)
+      values (${goalId}, '2026-11-10', 104.5, 106, 'behind')`;
+    await pace();
+    await expect(pace()).rejects.toSatisfy((err) => pgCode(err) === "23505");
+
+    const taskId = newId();
+    await t.sql`
+      insert into hindsight_os.tasks (id, company_id, identifier, title, status, starts_at, goal_id)
+      values (${taskId}, ${companyId}, 'ACME-1', 'Write a post', 'scheduled', '2026-11-12T09:00:00Z', ${goalId})`;
+    await t.sql`delete from hindsight_os.goals where id = ${goalId}`;
+    const [task] = await t.sql<{ goal_id: string | null; status: string }[]>`select goal_id, status from hindsight_os.tasks where id = ${taskId}`;
+    expect(task).toEqual({ goal_id: null, status: "scheduled" });
+    expect(await t.sql`select goal_id from hindsight_os.goal_paces where goal_id = ${goalId}`).toHaveLength(0);
+  });
+
+  it("refuses to delete a hypothesis that a goal or a team test names, and refuses a rate kind it does not know", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    const hypothesisId = await aHypothesis(companyId, teamId, functionId, "short-titles");
+    const goalId = newId();
+    await t.sql`
+      insert into hindsight_os.goals (id, company_id, business_function_id, hypothesis_id, measure_key, start_value, target, start_on, end_on, approach)
+      values (${goalId}, ${companyId}, ${functionId}, ${hypothesisId}, 'views', 100, 120, '2026-11-01', '2026-12-01', 'Write shorter titles.')`;
+    await expect(t.sql`delete from hindsight_os.hypotheses where id = ${hypothesisId}`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+    expect(await t.sql`select id from hindsight_os.goals where id = ${goalId}`).toHaveLength(1);
+
+    const otherId = await aHypothesis(companyId, teamId, functionId, "weekly-review");
+    await t.sql`
+      insert into hindsight_os.team_tests (id, company_id, business_function_id, hypothesis_id, measure_key, change, start_on, period_days, review_on)
+      values (${newId()}, ${companyId}, ${functionId}, ${otherId}, 'views', 'Post twice a week.', '2026-11-01', 14, '2026-11-29')`;
+    await expect(t.sql`delete from hindsight_os.hypotheses where id = ${otherId}`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+
+    const pace = (day: string, kind: string) => t.sql`
+      insert into hindsight_os.goal_paces (goal_id, day, expected_now, needed_rate, needed_rate_kind, status)
+      values (${goalId}, ${day}, 106, 0.5, ${kind}, 'behind')`;
+    await expect(pace("2026-11-11", "linear")).resolves.toBeDefined();
+    await expect(pace("2026-11-12", "steep")).rejects.toSatisfy((err) => pgCode(err) === "23514");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

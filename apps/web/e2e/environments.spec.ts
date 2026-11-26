@@ -17,8 +17,8 @@ import { slugify } from "@hindsight-os/shared";
  * What is deliberately not here: breaking the provider. That needs a switch inside the server process, and the
  * only way to reach one from Playwright would be an endpoint that exists to make the product fail. The stall
  * sentence is proven in `apps/server/test/runtime/executor-environment.test.ts` (the code, the retry and the
- * params), `apps/web/src/lib/blocked-reason.test.ts` (the rendering) and
- * `apps/web/src/components/environments/environments-page.test.tsx` (the disclosure).
+ * params), `apps/web/test/lib/blocked-reason.test.ts` (the rendering) and
+ * `apps/web/test/components/environments/environments-page.test.tsx` (the disclosure).
  */
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);

@@ -6,7 +6,7 @@ import { sanitize } from "../../../src/environments/providers/redact";
 
 /**
  * The real Modal, over the real SDK. Skipped unless HOS_LIVE_MODAL=1 and both halves of a token are exported,
- * the same shape as `apps/server/src/routes/claude-live.test.ts`. Nothing in CI sets these.
+ * the same shape as `apps/server/test/routes/claude-live.test.ts`. Nothing in CI sets these.
  *
  * This is the only test in P4a that costs money. Each sandbox it makes has a 120 s ceiling (`sandboxTimeoutMs`
  * below, which is Modal's own backstop) and is terminated in an `afterEach` whether the test passed or not, so a

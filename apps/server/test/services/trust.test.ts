@@ -99,7 +99,7 @@ describe("trust", () => {
    * being made is about the *path a write takes*, which the sandbox is not on whether or not it answers — and a
    * title claiming a working sandbox would be a claim the test does not check.
    *
-   * The shape is copied from `apps/server/src/routes/tool-connections.test.ts`'s own refusal test, with only the
+   * The shape is copied from `apps/server/test/routes/tool-connections.test.ts`'s own refusal test, with only the
    * environment added. It is deliberately not built on `aGrantedCatalog`: `assertCanBindConnection` reads the
    * catalog entry's **derived** `riskLevel`, which comes from the tool the connector served, so serving a tool
    * named like a write is the whole mechanism and there is no option that could force it.
