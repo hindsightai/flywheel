@@ -290,7 +290,7 @@ describe("the effect and the tool of a rule", () => {
       expect((await res.json()).error.details).toMatchObject({ capability: "tools:configure", role: "operator" });
       expect(await rowsOf()).toEqual([]);
       // A proposal that sets no tool still needs only approvals:decide.
-      const hold = await rulesRepo.insertRule(ctx.db, { id: newId(), companyId, businessFunctionId: null, text: "Ask me before a merge.", reason: null, act: "merge_pull_request", effect: "hold", tool: null, setting: null, source: "proposed", status: "proposed", createdByKind: "user", createdById: ctx.operator.id });
+      const hold = await rulesRepo.insertRule(ctx.db, { id: newId(), companyId, businessFunctionId: null, text: "Ask me before a retirement.", reason: null, act: "retire_agent", effect: "hold", tool: null, setting: null, source: "proposed", status: "proposed", createdByKind: "user", createdById: ctx.operator.id });
       expect((await ctx.request("POST", `${base()}/${hold.id}/accept`, {})).status).toBe(200);
     } finally {
       role.mockRestore();
@@ -412,32 +412,6 @@ describe("the effect and the tool of a rule", () => {
     expect(accepted.status).toBe(409);
     expect((await history(proposal.id)).at(-1)).toMatchObject({ status: "proposed" });
     expect(await rowsOf()).toEqual([]);
-  });
-});
-
-describe("a rule that holds a preview", () => {
-  const NO_TIME_LIMIT = "A preview waits for a person. It has no time limit.";
-
-  it("refuses a time limit on a new rule", async () => {
-    const res = await ctx.request("POST", base(), { businessFunctionId: functionId, text: "Ask me to approve each preview.", act: "approve_preview", setting: { publishAfterHours: 24 } });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.details.fields.map((field: { message: string }) => field.message)).toEqual([NO_TIME_LIMIT]);
-    expect(await listed()).toEqual([]);
-  });
-
-  it("refuses a change that gives it a time limit", async () => {
-    const rule = await created({ businessFunctionId: functionId, text: "Ask me to approve each preview.", act: "approve_preview" });
-    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { setting: { publishAfterHours: 24 } });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toBe(NO_TIME_LIMIT);
-    expect(await history(rule.id)).toHaveLength(1);
-  });
-
-  it("refuses a change of the act on a rule with a time limit", async () => {
-    const rule = await created({ businessFunctionId: functionId, text: "Hold every page for my approval.", act: "send_out_deliverable", setting: { publishAfterHours: 24 } });
-    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { act: "approve_preview" });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toBe(NO_TIME_LIMIT);
   });
 });
 

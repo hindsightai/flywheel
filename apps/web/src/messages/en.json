@@ -4146,7 +4146,6 @@
     "action": {
       "plan": "Read the plan",
       "document": "Read the document",
-      "preview": "Review the page",
       "deliverable": "Review the deliverable",
       "deliverableOf": "Review the {type}",
       "hire": "Review the hire",

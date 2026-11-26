@@ -153,12 +153,6 @@ describe("the subject of a verdict", () => {
     expect(await verdictSubject(ctx.db, companyId, asked, ctx.operator.id)).toBeNull();
   });
 
-  it("gives null for a held preview on a task with a work product", async () => {
-    const { card, workProductId } = await aHeldCard(["A draft."]);
-    const row = { taskId: card.id, payload: { effect: { kind: "send_out", taskId: card.id }, previewWorkProductId: workProductId, subject: { kind: "task_action", action: "Approve the preview", taskIdentifier: "ACME-1", taskTitle: "Mem0", taskId: card.id } } };
-    expect(await verdictSubject(ctx.db, companyId, row, ctx.operator.id)).toBeNull();
-  });
-
   it("reads the work product for a request with no subject", async () => {
     const { card } = await aHeldCard(["A draft.", "The final."]);
     expect(await verdictSubject(ctx.db, companyId, { taskId: card.id, payload: {} }, ctx.operator.id)).toEqual({ workProductTitle: "Mem0", revisionNumber: 2, excerpt: "The final." });

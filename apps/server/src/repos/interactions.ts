@@ -87,29 +87,6 @@ export async function listPendingInteractions(db: Executor, companyId: string): 
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
-/**
- * Part C3: a person's yes to a held merge or close marks the request while GitHub acts. The mark has a lease of 5 minutes,
- * so a server that stopped during the act does not hold the request for ever.
- */
-const ACTING_LEASE_MS = 5 * 60_000;
-
-/** True when a yes to this request is being carried out now. */
-export function actingNow(payload: unknown): boolean {
-  const at = (payload as { actingSince?: unknown } | null)?.actingSince;
-  return typeof at === "string" && Date.now() - Date.parse(at) < ACTING_LEASE_MS;
-}
-
-/** The payload with no acting mark. */
-export function withoutActing(payload: Record<string, unknown>): Record<string, unknown> {
-  const { actingSince: _actingSince, ...rest } = payload;
-  return rest;
-}
-
-/** The act ended with no decision written, so the request takes decisions again. */
-export async function clearActingMark(db: Executor, id: string): Promise<void> {
-  await db.update(taskInteractions).set({ payload: sql`${taskInteractions.payload} - 'actingSince'`, updatedAt: new Date() }).where(eq(taskInteractions.id, id));
-}
-
 /** A task closed. Every request still pending on it is withdrawn, by nobody. Returns the effect of each, or null when it carries none. */
 export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string): Promise<(RequestEffect | null)[]> {
   const rows = await db
@@ -120,8 +97,6 @@ export async function withdrawPendingForTask(db: Executor, companyId: string, ta
         eq(taskInteractions.companyId, companyId),
         eq(taskInteractions.taskId, taskId),
         inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]),
-        // A request whose yes is being carried out is not withdrawn. Its decision is written next.
-        sql`coalesce((${taskInteractions.payload}->>'actingSince')::timestamptz, 'epoch'::timestamptz) < now() - interval '5 minutes'`,
       ),
     )
     .returning({ payload: taskInteractions.payload });

@@ -880,9 +880,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
         throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
       }
-      // A yes on this request would close the task with no look at the finished page, or with no merge.
-      const refusal = await deps.tasks.reviewRefusalWithin(db, p.companyId, taskId);
-      if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
       // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
       await assertVersionMediaWithin(db, p.companyId, taskId);
       // After the person asked for a change, the request needs a new file, or a version that says sameFile (MYORGA-801).

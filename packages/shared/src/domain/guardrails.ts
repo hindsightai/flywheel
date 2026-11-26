@@ -94,9 +94,6 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "spend", text: "Ask me before you spend money or start a paid plan.", act: "spend" },
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
-  { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview", phrase: "approve the preview of a pull request" },
-  { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request", phrase: "merge a pull request" },
-  { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request", phrase: "close a pull request with no merge" },
   { key: "accept-plan", text: "Ask me before the team's plan is accepted.", act: "accept_plan", phrase: "accept the team's plan" },
   { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task", phrase: "cancel a task it did not create" },
   { key: "change-testing", text: "Ask me before the lead turns testing on or off.", act: "change_testing", phrase: "turn testing on or off" },
@@ -121,13 +118,10 @@ export const ORGANIZATION_GUARDRAILS: readonly StandardGuardrail[] = [
  */
 export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "send_out_deliverable",
-  "approve_preview",
   "delete_outside",
   "new_kind_of_act",
   "hire_agent",
   "change_skill",
-  "merge_pull_request",
-  "close_pull_request",
   "accept_plan",
   "cancel_task",
   "change_testing",

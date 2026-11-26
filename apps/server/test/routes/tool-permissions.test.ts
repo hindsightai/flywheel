@@ -307,7 +307,7 @@ describe("the group Hindsight OS", () => {
     ownRuleIds: string[];
     restoreRuleId: string | null;
   }
-  const INSIDE = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
+  const INSIDE = ["accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
 
   /** A team with one function and its standard guardrails. */
   async function aGuardedTeam() {
@@ -329,7 +329,7 @@ describe("the group Hindsight OS", () => {
     const found = (await group())!;
     expect(found.name).toBe("Hindsight OS");
     expect(found.acts.map((one) => one.act)).toEqual(INSIDE);
-    expect(found.acts.find((one) => one.act === "merge_pull_request")).toMatchObject({ phrase: "merge a pull request", text: "Ask me before a pull request is merged.", permission: "ask", scope: "team", restoreRuleId: null });
+    expect(found.acts.find((one) => one.act === "retire_agent")).toMatchObject({ phrase: "retire another agent", text: "Ask me before an agent retires another agent.", permission: "ask", scope: "team", restoreRuleId: null });
     expect(found.acts.find((one) => one.act === "cancel_task")?.phrase).toBe("cancel a task it did not create");
     // Each phrase is a verb phrase in lower case, and no phrase asks.
     for (const one of found.acts) expect(one.phrase, one.act).toMatch(/^[a-z][^.?]*$/);
@@ -346,17 +346,17 @@ describe("the group Hindsight OS", () => {
 
   it("is Allow after the rules route drops the guardrail, and Ask me first again after the rules route restores it", async () => {
     const { actOf, rulesBase } = await aGuardedTeam();
-    const before = await actOf("merge_pull_request");
+    const before = await actOf("retire_agent");
     const drop = await ctx.request("POST", `${rulesBase}/${before.holdingRuleIds[0]}/drop`, {});
     expect(drop.status, await drop.clone().text()).toBe(200);
     const dropped = (await drop.json()) as { id: string };
-    const allowed = await actOf("merge_pull_request");
+    const allowed = await actOf("retire_agent");
     expect(allowed).toMatchObject({ permission: "allow", scope: null, holdingRuleIds: [], restoreRuleId: dropped.id });
 
     const restore = await ctx.request("POST", `${rulesBase}/${allowed.restoreRuleId}/restore`, {});
     expect(restore.status, await restore.clone().text()).toBe(200);
-    expect(await restore.json()).toMatchObject({ status: "active", source: "guardrail", act: "merge_pull_request", text: "Ask me before a pull request is merged." });
-    const back = await actOf("merge_pull_request");
+    expect(await restore.json()).toMatchObject({ status: "active", source: "guardrail", act: "retire_agent", text: "Ask me before an agent retires another agent." });
+    const back = await actOf("retire_agent");
     expect(back).toMatchObject({ permission: "ask", scope: "team", restoreRuleId: null });
     expect(back.holdingRuleIds).toHaveLength(1);
   });
@@ -395,13 +395,13 @@ describe("the group Hindsight OS", () => {
 
   it("a second restore of the same removed guardrail answers the rule the first restored", async () => {
     const { actOf, rulesBase } = await aGuardedTeam();
-    await ctx.request("POST", `${rulesBase}/${(await actOf("merge_pull_request")).holdingRuleIds[0]}/drop`, {});
-    const removed = (await actOf("merge_pull_request")).restoreRuleId!;
+    await ctx.request("POST", `${rulesBase}/${(await actOf("retire_agent")).holdingRuleIds[0]}/drop`, {});
+    const removed = (await actOf("retire_agent")).restoreRuleId!;
     const first = await ctx.request("POST", `${rulesBase}/${removed}/restore`, {});
     const second = await ctx.request("POST", `${rulesBase}/${removed}/restore`, {});
     expect(second.status, await second.clone().text()).toBe(200);
     expect(((await second.json()) as { id: string }).id).toBe(((await first.json()) as { id: string }).id);
-    expect((await actOf("merge_pull_request")).holdingRuleIds).toHaveLength(1);
+    expect((await actOf("retire_agent")).holdingRuleIds).toHaveLength(1);
   });
 
   it("writes the guardrail sentence again as the team's guardrail, once, when two tabs send it", async () => {

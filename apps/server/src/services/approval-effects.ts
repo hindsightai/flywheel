@@ -35,11 +35,6 @@ export interface RequestToSettle {
   /** The act in words, as `Send out the short video`. Null when the request names no act. */
   action: string | null;
   note: string | null;
-  /**
-   * Part C3: where a held merge or close got to. The interaction service acts on GitHub before it takes the request's
-   * lock, so a slow GitHub holds no lock. The decision then records this.
-   */
-  acted?: EffectOutcome;
   /** Part C5b: what `prepareBeforeDecision` read for this act, before the deciding transaction opened. */
   prepared?: PreparedAct | null;
 }
@@ -48,7 +43,7 @@ export interface RequestToSettle {
 export interface RequestEffectsSeam {
   settleRequestWithin(tx: Tx, companyId: string, request: RequestToSettle, next: ApprovalDecision, by: Actor): Promise<EffectOutcome>;
   /**
-   * Part C5b: the read a yes needs before the deciding transaction opens, such as GitHub or a harness probe. It holds no
+   * Part C5b: the read a yes needs before the deciding transaction opens, such as a harness probe. It holds no
    * lock. Null when the act needs no read.
    */
   prepareBeforeDecision?(companyId: string, effect: RequestEffect): Promise<PreparedAct | null>;
@@ -149,7 +144,6 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       }
       return refused;
     }
-    if ((effect.kind === "merge_pull_request" || effect.kind === "close_pull_request") && request.acted) return request.acted;
     let after: (() => Promise<void>) | null = null;
     try {
       await tx.transaction(async (inner) => {
@@ -182,10 +176,6 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "create_function":
             after = await deps.heldActs.applyHeldWithin(inner, companyId, effect, by, request.prepared ?? null);
             break;
-          // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.
-          case "merge_pull_request":
-          case "close_pull_request":
-            throw new Error("A held merge or close is made before the decision, not here.");
           // The tool layer makes a held call outside this transaction, because the call goes upstream. The
           // interaction service hands it over before it gets here.
           case "run_tool_call":

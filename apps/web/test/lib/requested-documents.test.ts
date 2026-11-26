@@ -20,10 +20,9 @@ describe("requestedDocuments", () => {
     expect(requestToReadFirst([plan({ status: "accepted" })])).toBeNull();
   });
 
-  it("leaves a deliverable and a preview to the review page", () => {
+  it("leaves a deliverable to the review page", () => {
     const subject = { kind: "document", title: "A page", body: "Words", previousBody: null, documentId: ID };
     expect(requestedDocuments([interaction({ kind: "approve", payload: { title: "Send it", effect: { kind: "send_out", taskId: ID }, subject } })])).toEqual([]);
-    expect(requestedDocuments([interaction({ kind: "approve", payload: { title: "Look", previewWorkProductId: ID, previewCommit: "a", subject } })])).toEqual([]);
   });
 
   it("names a document an approve request asks a person to read", () => {

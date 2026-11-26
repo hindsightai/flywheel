@@ -429,14 +429,6 @@ describe("stop asking on a held deliverable", () => {
     renderWithProviders(<InteractionCard interaction={interaction({ kind: "approve", title: "Approve the hire", payload: { title: "Approve the hire", ruleId: RULE_ID } })} companyId={ids.company} />, { company: company() });
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
   });
-
-  it("names the preview hold and offers the same stop on an approval of a preview", () => {
-    mockFetch([]);
-    const preview = interaction({ kind: "approve", title: "Approve the page on its preview: ACME-9", payload: { title: "Approve the page on its preview: ACME-9", effect: { kind: "send_out", taskId: ids.task1 }, ruleId: RULE_ID, previewCommit: "abc", previewWorkProductId: FUNCTION_ID } });
-    renderWithProviders(<InteractionCard interaction={preview} companyId={ids.company} />, { company: company() });
-    expect(screen.getByTestId("held-rule")).toHaveTextContent("A rule holds each preview until you approve it.");
-    expect(screen.getByRole("button", { name: STOP })).toBeInTheDocument();
-  });
 });
 
 /**
@@ -445,25 +437,25 @@ describe("stop asking on a held deliverable", () => {
  */
 describe("the rule on every held request", () => {
   const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61";
-  const TEXT = "Ask me before an agent merges a pull request.";
-  const merge = interaction({
+  const TEXT = "Ask me before an agent retires another agent.";
+  const retire = interaction({
     kind: "approve",
-    title: "Merge pull request 12",
+    title: "Retire the Researcher",
     payload: {
-      title: "Merge pull request 12",
-      detail: `The Editor wants to merge pull request 12 into main. The rule says: ${TEXT}`,
-      effect: { kind: "merge_pull_request", taskId: ids.task1, workProductId: ids.task2, method: "squash", pullNumber: 12, headSha: "abc123" },
+      title: "Retire the Researcher",
+      detail: `The lead wants to retire the Researcher. The rule says: ${TEXT}`,
+      effect: { kind: "retire_agent", retireAgentId: ids.task2, agentId: ids.cmo, reason: "The work is done." },
       ruleId: RULE_ID,
     },
   });
 
   it("names the kind of rule, quotes it once, and stops it from asking", async () => {
-    const calls = mockFetch([holding(RULE_ID, { cannotUndo: ["merge_pull_request"] }), { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" }) }]);
-    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
-    expect(screen.getByTestId("held-rule")).toHaveTextContent(`A rule holds every merge of a pull request. It says: "${TEXT}"`);
-    expect(screen.getByText("The Editor wants to merge pull request 12 into main.")).toBeInTheDocument();
+    const calls = mockFetch([holding(RULE_ID, { cannotUndo: ["retire_agent"] }), { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: rule({ id: RULE_ID, text: TEXT, act: "retire_agent", status: "dropped" }) }]);
+    renderWithProviders(<InteractionCard interaction={retire} companyId={ids.company} />, { company: company() });
+    expect(screen.getByTestId("held-rule")).toHaveTextContent(`A rule holds every retirement of an agent by an agent. It says: "${TEXT}"`);
+    expect(screen.getByText("The lead wants to retire the Researcher.")).toBeInTheDocument();
     expect(screen.getAllByText(new RegExp(TEXT, "u"))).toHaveLength(1);
-    await confirmStop("Stop asking for this in Example channel? This one goes ahead now too. You cannot undo a merge of a pull request.");
+    await confirmStop("Stop asking for this in Example channel? This one goes ahead now too. You cannot undo a retirement of an agent.");
     expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();
     expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
   });
@@ -486,10 +478,10 @@ describe("the rule on every held request", () => {
   });
 
   it("says that an organization rule lets requests in other functions go ahead, and which of them nobody can undo", async () => {
-    mockFetch([holding(RULE_ID, { scope: "organization", functionName: null, teamName: null, total: 3, here: 1, elsewhere: 2, cannotUndo: ["merge_pull_request", "retire_agent"] })]);
-    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    mockFetch([holding(RULE_ID, { scope: "organization", functionName: null, teamName: null, total: 3, here: 1, elsewhere: 2, cannotUndo: ["retire_agent", "cancel_task"] })]);
+    renderWithProviders(<InteractionCard interaction={retire} companyId={ids.company} />, { company: company() });
     await userEvent.click(screen.getByRole("button", { name: STOP }));
-    expect(await screen.findByText("Stop asking for this in every team? 3 requests go ahead now: 1 here, 2 in other functions. You cannot undo a merge of a pull request and a retirement of an agent.")).toBeInTheDocument();
+    expect(await screen.findByText("Stop asking for this in every team? 3 requests go ahead now: 1 here, 2 in other functions. You cannot undo a retirement of an agent and a cancel of a task by an agent.")).toBeInTheDocument();
   });
 
   it("keeps the stop's words when the rule reads as dropped, and stops the rule that Ask me again wrote", async () => {
@@ -498,20 +490,20 @@ describe("the rule on every held request", () => {
     const calls = mockFetch([
       holding(RULE_ID),
       holding(AGAIN_ID),
-      { path: `${base}/rules/${RULE_ID}/history`, body: () => ({ items: [rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status })] }) },
+      { path: `${base}/rules/${RULE_ID}/history`, body: () => ({ items: [rule({ id: RULE_ID, text: TEXT, act: "retire_agent", status })] }) },
       {
         method: "POST",
         path: `${base}/rules/${RULE_ID}/stop-holding`,
         status: 200,
         body: () => {
           status = "dropped";
-          return rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" });
+          return rule({ id: RULE_ID, text: TEXT, act: "retire_agent", status: "dropped" });
         },
       },
-      { method: "POST", path: `${base}/rules`, body: rule({ id: AGAIN_ID, text: TEXT, act: "merge_pull_request" }) },
-      { method: "POST", path: `${base}/rules/${AGAIN_ID}/stop-holding`, status: 200, body: rule({ id: AGAIN_ID, text: TEXT, act: "merge_pull_request", status: "dropped" }) },
+      { method: "POST", path: `${base}/rules`, body: rule({ id: AGAIN_ID, text: TEXT, act: "retire_agent" }) },
+      { method: "POST", path: `${base}/rules/${AGAIN_ID}/stop-holding`, status: 200, body: rule({ id: AGAIN_ID, text: TEXT, act: "retire_agent", status: "dropped" }) },
     ]);
-    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    renderWithProviders(<InteractionCard interaction={retire} companyId={ids.company} />, { company: company() });
     await confirmStop("Stop asking for this in Example channel? This one goes ahead now too.");
     expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();
     // The rules are read again after the stop. The words stay, so the person can still ask again.
@@ -523,8 +515,8 @@ describe("the rule on every held request", () => {
   });
 
   it("offers no stop once the rule is gone", async () => {
-    mockFetch([{ path: `${base}/rules/${RULE_ID}/history`, body: { items: [rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" })] } }]);
-    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    mockFetch([{ path: `${base}/rules/${RULE_ID}/history`, body: { items: [rule({ id: RULE_ID, text: TEXT, act: "retire_agent", status: "dropped" })] } }]);
+    renderWithProviders(<InteractionCard interaction={retire} companyId={ids.company} />, { company: company() });
     await waitFor(() => expect(screen.queryByRole("button", { name: STOP })).toBeNull());
   });
 });

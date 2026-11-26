@@ -151,13 +151,6 @@ export const RequestEffect = z
      * `stageKey` is the stage of the task the agent read the skill on. The yes settles the amendments of that read.
      */
     z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id, stageKey: z.string().max(200).nullable().optional(), ...ReasonLinkFields }),
-    /**
-     * Part C3: a rule with the act `merge_pull_request` held this merge. The yes merges the work product's pull request on
-     * GitHub. `pullNumber` and `headSha` are the pull request and the commit at the hold, so the yes merges only that commit.
-     */
-    z.object({ kind: z.literal("merge_pull_request"), taskId: Id, workProductId: Id, method: z.enum(["merge", "squash", "rebase"]), pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
-    /** Part C3: a rule with the act `close_pull_request` held this close. The yes closes the pull request on GitHub with no merge. */
-    z.object({ kind: z.literal("close_pull_request"), taskId: Id, workProductId: Id, pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
     /** Part C5: a rule with the act `cancel_task` held this cancel. `agentId` is the lead that asked. The yes cancels the task with the reason. */
     z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
     /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */
@@ -292,8 +285,6 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   write_skill: true,
   run_tool_call: false,
   hire_agent: false,
-  merge_pull_request: false,
-  close_pull_request: false,
   cancel_task: false,
   change_testing: false,
   change_pacing: false,
@@ -385,10 +376,6 @@ export const ApprovePayload = z.object({
    * an act with no sequence of its own, such as a tool call or a hire.
    */
   samplePlace: z.number().int().positive().optional(),
-  /** The commit a person approves on a preview. The server refuses the approval when the branch has moved since. */
-  previewCommit: z.string().max(100).optional(),
-  /** The work product whose pull request holds that commit. The approval on a preview links to its finished page. */
-  previewWorkProductId: Id.optional(),
   /**
    * The version of the work product's deliverable the request shows. The server refuses a yes when a newer version
    * exists, and the request then names the newest version (MYORGA-818).
@@ -453,12 +440,10 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  * of the connection.
  */
 /**
- * `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit.
- * `shownHead` is the commit a held merge or close named on the card. The server refuses the yes when the request names another.
  * `shownRevision` is the version of the deliverable the person saw. The server refuses the yes when it is not the newest.
  */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), allowConnection: z.boolean().optional(), previewCommit: z.string().max(100).optional(), shownHead: z.string().max(100).optional(), shownRevision: Id.optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), allowConnection: z.boolean().optional(), shownRevision: Id.optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 

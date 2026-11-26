@@ -6,7 +6,7 @@ import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, creationHold, retireAskerLe
 import { findAgent } from "../repos/agents";
 import { NO_RULES } from "../repos/rules";
 import { planHold } from "./plans";
-import { holdsHire, placeOfRequest, pullActHold, taskHold } from "./rule-holds";
+import { holdsHire, placeOfRequest, taskHold } from "./rule-holds";
 import { skillChangeRule } from "./skills";
 
 /**
@@ -71,11 +71,11 @@ const payloadOf = (row: InteractionRow) => row.payload as unknown as ApprovePayl
  */
 export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   send_out: {
-    acts: ["send_out_deliverable", "approve_preview"],
+    acts: ["send_out_deliverable"],
     async check(tx, companyId, row, effect, _heldCalls, read) {
       const task = await findTask(tx, companyId, effect.taskId);
       if (!task) return { kind: "unknown" };
-      return ruleNow(await taskHold(tx, companyId, task, payloadOf(row).previewWorkProductId ? "approve_preview" : "send_out_deliverable", read.ignoreRuleIds));
+      return ruleNow(await taskHold(tx, companyId, task, read.ignoreRuleIds));
     },
   },
   complete_task: { acts: [], check: async () => ({ kind: "unknown" }) },
@@ -93,8 +93,6 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   },
   accept_plan: { acts: ["accept_plan"], check: async (tx, companyId, _row, effect, _heldCalls, read) => ruleNow(await planHold(tx, companyId, effect.businessFunctionId, read.ignoreRuleIds)) },
   write_skill: { acts: ["change_skill"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId, placeIn(row, read), read.ignoreRuleIds))?.rule ?? null) },
-  merge_pull_request: { acts: ["merge_pull_request"], check: (tx, companyId, _row, effect, _heldCalls, read) => pullActNow(tx, companyId, effect.taskId, "merge_pull_request", read) },
-  close_pull_request: { acts: ["close_pull_request"], check: (tx, companyId, _row, effect, _heldCalls, read) => pullActNow(tx, companyId, effect.taskId, "close_pull_request", read) },
   cancel_task: {
     acts: ["cancel_task"],
     async check(tx, companyId, row, effect, _heldCalls, read) {
@@ -125,13 +123,6 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   turn_on_shell_network: { acts: [], check: async () => ({ kind: "unknown" }) },
   create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what, placeIn(row, read), read.ignoreRuleIds)) },
 };
-
-/** The rule that holds a merge or a close of this task's pull request now. */
-async function pullActNow(tx: Executor, companyId: string, taskId: string, act: "merge_pull_request" | "close_pull_request", read: HoldRead): Promise<HoldNow> {
-  const task = await findTask(tx, companyId, taskId);
-  if (!task) return { kind: "unknown" };
-  return ruleNow(await pullActHold(tx, companyId, task, act, read.ignoreRuleIds));
-}
 
 /**
  * Each act asks the same check its hold asked. The check reads the rules as they are on the caller's transaction, so a

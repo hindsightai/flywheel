@@ -33,7 +33,7 @@ export const events = {
   statusChanged: (over: Over & { task?: EventTask } = {}): OrganizationEvent => ({ ...head(over), type: "task.status_changed", task: over.task ?? aTask({ status: "done" }), before: "in_progress", after: "done", by }),
   commentPosted: (over: Over & { task?: EventTask } = {}): OrganizationEvent => ({ ...head(over), type: "task.comment_posted", task: over.task ?? aTask(), commentId: ids.comment, author: by, summary: "Draft is ready" }),
   taskUpdated: (over: Over = {}): OrganizationEvent => ({ ...head(over), type: "task.updated", task: aTask(), change: "assigned", by }),
-  requestWaiting: (over: Over & { task?: EventTask; title?: string; category?: "approval" | "question" | "held_tool" | "held_hire"; kind?: "questions" | "approve"; reads?: "plan" | "preview" | null } = {}): OrganizationEvent => ({
+  requestWaiting: (over: Over & { task?: EventTask; title?: string; category?: "approval" | "question" | "held_tool" | "held_hire"; kind?: "questions" | "approve"; reads?: "plan" | "deliverable" | null } = {}): OrganizationEvent => ({
     ...head(over),
     type: "request.waiting",
     task: over.task ?? aTask(),

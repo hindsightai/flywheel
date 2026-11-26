@@ -8,10 +8,6 @@ describe("readingOfRequest", () => {
     expect(approve({ effect: { kind: "accept_plan", businessFunctionId: ID, documentId: ID, revisionId: ID } })).toEqual({ readFirst: true, reads: "plan", documentId: ID });
   });
 
-  it("keeps a request on a preview out of Approve all", () => {
-    expect(approve({ effect: { kind: "send_out", taskId: ID }, previewCommit: "abc", previewWorkProductId: ID })).toEqual({ readFirst: true, reads: "preview", documentId: null });
-  });
-
   it("keeps a hire out of Approve all, because a hire starts spending", () => {
     expect(approve({ effect: { kind: "hire_agent", agentId: ID } })).toEqual({ readFirst: true, reads: "hire", documentId: null });
   });

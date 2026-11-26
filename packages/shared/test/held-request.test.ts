@@ -124,10 +124,8 @@ describe("the act a rule held", () => {
     expect(heldActOf(WORKPR_46)).toBe("delete_outside");
     expect(heldActOf({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: "new_kind_of_act" } })).toBe("new_kind_of_act");
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "send_out", taskId: id } })).toBe("send_out_deliverable");
-    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "send_out", taskId: id }, previewWorkProductId: id })).toBe("approve_preview");
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "hire_agent", agentId: id } })).toBe("hire_agent");
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "accept_plan", businessFunctionId: id, documentId: id, revisionId: id } })).toBe("accept_plan");
-    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "merge_pull_request", taskId: id, workProductId: id, method: "squash" } })).toBe("merge_pull_request");
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "cancel_task", taskId: id, agentId: id, reason: "Done twice." } })).toBe("cancel_task");
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "retire_agent", retireAgentId: id, agentId: id, reason: "Idle." } })).toBe("retire_agent");
   });
@@ -157,9 +155,9 @@ describe("the act a rule held", () => {
 describe("the acts nobody can undo", () => {
   const id = "01a1a448-0524-7658-b8ac-63d55a0d46c6";
   it("names each act among the held requests once, and leaves out the acts a person can undo", () => {
-    const merge = { title: "x", ruleId: id, effect: { kind: "merge_pull_request", taskId: id, workProductId: id, method: "squash" } };
+    const retire = { title: "x", ruleId: id, effect: { kind: "retire_agent", retireAgentId: id, agentId: id, reason: "Idle." } };
     const send = { title: "x", ruleId: id, effect: { kind: "send_out", taskId: id } };
-    expect(actsThatCannotBeUndone([merge, send, merge, WORKPR_46])).toEqual(["merge_pull_request", "delete_outside"]);
+    expect(actsThatCannotBeUndone([retire, send, retire, WORKPR_46])).toEqual(["retire_agent", "delete_outside"]);
     expect(actsThatCannotBeUndone([send, { nonsense: true }])).toEqual([]);
   });
 });

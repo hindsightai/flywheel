@@ -133,7 +133,7 @@ export const RuleHolding = z
 export type RuleHolding = z.infer<typeof RuleHolding>;
 
 /** The acts that nobody can undo once they happen. A stop names them before it lets them go ahead. */
-export const ACTS_THAT_CANNOT_BE_UNDONE: readonly ActKind[] = ["merge_pull_request", "retire_agent", "cancel_task", "delete_outside"];
+export const ACTS_THAT_CANNOT_BE_UNDONE: readonly ActKind[] = ["retire_agent", "cancel_task", "delete_outside"];
 export type RuleList = z.infer<typeof RuleList>;
 
 /** The fields a person or an agent sends to write a rule. */
@@ -159,15 +159,10 @@ export const EFFECT_MESSAGE = "An allow rule names one tool and holds no act. A 
 /** The 400 for a rule that a person writes to allow a tool. The tool's permission says whether a call of it asks. */
 export const RULE_CANNOT_ALLOW_A_TOOL = "A rule cannot let the team use a tool without asking. Set the tool to Allow on the Tools page.";
 
-/** Whether the setting fits the act. A preview waits for a person, so a rule never approves one when time runs out. */
-export const settingFits = (v: { act?: ActKind | null | undefined; setting?: RuleSetting | null | undefined }) => !(v.act === "approve_preview" && v.setting?.publishAfterHours !== undefined);
-export const PREVIEW_HAS_NO_TIME_LIMIT = "A preview waits for a person. It has no time limit.";
-
 /** A person writes a rule. The server sets the source and the status. A rule with no effect is a hold. */
 export const RuleCreate = z
   .object(ruleFields)
   .refine(effectFits, { message: EFFECT_MESSAGE })
-  .refine(settingFits, { message: PREVIEW_HAS_NO_TIME_LIMIT })
   .meta({ id: "RuleCreate" });
 export type RuleCreate = z.infer<typeof RuleCreate>;
 /** What a client sends. The effect may be left out, and the server reads it as a hold. */
@@ -202,7 +197,6 @@ export type RuleChange = z.infer<typeof RuleChange>;
 export const RuleProposal = z
   .object({ ...ruleFields, effect: z.enum(RULE_EFFECTS, { error: "Say what the rule does: effect hold or effect allow." }) })
   .refine(effectFits, { message: EFFECT_MESSAGE })
-  .refine(settingFits, { message: PREVIEW_HAS_NO_TIME_LIMIT })
   .meta({
     id: "RuleProposal",
     description:

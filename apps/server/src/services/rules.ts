@@ -1,11 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { newId, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, PREVIEW_HAS_NO_TIME_LIMIT, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
-import { actingNow, findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, lockToolCallRequests, updateInteraction } from "../repos/interactions";
+import { findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, lockToolCallRequests, updateInteraction } from "../repos/interactions";
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
@@ -66,16 +66,10 @@ export const RULE_CHANGED = "The rule changed and no longer holds this act, so t
 const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
 /** The reason on a held tool call that a tool setting blocks now, after the rule let it go. */
 export const TOOL_SETTING_BLOCKS = "The rule no longer holds this call, but a tool setting blocks the tool. The call was not made.";
-/** The words on a request whose yes was being carried out when its rule went. */
-export const RULE_GONE_WHILE_ACTING = "The rule was removed while a yes was being carried out. If the act did not happen, approve or decline it.";
 
 /** The act of a request in words, for the sentence that says why a release did not happen. */
 function actOf(payload: ApprovePayload): string {
   switch (payload.effect?.kind) {
-    case "merge_pull_request":
-      return "the merge";
-    case "close_pull_request":
-      return "the close";
     case "run_tool_call":
       return "the call";
     case "hire_agent":
@@ -300,7 +294,6 @@ export function createRuleService(deps: RuleServiceDeps) {
       if (!effectFits({ effect, act, tool, setting })) throw new ValidationError(EFFECT_MESSAGE, { field: "effect" });
       // Task A5: the tool's permission says whether a call of it asks. A rule the person writes never allows a tool.
       if (effect === "allow" && tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { field: "effect" });
-      if (!settingFits({ act, setting })) throw new ValidationError(PREVIEW_HAS_NO_TIME_LIMIT, { field: "setting" });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
       return { text, reason: reasonOf(change.reason), act, setting, effect, tool, source: "person", status: "active", stageKey, roleKey, checkQuestion };
     });
@@ -430,15 +423,11 @@ export function createRuleService(deps: RuleServiceDeps) {
       const { ruleId: _ruleId, ...unheld } = payload;
       let next: ApprovePayload;
       if (now.kind === "none" || now.kind === "blocked") {
-        // A yes is being carried out. The request keeps the rule, so the yes counts on it when the rule still holds an act.
-        if (actingNow(row.payload)) next = { ...payload, detail: RULE_GONE_WHILE_ACTING };
-        else {
-          if (row.status === "pending") {
-            if (now.kind === "none") out.approve.push(row.id);
-            else out.refuse.push({ id: row.id, reason: now.reason ?? TOOL_SETTING_BLOCKS });
-          }
-          continue;
+        if (row.status === "pending") {
+          if (now.kind === "none") out.approve.push(row.id);
+          else out.refuse.push({ id: row.id, reason: now.reason ?? TOOL_SETTING_BLOCKS });
         }
+        continue;
       } else if (now.kind === "tool_setting") {
         if (keepAsking) continue;
         // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
@@ -465,7 +454,7 @@ export function createRuleService(deps: RuleServiceDeps) {
   async function markReleaseFailed(companyId: string, id: string, gone: string, reason: string): Promise<void> {
     await db.transaction(async (tx) => {
       const row = await lockInteraction(tx, companyId, id);
-      if (!row || row.status !== "pending" || actingNow(row.payload)) return;
+      if (!row || row.status !== "pending") return;
       const { ruleId: _ruleId, ...payload } = row.payload as unknown as ApprovePayload;
       const detail = `${gone}, but ${actOf(payload as ApprovePayload)} did not happen: ${reason.trim()} Approve or decline it.`;
       await updateInteraction(tx, id, { payload: { ...payload, detail } as unknown as Record<string, unknown> }, "pending");
@@ -500,7 +489,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     const ahead = new Set<string>();
     for (const request of held) {
       const row = await findInteraction(db, companyId, request.id);
-      if (row?.status === "pending" && !actingNow(row.payload) && (await check(db, companyId, row, read)).kind === "none") ahead.add(row.id);
+      if (row?.status === "pending" && (await check(db, companyId, row, read)).kind === "none") ahead.add(row.id);
     }
     return ahead;
   }

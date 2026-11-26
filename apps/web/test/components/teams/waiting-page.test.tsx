@@ -127,7 +127,6 @@ describe("WaitingPage", () => {
     const cases: [string, Parameters<typeof waitingQuestion>[0], string, string][] = [
       ["a plan opens its task with the plan expanded", { kind: "approve", reads: "plan", documentId, readFirst: true }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the plan"],
       ["a document opens its task with the document expanded", { kind: "approve", reads: "document", documentId }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the document"],
-      ["a preview opens the review page", { kind: "approve", reads: "preview", readFirst: true }, "/c/acme/review/MYORGA-3?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", "Review the page"],
       ["a deliverable opens the review page", { kind: "approve", reads: "deliverable" }, "/c/acme/review/MYORGA-3?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", "Review the deliverable"],
       ["a hire opens its task", { kind: "approve", reads: "hire", readFirst: true }, "/c/acme/tasks/MYORGA-3", "Review the hire"],
       ["a question opens its task", { kind: "questions" }, "/c/acme/tasks/MYORGA-3", "Answer"],
@@ -242,28 +241,12 @@ describe("WaitingPage", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/rules/${RULE}/stop-holding`))).toBe(true));
   });
 
-  /** A person approves work on a preview by opening the finished page, so one click for all leaves it out. */
-  it("leaves a request on a preview out of Approve all", async () => {
-    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "preview", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
-    mockFetch(routes({ groups: [waitingGroup({ questions: [waitingGroup().questions[0]!, preview] })] }));
-    renderWithProviders(<WaitingPage />, { company: company() });
-    expect(await screen.findByRole("button", { name: "Approve all 1" })).toBeInTheDocument();
-  });
-
   /** A plan hires a team, so a person reads it first. */
   it("leaves a plan out of Approve all, and draws no button when nothing else waits", async () => {
     const plan = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "plan", documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f71", title: "Accept the plan of SEO content", taskIdentifier: "MYORGA-3", taskTitle: "Write the plan" });
     mockFetch(routes({ groups: [waitingGroup({ questions: [plan] })] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     expect(await screen.findByRole("link", { name: "Accept the plan of SEO content" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
-  });
-
-  it("offers no Approve all when each request is on a preview", async () => {
-    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "preview", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
-    mockFetch(routes({ groups: [waitingGroup({ questions: [preview] })] }));
-    renderWithProviders(<WaitingPage />, { company: company() });
-    expect(await screen.findByText("A page")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
   });
 

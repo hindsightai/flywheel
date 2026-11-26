@@ -242,10 +242,10 @@ describe("the offer to hold a sample", () => {
     expect(offerFor(record({ setting: { publishAfterHours: 24 } }), CLEAN)).toEqual([{ kind: "sample", setting: { publishAfterHours: 24, sampleOneIn: 5 } }, STOP]);
   });
 
-  /** Part E2: every hold offers to stop asking. Only the acts that come in a sequence also offer a sample. */
-  it("offers to stop on every act the server holds, and a sample only on a preview, a deliverable and a merge", () => {
+  /** Part E2: every hold offers to stop asking. Only a deliverable also offers a sample. */
+  it("offers to stop on every act the server holds, and a sample only on a deliverable", () => {
     for (const act of SERVER_HELD_ACTS) {
-      const sequence = act === "send_out_deliverable" || act === "approve_preview" || act === "merge_pull_request";
+      const sequence = act === "send_out_deliverable";
       expect(offerFor(record({ act }), CLEAN), act).toEqual(sequence ? [SAMPLE, STOP] : [STOP]);
     }
   });
@@ -1000,12 +1000,12 @@ describe("stop holding", () => {
     expect(await currentRule(functionId)).toMatchObject({ id: rule.id, status: "active" });
   });
 
-  it("stops every act the server holds, such as a merge, from the card it holds", async () => {
+  it("stops every act the server holds, such as a retirement, from the card it holds", async () => {
     const { functionId } = await theChannel();
-    const merge = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before you merge a pull request.", act: "merge_pull_request", setting: null }, person());
-    const stopped = await ctx.request("POST", `${base()}/rules/${merge.id}/stop-holding`);
+    const retire = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent retires another agent.", act: "retire_agent", setting: null }, person());
+    const stopped = await ctx.request("POST", `${base()}/rules/${retire.id}/stop-holding`);
     expect(stopped.status, await stopped.clone().text()).toBe(200);
-    expect(await stopped.json()).toMatchObject({ status: "dropped", act: "merge_pull_request", businessFunctionId: functionId });
+    expect(await stopped.json()).toMatchObject({ status: "dropped", act: "retire_agent", businessFunctionId: functionId });
   });
 
   it("refuses a rule the server does not hold, a rule the agents check, and a rule a later change replaced", async () => {

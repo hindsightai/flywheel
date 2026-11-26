@@ -11,11 +11,11 @@ export interface RequestedDocument {
   waits: boolean;
 }
 
-/** The document an `approve` request asks a person to read, or null. A preview keeps the review page and its gates. */
+/** The document an `approve` request asks a person to read, or null. */
 function documentOfRequest(request: TaskInteraction): RequestedDocument | null {
   if (request.kind !== "approve") return null;
   const payload = ApprovePayload.safeParse(request.payload).data;
-  if (!payload || payload.previewWorkProductId) return null;
+  if (!payload) return null;
   const waits = request.status === "pending";
   const subject = payload.subject?.kind === "plan" || payload.subject?.kind === "document" ? payload.subject : null;
   if (payload.effect?.kind === "accept_plan") return { documentId: payload.effect.documentId, title: subject?.title ?? request.title, request, subject, waits };

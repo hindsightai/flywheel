@@ -166,11 +166,11 @@ describe("TeamRules", () => {
   it("says the server holds an act it holds, and that the agents check every other", async () => {
     // Part C5b: the server holds no write to an outside tool by its act alone, so the agents check it.
     const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
-    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before a pull request is merged.", act: "merge_pull_request" });
+    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
     const plan = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae2", text: "Ask me before the team's plan is accepted.", act: "accept_plan" });
     renderRules([fromEntry, guardrail, fromPerson, outsideWrite, merge, plan]);
     expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
-    expect(within(await rowOf("Ask me before a pull request is merged.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before an agent retires another agent.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The agents check this")).toBeInTheDocument();
     expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
@@ -337,8 +337,8 @@ describe("TeamRules", () => {
       fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
       expect(sentence()).toHaveValue("Ask me before a deliverable that goes out.");
       expect(screen.getByText("Hindsight OS wrote this from your choice. You can change it.")).toBeInTheDocument();
-      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
-      expect(sentence()).toHaveValue("Ask me before a merge of a pull request.");
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "retire_agent" } });
+      expect(sentence()).toHaveValue("Ask me before a retirement of an agent.");
       // Guidance is the sentence alone, so it starts empty.
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(sentence()).toHaveValue("");
@@ -349,7 +349,7 @@ describe("TeamRules", () => {
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
       fireEvent.change(sentence(), { target: { value: "Ask me before a video goes out." } });
-      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "retire_agent" } });
       expect(sentence()).toHaveValue("Ask me before a video goes out.");
       expect(screen.queryByText(/wrote this from your choice/)).toBeNull();
       fireEvent.change(sentence(), { target: { value: "" } });
@@ -361,7 +361,7 @@ describe("TeamRules", () => {
       renderRules([fromEntry], [businessFunction()], toolRoutes);
       const row = await rowOf("Hold every video for my approval before it goes out.");
       fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
-      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
+      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "retire_agent" } });
       expect(within(row).getByRole("textbox", { name: "The rule" })).toHaveValue("Hold every video for my approval before it goes out.");
       // The change form also puts what the rule does first.
       expect(within(row).getByRole("radiogroup", { name: "What the rule does" }).compareDocumentPosition(within(row).getByRole("textbox", { name: "The rule" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -421,7 +421,7 @@ describe("TeamRules", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       const held = within(screen.getByLabelText("The act it holds")).getAllByRole("option").map((option) => option.textContent);
-      expect(held).toContain("A merge of a pull request");
+      expect(held).toContain("A retirement of an agent");
       expect(held).not.toContain("A payment or a paid plan");
       await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       fireEvent.change(screen.getByRole("textbox", { name: "The rule" }), { target: { value: "Ask me before a paid plan." } });
@@ -446,9 +446,9 @@ describe("TeamRules", () => {
       const calls = renderRules([rule({ setting: { publishAfterHours: 12 } })], [businessFunction()], toolRoutes);
       const row = await rowOf("Hold every video for my approval before it goes out.");
       fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
-      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "approve_preview" } });
+      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "retire_agent" } });
       fireEvent.click(within(row).getByRole("button", { name: "Save" }));
-      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({ effect: "hold", act: "approve_preview", setting: null }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({ effect: "hold", act: "retire_agent", setting: null }));
     });
   });
 
@@ -495,7 +495,7 @@ describe("TeamRules", () => {
   });
 
   describe("the rules that make the team ask", () => {
-    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b35", text: "Ask me before a pull request is merged.", act: "merge_pull_request" });
+    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b35", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
 
     it("counts the rules that make the team ask, and shows only them on request", async () => {
       renderRules([fromEntry, merge, fromPerson]);
@@ -503,20 +503,20 @@ describe("TeamRules", () => {
       expect(await within(block).findByText("2 rules make the team ask you.")).toBeInTheDocument();
       fireEvent.click(within(block).getByRole("button", { name: "Show only these" }));
       expect(screen.queryByText("Never name a competing memory product in a post.", { selector: "p" })).toBeNull();
-      expect(await rowOf("Ask me before a pull request is merged.")).toBeInTheDocument();
+      expect(await rowOf("Ask me before an agent retires another agent.")).toBeInTheDocument();
       fireEvent.click(within(block).getByRole("button", { name: "Show every rule" }));
       expect(await rowOf("Never name a competing memory product in a post.")).toBeInTheDocument();
     });
 
     it("stops asking with the same confirm and the same route as a held request's card", async () => {
       const calls = renderRules([merge], [businessFunction()], [
-        { path: ruleUrl(merge.id, "/holding"), body: { ruleId: merge.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 2, here: null, elsewhere: null, cannotUndo: ["merge_pull_request"] } },
+        { path: ruleUrl(merge.id, "/holding"), body: { ruleId: merge.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 2, here: null, elsewhere: null, cannotUndo: ["retire_agent"] } },
         { method: "POST", path: ruleUrl(merge.id, "/stop-holding"), status: 200, body: { ...merge, status: "dropped" } },
       ]);
-      const row = await rowOf("Ask me before a pull request is merged.");
-      fireEvent.click(within(row).getByRole("button", { name: "Stop asking: Ask me before a pull request is merged." }));
+      const row = await rowOf("Ask me before an agent retires another agent.");
+      fireEvent.click(within(row).getByRole("button", { name: "Stop asking: Ask me before an agent retires another agent." }));
       expect(calls.some((call) => call.url.endsWith("/stop-holding"))).toBe(false);
-      const ask = await within(row).findByRole("group", { name: "Stop asking for this in Example channel? 2 requests go ahead now. You cannot undo a merge of a pull request." });
+      const ask = await within(row).findByRole("group", { name: "Stop asking for this in Example channel? 2 requests go ahead now. You cannot undo a retirement of an agent." });
       fireEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
       await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(merge.id, "/stop-holding"))).toBe(true));
       // The row writes no change of its own. The stop drops the rule.

@@ -20,7 +20,7 @@ import { TrustOffer } from "@/components/teams/stop-asking";
  * task with the document expanded. Any other request opens its task, and the task page opens on the form.
  */
 export const waitingHref = (slug: string, request: Pick<WaitingQuestion, "id" | "taskIdentifier" | "reads" | "documentId">): string => {
-  if (request.reads === "preview" || request.reads === "deliverable") return reviewHref(slug, request.taskIdentifier, request.id);
+  if (request.reads === "deliverable") return reviewHref(slug, request.taskIdentifier, request.id);
   const task = `/c/${slug}/tasks/${request.taskIdentifier}`;
   return request.documentId ? `${task}?document=${request.documentId}` : task;
 };

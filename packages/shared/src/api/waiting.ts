@@ -20,10 +20,10 @@ export const WaitingVerb = z.enum(["approve", "answer"]);
 export type WaitingVerb = z.infer<typeof WaitingVerb>;
 
 /**
- * What a person reads before they decide an `approve` request. A preview or a deliverable opens the review page. A
+ * What a person reads before they decide an `approve` request. A deliverable opens the review page. A
  * plan or a document opens its task with the document expanded. A hire or an action opens its task with the form.
  */
-export const WaitingReads = z.enum(["plan", "document", "preview", "deliverable", "hire", "action"]);
+export const WaitingReads = z.enum(["plan", "document", "deliverable", "hire", "action"]);
 export type WaitingReads = z.infer<typeof WaitingReads>;
 
 /**

@@ -1467,23 +1467,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
     unblockStatus,
     sendOutWithin,
-    /** Why a person cannot approve this task's page now, or null. */
-    async approvalRefusalWithin(tx: Executor, companyId: string, taskId: string, heldCommit: string | null): Promise<string | null> {
-      const task = await repo.findTask(tx, companyId, taskId);
-      return task && deps.workProducts ? deps.workProducts.approvalRefusal(tx, task, heldCommit) : null;
-    },
-    /** Why an agent's review cannot close this task, or null. Work on a preview moves on with its done, and only a merge closes the next stage. */
-    async reviewRefusalWithin(tx: Executor, companyId: string, taskId: string): Promise<string | null> {
-      const task = await repo.findTask(tx, companyId, taskId);
-      if (!task || !deps.workProducts) return null;
-      if (await deps.workProducts.serverMovesOut(tx, task)) return "A merge closes this task. Do not ask for a review. Answer each comment and failed check with a commit.";
-      return (await deps.workProducts.leadsToServerStage(tx, task)) ? "Work on a preview moves on with its done. Do not ask for a review. Mark your task done with update_task. A rule may hold it for the person." : null;
-    },
-    /** A person approved this task's page, at this commit. */
-    async recordPreviewApprovalWithin(tx: Executor, companyId: string, taskId: string, commit: string): Promise<void> {
-      const task = await repo.findTask(tx, companyId, taskId);
-      if (task && deps.workProducts) await deps.workProducts.recordApprovalWithin(tx, task, commit);
-    },
     doneWithin,
     cancelWithin,
     releaseFromBacklogWithin,

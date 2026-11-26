@@ -135,9 +135,9 @@ describe("the toasts", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-1");
   });
 
-  it("opens a preview approval on the review page with the request in view", () => {
+  it("opens the approval of a deliverable on the review page with the request in view", () => {
     const { send } = mounted();
-    send(events.requestWaiting({ kind: "approve", category: "approval", reads: "preview", title: "Approve the page" }));
+    send(events.requestWaiting({ kind: "approve", category: "approval", reads: "deliverable", title: "Approve the page" }));
     expect(toast.info).toHaveBeenCalledWith("Approval waits for you: Approve the page", expect.anything());
     lastAction(toast.info as jest.Mock)?.onClick();
     const { useRouter } = jest.requireMock("@/i18n/navigation") as { useRouter: () => { push: jest.Mock } };

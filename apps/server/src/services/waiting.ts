@@ -40,11 +40,9 @@ export interface WaitingServiceDeps {
 export function readingOfRequest(kind: InteractionKind, rawPayload: unknown): { readFirst: boolean; reads: WaitingReads | null; documentId: string | null } {
   const none = { readFirst: false, reads: null, documentId: null };
   if (kind !== "approve") return none;
-  const previewed = typeof (rawPayload as { previewWorkProductId?: unknown } | null)?.previewWorkProductId === "string";
   const parsed = ApprovePayload.safeParse(rawPayload);
-  if (!parsed.success) return { readFirst: true, reads: previewed ? "preview" : null, documentId: null };
+  if (!parsed.success) return { readFirst: true, reads: null, documentId: null };
   const { effect, subject, detail } = parsed.data;
-  if (previewed) return { readFirst: true, reads: "preview", documentId: null };
   if (effect?.kind === "accept_plan") return { readFirst: true, reads: "plan", documentId: effect.documentId };
   if (effect?.kind === "hire_agent") return { readFirst: true, reads: "hire", documentId: null };
   if (effect?.kind === "send_out") return { ...none, reads: "deliverable" };

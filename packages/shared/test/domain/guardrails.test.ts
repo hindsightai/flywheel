@@ -31,8 +31,8 @@ describe("the acts the server holds", () => {
 
 describe("standard guardrails", () => {
   // Fifteen: 0098 dropped the delete guardrail. A tool that deletes asks first by its permission.
-  it("has fourteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(14);
+  it("has eleven entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(11);
   });
 
   it("holds no delete. The tool's permission asks first", () => {
@@ -75,15 +75,6 @@ describe("standard guardrails", () => {
 
   it("holds the acceptance of the team's plan", () => {
     expect(STANDARD_GUARDRAILS.find((g) => g.act === "accept_plan")).toMatchObject({ key: "accept-plan", text: "Ask me before the team's plan is accepted." });
-  });
-
-  it("holds a merge and a close of a pull request", () => {
-    expect(STANDARD_GUARDRAILS.find((g) => g.act === "merge_pull_request")).toMatchObject({ key: "merge-pull-request", text: "Ask me before a pull request is merged." });
-    expect(STANDARD_GUARDRAILS.find((g) => g.act === "close_pull_request")).toMatchObject({ key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge." });
-  });
-
-  it("holds the approval of a preview", () => {
-    expect(STANDARD_GUARDRAILS.find((g) => g.act === "approve_preview")).toMatchObject({ key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged." });
   });
 
   it("uses a valid act kind in each entry", () => {
@@ -135,7 +126,7 @@ describe("standard guardrails", () => {
 
 describe("the guardrails of the Hindsight OS group (Task C2)", () => {
   it("are the standard guardrails on acts inside Hindsight OS, in order, each with a phrase", () => {
-    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
+    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
     for (const guardrail of STANDARD_GUARDRAILS) expect(guardrail.phrase !== undefined, guardrail.key).toBe(SERVER_HELD_ACTS.includes(guardrail.act));
   });
 });

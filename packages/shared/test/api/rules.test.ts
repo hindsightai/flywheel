@@ -32,16 +32,3 @@ describe("a proposal with no effect", () => {
     expect(result.error?.issues[0]?.message).toBe("An allow rule names one tool and holds no act. A hold rule names no tool.");
   });
 });
-
-describe("a rule that holds a preview", () => {
-  it("takes no time limit, because a preview waits for a person", () => {
-    const result = RuleCreate.safeParse({ text: "Ask me to approve each preview.", act: "approve_preview", setting: { publishAfterHours: 24 } });
-    expect(result.error?.issues[0]?.message).toBe("A preview waits for a person. It has no time limit.");
-  });
-  it("takes a sample", () => {
-    expect(RuleCreate.safeParse({ text: "Ask me to approve each preview.", act: "approve_preview", setting: { sampleOneIn: 5 } }).success).toBe(true);
-  });
-  it("refuses a proposal with a time limit too", () => {
-    expect(RuleProposal.safeParse({ text: "Ask me to approve each preview.", reason: "y", effect: "hold", act: "approve_preview", setting: { publishAfterHours: 24 } }).success).toBe(false);
-  });
-});
