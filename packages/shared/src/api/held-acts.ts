@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { PacingChange } from "./pacing";
-import { RepositoryDeliver } from "./repositories";
 import { SolutionInstantiate } from "./solutions";
 import { TaskInteraction } from "./interactions";
 import { TeamPage } from "./team-pages";
@@ -34,17 +33,6 @@ export type TestingChange = z.infer<typeof TestingChange>;
  */
 export const PacingChangeByAgent = PacingChange.extend({ businessFunctionId: Id, reason: Reason }).strict().meta({ id: "PacingChangeByAgent" });
 export type PacingChangeByAgent = z.infer<typeof PacingChangeByAgent>;
-
-/**
- * Part C5: choose_repository. The lead picks the repository of its function among those a GitHub App of the
- * organization reaches. With no deliveryKey, the server takes the one delivery of the function that accepts a
- * repository. With no endpointId, the server takes the first GitHub App that reaches the repository.
- */
-export const RepositoryChoose = z
-  .object({ businessFunctionId: Id, owner: RepositoryDeliver.shape.owner, name: RepositoryDeliver.shape.name, deliveryKey: Slug.optional(), endpointId: Id.optional(), reason: Reason })
-  .strict()
-  .meta({ id: "RepositoryChoose" });
-export type RepositoryChoose = z.infer<typeof RepositoryChoose>;
 
 /** Part C5: retire_agent. The lead says why the agent's work is no longer needed. */
 export const AgentRetireByAgent = z.object({ reason: Reason }).strict().meta({ id: "AgentRetireByAgent" });

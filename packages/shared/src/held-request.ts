@@ -134,7 +134,6 @@ const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "se
   set_goal: "set_goal",
   decide_goal: "decide_goal",
   schedule_work: "schedule_work",
-  choose_repository: "choose_repository",
   retire_agent: "retire_agent",
   create_function: "create_function",
   turn_on_shell_network: null,

@@ -23,7 +23,6 @@ import {
   type HypothesisDecide,
   type NorthStarChange,
   type PacingChangeByAgent,
-  type RepositoryChoose,
   type RequestEffect,
   type ScheduleChange,
   type ScheduleCreate,
@@ -52,7 +51,6 @@ import type { TeamService } from "./company-teams";
 import { ensureOrganizationGuardrailsWithin } from "./guardrail-rules";
 import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
-import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
@@ -66,7 +64,7 @@ import { findPageRow, teamRowSlug, toTeamPage, type TeamPageService } from "./te
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "keep_page" | "set_goal" | "decide_goal" | "schedule_work" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "keep_page" | "set_goal" | "decide_goal" | "schedule_work" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -81,10 +79,10 @@ const REQUEST_CHANGED = "The request changed. Open it again.";
 type AfterCommit = () => Promise<void>;
 
 /**
- * Part C5b: what the yes to a held act reads before the deciding transaction opens. A read that waits on GitHub or on a
- * harness must hold no lock. `failed` carries the sentence of a read that failed, and the yes keeps it as its error.
+ * Part C5b: what the yes to a held act reads before the deciding transaction opens. A read that waits on a harness must hold
+ * no lock. `failed` carries the sentence of a read that failed, and the yes keeps it as its error.
  */
-export type PreparedAct = { kind: "install"; ready: PreparedPick } | { kind: "choose_repository"; reached: ReachedRepository } | { kind: "failed"; error: string };
+export type PreparedAct = { kind: "install"; ready: PreparedPick } | { kind: "failed"; error: string };
 
 /** The rule a held request quotes, with the place of the act in its sample. A hire rule can hold an install, so it is not always a `create_function` row. */
 type HoldingRule = Pick<RuleRow, "id" | "text"> & { samplePlace: number | null; act?: ActKind | null };
@@ -438,8 +436,6 @@ interface HeldActServiceDeps {
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
-  /** Part C5: the pick of a repository goes through the person's path. */
-  codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "reachRepository" | "deliverWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
   /** Part C5b: a new team, a new function and an install go through the person's paths. */
@@ -589,17 +585,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     return { held: true, request: outcome.made, message: heldSentence(words.act, outcome.rule) };
   }
 
-  /** GitHub read again for a held pick of a repository. */
-  async function reachAgain(companyId: string, effect: Extract<RequestEffect, { kind: "choose_repository" }>): Promise<ReachedRepository> {
-    return deps.codeDelivery.reachRepository(companyId, effect.businessFunctionId, effect.deliveryKey, { endpointId: effect.endpointId, owner: effect.owner, name: effect.name });
-  }
-
   /** Part C5b: the read before the deciding transaction for each held act that needs one. Null for the others. */
   async function prepareHeld(companyId: string, effect: RequestEffect): Promise<PreparedAct | null> {
     try {
       if (effect.kind === "create_function" && effect.create.what === "install") return { kind: "install", ready: await solutionsOrThrow().prepareInstall(SolutionInstantiate.parse(effect.create.pick)) };
-      // GitHub is read again: the App's reach and the default branch can change while the request waits.
-      if (effect.kind === "choose_repository") return { kind: "choose_repository", reached: await reachAgain(companyId, effect) };
       return null;
     } catch (err) {
       return { kind: "failed", error: err instanceof Error && err.message !== "" ? err.message : "The read before the act failed." };
@@ -1092,46 +1081,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
-     * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
-     * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
-     * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
-     * the first one.
-     */
-    async chooseRepository(agent: ActingAgent, input: RepositoryChoose): Promise<HeldActResult> {
-      const { companyId, agentId } = agent;
-      const reason = input.reason.trim();
-      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, { kind: "agent", id: agentId }, reason);
-      const reached = await deps.codeDelivery.reachForAgent(companyId, input.businessFunctionId, input);
-      const full = `${reached.owner}/${reached.name}`;
-      const outcome = await db.transaction(async (tx) => {
-        const open = await findOpenApproveForEffect(tx, companyId, "choose_repository", "businessFunctionId", input.businessFunctionId);
-        const rule = await actHold(tx, companyId, input.businessFunctionId, "choose_repository", placeOf(open));
-        if (!rule) return { kind: "done" as const, delivered: await deps.codeDelivery.deliverWithin(tx, companyId, input.businessFunctionId, reached, { kind: "agent", id: agentId }) };
-        const fn = await findFunction(tx, companyId, input.businessFunctionId);
-        const made = await openWithin(
-          tx,
-          companyId,
-          agentId,
-          {
-            title: `Deliver to ${full}: ${fn?.name ?? "the function"}`,
-            detail: `The lead asks to deliver the work of ${fn?.name ?? "the function"} to ${full}. The server then hires an engineer and adds the Preview and In pull request stages. The reason: ${reason}`,
-            businessFunctionId: input.businessFunctionId,
-            effect: { kind: "choose_repository", businessFunctionId: input.businessFunctionId, deliveryKey: reached.deliveryKey, endpointId: reached.endpointId, owner: reached.owner, name: reached.name, agentId, reason },
-            rule,
-          },
-          open,
-        );
-        return { kind: "held" as const, made, rule };
-      });
-      if (outcome.kind === "done") {
-        log.info("the lead picked the repository", { companyId, businessFunctionId: input.businessFunctionId, agentId, full, changed: outcome.delivered.changed });
-        return { held: false, request: null, message: outcome.delivered.changed ? `The function delivers to ${full} now. No rule holds the pick.` : `The function delivers to ${full} already. Nothing changed.` };
-      }
-      log.info("a rule held a pick of a repository", { companyId, businessFunctionId: input.businessFunctionId, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
-      return { held: true, request: outcome.made, message: heldSentence("The pick of the repository", outcome.rule) };
-    },
-
-    /**
      * retire_agent. The lead retires an agent of its function through the person's path. An active `retire_agent`
      * rule holds the retirement for a person.
      */
@@ -1272,15 +1221,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const work = await workToHandOn(tx, companyId, effect.retireAgentId);
           if (work) throw new Error(work);
           await retireWithin(tx, companyId, effect.retireAgentId);
-          return null;
-        }
-        case "choose_repository": {
-          // `prepareHeld` read GitHub before this transaction. A repository the App no longer reaches is a failed read,
-          // and the request keeps GitHub's words as its error. A read under the locks would hold them while GitHub
-          // answers, so a caller with no read is refused.
-          if (prepared?.kind !== "choose_repository") throw new ConflictError(REQUEST_CHANGED, { code: "request_changed" });
-          const reached = prepared.reached;
-          await deps.codeDelivery.deliverWithin(tx, companyId, effect.businessFunctionId, reached, by);
           return null;
         }
       }

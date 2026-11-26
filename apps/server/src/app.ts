@@ -224,8 +224,6 @@ import { createConnectorsService } from "./services/connectors";
 import { createWaysToConnectService } from "./services/ways-to-connect";
 import { createConnectTasksService } from "./services/connect-tasks";
 import { createImprovementService } from "./services/improvements";
-import { createCodeDeliveryService } from "./services/code-delivery";
-import { createPullRequestService, type PullRequestService } from "./services/pull-requests";
 import { createConnectionReachService } from "./services/connection-reach";
 import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
@@ -508,9 +506,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
   // The delete of a business function and of a team: stop the work, delete the memory, then delete the rows.
-  // The pull request service is built after this one. A delete before then finds nothing to close.
-  const pullRequestsRef = { closeForFunctions: async (_companyId: string, _functionIds: string[]): Promise<void> => {} };
-  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, pullRequests: pullRequestsRef });
+  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -518,10 +514,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  // The pull request service is built after this one. An approval on a preview reads GitHub through it.
-  const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
-  const pullActsRef = { actHeld: notBuiltYet as PullRequestService["actHeld"] };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef, personRules: personRulesRef, reflections: reflectionsRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, personRules: personRulesRef, reflections: reflectionsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -742,15 +735,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);
-  // An agent's pushes and pull requests. Only the server holds a token.
-  // The skill service is built later. A person's pick calls this only after the server is up.
-  const engineerSkillRef: Parameters<typeof createCodeDeliveryService>[0]["skills"] = { installForAgentsWithin: notBuiltYet };
-  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, requests: interactions, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
-  pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
-  previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
-  pullActsRef.actHeld = (companyId, act, by) => pullRequests.actHeld(companyId, act, by);
-  // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
-  const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines, skills: engineerSkillRef });
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
@@ -825,7 +809,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
   // PRD 4.15.4: the pages of a function, and the team pages the team keeps with keep_page.
   const teamPages = createTeamPageService({ db: deps.db, log: deps.log, memory });
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
   const northStars = createNorthStarService({ db: deps.db, log: deps.log, memory });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });
@@ -833,7 +817,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs, wakes });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
-  engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   const keptRoutines = createKeptRoutines({ db: deps.db, log: deps.log, routines, skills: skillsService });
   Object.assign(keptRoutinesRef, { ensureKeptRoutinesWithin: keptRoutines.ensureKeptRoutinesWithin, syncKeptRoutinesWithin: keptRoutines.syncKeptRoutinesWithin, teamChangedWithin: keptRoutines.teamChangedWithin, leadsOfTeamWithin: keptRoutines.leadsOfTeamWithin, syncTeamWithin: keptRoutines.syncTeamWithin });
   /**
@@ -958,8 +941,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("outcome-daily", { everyMs: 3_600_000, run: (now) => outcomeLoop.daily(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
   runtime.registerPhase("rule-send-out-overdue", { everyMs: 60_000, run: (now) => ruleHolds.sendOutOverdue(now).then(() => undefined) });
-  // GitHub cannot reach every server, so the server reads each open pull request. The service decides which are due.
-  runtime.registerPhase("pull-request-poll", { everyMs: 60_000, run: (now) => pullRequests.poll(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
   /**
@@ -1009,7 +990,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

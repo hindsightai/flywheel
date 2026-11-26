@@ -307,7 +307,7 @@ describe("the group Hindsight OS", () => {
     ownRuleIds: string[];
     restoreRuleId: string | null;
   }
-  const INSIDE = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
+  const INSIDE = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
 
   /** A team with one function and its standard guardrails. */
   async function aGuardedTeam() {

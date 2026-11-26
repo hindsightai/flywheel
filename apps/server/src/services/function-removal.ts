@@ -49,8 +49,6 @@ export interface FunctionRemovalDeps {
   };
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
   tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean> };
-  /** Closes the functions' pull requests on GitHub, because the rows go with the work products. Late-bound in `app.ts`. */
-  pullRequests?: { closeForFunctions(companyId: string, functionIds: string[]): Promise<void> };
   /** How long the delete waits for a running run to end before it deletes memory. Tests set it short. */
   runsEndWithinMs?: number;
 }
@@ -365,7 +363,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       await requireCompany(db, companyId);
       const fn = await stopFunction(companyId, functionId);
       await forgetFunction(companyId, fn);
-      await deps.pullRequests?.closeForFunctions(companyId, [functionId]);
       await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         await removeFunctionWithin(tx, companyId, await requireFunction(tx, companyId, functionId), by);
@@ -404,7 +401,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       // Part A: the team's bank holds every memory of its functions, so the whole bank goes.
       const company = await requireCompany(db, companyId);
       const bankId = await teamBanks.remove(company, await requireTeam(db, companyId, teamId));
-      await deps.pullRequests?.closeForFunctions(companyId, fns.map((fn) => fn.id));
       await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const team = await requireTeam(tx, companyId, teamId);

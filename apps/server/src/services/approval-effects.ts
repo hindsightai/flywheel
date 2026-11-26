@@ -178,7 +178,6 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "set_goal":
           case "decide_goal":
           case "schedule_work":
-          case "choose_repository":
           case "retire_agent":
           case "create_function":
             after = await deps.heldActs.applyHeldWithin(inner, companyId, effect, by, request.prepared ?? null);

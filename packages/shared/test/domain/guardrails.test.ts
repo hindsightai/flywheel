@@ -31,8 +31,8 @@ describe("the acts the server holds", () => {
 
 describe("standard guardrails", () => {
   // Fifteen: 0098 dropped the delete guardrail. A tool that deletes asks first by its permission.
-  it("has fifteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(15);
+  it("has fourteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(14);
   });
 
   it("holds no delete. The tool's permission asks first", () => {
@@ -63,10 +63,6 @@ describe("standard guardrails", () => {
 
   it("holds a retirement of an agent", () => {
     expect(STANDARD_GUARDRAILS.find((g) => g.act === "retire_agent")).toMatchObject({ key: "retire-agent", text: "Ask me before an agent retires another agent." });
-  });
-
-  it("holds a pick of the repository", () => {
-    expect(STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")).toMatchObject({ key: "choose-repository", text: "Ask me before the lead picks the repository." });
   });
 
   it("holds a change of testing", () => {
@@ -139,7 +135,7 @@ describe("standard guardrails", () => {
 
 describe("the guardrails of the Hindsight OS group (Task C2)", () => {
   it("are the standard guardrails on acts inside Hindsight OS, in order, each with a phrase", () => {
-    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
+    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
     for (const guardrail of STANDARD_GUARDRAILS) expect(guardrail.phrase !== undefined, guardrail.key).toBe(SERVER_HELD_ACTS.includes(guardrail.act));
   });
 });

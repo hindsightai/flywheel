@@ -244,20 +244,6 @@ export const RequestEffect = z
       asks: z.array(z.object({ agentId: Id, status: z.enum(["met", "missed", "dropped"]), reason: z.string().min(1).max(2000) })).min(1),
     }),
     /**
-     * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and
-     * the default branch can change while the request waits.
-     */
-    z.object({
-      kind: z.literal("choose_repository"),
-      businessFunctionId: Id,
-      deliveryKey: z.string().min(1).max(64),
-      endpointId: Id,
-      owner: z.string().min(1).max(100),
-      name: z.string().min(1).max(100),
-      agentId: Id,
-      reason: z.string().min(1).max(2000),
-    }),
-    /**
      * Part E, Task E3b: a fault in an agent's runtime that one setting clears. The server asks, and no rule holds it.
      * The yes turns on network access for the agent's shell and starts `taskId` again. `error` is the raw error, which
      * the card shows only under Details.
@@ -317,7 +303,6 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   set_goal: false,
   decide_goal: false,
   schedule_work: false,
-  choose_repository: false,
   retire_agent: false,
   create_function: false,
   turn_on_shell_network: false,

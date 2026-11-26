@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "../src/schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
 import { newId } from "../src/ids";
 import { EXPECTED_TABLES } from "../src/tables";
+import { GUARDRAILS_WITH_GITHUB } from "./old-guardrails";
 import postgres from "postgres";
 import { createDatabase } from "../src/client";
 import { createTestDatabase, DEFAULT_DATABASE_URL, testDatabaseName, type TestDatabase } from "../src/testing";
@@ -1026,13 +1027,13 @@ describe("0042 a setup task that holds nothing", () => {
 });
 
 /**
- * The standard guardrails as the migrations up to 0097 knew them: the list of today with the delete guardrail in
- * third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
+ * The standard guardrails as the migrations up to 0097 knew them: the list before the GitHub code went, with the
+ * delete guardrail in third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
  */
 const GUARDRAILS_BEFORE_0098 = [
-  ...STANDARD_GUARDRAILS.slice(0, 2),
+  ...GUARDRAILS_WITH_GITHUB.slice(0, 2),
   { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const },
-  ...STANDARD_GUARDRAILS.slice(2),
+  ...GUARDRAILS_WITH_GITHUB.slice(2),
 ];
 
 /**

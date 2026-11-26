@@ -153,8 +153,8 @@ async function countEffects(deps: ExecutorDeps, runId: string, taskId: string | 
   const taskPatches = activity.filter((a) => PATCH_KINDS.has(a.kind) && a.data.auto !== true).length;
   const documents = taskId ? await deps.tasks.documentRevisionsForRun(companyId, taskId, runId) : 0;
   const childTasks = await deps.tasks.countTasksCreatedByRun(companyId, runId);
-  const marks = (await findRunById(deps.db, runId))?.marks ?? {}; // block_task / request_review / schedule_wake / open_pull_request flags, written to runs.marks by the agent action routes (Task 12)
-  return { comments, taskPatches, documents, childTasks, blocked: marks.blocked === true, reviewRequested: marks.reviewRequested === true, wakeScheduled: marks.wakeScheduled === true, pullRequestOpened: marks.pullRequestOpened === true };
+  const marks = (await findRunById(deps.db, runId))?.marks ?? {}; // block_task / request_review / schedule_wake flags, written to runs.marks by the agent action routes (Task 12)
+  return { comments, taskPatches, documents, childTasks, blocked: marks.blocked === true, reviewRequested: marks.reviewRequested === true, wakeScheduled: marks.wakeScheduled === true };
 }
 
 export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean): RunOutcome {
@@ -162,7 +162,7 @@ export function decideOutcome(effects: RunEffects, taskStatus: string | null, fa
   if (taskStatus === "done") return "completed";
   if (effects.blocked || taskStatus === "blocked") return "blocked";
   if (effects.reviewRequested || taskStatus === "in_review") return "needs_followup";
-  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled || effects.pullRequestOpened === true) return "advanced";
+  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled) return "advanced";
   return "no_progress";
 }
 
