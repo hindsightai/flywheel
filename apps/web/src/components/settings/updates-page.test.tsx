@@ -58,16 +58,16 @@ describe("UpdatesPage", () => {
     mockFetch([
       instanceRoute(),
       skillsRoute([
-        skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01", slug: "review-protocol", updateAvailable: true }),
-        skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true }),
+        skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01", slug: "asking-for-and-doing-a-review", updateAvailable: true }),
+        skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "starting-and-ending-a-task", updateAvailable: true, edited: true }),
         skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f03", slug: "house-style" }),
       ]),
     ]);
     show();
     const section = await screen.findByRole("region", { name: "Skills" });
     expect(within(section).getByText("2 skills have an update. 1 of them was never changed here.")).toBeInTheDocument();
-    expect(within(section).getByText("review-protocol")).toBeInTheDocument();
-    expect(within(section).getByText("operating-principles")).toBeInTheDocument();
+    expect(within(section).getByText("asking-for-and-doing-a-review")).toBeInTheDocument();
+    expect(within(section).getByText("starting-and-ending-a-task")).toBeInTheDocument();
     expect(within(section).queryByText("house-style")).toBeNull();
     expect(within(section).getByText("Changed here")).toBeInTheDocument();
   });
@@ -75,8 +75,8 @@ describe("UpdatesPage", () => {
   it("updates every unedited skill in one act, and says how many it updated", async () => {
     const calls = mockFetch([
       instanceRoute(),
-      skillsRoute([skill({ updateAvailable: true }), skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true })]),
-      { method: "POST", path: `${base}/skills/update-unedited`, status: 200, body: { updated: [skill()], skipped: [skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true })], failed: [] } },
+      skillsRoute([skill({ updateAvailable: true }), skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "starting-and-ending-a-task", updateAvailable: true, edited: true })]),
+      { method: "POST", path: `${base}/skills/update-unedited`, status: 200, body: { updated: [skill()], skipped: [skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "starting-and-ending-a-task", updateAvailable: true, edited: true })], failed: [] } },
     ]);
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Update all unedited" }));
@@ -119,7 +119,7 @@ describe("UpdatesPage", () => {
   });
 
   it("says how many skill updates failed", async () => {
-    const other = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true });
+    const other = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "starting-and-ending-a-task", updateAvailable: true });
     mockFetch([
       instanceRoute(),
       skillsRoute([skill({ updateAvailable: true }), other]),
@@ -127,7 +127,7 @@ describe("UpdatesPage", () => {
     ]);
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Update all unedited" }));
-    expect(await screen.findByText("Updated 1 skill. 1 skill could not be updated: operating-principles.")).toBeInTheDocument();
+    expect(await screen.findByText("Updated 1 skill. 1 skill could not be updated: starting-and-ending-a-task.")).toBeInTheDocument();
   });
 
   it("says a single skill with an update was changed here", async () => {

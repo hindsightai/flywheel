@@ -18,10 +18,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * forbids in a general skill, so it would have to ship under this solution's own root. Nothing in P4.3 says
  * what it should teach. `CLAUDE.md` also says a skill teaches a method and never supplies the answer.
  */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool"] as const;
 
 /** The four more the Collector gets, which makes nine. The CRM watcher reads one system and files work. */
-const COLLECTOR_SKILLS = ["asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"] as const;
+const COLLECTOR_SKILLS = ["asking-the-person-to-answer-or-approve", "asking-for-and-doing-a-review", "metrics-and-ledger", "working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["collector", "crm-watcher"] as const;
 const COLLECTOR = ["collector"] as const;
@@ -208,11 +208,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["collector"] },
+    { slug: "writing-the-first-plan", roles: ["collector"] },
+    { slug: "changing-the-plan", roles: ["collector"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["collector"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["collector"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["collector"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["collector"] },
     { slug: "keeping-team-pages", roles: ["collector"] },

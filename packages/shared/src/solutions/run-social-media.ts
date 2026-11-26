@@ -10,13 +10,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the networks, the handles and the house voice are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message"] as const;
 
 /** The three only the Planner gets. The Planner is the only role that gives work out and asks the person. */
-const PLANNER_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator"] as const;
+const PLANNER_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The Publisher signs in to each network and posts from it. */
-const PUBLISHER_SKILLS = ["accounts-and-vault", "hosted-browser"] as const;
+const PUBLISHER_SKILLS = ["asking-the-person-to-connect-a-tool", "working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["planner", "writer", "reviewer", "publisher"] as const;
 
@@ -110,14 +110,14 @@ const definition: SolutionInput = {
         measure: "Engagement per post",
         delivers: "Each post, written for the network the Planner named.",
         ownerRole: "writer",
-        how: "Write the post with the writing-a-post skill, in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
+        how: "Write the post with the writing-a-social-post skill, in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
         often: "Three posts a day.",
       },
       {
         measure: "Engagement per post",
         delivers: "A pass or a send-back with the exact words to change, on each post.",
         ownerRole: "reviewer",
-        how: "Read each post against the voice guide. Score it with the writing-a-post skill. Open every link and check the picture and the handle.",
+        how: "Read each post against the voice guide. Score it with the writing-a-social-post skill. Open every link and check the picture and the handle.",
         often: "Each post, before the Planner signs off.",
       },
       {
@@ -134,13 +134,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Two agents write, because three slots a day is more than one writer finishes well.",
         charter:
-          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
+          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-social-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
       },
       {
         role: "reviewer",
         reason: "A post is public once it goes, so a second agent reads it first.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Score it with the writing-a-post skill. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
+          "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Score it with the writing-a-social-post skill. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
       },
       {
         role: "publisher",
@@ -227,11 +227,12 @@ const definition: SolutionInput = {
   /** Thirteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["planner"] },
+    { slug: "writing-the-first-plan", roles: ["planner"] },
+    { slug: "changing-the-plan", roles: ["planner"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["planner"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["planner"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["planner"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["planner"] },
     { slug: "keeping-team-pages", roles: ["planner"] },
@@ -239,10 +240,10 @@ const definition: SolutionInput = {
     ...PLANNER_SKILLS.map((slug) => ({ slug, roles: ["planner"] })),
     ...PUBLISHER_SKILLS.map((slug) => ({ slug, roles: ["publisher"] })),
     // The Planner signs off and the Reviewer reads, so both need the review method.
-    { slug: "review-protocol", roles: ["planner", "reviewer"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["planner", "reviewer"] },
     // The Planner gives each idea its point and form with it. The Writers write each post with it. The Reviewer
     // scores each post with it.
-    { slug: "writing-a-post", roles: ["planner", "writer", "reviewer"] },
+    { slug: "writing-a-social-post", roles: ["planner", "writer", "reviewer"] },
   ],
   /**
    * Two routines, and not one of them declares `reads`. The lead schedules the posts for its goals.

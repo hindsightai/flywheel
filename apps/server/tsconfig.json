@@ -15,5 +15,8 @@
   "include": [
     "src",
     "eval"
+  ],
+  "exclude": [
+    "eval/memory-parts"
   ]
 }

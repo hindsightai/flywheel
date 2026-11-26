@@ -32,27 +32,27 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("publisher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1 });
   });
 
-  it("gives twelve skills to the four roles that make or judge a video, and nine to the other two", () => {
+  it("gives eleven skills to the four roles that make or judge a video, and eight to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Eighteen declared: the twelve, writing-a-plan, keeping-hypotheses, planning-the-schedule,
-    // reviewing-the-strategy and keeping-team-pages for the Producer, who leads, and testing-a-strategy for the
+    // Eighteen declared: the eleven, writing-the-first-plan, changing-the-plan, keeping-hypotheses, planning-the-schedule-of-a-goal,
+    // reviewing-the-strategy and keeping-team-pages for the Producer, who leads, and testing-two-values-of-a-choice for the
     // Producer and the Editor (Task 4.6). Part E3 gave every role learning-from-results.
     expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(18);
     expect(skillsOf("producer")).toHaveLength(18);
     expect(skillsOf("producer")).toContain("keeping-team-pages");
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
-    expect(skillsOf("producer")).toContain("planning-the-schedule");
+    expect(skillsOf("producer")).toContain("planning-the-schedule-of-a-goal");
     expect(skillsOf("producer")).toContain("reviewing-the-strategy");
-    expect(skillsOf("editor")).toHaveLength(13);
-    expect(skillsOf("reviewer")).toHaveLength(12);
+    expect(skillsOf("editor")).toHaveLength(12);
+    expect(skillsOf("reviewer")).toHaveLength(11);
     for (const role of ["producer", "researcher", "editor", "reviewer", "publisher"]) expect(skillsOf(role)).toContain("learning-from-results");
-    expect(skillsOf("producer")).toContain("testing-a-strategy");
-    expect(skillsOf("editor")).toContain("testing-a-strategy");
+    expect(skillsOf("producer")).toContain("testing-two-values-of-a-choice");
+    expect(skillsOf("editor")).toContain("testing-two-values-of-a-choice");
     for (const role of ["researcher", "publisher"]) {
-      expect(skillsOf(role)).toHaveLength(9);
-      expect(skillsOf(role)).not.toContain("motion-design");
-      expect(skillsOf(role)).not.toContain("script-craft");
-      expect(skillsOf(role)).not.toContain("visual-review");
+      expect(skillsOf(role)).toHaveLength(8);
+      expect(skillsOf(role)).not.toContain("designing-and-animating-a-video");
+      expect(skillsOf(role)).not.toContain("writing-and-reviewing-a-video-script");
+      expect(skillsOf(role)).not.toContain("inspecting-a-video-before-it-goes-out");
     }
   });
 

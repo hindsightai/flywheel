@@ -11,10 +11,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the roles being hired, the bar and the interview panel are not in this file.
  */
 /** The five skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The three only the Recruiter gets. The Recruiter is the only role that gives work out and reads the numbers. */
-const RECRUITER_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger"] as const;
+const RECRUITER_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger"] as const;
 
 const EVERY_ROLE = ["recruiter", "screener", "coordinator"] as const;
 
@@ -210,18 +210,19 @@ const definition: SolutionInput = {
   /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["recruiter"] },
+    { slug: "writing-the-first-plan", roles: ["recruiter"] },
+    { slug: "changing-the-plan", roles: ["recruiter"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["recruiter"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["recruiter"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["recruiter"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["recruiter"] },
     { slug: "keeping-team-pages", roles: ["recruiter"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...RECRUITER_SKILLS.map((slug) => ({ slug, roles: ["recruiter"] })),
     // Both roles that write to an applicant. The Screener never messages anybody.
-    { slug: "channel-playbook", roles: ["recruiter", "coordinator"] },
+    { slug: "answering-a-chat-message", roles: ["recruiter", "coordinator"] },
   ],
   routines: [
     {

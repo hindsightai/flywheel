@@ -3,7 +3,7 @@ name: learning-from-results
 description: "How a team reads the result of each deliverable it sends out, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
 version: 4
 tags: [doctrine, numbers, memory]
-requires: [operating-principles, memory-protocol, metrics-and-ledger]
+requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
 ---
 
 # Learning from results
@@ -102,7 +102,7 @@ Leave the ids out only when no hypothesis, goal or test is a reason for the chan
 
 ## 8. Test the change
 
-When your function tests, start a test of the change with `start_experiment`. Follow the testing-a-strategy skill.
+When your function tests, start a test of the change with `start_experiment`. Follow the testing-two-values-of-a-choice skill.
 
 When your function does not test, compare the next settled deliverables with the median before the change.
 

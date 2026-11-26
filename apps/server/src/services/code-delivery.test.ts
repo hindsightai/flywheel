@@ -192,7 +192,7 @@ describe("the engineer's method", () => {
   it("gives the engineer the skill, so its prompt holds the method", async () => {
     const answer = await pick();
     const skills = await ctx.services.skills.forAgent(companyId, answer.engineerAgentId!);
-    expect(skills.map((skill) => skill.slug)).toContain("changing-a-repository");
+    expect(skills.map((skill) => skill.slug)).toContain("changing-code-through-a-pull-request");
   });
 });
 

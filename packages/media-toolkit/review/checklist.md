@@ -49,7 +49,7 @@ that channel's documents, not here.
 
 - Still assets (logos, avatars, banners, thumbnails, SVG style frames) are
   seen at many sizes and for a long time, so they get the 3x pass
-  (visual-review skill: The 3x rule): a part that should touch, sit on, or
+  (inspecting-a-video-before-it-goes-out skill: The 3x rule): a part that should touch, sit on, or
   line up with another does, with no gap, overhang, or part floating off its
   joint.
 - Video stills: read them at every cue and through every camera move, at

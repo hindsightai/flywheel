@@ -204,7 +204,7 @@ describe("TeamSettings skills", () => {
   const ours = skill({
     id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f21",
     teamId: teamIds.video,
-    slug: "script-craft",
+    slug: "writing-and-reviewing-a-video-script",
     currentVersion: 3,
     agentIds: [ids.cmo, ids.writer],
     agentCount: 2,
@@ -227,14 +227,14 @@ describe("TeamSettings skills", () => {
   it("lists only the skills of the team", async () => {
     renderSkills();
     const list = await screen.findByTestId("team-skills");
-    expect(await within(list).findByText("script-craft")).toBeInTheDocument();
+    expect(await within(list).findByText("writing-and-reviewing-a-video-script")).toBeInTheDocument();
     expect(within(list).queryByText("other-team-skill")).toBeNull();
   });
 
   it("shows the version, the agents that have each skill, and who changed it last with the reason", async () => {
     renderSkills();
     const row = await screen.findByTestId(`team-skill-${ours.id}`);
-    expect(within(row).getByRole("link", { name: "script-craft" })).toHaveAttribute("href", `/c/acme/skills/studio/${ours.id}`);
+    expect(within(row).getByRole("link", { name: "writing-and-reviewing-a-video-script" })).toHaveAttribute("href", `/c/acme/skills/studio/${ours.id}`);
     expect(within(row).getByText("Version 3")).toBeInTheDocument();
     await waitFor(() => expect(within(row).getByTestId("team-skill-agents")).toHaveTextContent("Casey Morgan, Wren Ito"));
     expect(within(row).getByTestId("team-skill-change")).toHaveTextContent("Wren Ito: Hooks under five seconds kept more viewers");

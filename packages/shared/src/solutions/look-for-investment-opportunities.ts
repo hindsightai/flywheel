@@ -11,13 +11,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the sectors, the cheque size and the rules are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "diligence-notes"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "screening-an-opportunity-and-writing-the-memo"] as const;
 
 /** The four more the Principal gets, which makes eight. The Principal decides and asks the person. */
-const PRINCIPAL_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;
+const PRINCIPAL_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
 
 /** Both the Scout and the Analyst read pages in the browser this product runs. */
-const READER_SKILLS = ["hosted-browser"] as const;
+const READER_SKILLS = ["working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["principal", "scout", "analyst"] as const;
 const READERS = ["scout", "analyst"] as const;
@@ -152,7 +152,7 @@ const definition: SolutionInput = {
         measure: "Memos ready to decide",
         delivers: "A memo on each business that passed the screen, with a recommendation.",
         ownerRole: "analyst",
-        how: "Write what the business does and how it reads against each rule. Say what would have to be true, and what you could not find out. Give every number its source and date, in the parts diligence-notes names.",
+        how: "Write what the business does and how it reads against each rule. Say what would have to be true, and what you could not find out. Give every number its source and date, in the parts screening-an-opportunity-and-writing-the-memo names.",
         often: "Twice a week.",
       },
       {
@@ -245,11 +245,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["principal"] },
+    { slug: "writing-the-first-plan", roles: ["principal"] },
+    { slug: "changing-the-plan", roles: ["principal"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["principal"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["principal"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["principal"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["principal"] },
     { slug: "keeping-team-pages", roles: ["principal"] },

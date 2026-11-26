@@ -1,6 +1,6 @@
 ---
 name: writing-an-article
-description: How to write a long-form article that a buyer reads to the end and acts on. The hook and the opening, the voice from the style guide, the sections and their lengths, the short stories, the calls to action, the sources, and the edit and score passes before review.
+description: "Open this when you write or revise a long-form article. Read here how to write the opening, the sections and the calls to action, and which edit and score passes come before review."
 version: 3
 tags: [solution, content, writing]
 requires: []

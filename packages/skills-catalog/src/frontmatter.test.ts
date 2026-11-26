@@ -5,19 +5,19 @@ const doc = (front: string, body = "# Do the thing\n\nSteps.") => `---\n${front}
 
 describe("parsing a SKILL.md", () => {
   it("takes a name and a description and nothing else", () => {
-    const parsed = parseSkillMarkdown(doc("name: review-protocol\ndescription: How a review is done here."));
-    expect(parsed.frontmatter).toMatchObject({ name: "review-protocol", description: "How a review is done here.", tags: [], inputs: [], outputs: [], requires: [] });
+    const parsed = parseSkillMarkdown(doc("name: asking-for-and-doing-a-review\ndescription: How a review is done here."));
+    expect(parsed.frontmatter).toMatchObject({ name: "asking-for-and-doing-a-review", description: "How a review is done here.", tags: [], inputs: [], outputs: [], requires: [] });
     expect(parsed.body).toBe("# Do the thing\n\nSteps.\n");
   });
 
   it("reads a folded description, inline lists, and a list of inputs", () => {
     const parsed = parseSkillMarkdown(
-      doc(["name: delegation", "description: >", "  Decide whether work needs", "  handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [operating-principles]", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true", "  - name: deadline"].join("\n")),
+      doc(["name: delegation", "description: >", "  Decide whether work needs", "  handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [starting-and-ending-a-task]", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true", "  - name: deadline"].join("\n")),
     );
     expect(parsed.frontmatter.description).toBe("Decide whether work needs handing on.");
     expect(parsed.frontmatter.version).toBe("1.2");
     expect(parsed.frontmatter.tags).toEqual(["doctrine", "delegation"]);
-    expect(parsed.frontmatter.requires).toEqual(["operating-principles"]);
+    expect(parsed.frontmatter.requires).toEqual(["starting-and-ending-a-task"]);
     expect(parsed.frontmatter.inputs).toEqual([
       { name: "plan", description: "The approved plan", required: true },
       { name: "deadline", description: "", required: false },
@@ -74,7 +74,7 @@ describe("parsing a SKILL.md", () => {
 describe("rendering a SKILL.md back", () => {
   it("round-trips what it parsed", () => {
     const original = parseSkillMarkdown(
-      doc(["name: delegation", "description: Decide whether work needs handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [operating-principles]", "output: research", "reads: library", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true"].join("\n"), "# Body\n\nText."),
+      doc(["name: delegation", "description: Decide whether work needs handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [starting-and-ending-a-task]", "output: research", "reads: library", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true"].join("\n"), "# Body\n\nText."),
     );
     const again = parseSkillMarkdown(renderSkillMarkdown(original.frontmatter, original.body));
     expect(again.frontmatter).toEqual(original.frontmatter);

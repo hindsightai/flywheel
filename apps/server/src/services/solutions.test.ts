@@ -280,26 +280,27 @@ describe("picking a solution", () => {
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
 
     expect([...bySlug.keys()].sort()).toEqual([
-      "accounts-and-vault", "delegation-and-handoffs", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "motion-design",
-      "operating-principles", "planning-the-schedule", "review-protocol", "reviewing-the-strategy", "script-craft", "testing-a-strategy", "visual-review", "working-a-deliverable", "writing-a-plan", "youtube-channel-playbook",
+      "asking-for-and-doing-a-review", "asking-the-person-to-connect-a-tool", "changing-the-plan", "designing-and-animating-a-video", "handing-work-to-another-agent", "inspecting-a-video-before-it-goes-out", "keeping-hypotheses", "keeping-team-pages", "learning-from-results",
+      "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script", "writing-the-first-plan",
     ]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
-    expect(holders("writing-a-plan")).toEqual(["Producer"]);
+    expect(holders("writing-the-first-plan")).toEqual(["Producer"]);
+    expect(holders("changing-the-plan")).toEqual(["Producer"]);
     // PRD 4.9: the lead decides each hypothesis.
     expect(holders("keeping-hypotheses")).toEqual(["Producer"]);
     // PRD 4.6: the lead answers "Plan the schedule".
-    expect(holders("planning-the-schedule")).toEqual(["Producer"]);
+    expect(holders("planning-the-schedule-of-a-goal")).toEqual(["Producer"]);
     // PRD 4.8: the lead reviews the strategy.
     expect(holders("reviewing-the-strategy")).toEqual(["Producer"]);
     // Plan Task M8: the lead keeps the team's pages.
     expect(holders("keeping-team-pages")).toEqual(["Producer"]);
     // Task 4.6: the lead runs a test of one choice, and the Editor sets the choice on each video.
-    expect(holders("testing-a-strategy")).toEqual(["Editor", "Producer"]);
+    expect(holders("testing-two-values-of-a-choice")).toEqual(["Editor", "Producer"]);
     // The seven every role gets, including the playbook this solution ships.
-    expect(holders("operating-principles")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
-    expect(holders("youtube-channel-playbook")).toHaveLength(5);
+    expect(holders("starting-and-ending-a-task")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
+    expect(holders("working-on-the-youtube-channel")).toHaveLength(5);
     // The three only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
-    for (const slug of ["motion-design", "script-craft", "visual-review"]) {
+    for (const slug of ["designing-and-animating-a-video", "writing-and-reviewing-a-video-script", "inspecting-a-video-before-it-goes-out"]) {
       expect(holders(slug), slug).toEqual(["Editor", "Producer", "Reviewer"]);
     }
   });
@@ -807,7 +808,7 @@ describe("a case solution beside the video one", () => {
   });
 
   /** Fourteen skills, every one from the general catalog. This solution ships no trade skill of its own. */
-  it("installs the fifteen general skills the case solution declares", async () => {
+  it("installs the fifteen general skills the order-to-cash entry declares", async () => {
     expect(cash.skillIds).toHaveLength(15);
     await open(cash, "order-to-cash");
     // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
@@ -815,11 +816,10 @@ describe("a case solution beside the video one", () => {
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name === "CRM watcher" || name === "Collector").sort();
-    expect(holders("working-a-deliverable")).toEqual(["CRM watcher", "Collector"]);
-    expect(holders("hosted-browser")).toEqual(["Collector"]);
+    expect(holders("working-in-a-browser")).toEqual(["Collector"]);
     expect(holders("metrics-and-ledger")).toEqual(["Collector"]);
     expect(holders("keeping-hypotheses")).toEqual(["Collector"]);
-    expect(holders("planning-the-schedule")).toEqual(["Collector"]);
+    expect(holders("planning-the-schedule-of-a-goal")).toEqual(["Collector"]);
     expect(holders("reviewing-the-strategy")).toEqual(["Collector"]);
   });
 
@@ -1101,7 +1101,7 @@ describe("the stages of each type", () => {
     // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
-    const holders = (held.find((row) => row.slug === "testing-a-strategy")?.agentIds ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
+    const holders = (held.find((row) => row.slug === "testing-two-values-of-a-choice")?.agentIds ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
     expect(holders).toEqual(["Editor"]);
   });
 

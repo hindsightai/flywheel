@@ -45,12 +45,12 @@ anywhere else: `tests/test_one_engine.py` fails on a comparison with `'short'`, 
 ## Writing narration
 
 Narration is creative writing for the ear: a viewer hears each line once, at speed, and cannot re-read it. The
-`script-craft` skill has the craft: hooks, the turn,
+`writing-and-reviewing-a-video-script` skill has the craft: hooks, the turn,
 one idea per beat, numbers, humour, hedging and endings. Questions the next line answers, "You'd think X. But Y." turns,
 a rule of three that breaks on the third item, fragments for punch and a repeated key word are all fine in narration.
 This section is the engine side.
 
-- Pace and pauses: follow the pace rule in the script-craft skill (section "Pace and pauses"). The engine inserts the
+- Pace and pauses: follow the pace rule in the writing-and-reviewing-a-video-script skill (section "Pace and pauses"). The engine inserts the
   beat and hook pauses itself (the format's `pauses` in `engine/formats.json`; `BEAT_PAUSE` and `HOOK_PAUSE` in
   `script.py` override them), and `qc pace build/timeline.json` measures the pace and every pause against the
   format's limits.
@@ -159,7 +159,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 
 A canvas film draws every frame on one `<canvas>` with the kit in `engine/kit/` (see README, "Canvas kit"). Most
 videos are built this way, Shorts and long form: any picture that needs characters, a camera and gags rather than
-cards and labels. The craft (styles, motion, transitions, characters, sound, the critique) is in the `motion-design`
+cards and labels. The craft (styles, motion, transitions, characters, sound, the critique) is in the `designing-and-animating-a-video`
 skill; this section is the engine half. `examples/mantis-shrimp` is a finished film to study for technique; never
 copy its art.
 
@@ -190,7 +190,7 @@ Workflow:
    (the format's targets, read from the timeline). Then critique
    the sheets against reference frames, fix the three worst problems, and repeat at least twice.
 
-Looks: the motion-design skill's `styles.md` describes about 25 looks (rubber hose, pixel art, marker comic, linocut,
+Looks: the designing-and-animating-a-video skill's `styles.md` describes about 25 looks (rubber hose, pixel art, marker comic, linocut,
 scrapbook, isometric, low-poly, soft 3D render and others) with the kit pieces for each; `examples/kit-tour` has a
 scene for each one. Render the tour scene of a look before choosing it, then draw your own art in it.
 
@@ -242,5 +242,5 @@ for the music.
 ## Before delivering
 
 Read the script aloud once; count words against scene lengths; check stills at every cue; confirm each caption matches
-the screen; check `ffprobe` duration and resolution of every output; run the checks in the motion-design skill
+the screen; check `ffprobe` duration and resolution of every output; run the checks in the designing-and-animating-a-video skill
 (`review-and-checks.md`); list what a human must still review (voice, music, effects, facts).

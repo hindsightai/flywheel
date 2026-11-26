@@ -175,10 +175,10 @@ describe("a check that fails twice", () => {
       .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
       .where(and(eq(documents.ownerId, card.id), eq(documentRevisions.revisionNumber, 2)));
     expect(revision?.runId).toBeTruthy();
-    await ctx.db.insert(runEvents).values({ id: newId(), companyId, runId: revision!.runId!, seq: 9999, kind: "system", data: { message: "prompt built", skillSlugs: ["hook-craft", "review-protocol"] } });
+    await ctx.db.insert(runEvents).values({ id: newId(), companyId, runId: revision!.runId!, seq: 9999, kind: "system", data: { message: "prompt built", skillSlugs: ["hook-craft", "asking-for-and-doing-a-review"] } });
     await failTheCheck(card.id, second, "The user count has no source.");
     const [task] = await until(methodTasks, (rows) => rows.length > 0);
-    expect(task!.description).toContain("The skills in the prompt of the run that made it: hook-craft, review-protocol.");
+    expect(task!.description).toContain("The skills in the prompt of the run that made it: hook-craft, asking-for-and-doing-a-review.");
     expect(task!.description).toContain("The skills Writer holds now: claim-sourcing.");
   });
 

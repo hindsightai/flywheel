@@ -3,7 +3,7 @@ name: keeping-team-pages
 description: "How the lead reads the team's pages, and when it makes, changes and retires a team page that the memory writes from the team's facts."
 version: 1
 tags: [doctrine, memory]
-requires: [operating-principles, memory-protocol]
+requires: [starting-and-ending-a-task, memory-protocol]
 ---
 
 # Keeping team pages

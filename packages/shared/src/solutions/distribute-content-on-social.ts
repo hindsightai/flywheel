@@ -15,13 +15,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
-const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
+const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
 
 /** The lead signs in to each channel and posts from it, as the Publisher of "Run social media" does. */
-const POSTING_SKILLS = ["accounts-and-vault", "hosted-browser"] as const;
+const POSTING_SKILLS = ["asking-the-person-to-connect-a-tool", "working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["distribution-lead", "writer"] as const;
 
@@ -119,7 +119,7 @@ const definition: SolutionInput = {
         measure: "Engagement per post",
         delivers: "One version of the piece for the channel the lead named.",
         ownerRole: "writer",
-        how: "Write the version with the writing-a-channel-version skill. Read the whole piece first. Take one point from it. Write it in the voice the voice guide sets. Link to the piece. Add no claim the piece does not make.",
+        how: "Write the version with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Write it in the voice the voice guide sets. Link to the piece. Add no claim the piece does not make.",
         often: "One version a day.",
       },
       {
@@ -143,7 +143,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the channel versions, so each piece gets a version for each channel.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-version skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
+          "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
       },
     ],
     unknowns: [
@@ -188,7 +188,7 @@ const definition: SolutionInput = {
         "",
         "You read every version before it goes out.",
         "Check each claim against the piece, and open the link.",
-        "Score the version with the writing-a-channel-version skill.",
+        "Score the version with the writing-a-channel-post-from-a-published-piece skill.",
         "Send back a version that says something the piece does not say.",
         "When the version may go out, sign in to the account in the hosted browser.",
         "Post the approved text word for word at its slot. Put the link of the post in the post record.",
@@ -218,11 +218,12 @@ const definition: SolutionInput = {
   /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["distribution-lead"] },
+    { slug: "writing-the-first-plan", roles: ["distribution-lead"] },
+    { slug: "changing-the-plan", roles: ["distribution-lead"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["distribution-lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["distribution-lead"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["distribution-lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["distribution-lead"] },
     { slug: "keeping-team-pages", roles: ["distribution-lead"] },
@@ -231,9 +232,9 @@ const definition: SolutionInput = {
     // The lead signs in to each channel and posts in the browser this product runs.
     ...POSTING_SKILLS.map((slug) => ({ slug, roles: ["distribution-lead"] })),
     // The lead signs off every version, so it needs the review method.
-    { slug: "review-protocol", roles: ["distribution-lead"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["distribution-lead"] },
     // The Writer writes each version with it. The lead scores each version with it.
-    { slug: "writing-a-channel-version", roles: ["distribution-lead", "writer"] },
+    { slug: "writing-a-channel-post-from-a-published-piece", roles: ["distribution-lead", "writer"] },
   ],
   /**
    * Two routines, and not one of them declares `reads`. The lead schedules the versions for its goals.

@@ -62,11 +62,11 @@ describe("order to cash", () => {
   });
 
   /** Ten skills, every one in the general catalog. This solution ships no trade skill of its own. */
-  it("gives fifteen skills to the Collector and six to the CRM watcher", () => {
+  it("gives fifteen skills to the Collector and five to the CRM watcher", () => {
     const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
     expect(ORDER_TO_CASH.skills).toHaveLength(15);
-    expect(skillsOf("collector")).toEqual(["writing-a-plan", "keeping-hypotheses", "planning-the-schedule", "reviewing-the-strategy", "keeping-team-pages", "operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
-    expect(skillsOf("crm-watcher")).toEqual(["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault"]);
+    expect(skillsOf("collector")).toEqual(["writing-the-first-plan", "changing-the-plan", "keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "keeping-team-pages", "starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "asking-the-person-to-answer-or-approve", "asking-for-and-doing-a-review", "metrics-and-ledger", "working-in-a-browser"]);
+    expect(skillsOf("crm-watcher")).toEqual(["starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool"]);
   });
 
   /**

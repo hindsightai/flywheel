@@ -1,0 +1,110 @@
+---
+name: writing-the-first-plan
+description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the person accepts the plan."
+version: 1
+tags: [doctrine, plan]
+requires: [starting-and-ending-a-task]
+---
+
+# Writing the first plan
+
+Answer each question below in the plan, in your own words. Choose your own headings.
+
+Keep the goals, the hypotheses, the routines and the agents of your team out of the plan. The person sees those records on the Plan page. List in the plan only the agents that the team does not have yet. Put that list under the heading "Agents to hire". The person sees those agents on the approval card.
+
+## 1. The measure
+
+- With a north star, write the north star in the person's words. Add its measure and its done value. Use the measure of the north star as the measure of the plan.
+- Without a north star, write what the function must achieve in the person's words. Then choose 1 number that shows whether the function achieves its purpose.
+- When the person gave no number, choose the number that a person outside the team would count. Write why you chose that number.
+- Give the start value, the day you read the value and the place where you read the value. Use only a number that you recorded with `record_reading`.
+- When the north star does not fit what the person told the team, call `propose_north_star_change` with the reason.
+
+## 2. Who the work is for
+
+- Who reads or uses each work product of the function?
+- What does each reader need from the work product?
+- Where do the readers already read? Choose 1 home for each work product, and write why in 1 sentence.
+
+## 3. How the measure grows
+
+Write the measure as the product of 2 or 3 measures.
+
+- Choose only measures that the team can read.
+- Choose each measure so that 1 kind of work moves that measure. When 2 kinds of work move 1 measure, break that measure down further.
+- For each measure, write how fast the measure can grow, from its start value and its trend.
+
+Multiply the measures. Check that the product equals the measure of step 1, in the same unit.
+
+## 4. Why the approach reaches the target
+
+Answer these questions in the plan:
+
+- Why can the team reach the target by its day?
+- Which sources does the team trust first?
+- What does the team do when a source cannot confirm a fact?
+
+Record each belief about the work that moves a measure as a hypothesis. Do not write the belief in the plan.
+
+1. Read the open hypotheses with `list_hypotheses`.
+2. For each belief that no hypothesis states, call `propose_hypothesis`. Give the evidence for the belief in the statement.
+
+With a north star, set the first goals:
+
+1. Set 1 goal for each hypothesis with `set_goal`. Set few goals, and set the most important goal first.
+2. Read the wait for results of each kind of work with `list_deliverable_types`. End each goal after you can read the results of its work.
+3. Choose each target from the start value and the trend. Write why the team can reach the target by the end day.
+
+Without a north star, set the target and its day with `set_target`. Write the day when the team reads the numbers again.
+
+## 5. When to change the approach
+
+- Which reading shows that the approach works?
+- Which reading, on which day, shows that the approach fails?
+- What does the team do when the approach fails?
+
+List each thing that the plan depends on and that nobody has confirmed. For each thing, write how and when the team will find out.
+
+When the function starts from nothing, decide whether the team tests what the team tries. Answer yes only when all 4 of these hold:
+
+1. The function succeeds by a number that the team can read again and again.
+2. The team chooses what to make or how to make the work, and those choices can move that number.
+3. The number moves within weeks, and the team makes enough pieces of work to compare 2 choices.
+4. The team cannot look up a correct answer.
+
+Give the answer in `tests` of `write_plan`, and the reason in the plan.
+
+## 6. What does not count as progress
+
+- Which numbers can rise while the measure stays the same?
+- Which work keeps the team busy and moves no measure of step 3?
+- Which shortcut moves a number and harms the people that the work is for?
+- Which result will the person accept? Give numbers where the measure allows.
+
+## 7. Agents to hire
+
+Read the agents of your team with `list_agents`. Under "Agents to hire", list each agent that the work needs and the team does not have. Start each item with the agent's name in bold. Then write in 1 sentence why the team needs that agent. When the team needs nobody new, write that under the heading.
+
+- Give the work to 2 agents when the parts can run at the same time.
+- Give the work to 2 agents when 1 agent cannot do all of the work in 1 run.
+- When a wrong claim can reach a reader, add a check. Give the check to an agent that did not make the claim. Write which agent checks, and against which rule.
+
+## 8. Rules to propose
+
+Propose a rule with `propose_rule` in 2 cases only:
+
+- The person stated a limit in words. Keep the person's meaning.
+- An act can do harm that the person cannot undo, and no rule covers that act.
+
+Write a preference or a method in the plan. Do not propose a preference or a method as a rule.
+
+## When the person accepts the plan
+
+1. Read the routines of your function with `list_routines`. Each agent that you hire brings the routines of its role. Create a routine only when no routine does that work. Give each routine 1 agent as its owner.
+2. When the function has goals, put the work of each goal on the schedule with `schedule_work`. Follow the skill `planning-the-schedule-of-a-goal`.
+3. For each deliverable, call `create_work_product` with what you know of its subject now. Leave the result to the owner of the stage that makes the result.
+4. For other work, file the first task of each kind of work that needs no other result. File the next task when the result comes back. Give each task an end that an agent can reach.
+5. When the same work runs on several subjects, file 1 task for each subject. In each task, write what changed in that subject and what is hard to confirm about that subject.
+6. When 2 tasks differ only in the name of the subject, write both tasks again.
+
+Then mark your task done.

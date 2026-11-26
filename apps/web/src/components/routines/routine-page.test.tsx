@@ -185,7 +185,7 @@ describe("one routine", () => {
 
   it("shows each skill the routine can name, checks the routine's skills, and saves a changed list", async () => {
     const teamSkill = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f50", teamId: teamIds.video, slug: "outline-a-script", name: "outline-a-script", description: "How the team outlines a script." });
-    const orgSkill = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f51", teamId: null, slug: "review-protocol", name: "review-protocol", description: "How a review is done here." });
+    const orgSkill = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f51", teamId: null, slug: "asking-for-and-doing-a-review", name: "asking-for-and-doing-a-review", description: "How a review is done here." });
     const otherTeam = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f52", teamId: teamIds.marketing, slug: "write-an-ad", name: "write-an-ad", description: "How the other team writes an ad." });
     const current = routine({ businessFunctionId: functionIds.shorts, skills: [{ id: orgSkill.id, slug: orgSkill.slug, name: orgSkill.name, description: orgSkill.description }] });
     const calls = mockFetch(
@@ -199,11 +199,11 @@ describe("one routine", () => {
     const organization = screen.getByRole("group", { name: "Organization skills" });
     expect(within(team).getByRole("checkbox", { name: "outline-a-script" })).not.toBeChecked();
     expect(within(team).getByText("How the team outlines a script.")).toBeInTheDocument();
-    expect(within(organization).getByRole("checkbox", { name: "review-protocol" })).toBeChecked();
+    expect(within(organization).getByRole("checkbox", { name: "asking-for-and-doing-a-review" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "write-an-ad" })).toBeNull();
     await userEvent.click(within(team).getByRole("checkbox", { name: "outline-a-script" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skills: ["outline-a-script", "review-protocol"] }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skills: ["asking-for-and-doing-a-review", "outline-a-script"] }));
   });
 
   it("says a schedule in words rather than making anybody read cron", async () => {

@@ -1,6 +1,6 @@
 ---
 name: content-strategy
-description: How to research a site and write its content strategy - the current state, the pillars, the scored priority topics in three tiers, the cluster map, the links, the calendar, the metrics and the threats.
+description: "Open this when you must write the content strategy of a site. Read here how to research the site, choose the pillars, score the topics, and plan the links, the calendar and the measures."
 version: 2
 tags: [solution, search, strategy]
 requires: []

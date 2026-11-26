@@ -13,20 +13,20 @@ import { Solution, type SolutionInput } from "../api/solutions";
 /**
  * The eight skills every role gets. Seven are in the general catalog and teach a method.
  *
- * `youtube-channel-playbook` is the eighth, and it ships with this solution rather than in the general
+ * `working-on-the-youtube-channel` is the eighth, and it ships with this solution rather than in the general
  * catalog: it names the trade, and every company gets the general catalog. It carries what the channel
  * registry records, what a channel decides about its own style, how a video is packaged, and the stages
- * one video moves through. The catalog already has a `channel-playbook`, which teaches Slack, Discord,
+ * one video moves through. The catalog already has a `answering-a-chat-message`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
  */
-const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-deliverable"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "asking-for-and-doing-a-review", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "metrics-and-ledger", "working-on-the-youtube-channel"] as const;
 
 /**
  * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
  *
  * All three ship with this solution, for the same reason the playbook does: they teach a trade and name it.
  */
-const VIDEO_SKILLS = ["motion-design", "script-craft", "visual-review"] as const;
+const VIDEO_SKILLS = ["designing-and-animating-a-video", "writing-and-reviewing-a-video-script", "inspecting-a-video-before-it-goes-out"] as const;
 
 const EVERY_ROLE = ["producer", "researcher", "editor", "reviewer", "publisher"] as const;
 const VIDEO_ROLES = ["producer", "editor", "reviewer"] as const;
@@ -214,25 +214,25 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Finds what people want and what is true, so no video rests on a guess.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You report to the Producer, who decides. You rank the topics and write one fact sheet per video, as a fact-sheet document on your task. Each topic carries its evidence. Each fact carries its source, its date and how sure it is. List the real footage and photos with their links and licences. You download nothing: the Editor does. You never write a script. Read references/role-researcher.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
+          "You are the Researcher of the {{team_name}} team. You report to the Producer, who decides. You rank the topics and write one fact sheet per video, as a fact-sheet document on your task. Each topic carries its evidence. Each fact carries its source, its date and how sure it is. List the real footage and photos with their links and licences. You download nothing: the Editor does. You never write a script. Read references/role-researcher.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       },
       {
         role: "editor",
         reason: "Makes the video, from script to render, so the cadence holds.",
         charter:
-          "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the person how to make a video. Read references/role-editor.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
+          "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the person how to make a video. Read references/role-editor.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       },
       {
         role: "reviewer",
         reason: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You report to the Producer. You review every draft and final before it goes out. You cannot watch or listen, so each check is a measurement. Run the qc tools, and read the stills and the contact sheets. Send a defect back to the Editor as a task, with its time and region. Ask for the final render when a draft has no open defect. Pass the final to the Producer. Never pass a draft. Read references/role-reviewer.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
+          "You are the Reviewer of the {{team_name}} team. You report to the Producer. You review every draft and final before it goes out. You cannot watch or listen, so each check is a measurement. Run the qc tools, and read the stills and the contact sheets. Send a defect back to the Editor as a task, with its time and region. Ask for the final render when a draft has no open defect. Pass the final to the Producer. Never pass a draft. Read references/role-reviewer.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       },
       {
         role: "publisher",
         reason: "Gets each video out at its slot and reads what it did.",
         charter:
-          "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the person. Read references/role-publisher.md of youtube-channel-playbook with get_skill, and follow it.",
+          "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the person. Read references/role-publisher.md of working-on-the-youtube-channel with get_skill, and follow it.",
       },
     ],
     unknowns: [
@@ -275,7 +275,7 @@ const definition: SolutionInput = {
         "schedule of each routine with update_routine, so that each routine fits the cadence. When the person gave",
         "no cadence, propose one in the plan and set it the same way.",
         "",
-        "Read references/role-producer.md of youtube-channel-playbook with get_skill before your first task, and",
+        "Read references/role-producer.md of working-on-the-youtube-channel with get_skill before your first task, and",
         "follow it. The playbook's references hold the stages of a video, the start of a channel, the style rules",
         "and the packaging. Start a new channel with references/starting-a-channel.md.",
         "",
@@ -341,16 +341,17 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["producer"] },
+    { slug: "writing-the-first-plan", roles: ["producer"] },
+    { slug: "changing-the-plan", roles: ["producer"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["producer"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["producer"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["producer"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["producer"] },
     { slug: "keeping-team-pages", roles: ["producer"] },
     // Task 4.6: the Producer runs a test of one choice and writes the result. The Editor sets the choice on each video.
-    { slug: "testing-a-strategy", roles: ["producer", "editor"] },
+    { slug: "testing-two-values-of-a-choice", roles: ["producer", "editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
   ],
@@ -437,7 +438,7 @@ const definition: SolutionInput = {
       key: "style-rules",
       title: "Style rules",
       writtenByTeamLead: true,
-      template: ["# Style rules", "", "The channel's decisions, as youtube-channel-playbook says in references/style-rules.md.", ""].join("\n"),
+      template: ["# Style rules", "", "The channel's decisions, as working-on-the-youtube-channel says in references/style-rules.md.", ""].join("\n"),
     },
     {
       key: "targets",

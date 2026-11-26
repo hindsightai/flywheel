@@ -20,6 +20,8 @@ apps/web/.next-*/
 .claude/
 # The replay eval: the streams that hold a person's real words never enter git.
 apps/server/eval/replay-feedback/fixtures/private/
+# One-off memory scripts that read a live database. They never enter git, and the typecheck skips them.
+apps/server/eval/memory-parts/
 
 # Local design tooling: never part of the repo.
 .github/agents/

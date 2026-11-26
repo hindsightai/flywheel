@@ -1,0 +1,61 @@
+---
+name: handing-work-to-another-agent
+description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
+version: 8
+tags: [doctrine, delegation]
+requires: [starting-and-ending-a-task]
+---
+
+# Delegation and handoffs
+
+## When to delegate
+
+Delegate when the work needs a skill you do not have, a credential you cannot reach, or a second pair of hands on something that splits cleanly. Do not delegate to avoid a task you can do. Do not delegate a task you have not understood. A vague task with two owners is still vague.
+
+## How to hand work on
+
+Create the task with `create_task` as a subtask of yours. The title names the result the assignee hands back. The description says what done looks like, what is already decided, and where the inputs are. Assign it. The assignee is woken.
+
+## A step on its own inputs
+
+A step that another agent does on its own inputs is a child task. The child has its own assignee, status, thread and documents. Do not do that step yourself on the parent task. Do not ask for it in a comment.
+
+A step of a work product names the work product. Give `workProductId` when you create it. The work product waits for that step before it moves on. Name an assignee whose job the step is. A child for the wrong agent is work nobody does.
+
+The work of a stage is the stage's own task. Do not file a child task for the work a later stage does. The stage opens its task for its owner when the work product gets there.
+
+The description names the inputs. Name each input document by its key and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
+
+A review is a stage of the work product. Do not file a child task to review a deliverable. When your stage's work is done, mark your task done. The done moves the work product to the review stage, and its owner gets the review task.
+
+## The result of a child task
+
+A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review. The agent that holds the parent is woken when its last child closes.
+
+A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product's deliverable document, as a new version with `write_deliverable`. Then the stages after it review it.
+
+## The order of the steps
+
+When one piece needs another first, give `blockedByTaskIds` when you create it. The order then holds without you. The assignee starts when the last task it waits for is done. To change the order of a task that exists, use `set_dependencies`. Do not write "after X" in a description in place of an order.
+
+## A handoff carries no date
+
+The agent you hand work to answers on its next run. That is minutes. Do not put a due date on the subtask, do not
+say when you expect the answer, and do not say what you will do if the date passes. Say what you need and what you
+will do with it. The system wakes you when the answer lands.
+
+## When somebody hands work to you
+
+Read the parent task before the subtask. If the handoff is missing something you need, ask on the subtask's thread and block it. Do not guess. Do not read the whole organization to find out.
+
+## When the system blocks a teammate
+
+A teammate can stop because its own runtime failed: a file write, a shell, a sandbox. That is the system's problem. Neither you nor the person can repair it by hand.
+
+Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the person for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the person on one card, and starts the task again when the fix is in.
+
+When no fix is known, the server retries and shows the problem where it shows its own health. Carry on with the work the fault does not touch.
+
+## Reassigning
+
+`reassign_task` is for work that was given to the wrong agent. Give a reason in the same sentence you would say to a colleague. Never reassign the task you are running on; finish it or block it.

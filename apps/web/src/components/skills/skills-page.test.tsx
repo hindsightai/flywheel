@@ -11,7 +11,7 @@ const routes = (items = [skill()], catalog = [entry()], extra: MockRoute[] = [])
   ...extra,
   { path: `${base}/skills`, body: { items } },
   { path: `${base}/skills/catalog`, body: { items: catalog } },
-  { path: new RegExp("/skills/catalog/[a-z-]+"), body: { entry: entry(), files: [{ path: "SKILL.md", body: "---\nname: operating-principles\ndescription: How work is done here.\n---\n\n# Operating principles\n\nFinish what you start.\n" }] } },
+  { path: new RegExp("/skills/catalog/[a-z-]+"), body: { entry: entry(), files: [{ path: "SKILL.md", body: "---\nname: starting-and-ending-a-task\ndescription: How work is done here.\n---\n\n# Operating principles\n\nFinish what you start.\n" }] } },
   { method: "POST" as const, path: `${base}/skills/install`, status: 201, body: detail() },
   { method: "POST" as const, path: `${base}/skills/install-catalog`, status: 200, body: { items: [skill()] } },
   { method: "POST" as const, path: `${base}/skills/${skillId}/install-update`, status: 200, body: detail() },
@@ -25,7 +25,7 @@ describe("SkillsPage", () => {
     mockFetch(routes());
     renderWithProviders(<SkillsPage />, { company: company() });
     const card = await screen.findByTestId(`skill-${skillId}`);
-    expect(within(card).getByText("review-protocol")).toBeInTheDocument();
+    expect(within(card).getByText("asking-for-and-doing-a-review")).toBeInTheDocument();
     expect(within(card).getByTestId("skill-agents")).toHaveTextContent("Given to 25 agents");
     expect(within(card).getByText("Shipped")).toBeInTheDocument();
     expect(within(card).getByText("3 stars")).toBeInTheDocument();
@@ -110,30 +110,30 @@ describe("SkillsPage", () => {
 
   describe("Discover", () => {
     it("lists what could be installed, and reads an entry before installing it", async () => {
-      const calls = mockFetch(routes([], [entry(), entry({ slug: "review-protocol", installed: true })]));
+      const calls = mockFetch(routes([], [entry(), entry({ slug: "asking-for-and-doing-a-review", installed: true })]));
       renderWithProviders(<SkillsPage tab="discover" />, { company: company() });
-      const card = await screen.findByTestId("catalog-operating-principles");
+      const card = await screen.findByTestId("catalog-starting-and-ending-a-task");
       expect(within(card).getByText("Shipped")).toBeInTheDocument();
       await userEvent.click(within(card).getByRole("button", { name: "Read it first" }));
       expect(await screen.findByTestId("catalog-preview")).toHaveTextContent("Finish what you start.");
       await userEvent.click(within(card).getByRole("button", { name: "Install" }));
       await waitFor(() => expect(calls.some((call) => call.url.endsWith("/skills/install"))).toBe(true));
-      expect(calls.find((call) => call.url.endsWith("/skills/install"))?.body).toEqual({ slug: "operating-principles", sourceId: null, agentIds: [] });
+      expect(calls.find((call) => call.url.endsWith("/skills/install"))?.body).toEqual({ slug: "starting-and-ending-a-task", sourceId: null, agentIds: [] });
     });
 
     /** An installed entry says so and offers no second install. */
     it("offers no install on an entry that is already installed", async () => {
-      mockFetch(routes([], [entry({ slug: "review-protocol", installed: true })]));
+      mockFetch(routes([], [entry({ slug: "asking-for-and-doing-a-review", installed: true })]));
       renderWithProviders(<SkillsPage tab="discover" />, { company: company() });
-      const card = await screen.findByTestId("catalog-review-protocol");
+      const card = await screen.findByTestId("catalog-asking-for-and-doing-a-review");
       expect(within(card).getByText("Installed")).toBeInTheDocument();
       expect(within(card).queryByRole("button", { name: "Install" })).toBeNull();
     });
 
     it("names the source an entry comes from", async () => {
-      mockFetch(routes([], [entry({ slug: "channel-playbook", sourceId: ids.task2, sourceName: "Team skills" })]));
+      mockFetch(routes([], [entry({ slug: "answering-a-chat-message", sourceId: ids.task2, sourceName: "Team skills" })]));
       renderWithProviders(<SkillsPage tab="discover" />, { company: company() });
-      expect(within(await screen.findByTestId("catalog-channel-playbook")).getByText("Team skills")).toBeInTheDocument();
+      expect(within(await screen.findByTestId("catalog-answering-a-chat-message")).getByText("Team skills")).toBeInTheDocument();
     });
   });
 
@@ -144,17 +144,17 @@ describe("SkillsPage", () => {
     const at = "2026-10-22T00:00:00.000Z";
     const team = (id: string, name: string, slug: string) => ({ id, companyId: ids.company, name, slug, leadAgentId: null, leadAgentName: null, agentIds: [], createdAt: at, updatedAt: at });
     const items = [
-      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31", teamId: video, slug: "script-craft" }),
-      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", teamId: marketing, slug: "script-craft" }),
-      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", teamId: null, slug: "review-protocol" }),
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31", teamId: video, slug: "writing-and-reviewing-a-video-script" }),
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", teamId: marketing, slug: "writing-and-reviewing-a-video-script" }),
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", teamId: null, slug: "asking-for-and-doing-a-review" }),
     ];
     mockFetch(routes(items, [entry()], [{ path: `${base}/teams`, body: { items: [team(video, "Video Production", "video-production"), team(marketing, "Marketing", "marketing")] } }]));
     renderWithProviders(<SkillsPage />, { company: company() });
     const groups = await screen.findAllByTestId(/^skill-group-/);
     await waitFor(() => expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Marketing", "Video Production", "Organization skills"]));
     expect(groups).toHaveLength(3);
-    expect(within(screen.getByTestId(`skill-group-${video}`)).getByText("script-craft")).toBeInTheDocument();
-    expect(within(screen.getByTestId(`skill-group-${marketing}`)).getByText("script-craft")).toBeInTheDocument();
-    expect(within(screen.getByTestId("skill-group-organization")).getByText("review-protocol")).toBeInTheDocument();
+    expect(within(screen.getByTestId(`skill-group-${video}`)).getByText("writing-and-reviewing-a-video-script")).toBeInTheDocument();
+    expect(within(screen.getByTestId(`skill-group-${marketing}`)).getByText("writing-and-reviewing-a-video-script")).toBeInTheDocument();
+    expect(within(screen.getByTestId("skill-group-organization")).getByText("asking-for-and-doing-a-review")).toBeInTheDocument();
   });
 });

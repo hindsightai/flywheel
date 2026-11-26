@@ -12,20 +12,20 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 
 /** General skills only. A team from nothing has no trade yet, so no domain skill is given. */
 const LEAD_SKILLS = [
-  "operating-principles",
-  "writing-a-plan",
+  "starting-and-ending-a-task",
+  "writing-the-first-plan",
+  "changing-the-plan",
   "keeping-hypotheses",
-  "planning-the-schedule",
+  "planning-the-schedule-of-a-goal",
   "reviewing-the-strategy",
   "keeping-team-pages",
   "memory-protocol",
   "learning-from-results",
-  "delegation-and-handoffs",
-  "hiring",
-  "working-a-deliverable",
+  "handing-work-to-another-agent",
+  "hiring-an-agent",
   "metrics-and-ledger",
-  "testing-a-strategy",
-  "asking-the-operator",
+  "testing-two-values-of-a-choice",
+  "asking-the-person-to-answer-or-approve",
 ] as const;
 
 /** The harness tools that branch, message or schedule outside the work. The lead still delegates with "Agent". */
@@ -66,7 +66,7 @@ const definition: SolutionInput = {
         "## The plan",
         "",
         "The person's first request is in \"What the person told the team\". Read it first.",
-        "Write the plan before any other work. Follow the skill writing-a-plan. Save it with write_plan.",
+        "Write the plan before any other work. Follow the skill writing-the-first-plan. Save it with write_plan.",
         "Give a reason for every revision. Revise the plan when the person gives a new instruction.",
         "Revise it when the numbers show that a process works or fails.",
         "",

@@ -11,10 +11,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the product, the help desk and the refund rules are not in this file.
  */
 /** The five skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook", "accounts-and-vault"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message", "asking-the-person-to-connect-a-tool"] as const;
 
 /** The three only the Lead gets. The Lead is the only role that gives work out and reads the numbers. */
-const LEAD_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger"] as const;
+const LEAD_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger"] as const;
 
 const EVERY_ROLE = ["lead", "responder", "triager"] as const;
 
@@ -211,18 +211,19 @@ const definition: SolutionInput = {
   /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["lead"] },
+    { slug: "writing-the-first-plan", roles: ["lead"] },
+    { slug: "changing-the-plan", roles: ["lead"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["lead"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["lead"] },
     { slug: "keeping-team-pages", roles: ["lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
     // Both roles that have to stop and ask: the Lead raises a refund, a Responder raises a question.
-    { slug: "asking-the-operator", roles: ["lead", "responder"] },
+    { slug: "asking-the-person-to-answer-or-approve", roles: ["lead", "responder"] },
   ],
   routines: [
     {

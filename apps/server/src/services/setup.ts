@@ -25,7 +25,7 @@ import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedul
 
 export const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
-/** Part 9, Task 9.2: the lead's first task once the person has answered. The method is in the skill writing-a-plan. */
+/** Part 9, Task 9.2: the lead's first task once the person has answered. The method is in the skill writing-the-first-plan. */
 export const PLAN_TASK_TITLE = "Write the plan";
 
 /**
@@ -70,7 +70,7 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
           `The person reads "${strategy.title}" with the plan and accepts the two together. The plan's processes carry out the strategy.`,
         ]
       : []),
-    "Write the plan. Follow the skill writing-a-plan.",
+    "Write the plan. Follow the skill writing-the-first-plan.",
     ...(deliveries.length > 0
       ? [
           `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`).join("\n")}`,

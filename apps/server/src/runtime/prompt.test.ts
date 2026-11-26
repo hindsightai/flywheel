@@ -232,15 +232,15 @@ describe("buildRunPrompt", () => {
  */
 describe("skills in the prompt", () => {
   it("renders each skill under an instructions heading, above the task, named by its slug", () => {
-    const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "review-protocol", description: "How a review is done.", body: "# Review protocol\n\nRead the description first." }] });
+    const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "asking-for-and-doing-a-review", description: "How a review is done.", body: "# Review protocol\n\nRead the description first." }] });
     expect(prompt).toContain("## How this company works");
     expect(prompt).toContain("These skills are part of your instructions.");
-    expect(prompt).toContain("### Skill: review-protocol");
+    expect(prompt).toContain("### Skill: asking-for-and-doing-a-review");
     expect(prompt).toContain("Read the description first.");
-    expect(prompt.indexOf("### Skill: review-protocol")).toBeLessThan(prompt.indexOf("## Task"));
+    expect(prompt.indexOf("### Skill: asking-for-and-doing-a-review")).toBeLessThan(prompt.indexOf("## Task"));
     expect(metrics.skills).toBe(1);
     // Plan Part F, Task F2: the run records the skills of its prompt, so a failed check names them.
-    expect(metrics.skillSlugs).toEqual(["review-protocol"]);
+    expect(metrics.skillSlugs).toEqual(["asking-for-and-doing-a-review"]);
   });
 
   it("lists a skill with a path by its slug, its description and its file, with no body", () => {
@@ -548,6 +548,8 @@ describe("the working rules a run is given", () => {
     expect(built.prompt).toContain('- Stage now: "Review"\n');
     expect(built.prompt).toContain("- Its stages: Drafted (Writer) → Review (Analyst) → Published");
     expect(built.prompt).toContain("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
+    expect(built.prompt).toContain("- When you own neither, write on this task why the work must not go on. Then call block_task with one sentence. The lead of your business function gets the task.");
+    expect(built.prompt).toContain("- When a party outside the organization holds the work, give waitingOn on update_task with the name of the party. Do not block the task.");
   });
 
   it("says what done on the task does to its work product", () => {
@@ -1392,8 +1394,8 @@ describe("a task the agent filed closed", () => {
   });
   describe("a resumed session", () => {
     const skills = [
-      { slug: "script-craft", description: "How a script is written.", body: "Write the hook first." },
-      { slug: "visual-review", description: "How a render is checked.", body: "Watch every frame." },
+      { slug: "writing-and-reviewing-a-video-script", description: "How a script is written.", body: "Write the hook first." },
+      { slug: "inspecting-a-video-before-it-goes-out", description: "How a render is checked.", body: "Watch every frame." },
     ];
     const first = buildRunPrompt({ ...base, skills });
     it("leaves out the skills, documents, memories and comments the session already holds", () => {
@@ -1402,7 +1404,7 @@ describe("a task the agent filed closed", () => {
       expect(prompt).not.toContain("# Script v1");
       expect(prompt).not.toContain("The ICP dislikes jargon.");
       expect(prompt).not.toContain("Draft is up");
-      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft, visual-review.");
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: writing-and-reviewing-a-video-script, inspecting-a-video-before-it-goes-out.");
       expect(prompt).toContain('These documents are earlier in this conversation and did not change: "script".');
       expect(metrics.leftOut).toBe(5);
       // The wake's own comment and the task still go: they are why the run exists.
@@ -1418,7 +1420,7 @@ describe("a task the agent filed closed", () => {
         thread: [...base.thread, { author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
         held: first.held,
       });
-      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft.");
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: writing-and-reviewing-a-video-script.");
       expect(prompt).toContain("Watch every frame twice.");
       expect(prompt).toContain("# Script v2");
       expect(sectionNamed(prompt, "## What you and your team already know")).toContain("The memories earlier in this conversation still hold. These are new.");
@@ -1434,15 +1436,15 @@ describe("a task the agent filed closed", () => {
       const withPaths = skills.map((skill) => ({ ...skill, path: `/x/_skills/r1/${skill.slug}/SKILL.md` }));
       const earlier = buildRunPrompt({ ...base, skills: withPaths });
       const { prompt } = buildRunPrompt({ ...base, skills: withPaths, held: earlier.held });
-      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft, visual-review.");
-      expect(prompt).not.toContain("- script-craft:");
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: writing-and-reviewing-a-video-script, inspecting-a-video-before-it-goes-out.");
+      expect(prompt).not.toContain("- writing-and-reviewing-a-video-script:");
     });
     it("gives a resumed session the list line again when the path of a skill is new", () => {
       const earlier = buildRunPrompt({ ...base, skills: skills.map((skill) => ({ ...skill, path: `/x/_skills/r1/${skill.slug}/SKILL.md` })) });
       const { prompt } = buildRunPrompt({ ...base, skills: skills.map((skill) => ({ ...skill, path: `/x/_skills/r2/${skill.slug}/SKILL.md` })), held: earlier.held });
       expect(prompt).not.toContain("These skills are earlier in this conversation");
-      expect(prompt).toContain("- script-craft: How a script is written. Read /x/_skills/r2/script-craft/SKILL.md before you do that work.");
-      expect(prompt).toContain("- visual-review: How a render is checked. Read /x/_skills/r2/visual-review/SKILL.md before you do that work.");
+      expect(prompt).toContain("- writing-and-reviewing-a-video-script: How a script is written. Read /x/_skills/r2/writing-and-reviewing-a-video-script/SKILL.md before you do that work.");
+      expect(prompt).toContain("- inspecting-a-video-before-it-goes-out: How a render is checked. Read /x/_skills/r2/inspecting-a-video-before-it-goes-out/SKILL.md before you do that work.");
     });
     it("sends everything to a fresh session", () => {
       expect(first.metrics.leftOut).toBe(0);

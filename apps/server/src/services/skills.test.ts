@@ -22,15 +22,15 @@ const skillSlugs = async (agentId: string) => (await ctx.services.skills.forAgen
 const setTrait = (functionId: string, hasArms: boolean) => ctx.db.update(businessFunctions).set({ hasArms }).where(eq(businessFunctions.id, functionId));
 
 describe("the skills in an agent's prompt", () => {
-  it("gives testing-a-strategy only to agents of a function that tests", async () => {
+  it("gives testing-two-values-of-a-choice only to agents of a function that tests", async () => {
     const made = await installEntry("start-from-nothing");
     const lead = made.agentIds[0]!;
     await setTrait(made.businessFunctionId, false);
-    expect(await skillSlugs(lead)).not.toContain("testing-a-strategy");
+    expect(await skillSlugs(lead)).not.toContain("testing-two-values-of-a-choice");
     await setTrait(made.businessFunctionId, true);
-    expect(await skillSlugs(lead)).toContain("testing-a-strategy");
+    expect(await skillSlugs(lead)).toContain("testing-two-values-of-a-choice");
     await setTrait(made.businessFunctionId, false);
-    expect(await skillSlugs(lead)).not.toContain("testing-a-strategy");
+    expect(await skillSlugs(lead)).not.toContain("testing-two-values-of-a-choice");
   });
 
   it("keeps every other skill when testing is off", async () => {
@@ -39,7 +39,7 @@ describe("the skills in an agent's prompt", () => {
     await setTrait(made.businessFunctionId, true);
     const on = await skillSlugs(lead);
     await setTrait(made.businessFunctionId, false);
-    expect(await skillSlugs(lead)).toEqual(on.filter((slug) => slug !== "testing-a-strategy"));
+    expect(await skillSlugs(lead)).toEqual(on.filter((slug) => slug !== "testing-two-values-of-a-choice"));
   });
 
   it("gives the skill to a YouTube agent, whose entry has testing on", async () => {
@@ -47,7 +47,7 @@ describe("the skills in an agent's prompt", () => {
     const [row] = await ctx.db.select().from(businessFunctions).where(and(eq(businessFunctions.id, made.businessFunctionId)));
     expect(row?.hasArms).toBe(true);
     const slugs = await Promise.all(made.agentIds.map(skillSlugs));
-    expect(slugs.some((list) => list.includes("testing-a-strategy"))).toBe(true);
+    expect(slugs.some((list) => list.includes("testing-two-values-of-a-choice"))).toBe(true);
   });
 });
 
@@ -78,7 +78,7 @@ describe("a team owns its skills", () => {
   it("changes the prompt of team 1 with a version of team 1, and leaves team 2 as it was", async () => {
     const one = await newTeam("Team one");
     const two = await newTeam("Team two");
-    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-a-strategy");
+    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
     const lead1 = one.agentIds[0]!;
     const lead2 = two.agentIds[0]!;
     const before = await promptOf(lead2, skill!.slug);
@@ -90,7 +90,7 @@ describe("a team owns its skills", () => {
 
   it("keeps the edit of a team when a second entry in the same team names the same skill", async () => {
     const one = await newTeam("Team one");
-    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-a-strategy");
+    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
     await rewrite(skill!.id, "Team one learned this.");
     await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "Second", variables: {}, team: { kind: "existing", teamId: one.teamId } }, actor());
     const after = await ctx.services.skills.get(companyId, skill!.id, null);
@@ -292,7 +292,7 @@ describe("the skills a routine gives to the run of its task (plan 2026-11-24, Pa
     const one = await newTeam("Team one");
     const lead = one.agentIds[0]!;
     const own = await slugsOf(lead);
-    const shared = own.find((slug) => slug !== "testing-a-strategy")!;
+    const shared = own.find((slug) => slug !== "testing-two-values-of-a-choice")!;
     const routineId = await aRoutine(one.businessFunctionId, [shared]);
     const withRoutine = await slugsOf(lead, routineId);
     expect(withRoutine.filter((slug) => slug === shared)).toHaveLength(1);

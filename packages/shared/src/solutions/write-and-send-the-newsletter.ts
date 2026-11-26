@@ -10,10 +10,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the subject, the list and the sending tool are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message"] as const;
 
 /** The three only the Editor gets. The Editor is the only role that gives work out and sends the issue. */
-const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "accounts-and-vault"] as const;
+const EDITOR_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger", "asking-the-person-to-connect-a-tool"] as const;
 
 const EVERY_ROLE = ["editor", "writer", "reviewer"] as const;
 
@@ -106,21 +106,21 @@ const definition: SolutionInput = {
         measure: "Issues sent",
         delivers: "A plan for each issue: what it carries, in what order, and what the reader does at the end.",
         ownerRole: "editor",
-        how: "Read the past issues and the send record first. Plan from the person's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-an-issue skill says how.",
+        how: "Read the past issues and the send record first. Plan from the person's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-a-newsletter-issue skill says how.",
         often: "Each Monday.",
       },
       {
         measure: "Open rate",
         delivers: "The issue, written against the plan, with the subject line written last.",
         ownerRole: "writer",
-        how: "Write the issue with the writing-an-issue skill, in the voice of the issue plan and the past issues. Write the subject line last. Open every link.",
+        how: "Write the issue with the writing-a-newsletter-issue skill, in the voice of the issue plan and the past issues. Write the subject line last. Open every link.",
         often: "Each week.",
       },
       {
         measure: "Issues sent",
         delivers: "A pass or a send-back with the exact lines to change, on each issue.",
         ownerRole: "reviewer",
-        how: "Open every link. Check the subject line, the preview text and the list the issue goes to. Score the issue with the writing-an-issue skill.",
+        how: "Open every link. Check the subject line, the preview text and the list the issue goes to. Score the issue with the writing-a-newsletter-issue skill.",
         often: "Each issue, before send day.",
       },
     ],
@@ -130,13 +130,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the issue and its subject line, against the plan.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan, with the writing-an-issue skill. Write in the voice of the issue plan and the past issues. Open with a hook. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan, with the writing-a-newsletter-issue skill. Write in the voice of the issue plan and the past issues. Open with a hook. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Score the issue with the writing-an-issue skill. An issue that does not sound like the past issues goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
+          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Score the issue with the writing-a-newsletter-issue skill. An issue that does not sound like the past issues goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
       },
     ],
     unknowns: [
@@ -167,7 +167,7 @@ const definition: SolutionInput = {
         "The person's answers in \"What the person told the team\" name the subject and the list.",
         "You plan each issue before anybody",
         "writes: what it carries, in what order, and what the reader should do at the end.",
-        "Give each issue one main idea and one call to action. The writing-an-issue skill says how.",
+        "Give each issue one main idea and one call to action. The writing-a-newsletter-issue skill says how.",
         "",
         "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
         "A half issue sent on time costs more readers than a week of silence.",
@@ -204,21 +204,22 @@ const definition: SolutionInput = {
   /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["editor"] },
+    { slug: "writing-the-first-plan", roles: ["editor"] },
+    { slug: "changing-the-plan", roles: ["editor"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["editor"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["editor"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["editor"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["editor"] },
     { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
     // The Editor signs off and the Reviewer reads, so both need the review method.
-    { slug: "review-protocol", roles: ["editor", "reviewer"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["editor", "reviewer"] },
     // The Editor plans the main idea and the call to action with it. The Writer writes the issue with it. The
     // Reviewer scores the issue with it.
-    { slug: "writing-an-issue", roles: ["editor", "writer", "reviewer"] },
+    { slug: "writing-a-newsletter-issue", roles: ["editor", "writer", "reviewer"] },
   ],
   /**
    * Two routines, and not one of them declares `reads`. The lead schedules each issue for its goals.

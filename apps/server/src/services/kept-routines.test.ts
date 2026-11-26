@@ -43,7 +43,7 @@ async function patch(path: string, body: unknown): Promise<void> {
 }
 
 describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
-  it("a new business function with a lead gets Plan the schedule, assigned to the lead, once a day, with planning-the-schedule", async () => {
+  it("a new business function with a lead gets Plan the schedule, assigned to the lead, once a day, with planning-the-schedule-of-a-goal", async () => {
     const leadId = await anAgent("Lead");
     const before = new Date();
     const functionId = await aFunction(await aTeam("media", leadId));
@@ -59,7 +59,7 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
       instructions: KEPT_ROUTINES[0]!.instructions,
     });
     expect(routine!.instructions.split("\n")[0]).toBe("1. Call read_plan_needs with your business function's id.");
-    expect(routine!.skills.map((skill) => skill.slug)).toEqual(["planning-the-schedule"]);
+    expect(routine!.skills.map((skill) => skill.slug)).toEqual(["planning-the-schedule-of-a-goal"]);
     expect(routine!.triggers).toEqual([expect.objectContaining({ kind: "schedule", enabled: true, schedule: daily })]);
     // The first run is the next 07:00 in Chicago. The routine does not run at once.
     const [trigger] = await ctx.db.select().from(routineTriggers).where(eq(routineTriggers.routineId, routine!.id));
@@ -67,12 +67,12 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
     expect(trigger!.nextDueAt!.getTime()).toBeGreaterThan(Date.now());
   });
 
-  it("it installs planning-the-schedule for a lead that does not have it", async () => {
+  it("it installs planning-the-schedule-of-a-goal for a lead that does not have it", async () => {
     const leadId = await anAgent("Lead");
     const teamId = await aTeam("media", leadId);
-    expect(await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule")))).toEqual([]);
+    expect(await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule-of-a-goal")))).toEqual([]);
     await aFunction(teamId);
-    const [skill] = await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule")));
+    const [skill] = await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule-of-a-goal")));
     expect(skill).toMatchObject({ origin: "catalog" });
     expect(await ctx.db.select().from(agentSkills).where(and(eq(agentSkills.skillId, skill!.id), eq(agentSkills.agentId, leadId)))).toHaveLength(1);
   });
@@ -102,12 +102,12 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
     expect(revisions.map((revision) => revision.summary)).toContain("The lead of the business function changed.");
   });
 
-  it("a function that moves to another team gives its routine the new team's planning-the-schedule, and drops the old team's copy", async () => {
+  it("a function that moves to another team gives its routine the new team's planning-the-schedule-of-a-goal, and drops the old team's copy", async () => {
     const oldLead = await anAgent("Old lead");
     const newLead = await anAgent("New lead");
     const oldTeam = await aTeam("media", oldLead);
     const functionId = await aFunction(oldTeam);
-    const skillOf = async (teamId: string) => (await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule"))))[0];
+    const skillOf = async (teamId: string) => (await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule-of-a-goal"))))[0];
     const [had] = await keptOf(functionId);
     expect(had!.skills.map((skill) => skill.id)).toEqual([(await skillOf(oldTeam))!.id]);
     const newTeam = await aTeam("studio", newLead);
@@ -164,6 +164,6 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
     await patch(`/teams/${teamId}`, { leadAgentId: newLead });
     expect((await keptOf(functionId)).map((routine) => ({ id: routine.id, agentId: routine.agentId }))).toEqual([{ id: had!.id, agentId: newLead }]);
     // The team keeps the copy of the skill it had. The move installs no second copy.
-    expect(await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule")))).toHaveLength(1);
+    expect(await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, "planning-the-schedule-of-a-goal")))).toHaveLength(1);
   });
 });

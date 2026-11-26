@@ -12,10 +12,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the approval limits, the vendors and the payment days are not in this file.
  */
 /** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The four more the Controller gets, which makes nine. The Controller reads the numbers and asks the person. */
-const CONTROLLER_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "hosted-browser"] as const;
+const CONTROLLER_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["controller", "clerk"] as const;
 
@@ -214,11 +214,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["controller"] },
+    { slug: "writing-the-first-plan", roles: ["controller"] },
+    { slug: "changing-the-plan", roles: ["controller"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["controller"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["controller"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["controller"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["controller"] },
     { slug: "keeping-team-pages", roles: ["controller"] },

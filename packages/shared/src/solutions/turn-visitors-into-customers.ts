@@ -14,13 +14,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the pages, the traffic and the signup flow are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "running-an-experiment"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "running-a-test-on-a-page"] as const;
 
 /** The two only the Analyst gets. The Analyst is the only role that gives work out and asks the person. */
-const ANALYST_SKILLS = ["delegation-and-handoffs", "asking-the-operator"] as const;
+const ANALYST_SKILLS = ["handing-work-to-another-agent", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The two the Builder gets. It signs in to the tools that serve the arms. */
-const BUILDER_SKILLS = ["accounts-and-vault", "hosted-browser"] as const;
+const BUILDER_SKILLS = ["asking-the-person-to-connect-a-tool", "working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["analyst", "builder", "checker"] as const;
 
@@ -226,11 +226,12 @@ const definition: SolutionInput = {
   /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["analyst"] },
+    { slug: "writing-the-first-plan", roles: ["analyst"] },
+    { slug: "changing-the-plan", roles: ["analyst"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["analyst"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["analyst"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["analyst"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["analyst"] },
     { slug: "keeping-team-pages", roles: ["analyst"] },
@@ -238,7 +239,7 @@ const definition: SolutionInput = {
     ...ANALYST_SKILLS.map((slug) => ({ slug, roles: ["analyst"] })),
     ...BUILDER_SKILLS.map((slug) => ({ slug, roles: ["builder"] })),
     // The Analyst reads the result and the Checker reads the test, so both need the review and numbers methods.
-    { slug: "review-protocol", roles: ["analyst", "checker"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["analyst", "checker"] },
     { slug: "metrics-and-ledger", roles: ["analyst", "checker"] },
   ],
   routines: [

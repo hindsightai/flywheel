@@ -3,7 +3,7 @@ name: metrics-and-ledger
 description: "How to read a number the work reports, how to record one reading of it with record_reading, and where a number lives."
 version: 3
 tags: [doctrine, numbers]
-requires: [operating-principles]
+requires: [starting-and-ending-a-task]
 ---
 
 # Metrics and the ledger

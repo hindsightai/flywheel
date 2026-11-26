@@ -83,7 +83,7 @@ describe("recordsOfFunction", () => {
     expect(records.routines).toEqual(
       expect.arrayContaining([
         { id: mine.routineId, name: "shorts trend watch", schedule: "Every day at 07:00 (America/Denver)", agentName: "shorts editor", skills: [], enabled: true },
-        expect.objectContaining({ name: "Plan the schedule", agentName: "shorts lead", skills: ["planning-the-schedule"], enabled: true }),
+        expect.objectContaining({ name: "Plan the schedule", agentName: "shorts lead", skills: ["planning-the-schedule-of-a-goal"], enabled: true }),
       ]),
     );
     expect(records.routines).toHaveLength(2);

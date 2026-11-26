@@ -153,7 +153,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect(watcherRow).toMatchObject({ name: "Watcher", title: "Watcher", role: "researcher", solutionRoleKey: "watcher", teamId: made.teamId, reportsToAgentId: lead.lead, charter });
     expect(watcherRow!.harness?.config).toMatchObject({ model: "sonnet", effort: "medium" });
     const skills = (await ctx.services.skills.audit(companyId)).filter((row) => row.agentIds.includes(watcher.id)).map((row) => row.slug).sort();
-    expect(skills).toEqual(["battlecard-craft", "hosted-browser", "learning-from-results", "memory-protocol", "operating-principles", "working-a-deliverable"]);
+    expect(skills).toEqual(["learning-from-results", "memory-protocol", "starting-and-ending-a-task", "working-in-a-browser", "writing-and-checking-a-battlecard"]);
     // A role that never delegates may not file work for others.
     expect(watcherRow!.permissions.revokedClaims).toEqual(expect.arrayContaining(["delegation:tasks:create"]));
 

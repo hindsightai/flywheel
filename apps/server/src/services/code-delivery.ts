@@ -27,7 +27,7 @@ export interface CodeDeliveryDeps {
 const CODE_KIND = "code";
 const PREVIEW_KEY = "preview";
 const IN_PULL_REQUEST_KEY = "in-pull-request";
-const ENGINEER_SKILL = "changing-a-repository";
+const ENGINEER_SKILL = "changing-code-through-a-pull-request";
 /** The one slot of a function with no catalog entry. The settings page uses the same key. */
 const OWN_SLOT = "repository";
 

@@ -150,8 +150,8 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain("write_plan");
     expect(planTask.description).toContain("request_plan_approval");
     expect(planTask.description).toContain("propose_rule");
-    expect(planTask.description).toContain("writing-a-plan");
-    expect(planTask.description).toContain("Write the plan. Follow the skill writing-a-plan.");
+    expect(planTask.description).toContain("writing-the-first-plan");
+    expect(planTask.description).toContain("Write the plan. Follow the skill writing-the-first-plan.");
     expect(planTask.description).not.toMatch(/seven headings|"Where the work is delivered"/);
   });
 
@@ -170,7 +170,7 @@ describe("the lead writes the plan first", () => {
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",
       "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
       'Before you write the plan, do the research and write the document "Content strategy" with the skill content-strategy.',
-      "Write the plan. Follow the skill writing-a-plan.",
+      "Write the plan. Follow the skill writing-the-first-plan.",
       "request_plan_approval",
     ];
     let last = -1;

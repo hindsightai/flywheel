@@ -10,13 +10,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the product, the documentation site and the repository are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "review-protocol"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-for-and-doing-a-review"] as const;
 
 /** The four more the Lead gets, which makes eight. The Lead decides what gets rewritten and reads the numbers. */
-const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator", "suggesting-improvements"] as const;
+const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger", "asking-the-person-to-answer-or-approve", "writing-down-a-suggestion"] as const;
 
 /** The Watcher reads the repository and the release notes. */
-const WATCHER_SKILLS = ["accounts-and-vault"] as const;
+const WATCHER_SKILLS = ["asking-the-person-to-connect-a-tool"] as const;
 
 const EVERY_ROLE = ["lead", "watcher", "writer", "reviewer"] as const;
 
@@ -221,11 +221,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["lead"] },
+    { slug: "writing-the-first-plan", roles: ["lead"] },
+    { slug: "changing-the-plan", roles: ["lead"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["lead"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["lead"] },
     { slug: "keeping-team-pages", roles: ["lead"] },

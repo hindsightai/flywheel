@@ -880,7 +880,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   afterHireRef.current = async (companyId, agent, actor) => {
     if (agent.role !== "supervisor") return;
     const by = actor.kind === "user" ? { kind: "user" as const, id: actor.id } : null;
-    const slugs = ["supervising-the-company"];
+    const slugs = ["supervising-the-organization"];
     for (const slug of slugs) {
       const have = (await skillsService.list(companyId, null)).find((skill) => skill.slug === slug);
       const current = have ? (await skillsService.get(companyId, have.id, null)).agentIds : [];

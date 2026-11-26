@@ -10,13 +10,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the subject, the site and the house style are not in this file.
  */
 /**
- * The four skills every role gets. Three are in the general catalog; `search-demand-research` ships with this
+ * The four skills every role gets. Three are in the general catalog; `choosing-search-terms-from-evidence` ships with this
  * solution, because it teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
  */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "search-demand-research"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "choosing-search-terms-from-evidence"] as const;
 
 /** The two only the Editor gets. The Editor is the only role that gives work out and reads the numbers. */
-const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
+const EDITOR_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
 
 const EVERY_ROLE = ["editor", "researcher", "writer", "reviewer"] as const;
 
@@ -126,28 +126,28 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "An approved outline for each page, from the brief.",
         ownerRole: "editor",
-        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Plan in it the hook, each short story and each call to action. The writing-a-page skill says how. Approve it before anybody writes.",
+        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Plan in it the hook, each short story and each call to action. The writing-a-search-page skill says how. Approve it before anybody writes.",
         often: "Three outlines a week.",
       },
       {
         measure: "Pages that rank",
         delivers: "Three pages a week, each from an outline the Editor approved.",
         ownerRole: "writer",
-        how: "Write the page with the writing-a-page skill, in the voice of the style guide and its examples. Follow the outline and the page checks.",
+        how: "Write the page with the writing-a-search-page skill, in the voice of the style guide and its examples. Follow the outline and the page checks.",
         often: "Three pages a week.",
       },
       {
         measure: "Pages that rank",
         delivers: "Comparison, alternatives and versus pages for the products the research names.",
         ownerRole: "writer",
-        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill and the writing-a-page skill. Follow the outline, the style guide and the page checks. Put our product first. Never show a competitor ahead of ours.",
+        how: "Write each page from the calendar and the fact sheet of each competitor. Use the writing-a-comparison-page skill and the writing-a-search-page skill. Follow the outline, the style guide and the page checks. Put our product first. Never show a competitor ahead of ours.",
         often: "As the research names products.",
       },
       {
         measure: "Clicks per ranking page",
         delivers: "A pass, or a send-back with the lines to change, for each draft.",
         ownerRole: "reviewer",
-        how: "Read the page against the outline, the style guide, the sources and the page checks. Score it with the writing-a-page skill. Send back a page that does not sound like the examples in the style guide.",
+        how: "Read the page against the outline, the style guide, the sources and the page checks. Score it with the writing-a-search-page skill. Send back a page that does not sound like the examples in the style guide.",
         often: "Each draft, before the Editor signs off.",
       },
       {
@@ -170,13 +170,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the pages, so the cadence holds.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-search-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
+          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-search-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
       },
     ],
     unknowns: [
@@ -268,31 +268,32 @@ const definition: SolutionInput = {
   /** Fifteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["editor"] },
+    { slug: "writing-the-first-plan", roles: ["editor"] },
+    { slug: "changing-the-plan", roles: ["editor"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["editor"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["editor"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["editor"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["editor"] },
     { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
     // Both roles that read a page in the browser this product runs.
-    { slug: "hosted-browser", roles: ["editor", "researcher"] },
+    { slug: "working-in-a-browser", roles: ["editor", "researcher"] },
     // The Editor signs off and the Reviewer reads, so both need the review method.
-    { slug: "review-protocol", roles: ["editor", "reviewer"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["editor", "reviewer"] },
     // The Editor sets the page kind on each article and runs the test.
-    { slug: "testing-a-strategy", roles: ["editor"] },
+    { slug: "testing-two-values-of-a-choice", roles: ["editor"] },
     // The Writer meets the page rules while writing. The Reviewer checks them.
-    { slug: "page-checks", roles: ["writer", "reviewer"] },
+    { slug: "checking-a-search-page-before-it-goes-out", roles: ["writer", "reviewer"] },
     // The Editor writes the strategy. The Researcher supplies the figures it rests on.
     { slug: "content-strategy", roles: ["editor", "researcher"] },
     // The Editor plans the comparison pages, the Writer writes them and the Reviewer checks them.
-    { slug: "competitor-pages", roles: ["editor", "writer", "reviewer"] },
+    { slug: "writing-a-comparison-page", roles: ["editor", "writer", "reviewer"] },
     // The Editor plans the hook, the stories and the calls to action in the outline. The Writer writes the page with
     // it. The Reviewer scores the page with it.
-    { slug: "writing-a-page", roles: ["editor", "writer", "reviewer"] },
+    { slug: "writing-a-search-page", roles: ["editor", "writer", "reviewer"] },
   ],
   routines: [
     {

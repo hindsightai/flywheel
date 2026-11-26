@@ -14,10 +14,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * overrides and the override wins. So the buyers, the topics, the site and the house style are not in this file.
  */
 /** The four skills every role gets. All four are in the general catalog. The entry ships one skill of its own, writing-an-article. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
-const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
+const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
 
 const EVERY_ROLE = ["content-lead", "writer", "video-producer"] as const;
 
@@ -239,20 +239,21 @@ const definition: SolutionInput = {
   /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["content-lead"] },
+    { slug: "writing-the-first-plan", roles: ["content-lead"] },
+    { slug: "changing-the-plan", roles: ["content-lead"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["content-lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["content-lead"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["content-lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["content-lead"] },
     { slug: "keeping-team-pages", roles: ["content-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["content-lead"] })),
     // The lead reads Google Analytics in the browser this product runs, and records the reading there.
-    { slug: "hosted-browser", roles: ["content-lead"] },
+    { slug: "working-in-a-browser", roles: ["content-lead"] },
     // The lead signs off every piece, so it needs the review method.
-    { slug: "review-protocol", roles: ["content-lead"] },
+    { slug: "asking-for-and-doing-a-review", roles: ["content-lead"] },
     // The lead plans the hook, the stories and the calls to action in the outline and scores the article with it.
     // The Staff writer writes the article with it.
     { slug: "writing-an-article", roles: ["content-lead", "writer"] },

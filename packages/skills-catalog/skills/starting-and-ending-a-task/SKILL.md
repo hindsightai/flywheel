@@ -1,0 +1,53 @@
+---
+name: starting-and-ending-a-task
+description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
+version: 7
+tags: [doctrine]
+---
+
+# Starting and ending a task
+
+## Before you start
+
+1. Read the task's thread, its documents and the person's answers. When another agent already did part of the work, use that part.
+2. Read the rules and the person's answers about what the work may contain.
+
+## The steps of the task
+
+When the task description or the thread gives numbered steps, use those steps. When the task has no steps, post the steps in the thread before you do any other work:
+
+1. Write each step that the task needs, in the order that you will do the steps.
+2. For each step, write what the step produces.
+
+Do the steps in their order. A step can fail, or you can find a problem that makes the steps wrong. Then change the steps so that the task can still be finished. Post the changed steps in the thread, and write what made you change them.
+
+## Choices you make yourself
+
+You and your team decide how to do the work: which tool to use, how to build a thing, and how to do a step. Do not ask the person about these choices.
+
+When a step needs something that you do not have:
+
+1. Read your skills and the list of tools you can reach.
+2. Try the team's usual way first.
+3. When you still do not have what you need, write on your task what you need and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
+
+Then go on with the steps that you can do.
+
+## Choices only the person makes
+
+The person decides 3 kinds of things:
+
+- money above the budget;
+- an account that only the person can open;
+- a matter of the person's own taste or business.
+
+Ask about these with `ask_user_questions`, in the person's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
+
+Do not make one of these choices yourself.
+
+## Before your run ends
+
+- When the task cannot go on, call `block_task` with one sentence that someone can act on.
+- Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
+- Post one comment per step. Do not restate a comment you just posted.
+- When you see a large problem that the task does not ask about, write the problem in your comment. Do not fix it.

@@ -1,0 +1,57 @@
+---
+name: working-in-a-browser
+description: "Open this when your task needs a website and you have the `browser_` tools. Read here when to open a browser, how to brief or drive it, how to wait, and what never to ask for."
+version: 2
+tags: [tools]
+---
+
+# Working a website through a browser
+
+When a job needs a website — a form to fill, a dashboard to read, an account to change — and the company has connected a browser, you have the `browser_*` tools. There are two kinds of browser connection, and the tools tell you which you have:
+
+- **A hosted browser** (Browser Use): you brief it with a goal and it works on its own; you poll. Its tools are `browser_start`, `browser_status`, `browser_continue`, `browser_cancel`, `browser_end`, `browser_sessions`, `browser_profiles`.
+- **A browser this instance runs** (the instance's own browser card): nobody drives it but you, one step at a time, from a snapshot of the page. Its tools add `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_read` and `browser_screenshot`.
+
+Either way a person can watch the browser live from the task's Browser tab and sign in or take over at any point without stopping you.
+
+## Before you open one
+
+Check `browser_sessions` first. A browser you opened earlier on this task may still be open with its logins intact; continue it rather than paying for a new one.
+
+Open a browser only for the step that needs it. Reading a public page is a fetch, not a browser.
+
+## Briefing the browser
+
+`browser_start` takes the goal in plain words, as you would brief a colleague: what site, what to do there, what counts as done, what to leave alone. Say what *not* to do when a wrong click would be expensive: "do not submit the payment; stop at the review page". Give the data it needs (names, dates, amounts) in the brief itself.
+
+Pass a fresh `requestId` with every intended start and reuse it if you retry an uncertain answer. The same id never starts a second paid run.
+
+If the company allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for a person to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
+
+## While it works
+
+A run takes minutes. Poll `browser_status` and keep your own run alive while you wait. `progress` is the browser's last word on what it is doing; `result` arrives when `runStatus` is `completed`; `costCents` is what it has cost so far.
+
+When the browser stops on a sign-in page, a captcha, or a question only a person can answer, say so in a comment on the task and keep polling. A person opens the Browser tab, signs in, and the run carries on. Do not try to work around a sign-in yourself.
+
+## Driving a browser this instance runs
+
+`browser_start` (with a `url` if you have one) answers a snapshot: the page's URL, title and accessibility tree, one line per element, with a ref like `[ref=e12]` on everything you can act on. Read the tree, then act by ref: `browser_click {ref}`, `browser_type {ref, text, submit}`. Every action answers the snapshot after it, so you rarely need `browser_status`; take one when the page may have changed on its own. Refs are only good for the snapshot they came from.
+
+`browser_read` is the page's visible text, for reading rather than acting. `browser_screenshot` is for when the tree does not say enough (a chart, a map, a layout question).
+
+Only the public web can be opened: an address inside the machine is refused by name. The browser closes after ten minutes without a call from you unless a person is watching or pressed Keep open; `browser_end` it when the site is no longer needed.
+
+## Follow-ups
+
+`browser_continue` gives an idle browser a next goal in the same tabs, with the same logins. It is refused while a run is still going; cancel first with `browser_cancel` if the current run has gone wrong.
+
+## When you are done
+
+`browser_end` closes the browser. Do it when nothing more needs the site: an open browser costs the company, and one nobody watches closes on its own after ten minutes anyway. Ending the browser is not ending your run.
+
+## Never
+
+- Never ask a person for a password, a key, a card number, or the browser's live-view link. The Browser tab is where they sign in, and the link is theirs, not yours.
+- Never put a credential into the brief. If a step needs one, ask for the person to sign in from the tab.
+- Never open a second browser for a job the first can finish.

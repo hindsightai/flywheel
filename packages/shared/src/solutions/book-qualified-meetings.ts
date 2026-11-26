@@ -10,13 +10,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So who we sell to, what we sell and the words of the first message are not in this file.
  */
 /** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "channel-playbook"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "answering-a-chat-message"] as const;
 
 /** The four more the Representative gets, which makes nine. It writes to people and reads the numbers. */
-const REPRESENTATIVE_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;
+const REPRESENTATIVE_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The Researcher opens a company page in the browser this product runs. */
-const RESEARCHER_SKILLS = ["hosted-browser"] as const;
+const RESEARCHER_SKILLS = ["working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["representative", "researcher"] as const;
 
@@ -199,11 +199,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["representative"] },
+    { slug: "writing-the-first-plan", roles: ["representative"] },
+    { slug: "changing-the-plan", roles: ["representative"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["representative"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["representative"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["representative"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["representative"] },
     { slug: "keeping-team-pages", roles: ["representative"] },

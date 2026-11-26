@@ -263,9 +263,11 @@ function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"], canC
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
   if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}. The move gives the task of that stage in task.`);
   if (done.kind === "out") lines.push("- It is out. Done on this task does not move it.");
+  if (done.kind !== "out") lines.push("- When a party outside the organization holds the work, give waitingOn on update_task with the name of the party. Do not block the task.");
   if (done.kind !== "out" && wp.stages.length > 0) {
     lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");    // On 2026-11-20 the Editor decided at Outline that no page was needed. Done would have moved it to Draft.
     lines.push("- To stop it, when the work must not go on, call stop_work_product with the reason. Only the owner of its stage or the team lead stops it. Do not mark this task done after that.");
+    lines.push("- When you own neither, write on this task why the work must not go on. Then call block_task with one sentence. The lead of your business function gets the task.");
   }
   return lines;
 }
@@ -614,7 +616,7 @@ export interface PlanOfRun {
 
 /** Part 9: the line the Plan section opens with, for the lead of the function. */
 export const PLAN_LEAD = (functionName: string) =>
-  `You lead ${functionName}, so you own the plan. Keep it current. Revise it when the person tells you something new, or when the numbers show that a process works or fails. Give the reason for each revision.`;
+  `You lead ${functionName}, so you own the plan. Keep it current. Revise it when the person tells you something new, or when the numbers show that a process works or fails. Follow the skill changing-the-plan.`;
 
 /** The line the Plan section opens with, for every other agent of the team. */
 export const PLAN_LEAD_OTHERS = (functionName: string) => `The lead of ${functionName} owns this.`;
@@ -997,7 +999,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (planShown) lines.push(initiative);
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (p.byLead) {
-      // Part F: the plan has no fixed headings. The skill writing-a-plan teaches what the plan answers.
+      // Part F: the plan has no fixed headings. The skill writing-the-first-plan teaches what the plan answers.
       const write = input.tools === "mcp" ? "write_plan" : "POST /api/v1/agents/me/plan";
       lines.push(`Change the plan with ${write}: businessFunctionId ${p.businessFunctionId}. Send the whole body each time. Give the reason.`);
       if (p.accepted) lines.push(PLAN_ACCEPTED);

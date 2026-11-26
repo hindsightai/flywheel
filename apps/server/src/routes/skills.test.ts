@@ -8,15 +8,15 @@ import { createTestContext, type TestContext } from "../test/harness";
 /** Two shipped skills the test controls: one that requires the other, so install-with-requirements is provable. */
 const SHIPPED: CatalogSkill[] = [
   {
-    slug: "operating-principles",
-    frontmatter: { name: "operating-principles", description: "How work is done here.", version: "1", inputs: [], outputs: [], tags: ["doctrine"], requires: [] },
-    files: [{ path: "SKILL.md", body: "---\nname: operating-principles\ndescription: How work is done here.\nversion: 1\ntags: [doctrine]\n---\n\n# Operating principles\n\nFinish what you start.\n" }],
+    slug: "starting-and-ending-a-task",
+    frontmatter: { name: "starting-and-ending-a-task", description: "How work is done here.", version: "1", inputs: [], outputs: [], tags: ["doctrine"], requires: [] },
+    files: [{ path: "SKILL.md", body: "---\nname: starting-and-ending-a-task\ndescription: How work is done here.\nversion: 1\ntags: [doctrine]\n---\n\n# Operating principles\n\nFinish what you start.\n" }],
   },
   {
-    slug: "review-protocol",
-    frontmatter: { name: "review-protocol", description: "How a review is done.", version: "2", inputs: [], outputs: [], tags: ["doctrine"], requires: ["operating-principles"] },
+    slug: "asking-for-and-doing-a-review",
+    frontmatter: { name: "asking-for-and-doing-a-review", description: "How a review is done.", version: "2", inputs: [], outputs: [], tags: ["doctrine"], requires: ["starting-and-ending-a-task"] },
     files: [
-      { path: "SKILL.md", body: "---\nname: review-protocol\ndescription: How a review is done.\nversion: 2\nrequires: [operating-principles]\n---\n\n# Review protocol\n\nRead the description first.\n" },
+      { path: "SKILL.md", body: "---\nname: asking-for-and-doing-a-review\ndescription: How a review is done.\nversion: 2\nrequires: [starting-and-ending-a-task]\n---\n\n# Review protocol\n\nRead the description first.\n" },
       { path: "references/checklist.md", body: "- does it do what the task asked" },
     ],
   },
@@ -32,10 +32,10 @@ const SOLUTION_SKILL: CatalogSkill = {
 };
 let solutionVersion = "1";
 const solutionCatalog = () => [bump(SOLUTION_SKILL, solutionVersion)];
-/** When true, the shipped operating-principles has a SKILL.md with no frontmatter, so its update fails. */
+/** When true, the shipped starting-and-ending-a-task has a SKILL.md with no frontmatter, so its update fails. */
 let principlesBroken = false;
 const bump = (entry: CatalogSkill, version: string): CatalogSkill => ({ ...entry, frontmatter: { ...entry.frontmatter, version }, files: entry.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(/version: \d+/, `version: ${version}`) } : file)) });
-const catalog = () => SHIPPED.map((entry) => (entry.slug === "review-protocol" ? bump(entry, catalogVersion) : entry.slug === "operating-principles" ? broken(bump(entry, principlesVersion)) : entry));
+const catalog = () => SHIPPED.map((entry) => (entry.slug === "asking-for-and-doing-a-review" ? bump(entry, catalogVersion) : entry.slug === "starting-and-ending-a-task" ? broken(bump(entry, principlesVersion)) : entry));
 function broken(entry: CatalogSkill): CatalogSkill {
   return principlesBroken ? { ...entry, files: [{ path: "SKILL.md", body: "No frontmatter here." }] } : entry;
 }
@@ -56,8 +56,8 @@ function fakeGit(rootDir: string) {
         const dir = args.at(-1) as string;
         if (args.includes("https://example.invalid/broken.git")) throw new Error("fatal: could not read from remote repository");
         mkdirSync(join(dir, ".git"), { recursive: true });
-        mkdirSync(join(dir, "team", "channel-playbook"), { recursive: true });
-        writeFileSync(join(dir, "team", "channel-playbook", "SKILL.md"), "---\nname: channel-playbook\ndescription: How to behave in channels.\nversion: 1\n---\n\n# Channels\n\nShort answers.\n");
+        mkdirSync(join(dir, "team", "answering-a-chat-message"), { recursive: true });
+        writeFileSync(join(dir, "team", "answering-a-chat-message", "SKILL.md"), "---\nname: answering-a-chat-message\ndescription: How to behave in channels.\nversion: 1\n---\n\n# Channels\n\nShort answers.\n");
       }
       if (args[0] === "rev-parse" && args[1] === "HEAD") return { stdout: "deadbeef\n", stderr: "" };
       if (args[0] === "ls-remote") return { stdout: "a\trefs/heads/main\nb\trefs/heads/next\n", stderr: "" };
@@ -95,8 +95,8 @@ const write = (name: string, extra: Record<string, unknown> = {}) => json<SkillD
 
 describe("writing a skill", () => {
   it("takes its name and description from the frontmatter, and writes version 1", async () => {
-    const skill = await write("review-protocol");
-    expect(skill).toMatchObject({ slug: "review-protocol", name: "review-protocol", description: "What review-protocol is for.", origin: "authored", currentVersion: 1, agentCount: 0 });
+    const skill = await write("asking-for-and-doing-a-review");
+    expect(skill).toMatchObject({ slug: "asking-for-and-doing-a-review", name: "asking-for-and-doing-a-review", description: "What asking-for-and-doing-a-review is for.", origin: "authored", currentVersion: 1, agentCount: 0 });
     expect(skill.versions.map((version) => version.versionNumber)).toEqual([1]);
     expect(skill.files[0]?.path).toBe("SKILL.md");
   });
@@ -117,13 +117,13 @@ describe("writing a skill", () => {
   });
 
   it("refuses a second skill with the same name", async () => {
-    await write("review-protocol");
-    expect((await ctx.request("POST", `${base()}/skills`, { files: [{ path: "SKILL.md", body: skillMd("review-protocol") }] })).status).toBe(409);
+    await write("asking-for-and-doing-a-review");
+    expect((await ctx.request("POST", `${base()}/skills`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review") }] })).status).toBe(409);
   });
 
   it("writes a new version on every edit, and puts an old one back as a newer one", async () => {
-    const skill = await write("review-protocol");
-    const edited = await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("review-protocol", "# Changed") }], summary: "Tightened it" });
+    const skill = await write("asking-for-and-doing-a-review");
+    const edited = await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Changed") }], summary: "Tightened it" });
     expect(edited.currentVersion).toBe(2);
     expect(edited.files[0]?.body).toContain("# Changed");
     const reset = await json<SkillDetail>("POST", `/skills/${skill.id}/versions/1/reset`);
@@ -134,17 +134,17 @@ describe("writing a skill", () => {
 
   /** A rename changes the address every prompt knows the skill by; an edit must not do it by accident. */
   it("refuses an edit whose frontmatter renames the skill, and renames through rename", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     expect((await ctx.request("PUT", `${base()}/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("something-else") }] })).status).toBe(400);
     const renamed = await json<SkillDetail>("POST", `/skills/${skill.id}/rename`, { slug: "review-rules" });
     expect(renamed.slug).toBe("review-rules");
     expect(renamed.files[0]?.body).toContain("name: review-rules");
-    expect(renamed.versions[0]?.summary).toBe("Renamed from review-protocol");
+    expect(renamed.versions[0]?.summary).toBe("Renamed from asking-for-and-doing-a-review");
   });
 
   it("forks into an authored copy under a new name, and says beforehand whether the name is free", async () => {
-    const skill = await write("review-protocol");
-    expect(await json<{ ok: boolean }>("GET", "/skills/fork-precheck?slug=review-protocol")).toMatchObject({ ok: false });
+    const skill = await write("asking-for-and-doing-a-review");
+    expect(await json<{ ok: boolean }>("GET", "/skills/fork-precheck?slug=asking-for-and-doing-a-review")).toMatchObject({ ok: false });
     expect(await json<{ ok: boolean }>("GET", "/skills/fork-precheck?slug=my-review")).toMatchObject({ ok: true });
     const fork = await json<SkillDetail>("POST", `/skills/${skill.id}/fork`, { slug: "my-review" });
     expect(fork).toMatchObject({ slug: "my-review", origin: "authored" });
@@ -154,15 +154,15 @@ describe("writing a skill", () => {
 
 describe("who has it", () => {
   it("takes the whole set of agents, and the card counts them", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const a = (await hireAgent(ctx, companyId, { role: "engineer", name: "Ann" })) as { id: string };
     const b = (await hireAgent(ctx, companyId, { role: "engineer", name: "Bob", slug: "bob" })) as { id: string };
     const given = await json<SkillDetail>("PUT", `/skills/${skill.id}/agents`, { agentIds: [a.id, b.id] });
     expect(given.agentCount).toBe(2);
     expect((await json<SkillDetail>("PUT", `/skills/${skill.id}/agents`, { agentIds: [a.id] })).agentIds).toEqual([a.id]);
-    expect((await json<AgentSkillList>("GET", `/agents/${a.id}/skills`)).items.map((item) => item.slug)).toEqual(["review-protocol"]);
+    expect((await json<AgentSkillList>("GET", `/agents/${a.id}/skills`)).items.map((item) => item.slug)).toEqual(["asking-for-and-doing-a-review"]);
     expect((await json<AgentSkillList>("GET", `/agents/${b.id}/skills`)).items).toEqual([]);
-    expect((await json<{ items: { slug: string; agentIds: string[] }[] }>("GET", "/skills/audit")).items).toEqual([{ skillId: skill.id, slug: "review-protocol", agentIds: [a.id] }]);
+    expect((await json<{ items: { slug: string; agentIds: string[] }[] }>("GET", "/skills/audit")).items).toEqual([{ skillId: skill.id, slug: "asking-for-and-doing-a-review", agentIds: [a.id] }]);
   });
 
   /** The agent page lists what each run reads: the skills given, and the skills they need. */
@@ -185,7 +185,7 @@ describe("who has it", () => {
   });
 
   it("refuses an agent from another company", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const other = (await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" })).id;
     const theirs = (await hireAgent(ctx, other, { role: "engineer", name: "Theirs" })) as { id: string };
     expect((await ctx.request("PUT", `${base()}/skills/${skill.id}/agents`, { agentIds: [theirs.id] })).status).toBe(404);
@@ -197,8 +197,8 @@ describe("who has it", () => {
    * Everything else in this file is bookkeeping. Without this the company's doctrine is a page nobody reads.
    */
   it("puts the skill, and what it requires, into the agent's prompt on its next run", async () => {
-    await write("operating-principles");
-    const review = await json<SkillDetail>("POST", "/skills", { files: [{ path: "SKILL.md", body: skillMd("review-protocol", "# Review\n\nRead the description first.", "requires: [operating-principles]\n") }] });
+    await write("starting-and-ending-a-task");
+    const review = await json<SkillDetail>("POST", "/skills", { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Review\n\nRead the description first.", "requires: [starting-and-ending-a-task]\n") }] });
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     await ctx.request("PUT", `${base()}/skills/${review.id}/agents`, { agentIds: [agent.id] });
     await createTask(ctx, companyId, { title: "Review the draft", assignee: { kind: "agent", id: agent.id } });
@@ -207,79 +207,79 @@ describe("who has it", () => {
     const prompt = ctx.fakeAdapter.calls[0]?.prompt ?? "";
     // The fake reads skill files, so each skill is one line that names its file. The body is in the file.
     expect(prompt).toContain("## How this company works");
-    expect(prompt).toContain("- review-protocol: What review-protocol is for. Read ");
+    expect(prompt).toContain("- asking-for-and-doing-a-review: What asking-for-and-doing-a-review is for. Read ");
     // The requirement is there too, and before the skill that needs it.
-    expect(prompt).toContain("- operating-principles: What operating-principles is for. Read ");
-    expect(prompt.indexOf("- operating-principles:")).toBeLessThan(prompt.indexOf("- review-protocol:"));
+    expect(prompt).toContain("- starting-and-ending-a-task: What starting-and-ending-a-task is for. Read ");
+    expect(prompt.indexOf("- starting-and-ending-a-task:")).toBeLessThan(prompt.indexOf("- asking-for-and-doing-a-review:"));
   });
 
   it("leaves a skill that is turned off out of the prompt", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     await ctx.request("PUT", `${base()}/skills/${skill.id}/agents`, { agentIds: [agent.id] });
     await ctx.request("PATCH", `${base()}/skills/${skill.id}`, { enabled: false });
     await createTask(ctx, companyId, { title: "Work", assignee: { kind: "agent", id: agent.id } });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").not.toContain("- review-protocol:");
+    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").not.toContain("- asking-for-and-doing-a-review:");
   });
 });
 
 describe("the catalog", () => {
   it("lists what the product ships, marked installed or not", async () => {
     const before = await json<{ items: CatalogEntry[] }>("GET", "/skills/catalog");
-    expect(before.items.map((item) => [item.slug, item.installed])).toEqual([["operating-principles", false], ["review-protocol", false]]);
-    await json<SkillDetail>("POST", "/skills/install", { slug: "operating-principles" });
+    expect(before.items.map((item) => [item.slug, item.installed])).toEqual([["starting-and-ending-a-task", false], ["asking-for-and-doing-a-review", false]]);
+    await json<SkillDetail>("POST", "/skills/install", { slug: "starting-and-ending-a-task" });
     const after = await json<{ items: CatalogEntry[] }>("GET", "/skills/catalog");
-    expect(after.items.find((item) => item.slug === "operating-principles")?.installed).toBe(true);
+    expect(after.items.find((item) => item.slug === "starting-and-ending-a-task")?.installed).toBe(true);
   });
 
   it("previews an entry's files before installing", async () => {
-    const preview = await json<{ entry: CatalogEntry; files: { path: string }[] }>("GET", "/skills/catalog/review-protocol");
-    expect(preview.entry.requires).toEqual(["operating-principles"]);
+    const preview = await json<{ entry: CatalogEntry; files: { path: string }[] }>("GET", "/skills/catalog/asking-for-and-doing-a-review");
+    expect(preview.entry.requires).toEqual(["starting-and-ending-a-task"]);
     expect(preview.files.map((file) => file.path)).toEqual(["SKILL.md", "references/checklist.md"]);
   });
 
   /** A skill that needs another and arrives alone is a prompt with a hole in it. */
   it("installs what an entry requires along with it, and gives it to the agents named", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
-    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol", agentIds: [agent.id] });
-    expect(installed).toMatchObject({ slug: "review-protocol", origin: "catalog", agentCount: 1 });
-    expect((await json<{ items: Skill[] }>("GET", "/skills")).items.map((item) => item.slug)).toEqual(["operating-principles", "review-protocol"]);
+    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review", agentIds: [agent.id] });
+    expect(installed).toMatchObject({ slug: "asking-for-and-doing-a-review", origin: "catalog", agentCount: 1 });
+    expect((await json<{ items: Skill[] }>("GET", "/skills")).items.map((item) => item.slug)).toEqual(["asking-for-and-doing-a-review", "starting-and-ending-a-task"]);
   });
 
   it("installs the whole catalog in one call, and does not duplicate what is there", async () => {
-    await json<SkillDetail>("POST", "/skills/install", { slug: "operating-principles" });
+    await json<SkillDetail>("POST", "/skills/install", { slug: "starting-and-ending-a-task" });
     const all = await json<{ items: Skill[] }>("POST", "/skills/install-catalog");
-    expect(all.items.map((item) => item.slug)).toEqual(["operating-principles", "review-protocol"]);
-    expect(all.items.find((item) => item.slug === "operating-principles")?.currentVersion).toBe(1);
+    expect(all.items.map((item) => item.slug)).toEqual(["asking-for-and-doing-a-review", "starting-and-ending-a-task"]);
+    expect(all.items.find((item) => item.slug === "starting-and-ending-a-task")?.currentVersion).toBe(1);
   });
 
   /** An update is a different declared version upstream, and installing it is a new version with the agents kept. */
   it("notices when the catalog has moved on, and brings the skill up to it without losing its agents", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
-    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol", agentIds: [agent.id] });
+    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review", agentIds: [agent.id] });
     expect(installed.updateAvailable).toBe(false);
     catalogVersion = "3";
     expect((await json<SkillDetail>("GET", `/skills/${installed.id}`)).updateAvailable).toBe(true);
-    expect((await json<{ items: CatalogEntry[] }>("GET", "/skills/catalog")).items.find((item) => item.slug === "review-protocol")?.updateAvailable).toBe(true);
+    expect((await json<{ items: CatalogEntry[] }>("GET", "/skills/catalog")).items.find((item) => item.slug === "asking-for-and-doing-a-review")?.updateAvailable).toBe(true);
     const updated = await json<SkillDetail>("POST", `/skills/${installed.id}/install-update`);
     expect(updated).toMatchObject({ currentVersion: 2, declaredVersion: "3", updateAvailable: false, agentCount: 1 });
   });
 
   /** A fork is this company's to edit; an update to the entry it came from must not overwrite it. */
   it("refuses to install over a skill written here, and refuses to update one", async () => {
-    const mine = await write("review-protocol");
-    expect((await ctx.request("POST", `${base()}/skills/install`, { slug: "review-protocol" })).status).toBe(409);
+    const mine = await write("asking-for-and-doing-a-review");
+    expect((await ctx.request("POST", `${base()}/skills/install`, { slug: "asking-for-and-doing-a-review" })).status).toBe(409);
     expect((await ctx.request("POST", `${base()}/skills/${mine.id}/install-update`)).status).toBe(409);
   });
 });
 
 describe("a skill changed here", () => {
-  const edit = (id: string, body: string) => json<SkillDetail>("PUT", `/skills/${id}`, { files: [{ path: "SKILL.md", body: skillMd("review-protocol", body, "version: 2\nrequires: [operating-principles]\n") }] });
+  const edit = (id: string, body: string) => json<SkillDetail>("PUT", `/skills/${id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", body, "version: 2\nrequires: [starting-and-ending-a-task]\n") }] });
 
   it("is not edited right after an install or an update from the catalog", async () => {
-    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     expect(installed.edited).toBe(false);
     catalogVersion = "3";
     expect((await json<SkillDetail>("POST", `/skills/${installed.id}/install-update`)).edited).toBe(false);
@@ -288,18 +288,18 @@ describe("a skill changed here", () => {
   it("is not edited right after an install from a source", async () => {
     const source = await json<SkillSource>("POST", "/skill-sources", { name: "Team skills", remoteUrl: "https://github.com/acme/skills.git", branch: "main", subpath: "team" });
     await json<SkillSource>("POST", `/skill-sources/${source.id}/refresh`);
-    expect((await json<SkillDetail>("POST", "/skills/install", { slug: "channel-playbook", sourceId: source.id })).edited).toBe(false);
+    expect((await json<SkillDetail>("POST", "/skills/install", { slug: "answering-a-chat-message", sourceId: source.id })).edited).toBe(false);
   });
 
   it("is edited after a person or an agent writes a new version", async () => {
-    const byPerson = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    const byPerson = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     expect((await edit(byPerson.id, "# Ours")).edited).toBe(true);
     expect((await json<{ items: Skill[] }>("GET", "/skills")).items.find((item) => item.id === byPerson.id)?.edited).toBe(true);
 
-    const principles = (await json<{ items: Skill[] }>("GET", "/skills")).items.find((item) => item.slug === "operating-principles")!;
+    const principles = (await json<{ items: Skill[] }>("GET", "/skills")).items.find((item) => item.slug === "starting-and-ending-a-task")!;
     expect(principles.edited).toBe(false);
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
-    const byAgent = await ctx.services.skills.write(companyId, principles.id, { files: [{ path: "SKILL.md", body: skillMd("operating-principles", "# Learned") }] }, { kind: "agent", id: agent.id });
+    const byAgent = await ctx.services.skills.write(companyId, principles.id, { files: [{ path: "SKILL.md", body: skillMd("starting-and-ending-a-task", "# Learned") }] }, { kind: "agent", id: agent.id });
     expect(byAgent.edited).toBe(true);
   });
 
@@ -309,16 +309,16 @@ describe("a skill changed here", () => {
   });
 
   it("update-unedited updates each skill nobody changed, and skips each one somebody changed", async () => {
-    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     await edit(review.id, "# Ours");
     catalogVersion = "3";
     principlesVersion = "2";
     const res = await ctx.request("POST", `${base()}/skills/update-unedited`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { updated: Skill[]; skipped: Skill[] };
-    expect(body.updated.map((skill) => skill.slug)).toEqual(["operating-principles"]);
+    expect(body.updated.map((skill) => skill.slug)).toEqual(["starting-and-ending-a-task"]);
     expect(body.updated[0]).toMatchObject({ declaredVersion: "2", updateAvailable: false, edited: false });
-    expect(body.skipped.map((skill) => skill.slug)).toEqual(["review-protocol"]);
+    expect(body.skipped.map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review"]);
     expect(body.skipped[0]).toMatchObject({ updateAvailable: true, edited: true });
     const after = await json<SkillDetail>("GET", `/skills/${review.id}`);
     expect(after.files[0]?.body).toContain("# Ours");
@@ -337,37 +337,37 @@ describe("a skill changed here", () => {
   });
 
   it("update-unedited does nothing when no skill has an update", async () => {
-    await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     expect(await json("POST", "/skills/update-unedited")).toEqual({ updated: [], skipped: [], failed: [] });
   });
 
   it("update-unedited reports a skill whose update fails, and still updates the others", async () => {
-    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     catalogVersion = "3";
     principlesVersion = "2";
     principlesBroken = true;
     const body = await json<{ updated: Skill[]; skipped: Skill[]; failed: { skill: Skill; reason: string }[] }>("POST", "/skills/update-unedited");
-    expect(body.updated.map((skill) => skill.slug)).toEqual(["review-protocol"]);
-    expect(body.failed.map((entry) => entry.skill.slug)).toEqual(["operating-principles"]);
+    expect(body.updated.map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review"]);
+    expect(body.failed.map((entry) => entry.skill.slug)).toEqual(["starting-and-ending-a-task"]);
     expect(body.failed[0]?.reason).toMatch(/frontmatter/i);
     expect((await json<SkillDetail>("GET", `/skills/${review.id}`)).declaredVersion).toBe("3");
   });
 
   it("update-unedited skips a skill that somebody edited after it read the list", async () => {
-    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "asking-for-and-doing-a-review" });
     catalogVersion = "3";
     const service = ctx.services.skills;
     const list = service.list;
     // The edit lands after the list is read and before the install runs.
     service.list = async (...args: Parameters<typeof list>) => {
       const read = await list(...args);
-      await service.write(companyId, review.id, { files: [{ path: "SKILL.md", body: skillMd("review-protocol", "# Late edit", "version: 2\nrequires: [operating-principles]\n") }] }, { kind: "user", id: ctx.operator.id });
+      await service.write(companyId, review.id, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Late edit", "version: 2\nrequires: [starting-and-ending-a-task]\n") }] }, { kind: "user", id: ctx.operator.id });
       return read;
     };
     try {
       const body = await json<{ updated: Skill[]; skipped: Skill[]; failed: unknown[] }>("POST", "/skills/update-unedited");
       expect(body.updated).toEqual([]);
-      expect(body.skipped.map((skill) => skill.slug)).toEqual(["review-protocol"]);
+      expect(body.skipped.map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review"]);
       expect(body.skipped[0]?.edited).toBe(true);
     } finally {
       service.list = list;
@@ -405,8 +405,8 @@ describe("a source", () => {
     expect(refreshed).toMatchObject({ lastCommit: "deadbeef", lastError: null, skillCount: 1 });
     expect(refreshed.lastRefreshedAt).not.toBeNull();
     const offered = (await json<{ items: CatalogEntry[] }>("GET", "/skills/catalog")).items.find((item) => item.sourceId === source.id);
-    expect(offered).toMatchObject({ slug: "channel-playbook", sourceName: "Team skills", installed: false });
-    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "channel-playbook", sourceId: source.id });
+    expect(offered).toMatchObject({ slug: "answering-a-chat-message", sourceName: "Team skills", installed: false });
+    const installed = await json<SkillDetail>("POST", "/skills/install", { slug: "answering-a-chat-message", sourceId: source.id });
     expect(installed).toMatchObject({ origin: "source", sourceId: source.id });
     expect(installed.files[0]?.body).toContain("Short answers.");
   });
@@ -439,9 +439,9 @@ describe("a source", () => {
   it("removes a source and leaves the skills installed from it", async () => {
     const source = await addSource();
     await json<SkillSource>("POST", `/skill-sources/${source.id}/refresh`);
-    await json<SkillDetail>("POST", "/skills/install", { slug: "channel-playbook", sourceId: source.id });
+    await json<SkillDetail>("POST", "/skills/install", { slug: "answering-a-chat-message", sourceId: source.id });
     expect((await ctx.request("DELETE", `${base()}/skill-sources/${source.id}`)).status).toBe(204);
-    expect((await json<{ items: Skill[] }>("GET", "/skills")).items.map((item) => item.slug)).toEqual(["channel-playbook"]);
+    expect((await json<{ items: Skill[] }>("GET", "/skills")).items.map((item) => item.slug)).toEqual(["answering-a-chat-message"]);
   });
 });
 
@@ -451,7 +451,7 @@ describe("the policy", () => {
   });
 
   it("refuses to give an agent a skill the policy does not allow, and says why", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     await ctx.request("PUT", `${base()}/skill-policy`, { allowedOrigins: ["catalog"] });
     const res = await ctx.request("PUT", `${base()}/skills/${skill.id}/agents`, { agentIds: [agent.id] });
@@ -467,20 +467,20 @@ describe("the policy", () => {
 
   it("refuses an install the policy does not allow", async () => {
     await ctx.request("PUT", `${base()}/skill-policy`, { allowedOrigins: ["authored"] });
-    expect((await ctx.request("POST", `${base()}/skills/install`, { slug: "operating-principles" })).status).toBe(409);
+    expect((await ctx.request("POST", `${base()}/skills/install`, { slug: "starting-and-ending-a-task" })).status).toBe(409);
   });
 });
 
 describe("stars and comments", () => {
   it("stars once per person, and counts", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     expect((await json<Skill>("PUT", `/skills/${skill.id}/star`)).starred).toBe(true);
     expect((await json<Skill>("PUT", `/skills/${skill.id}/star`)).starCount).toBe(1);
     expect((await json<Skill>("DELETE", `/skills/${skill.id}/star`)).starred).toBe(false);
   });
 
   it("takes comments in order and deletes one", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     await json<unknown>("POST", `/skills/${skill.id}/comments`, { body: "First" });
     const { items } = await json<{ items: { id: string; body: string }[] }>("POST", `/skills/${skill.id}/comments`, { body: "Second" });
     expect(items.map((item) => item.body)).toEqual(["First", "Second"]);
@@ -491,7 +491,7 @@ describe("stars and comments", () => {
 describe("trying a skill", () => {
   /** A real task on the agent, through the real executor: a test that ran another way would prove only that way works. */
   it("runs the input on the agent as a task, and settles the result against the run", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     const inputs = await json<{ items: { id: string }[] }>("POST", `/skills/${skill.id}/test-inputs`, { name: "Plain", prompt: "Say hello.", expects: ["Fake agent"] });
     const queued = await json<SkillTestRun>("POST", `/skills/${skill.id}/test-runs`, { inputId: inputs.items[0]?.id, agentId: agent.id });
@@ -502,11 +502,11 @@ describe("trying a skill", () => {
     expect(["passed", "failed"]).toContain(settled.status);
     expect(settled.runId).not.toBeNull();
     // The skill was in the prompt the test ran with.
-    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").toContain("- review-protocol:");
+    expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").toContain("- asking-for-and-doing-a-review:");
   });
 
   it("cancels a queued try, and deletes one with its task", async () => {
-    const skill = await write("review-protocol");
+    const skill = await write("asking-for-and-doing-a-review");
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     const inputs = await json<{ items: { id: string }[] }>("POST", `/skills/${skill.id}/test-inputs`, { name: "Plain", prompt: "Say hello." });
     const queued = await json<SkillTestRun>("POST", `/skills/${skill.id}/test-runs`, { inputId: inputs.items[0]?.id, agentId: agent.id });

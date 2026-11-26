@@ -3,7 +3,7 @@ name: keeping-hypotheses
 description: "How a team writes down what it believes moves a measure, tests each belief with a goal or a test, decides it from the evidence, and keeps every result, failed ones too."
 version: 2
 tags: [doctrine, numbers, plan]
-requires: [operating-principles, learning-from-results]
+requires: [starting-and-ending-a-task, learning-from-results]
 ---
 
 # Keeping hypotheses

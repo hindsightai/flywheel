@@ -6,11 +6,11 @@ export const sourceId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f11";
 export const skill = (overrides: Partial<Skill> = {}): Skill => ({
   id: skillId,
   teamId: null,
-  slug: "review-protocol",
-  name: "review-protocol",
+  slug: "asking-for-and-doing-a-review",
+  name: "asking-for-and-doing-a-review",
   description: "How a review is done here.",
   origin: "catalog",
-  originRef: "review-protocol",
+  originRef: "asking-for-and-doing-a-review",
   sourceId: null,
   tags: ["doctrine"],
   license: null,
@@ -32,15 +32,15 @@ export const skill = (overrides: Partial<Skill> = {}): Skill => ({
 
 export const detail = (overrides: Partial<SkillDetail> = {}): SkillDetail => ({
   ...skill(),
-  files: [{ path: "SKILL.md", body: "---\nname: review-protocol\ndescription: How a review is done here.\nversion: 2\n---\n\n# Review protocol\n\nRead the description first.\n" }],
+  files: [{ path: "SKILL.md", body: "---\nname: asking-for-and-doing-a-review\ndescription: How a review is done here.\nversion: 2\n---\n\n# Review protocol\n\nRead the description first.\n" }],
   agentIds: [],
   versions: [{ versionNumber: 1, declaredVersion: "2", summary: "Installed from catalog", author: null, createdAt: "2026-10-22T00:00:00.000Z" }],
   ...overrides,
 });
 
 export const entry = (overrides: Partial<CatalogEntry> = {}): CatalogEntry => ({
-  slug: "operating-principles",
-  name: "operating-principles",
+  slug: "starting-and-ending-a-task",
+  name: "starting-and-ending-a-task",
   description: "How work is done here.",
   declaredVersion: "1",
   tags: ["doctrine"],

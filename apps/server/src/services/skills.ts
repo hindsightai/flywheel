@@ -70,7 +70,7 @@ import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
-export const TESTING_SKILLS: readonly string[] = ["testing-a-strategy"];
+export const TESTING_SKILLS: readonly string[] = ["testing-two-values-of-a-choice"];
 
 export interface SkillServiceDeps {
   db: Database;

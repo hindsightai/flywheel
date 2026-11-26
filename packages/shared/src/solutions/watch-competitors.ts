@@ -10,13 +10,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the competitors, our prices and the deals we lost are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "battlecard-craft"] as const;
+const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "writing-and-checking-a-battlecard"] as const;
 
 /** The four more the Analyst gets, which makes eight. The Analyst decides the order and signs off. */
-const ANALYST_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;
+const ANALYST_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
 
 /** The Watcher reads a competitor's pages in the browser this product runs. */
-const WATCHER_SKILLS = ["hosted-browser"] as const;
+const WATCHER_SKILLS = ["working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["analyst", "watcher", "writer"] as const;
 
@@ -100,7 +100,7 @@ const definition: SolutionInput = {
       },
       {
         measure: "Competitors covered",
-        delivers: "One current card per competitor, in the parts battlecard-craft names.",
+        delivers: "One current card per competitor, in the parts writing-and-checking-a-battlecard names.",
         ownerRole: "writer",
         how: "File one Battlecard per competitor with the competitor field only. Write the card from the Watcher's check when it reaches Drafted. Lead each win and each loss with a capability. Give each claim its page and its date.",
         often: "One card per competitor. One rewrite for each change worth a rewrite.",
@@ -199,11 +199,12 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
-    { slug: "writing-a-plan", roles: ["analyst"] },
+    { slug: "writing-the-first-plan", roles: ["analyst"] },
+    { slug: "changing-the-plan", roles: ["analyst"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["analyst"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
-    { slug: "planning-the-schedule", roles: ["analyst"] },
+    { slug: "planning-the-schedule-of-a-goal", roles: ["analyst"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["analyst"] },
     { slug: "keeping-team-pages", roles: ["analyst"] },
