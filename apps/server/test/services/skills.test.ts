@@ -221,7 +221,7 @@ describe("review of Part B: lesson text stays inside its skill", () => {
     const set = await ctx.services.lessons.propose(companyId, { skillId: row!.id }, ["```js", "# A heading", "## Another heading"].map((text) => ({ text, authority: "agent" as const })), "inputs");
     await ctx.services.lessons.activate(companyId, set.setId);
     const after = await ctx.services.skills.forAgent(companyId, agentId);
-    // The prompt renders each skill as `### Skill: slug` and then its body (runtime/prompt.ts).
+    // The prompt renders each skill as `### Skill: slug` and then its body (runtime/prompt/skills.ts).
     const prompt = after.map((skill) => `### Skill: ${skill.slug}\n${skill.description}\n\n${skill.body}`).join("\n\n");
     expect(after.slice(1)).toEqual(before.slice(1));
     const fences = prompt.split("\n").filter((line) => /^\s{0,3}(`{3,}|~{3,})/.test(line)).length;

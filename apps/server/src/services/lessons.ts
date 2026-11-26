@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
-import { ownLessonsFit } from "../runtime/memory-sections";
+import { ownLessonsFit } from "../runtime/prompt/memory";
 import { ownLessonsOf } from "./run-reads";
 import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
