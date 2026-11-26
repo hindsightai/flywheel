@@ -1,0 +1,518 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
+import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
+import { agentWorkDir } from "../../src/runtime/workdir";
+
+/**
+ * 2026-11-22, Short 6. MYORGA-801: the Editor set the hash of a new final and uploaded no file, and the page played
+ * the older video. MYORGA-818: the Editor attached a 10 s working clip after the final, and the page played the clip
+ * for approval. A version of the deliverable now names its one file. Only a hand-over with `deliverable: true` sets
+ * it, and every later version copies it. The page, the card, the check and the approval read that one pointer.
+ */
+let ctx: TestContext;
+let companyId: string;
+let instanceDir: string;
+beforeAll(async () => {
+  instanceDir = await mkdtemp(join(tmpdir(), "hos-version-media-"));
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
+});
+afterAll(async () => {
+  await rm(instanceDir, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+
+const base = () => `/api/v1/companies/${companyId}`;
+const sha = (name: string) => createHash("sha256").update(name).digest("hex");
+type Agent = { id: string; apiKey: { token: string } };
+
+/**
+ * A Short whose type has a file and a sha256 field, with the Editor on its task. `stages` gives it a build stage
+ * the Editor owns and a last stage. `rule` also holds the send-out for the person.
+ */
+async function aShort(options: { stages?: boolean; rule?: boolean | "sample"; signOff?: boolean } = {}) {
+  const editor = (await hireAgent(ctx, companyId, { role: "designer", name: "Editor", claims: { extra: ["governance:approvals:request"] } })) as Agent;
+  const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: editor.id, agentIds: [editor.id] });
+  const fn = await createBusinessFunction(ctx, companyId, {
+    teamId: team.id,
+    name: "Video",
+    slug: "video",
+    deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }],
+  });
+  const typeId = fn.deliverableTypes[0]!.id;
+  const staged = options.stages || options.rule;
+  if (staged) await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: editor.id }, ...(options.signOff ? [{ key: "sign-off", name: "Sign off", ownerAgentId: editor.id }] : []), { key: "out", name: "Out" }]);
+  if (options.rule === true) await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+  if (options.rule === "sample") await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold one video in five for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 5 } }, { kind: "user", id: ctx.operator.id });
+  const made = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "Short 6", ...(staged ? {} : { task: { assignee: { kind: "agent", id: editor.id } } }) });
+  const task = made.task!;
+  const key = boundAgent(editor.apiKey.token, (await startRun(ctx, companyId, editor.id, task.id)).id);
+  const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
+  await mkdir(own, { recursive: true });
+  const ok = async (res: Response, status: number) => {
+    expect(res.status, await res.clone().text()).toBe(status);
+    return res;
+  };
+  return {
+    editorId: editor.id,
+    token: editor.apiKey.token,
+    functionId: fn.id,
+    workProduct: made.workProduct,
+    task,
+    key,
+    version: async (body: string, extra: Record<string, unknown> = {}) => ok(await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: body, ...extra }, key), 200),
+    claim: async (hash: string) => ok(await ctx.request("PATCH", `/api/v1/agents/me/work-products/${made.workProduct.id}`, { fields: { sha256: hash } }, key), 200),
+    /** A working file: a hand-over with no flag. */
+    upload: async (name: string) => {
+      await writeFile(join(own, name), Buffer.from(name));
+      return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: name, path: name }, key), 201)).json()) as { id: string; createdAt: string };
+    },
+    /** The file of the deliverable: a hand-over with `deliverable: true`, and new text when `text` is given. */
+    final: async (name: string, text?: string) => {
+      await writeFile(join(own, name), Buffer.from(name));
+      const body = { title: name, path: name, deliverable: true, note: `Handed over ${name}`, ...(text !== undefined ? { text } : {}) };
+      return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", body, key), 201)).json()) as { id: string; createdAt: string };
+    },
+    review: () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "The final is ready." }, key),
+  };
+}
+
+const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string; code?: string } }).error;
+const minute = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+
+interface Detail {
+  fields: Record<string, unknown>;
+  preview: { mediaArtifactId: string | null } | null;
+  deliverable: { body: string; revisions: Array<{ id: string; number: number; mediaArtifactId: string | null }> } | null;
+  approved: { revisionId: string; mediaArtifactId: string | null; assetId: string | null } | null;
+}
+const detailOf = async (id: string) => (await (await ctx.request("GET", `${base()}/work-products/${id}`)).json()) as Detail;
+/** What the card plays, and the file of each version, newest first. */
+const shown = async (id: string) => {
+  const detail = await detailOf(id);
+  return { card: detail.preview?.mediaArtifactId ?? null, versions: detail.deliverable?.revisions.map((revision) => revision.mediaArtifactId) ?? [] };
+};
+
+describe("the file of a version of a video work product", () => {
+  it("is the file handed over with the flag, through drafts, a later clip, a text change and a re-render", async () => {
+    const short = await aShort();
+    await short.version("Script v1");
+    expect(await shown(short.workProduct.id)).toEqual({ card: null, versions: [null] });
+
+    await short.upload("draft-1.mp4");
+    await short.upload("draft-2.mp4");
+    expect(await shown(short.workProduct.id)).toEqual({ card: null, versions: [null] });
+
+    const final = await short.final("final-v4.mp4");
+    expect(await shown(short.workProduct.id)).toEqual({ card: final.id, versions: [final.id, null] });
+    const afterFinal = await detailOf(short.workProduct.id);
+    expect(afterFinal.deliverable?.body).toBe("Script v1");
+    expect(afterFinal.fields.sha256).toBe(sha("final-v4.mp4"));
+
+    // MYORGA-818: a 10 s working clip on another task of the same work product, after the final.
+    const other = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Check the loop seam", workProductId: short.workProduct.id, assignee: { kind: "agent", id: short.editorId } })).json()) as { id: string };
+    await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "loop-seam-sample.mp4"), Buffer.from("clip"));
+    const attached = await ctx.request("POST", `/api/v1/agents/me/tasks/${other.id}/attachments`, { path: "loop-seam-sample.mp4" }, short.key);
+    expect(attached.status, await attached.clone().text()).toBe(201);
+    await short.upload("loop-seam-sample-d14.mp4");
+    expect(await shown(short.workProduct.id)).toEqual({ card: final.id, versions: [final.id, null] });
+
+    await short.version("Script v1, with a new title");
+    expect(await shown(short.workProduct.id)).toEqual({ card: final.id, versions: [final.id, final.id, null] });
+
+    const rerender = await short.final("final-v5.mp4", "Script v2");
+    expect(await shown(short.workProduct.id)).toEqual({ card: rerender.id, versions: [rerender.id, final.id, final.id, null] });
+    const afterRerender = await detailOf(short.workProduct.id);
+    expect(afterRerender.deliverable?.body).toBe("Script v2");
+    expect(afterRerender.fields.sha256).toBe(sha("final-v5.mp4"));
+  });
+
+  it("refuses a hand-over with the flag and no file", async () => {
+    const short = await aShort();
+    const res = await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "Final", body: "Script", deliverable: true }, short.key);
+    expect(res.status).toBe(400);
+  });
+
+  it("gives the first version the work product's title and empty text when the final comes first", async () => {
+    const short = await aShort();
+    const final = await short.final("final-v1.mp4");
+    expect(await shown(short.workProduct.id)).toEqual({ card: final.id, versions: [final.id] });
+  });
+});
+
+describe("a request to the person on a video work product", () => {
+  it("is refused while the newest version names no file and a video is attached", async () => {
+    const short = await aShort();
+    await short.version("Script v1");
+    await short.upload("draft-1.mp4");
+    const review = await short.review();
+    expect(review.status).toBe(409);
+    const error = await errorOf(review);
+    expect(error.code).toBe("no_media_for_version");
+    expect(error.message).toBe(
+      "The newest version of the deliverable names no video. Hand over the final file with hand_over, its path and deliverable: true. A file you hand over without the flag is a working file, and the person never sees it as the deliverable. Then ask again. If another agent made the file, send the work product back to its stage with move_work_product.",
+    );
+    const task = (await (await ctx.request("GET", `${base()}/tasks/${short.task.id}`)).json()) as { status: string };
+    expect(task.status).not.toBe("in_review");
+  });
+
+  it("goes to the person after the final, and a later working clip does not stop it (MYORGA-818)", async () => {
+    const short = await aShort();
+    await short.version("Script v1");
+    await short.final("final-v4.mp4");
+    await short.upload("loop-seam-sample-d14.mp4");
+    expect((await short.review()).status).toBe(200);
+  });
+
+  it("goes to the person after a change to the text only, with no new upload", async () => {
+    const short = await aShort();
+    await short.final("final-v2.mp4");
+    await short.version("Final from script v2, with a new title");
+    expect((await short.review()).status).toBe(200);
+  });
+
+  it("asks nothing of a work product that holds no video", async () => {
+    const short = await aShort();
+    await short.version("Script v1");
+    expect((await short.review()).status).toBe(200);
+  });
+
+  it("does not check a plain request_approval, such as a purchase", async () => {
+    const short = await aShort();
+    await short.upload("draft-1.mp4");
+    expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Buy a music licence" }, short.key)).status).toBe(201);
+  });
+
+  it("refuses the done a rule holds for the person until the final is handed over", async () => {
+    const short = await aShort({ rule: true });
+    await short.version("Final from script v3");
+    await short.upload("draft-1.mp4");
+    const refused = await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    expect(refused.status).toBe(409);
+    expect((await errorOf(refused)).code).toBe("no_media_for_version");
+
+    await short.final("final-v3.mp4");
+    const held = await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    expect(held.status).toBe(409);
+    expect(((await held.json()) as { error: { details: { requestId?: string } } }).error.details.requestId).toBeTruthy();
+  });
+
+  it("refuses an agent's move into the last stage until the final is handed over", async () => {
+    const short = await aShort({ stages: true });
+    await short.version("Script v1");
+    await short.upload("draft-1.mp4");
+    const move = () => ctx.request("POST", `/api/v1/agents/me/work-products/${short.workProduct.id}/move`, { stageKey: "out" }, short.key);
+    const refused = await move();
+    expect(refused.status).toBe(409);
+    expect((await errorOf(refused)).code).toBe("no_media_for_version");
+    await short.final("final-v3.mp4");
+    expect((await move()).status).toBe(200);
+  });
+});
+
+describe("the person's approval of a version", () => {
+  const pendingOf = async (taskId: string) => {
+    const items = ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string; payload: { revisionId?: string } }> }).items;
+    return items.find((item) => item.status === "pending")!;
+  };
+  const accept = (id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/accept`, body);
+
+  it("names the version it shows, and records that version on approve", async () => {
+    const short = await aShort();
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await short.review()).status).toBe(200);
+    const newest = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
+    const request = await pendingOf(short.task.id);
+    expect(request.payload.revisionId).toBe(newest.id);
+    const res = await accept(request.id, { shownRevision: newest.id });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const approved = (await detailOf(short.workProduct.id)).approved;
+    expect(approved).toMatchObject({ revisionId: newest.id, mediaArtifactId: newest.mediaArtifactId });
+    expect(approved?.assetId).toBeTruthy();
+  });
+
+  it("never approves version N when version N+1 exists: it says so, names the newest, and asks again", async () => {
+    const short = await aShort();
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await short.review()).status).toBe(200);
+    const asked = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
+    const request = await pendingOf(short.task.id);
+    const rerender = await short.final("final-v5.mp4");
+    const newest = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
+    expect(newest.mediaArtifactId).toBe(rerender.id);
+
+    for (const body of [{}, { shownRevision: asked.id }]) {
+      const refused = await accept(request.id, body);
+      expect(refused.status).toBe(409);
+      expect((await errorOf(refused)).code).toBe("deliverable_changed");
+    }
+    expect((await detailOf(short.workProduct.id)).approved).toBeNull();
+    const task = (await (await ctx.request("GET", `${base()}/tasks/${short.task.id}`)).json()) as { status: string };
+    expect(task.status).toBe("in_review");
+    // The request now shows the newest version. A yes on what the person saw approves that version.
+    expect((await pendingOf(short.task.id)).payload.revisionId).toBe(newest.id);
+    expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
+    expect((await detailOf(short.workProduct.id)).approved?.revisionId).toBe(newest.id);
+  });
+
+  it("an approval and a new version at once never deadlock: the approval succeeds or names the newer version", async () => {
+    for (let round = 0; round < 6; round += 1) {
+      await ctx.reset();
+      companyId = (await createCompany(ctx)).id;
+      const short = await aShort();
+      await short.final("final-v4.mp4", "Script v1");
+      expect((await short.review()).status).toBe(200);
+      const asked = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
+      const request = await pendingOf(short.task.id);
+      await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "final-v5.mp4"), Buffer.from("final-v5.mp4"));
+      const [approval, write] = await Promise.all([
+        accept(request.id, { shownRevision: asked.id }),
+        ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "final-v5.mp4", path: "final-v5.mp4", deliverable: true, note: "A re-render" }, short.key),
+      ]);
+      const bodies = [await approval.clone().text(), await write.clone().text()];
+      // The server answers a 40P01 with a 409 and the code `conflict`.
+      for (const body of bodies) expect(body).not.toContain('"code":"conflict"');
+      expect(write.status, bodies[1]).toBeLessThan(500);
+      if (approval.status !== 200) {
+        expect(approval.status, bodies[0]).toBe(409);
+        expect((await errorOf(approval)).code).toBe("deliverable_changed");
+      }
+    }
+  }, 60_000);
+});
+
+describe("the sign-off of a video work product", () => {
+  const moveOut = (short: Awaited<ReturnType<typeof aShort>>, as: "agent" | "person") =>
+    as === "agent" ? ctx.request("POST", `/api/v1/agents/me/work-products/${short.workProduct.id}/move`, { stageKey: "out" }, short.key) : ctx.request("POST", `${base()}/work-products/${short.workProduct.id}/move`, { stageKey: "out" });
+
+  it("refuses a move into the last stage while the newest version names no file, even with nothing attached", async () => {
+    const short = await aShort({ stages: true });
+    await short.version("Script v1");
+    for (const as of ["agent", "person"] as const) {
+      const refused = await moveOut(short, as);
+      expect(refused.status, as).toBe(409);
+      expect((await errorOf(refused)).code).toBe("no_media_for_version");
+    }
+  });
+
+  it("records the newest version as approved on an agent's move into the last stage", async () => {
+    const short = await aShort({ stages: true });
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await moveOut(short, "agent")).status).toBe(200);
+    const detail = await detailOf(short.workProduct.id);
+    expect(detail.approved?.revisionId).toBe(detail.deliverable!.revisions[0]!.id);
+  });
+
+  it("records the newest version as approved on the person's own move into the last stage", async () => {
+    const short = await aShort({ stages: true });
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await moveOut(short, "person")).status).toBe(200);
+    const detail = await detailOf(short.workProduct.id);
+    expect(detail.approved?.revisionId).toBe(detail.deliverable!.revisions[0]!.id);
+  });
+
+  for (const rule of [false, "sample"] as const) {
+    it(`records the newest version as approved on a done that sends it out, ${rule ? "with a rule that samples" : "with no rule"}`, async () => {
+      const short = await aShort({ stages: true, rule });
+      await short.final("final-v4.mp4", "Script v1");
+      const done = await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+      expect(done.status, await done.clone().text()).toBe(200);
+      const detail = await detailOf(short.workProduct.id);
+      expect(detail.approved?.revisionId).toBe(detail.deliverable!.revisions[0]!.id);
+    });
+  }
+
+  it("refuses the done of a rule's hold while the newest version names no file, whatever else is attached", async () => {
+    const short = await aShort({ rule: true });
+    await short.version("Final from script v3");
+    await short.upload("cover.png");
+    const refused = await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    expect(refused.status).toBe(409);
+    expect((await errorOf(refused)).code).toBe("no_media_for_version");
+  });
+});
+
+describe("a request after the person asked for a change", () => {
+  const pendingOf = async (taskId: string) => ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string }> }).items.find((item) => item.status === "pending")!;
+  const askForChange = async (short: Awaited<ReturnType<typeof aShort>>) => {
+    expect((await short.review()).status).toBe(200);
+    const request = await pendingOf(short.task.id);
+    const res = await ctx.request("POST", `${base()}/interactions/${request.id}/request-change`, { note: "Cut the line about the price." });
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+
+  /** MYORGA-801: the person asked for a change. The Editor wrote new text, forgot the file, and asked again. */
+  it("is refused when the newest version names the same file, and says what to do", async () => {
+    const short = await aShort();
+    await short.final("final-v4.mp4", "Script v1");
+    await askForChange(short);
+    await short.version("Script v2, with the line cut");
+    const again = await short.review();
+    expect(again.status).toBe(409);
+    const error = await errorOf(again);
+    expect(error.code).toBe("same_file_after_change");
+    expect(error.message).toBe(
+      "The person asked for a change on version 1. The newest version names the same file. Hand over the new file with hand_over, its path and deliverable: true. If you changed only the text, write the version with write_deliverable and sameFile: true. Then ask again.",
+    );
+  });
+
+  it("goes to the person after a new file is handed over with the flag", async () => {
+    const short = await aShort();
+    await short.final("final-v4.mp4", "Script v1");
+    await askForChange(short);
+    await short.final("final-v5.mp4", "Script v2, with the line cut");
+    expect((await short.review()).status).toBe(200);
+  });
+
+  it("goes to the person after a change of text only that says sameFile: true", async () => {
+    const short = await aShort();
+    await short.final("final-v4.mp4", "Script v1");
+    await askForChange(short);
+    await short.version("Script v1, with a new title", { sameFile: true });
+    expect((await short.review()).status).toBe(200);
+  });
+});
+
+describe("a restore of an older version", () => {
+  it("gives the new version the file of the version it restores", async () => {
+    const short = await aShort();
+    const first = await short.final("final-v4.mp4", "Script v1");
+    const second = await short.final("final-v5.mp4", "Script v2");
+    const before = await detailOf(short.workProduct.id);
+    expect(before.deliverable!.revisions.map((revision) => revision.mediaArtifactId)).toEqual([second.id, first.id]);
+    const documentId = (before as unknown as { deliverable: { documentId: string } }).deliverable.documentId;
+    const restored = await ctx.request("POST", `${base()}/documents/${documentId}/revisions/1/restore`);
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect((await shown(short.workProduct.id)).versions).toEqual([first.id, second.id, first.id]);
+  });
+});
+
+/**
+ * Only a type that declares its media gets the pointer rule. A memo, an article and a text post have an optional file
+ * field and no declared media. Each goes to its last stage with no file.
+ */
+describe("a type that declares no media", () => {
+  const flows: Array<[string, Solution, string]> = [
+    ["an investment memo goes to Passed", LOOK_FOR_INVESTMENT_OPPORTUNITIES, "passed"],
+    ["an investment memo goes to Decided", LOOK_FOR_INVESTMENT_OPPORTUNITIES, "decided"],
+    ["an article goes to Published", PUBLISH_LONG_FORM_CONTENT, "published"],
+    ["a text post goes to Posted", DISTRIBUTE_CONTENT_ON_SOCIAL, "posted"],
+  ];
+  for (const [name, solution, last] of flows) {
+    it(`${name} with no file`, async () => {
+      const type = typesOf(solution).find((entry) => entry.key === lifecycleTypeKeyOf(solution))!;
+      expect(type.fields.some((field) => field.kind === "file")).toBe(true);
+      expect(type.deliverableMedia).toBeNull();
+      const team = await createTeam(ctx, companyId, { name: "Work", slug: "work" });
+      const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Work", slug: "work", deliverableTypes: [type] });
+      const typeId = fn.deliverableTypes[0]!.id;
+      await stagesForType(ctx, companyId, typeId, [{ key: "work", name: "Work" }, { key: last, name: last }]);
+      const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "One", fields: Object.fromEntries(type.fields.filter((field) => field.required).map((field) => [field.name, field.kind === "number" ? 1 : "x"])) });
+      await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "One", body: "The text." }, { kind: "user", id: ctx.operator.id });
+      const moved = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: last });
+      expect(moved.status, await moved.clone().text()).toBe(200);
+    });
+  }
+
+  it("is the rule only for the video of the YouTube channel", () => {
+    const declared = typesOf(RUN_A_YOUTUBE_CHANNEL).filter((type) => type.deliverableMedia !== null);
+    expect(declared.map((type) => [type.key, type.deliverableMedia])).toEqual([["short-video", "video"]]);
+  });
+});
+
+describe("a send-out the person sent back", () => {
+  const openTaskOf = async (workProductId: string, not: readonly string[]) => {
+    const detail = (await (await ctx.request("GET", `${base()}/work-products/${workProductId}`)).json()) as { tasks: { items: Array<{ id: string; status: string }> } };
+    return detail.tasks.items.find((task) => !not.includes(task.id) && task.status !== "cancelled" && task.status !== "done")!;
+  };
+  const done = (taskId: string, key: ReturnType<typeof boundAgent>) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done" }, key);
+
+  /** MYORGA-801: the change on a send-out cancels its task. The next request comes from a new sign-off task. */
+  it("refuses the next request from a new task with the same file, and passes it with sameFile", async () => {
+    const short = await aShort({ rule: true, signOff: true });
+    const runOn = async (taskId: string) => boundAgent(short.token, (await startRun(ctx, companyId, short.editorId, taskId)).id);
+    await short.final("final-v4.mp4", "Script v1");
+    expect((await done(short.task.id, short.key)).status).toBe(200);
+    const signOff = await openTaskOf(short.workProduct.id, [short.task.id]);
+    const first = await runOn(signOff.id);
+    const held = await done(signOff.id, first);
+    expect(held.status).toBe(409);
+    const heldError = (await held.json()) as { error: { code: string; details: { requestId: string } } };
+    expect(heldError.error.code).toBe("held");
+    const changed = await ctx.request("POST", `${base()}/interactions/${heldError.error.details.requestId}/request-change`, { note: "Cut the line about the price." });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(((await (await ctx.request("GET", `${base()}/tasks/${signOff.id}`)).json()) as { status: string }).status).toBe("cancelled");
+
+    // The Editor rebuilds, writes new text, forgets the file, and asks again from a new sign-off task.
+    const rebuild = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id]);
+    const second = await runOn(rebuild.id);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line." }, second)).status).toBe(200);
+    expect((await done(rebuild.id, second)).status).toBe(200);
+    const again = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id, rebuild.id]);
+    const third = await runOn(again.id);
+    const refused = await done(again.id, third);
+    expect(refused.status).toBe(409);
+    const error = await errorOf(refused);
+    expect(error.code).toBe("same_file_after_change");
+    expect(error.message).toContain("The person asked for a change on version 1.");
+
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line. The file stays.", sameFile: true }, third)).status).toBe(200);
+    const asked = await done(again.id, third);
+    expect(asked.status).toBe(409);
+    expect((await errorOf(asked)).code).toBe("held");
+    const now = (await detailOf(short.workProduct.id)) as unknown as { deliverable: { revisions: Array<{ number: number; sameFileAs: number | null }> } };
+    expect(now.deliverable.revisions[0]).toMatchObject({ number: 3, sameFileAs: 1 });
+    expect(now.deliverable.revisions[1]).toMatchObject({ number: 2, sameFileAs: null });
+  });
+});
+
+/**
+ * 2026-11-22: a version written before migration 0092 names no file. Every Short of the live team showed as text,
+ * and the team page lost its videos. Migration 0102 gives the current version the newest file, as the card played it.
+ */
+describe("migration 0102 on a version written before the one-file rule", () => {
+  const migration = readFileSync(join(__dirname, "../../../../packages/db/migrations/0102_old_versions_name_their_file.sql"), "utf8");
+
+  it("names the newest video on the current version, and the card plays it", async () => {
+    const short = await aShort();
+    await short.version("Script.");
+    await short.upload("cut-1.mp4");
+    const newest = await short.upload("cut-2.mp4");
+    expect((await shown(short.workProduct.id)).card).toBeNull();
+
+    await ctx.db.execute(sql.raw(migration));
+
+    const after = await shown(short.workProduct.id);
+    expect(after.card).toBe(newest.id);
+    expect(after.versions[0]).toBe(newest.id);
+  });
+
+  it("leaves a version that already names its file", async () => {
+    const short = await aShort();
+    const final = await short.final("final.mp4", "Script.");
+    await short.upload("clip.mp4");
+
+    await ctx.db.execute(sql.raw(migration));
+
+    expect((await shown(short.workProduct.id)).card).toBe(final.id);
+  });
+
+  it("names no file on a work product that holds no video", async () => {
+    const short = await aShort();
+    await short.version("Script only.");
+
+    await ctx.db.execute(sql.raw(migration));
+
+    expect((await shown(short.workProduct.id)).card).toBeNull();
+  });
+});

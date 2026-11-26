@@ -1,0 +1,410 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks } from "@hindsight-os/db";
+import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+import type { Logger } from "../../src/log";
+import { createScheduleService, endsBeforeResults } from "../../src/services/schedule";
+
+/** PRD 4.4, 4.5, 5.1 and AC 5, 6 and 9: the lead puts dated work on the schedule with `schedule_work`. */
+
+let ctx: TestContext;
+let companyId: string;
+let functionId: string;
+let hypothesisId: string;
+let lead: { id: string; apiKey: { token: string } };
+let writer: { id: string; apiKey: { token: string } };
+let outsider: { id: string; apiKey: { token: string } };
+
+const DAY_MS = 86_400_000;
+const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+const at = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString();
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "schedule" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = ((await createCompany(ctx)) as { id: string }).id;
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+  [lead, writer, outsider] = [await hire("Editor"), await hire("Writer"), await hire("Seller")];
+  const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id, writer.id] });
+  await createTeam(ctx, companyId, { name: "Sales", slug: "sales-team", agentIds: [outsider.id] });
+  functionId = (await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site" })).id;
+  // A running function: a setup that ends does not release work from backlog under the test.
+  await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id, status: "running" }).where(eq(businessFunctions.id, functionId));
+  await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
+  await ctx.db.insert(deliverableTypes).values({ id: newId(), companyId, businessFunctionId: functionId, key: "article", label: "Article", resultAfterHours: 672 });
+  const proposed = await ctx.request(
+    "POST",
+    "/api/v1/agents/me/hypotheses",
+    { businessFunctionId: functionId, title: "Longer pages keep readers", statement: "Readers stay on pages that answer the whole question, so longer pages bring more readers.", measureKey: "readers", expected: { direction: "up", size: "ten percent", showsBy: inDays(28) }, scope: "piece" },
+    await on(lead),
+  );
+  hypothesisId = ((await proposed.json()) as { id: string }).id;
+});
+afterAll(() => ctx.close());
+
+const on = async (agent: { id: string; apiKey: { token: string } }) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, null)).id);
+const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+const item = (over: Record<string, unknown> = {}) => ({ title: "Write a long page", description: "One long page on the topic.", assignee: { kind: "agent", id: writer.id }, deliverableType: "article", startsAt: at(2), goalId: null, ...over });
+const schedule = async (items: Record<string, unknown>[], agent = lead) => ctx.request("POST", "/api/v1/agents/me/schedule", { businessFunctionId: functionId, items }, await on(agent));
+const changeScheduled = async (taskId: string, body: Record<string, unknown>, agent = lead) => ctx.request("PATCH", `/api/v1/agents/me/schedule/${taskId}`, body, await on(agent));
+const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const pendingOf = async (kind: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === kind && row.status === "pending");
+const accept = (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, {});
+const dropGoalGuardrail = async () => {
+  const [row] = await ctx.db.select().from(rules).where(and(eq(rules.businessFunctionId, functionId), eq(rules.act, "set_goal"), eq(rules.status, "active")));
+  await ctx.services.rules.drop(companyId, row!.id, person());
+};
+const aGoal = async (over: Record<string, unknown> = {}) => {
+  const res = await ctx.request("POST", "/api/v1/agents/me/goals", { businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 100, target: 200, startOn: inDays(0), endOn: inDays(60), approach: "Two long pages each week.", reason: "Long pages test the hypothesis.", ...over }, await on(lead));
+  return ((await res.json()) as GoalSetResult).goal;
+};
+
+describe("POST /agents/me/schedule", () => {
+  it("creates one scheduled task for each item, with startsAt and goalId, and wakes nobody", async () => {
+    await dropGoalGuardrail();
+    const goal = await aGoal();
+    const starts = [at(2), at(9), at(16)];
+    // An agent of the team that is not the lead gets the lead's answer.
+    const res = await schedule(starts.map((startsAt, n) => item({ title: `Long page ${n + 1}`, startsAt, goalId: goal.id })), writer);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const body = (await res.json()) as ScheduleResult;
+    expect(body).toMatchObject({ held: false, request: null });
+    expect(body.items).toHaveLength(3);
+    for (const [n, task] of body.items.entries()) {
+      expect(task).toMatchObject({ status: "scheduled", goalId: goal.id, businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } });
+      expect(Date.parse(task.startsAt!)).toBe(Date.parse(starts[n]!));
+    }
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(inArray(agentWakeupRequests.taskId, body.items.map((task) => task.id)));
+    expect(wakes).toEqual([]);
+  });
+
+  it("keeps scheduled work out of the inbox and out of the supervisor's open work", async () => {
+    const body = (await (await schedule([item()])).json()) as ScheduleResult;
+    const inbox = await ctx.request("GET", "/api/v1/agents/me/inbox", undefined, { authorization: `Bearer ${writer.apiKey.token}` });
+    expect(((await inbox.json()) as { items: Array<{ task: { id: string } }> }).items.map((entry) => entry.task.id)).not.toContain(body.items[0]!.id);
+    const view = await ctx.services.supervision.companyView(companyId);
+    expect(view.tasks.map((task) => task.id)).not.toContain(body.items[0]!.id);
+  });
+
+  it("refuses an item whose startsAt has passed with 400", async () => {
+    const res = await schedule([item(), item({ startsAt: at(-1) })]);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toMatchObject({ field: "items.1.startsAt" });
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.status, "scheduled"))).toEqual([]);
+  });
+
+  it("refuses a deliverable type or a goal that the function does not have with 400", async () => {
+    expect((await schedule([item({ deliverableType: "video" })])).status).toBe(400);
+    expect((await schedule([item({ goalId: newId() })])).status).toBe(400);
+  });
+
+  it("an agent of another team gets 403", async () => {
+    expect((await schedule([item()], outsider)).status).toBe(403);
+  });
+
+  it("with a person's rule on schedule_work, answers 202 with one request for the whole list, and the yes puts it on the schedule", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+    const starts = [at(3), at(10)];
+    const res = await schedule(starts.map((startsAt, n) => item({ title: `Long page ${n + 1}`, startsAt })), writer);
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect((await res.json()) as ScheduleResult).toMatchObject({ held: true, items: [] });
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.status, "scheduled"))).toEqual([]);
+    const held = await pendingOf("schedule_work");
+    expect(held).toHaveLength(1);
+    const detail = (held[0]!.payload as { detail: string }).detail;
+    for (const [n, startsAt] of starts.entries()) {
+      expect(detail).toContain(`Long page ${n + 1}`);
+      expect(detail).toContain(startsAt.slice(0, 10));
+    }
+    expect((await accept(held[0]!.id)).status).toBe(200);
+    const made = await ctx.db.select().from(tasks).where(eq(tasks.status, "scheduled"));
+    expect(made.map((row) => row.title).sort()).toEqual(["Long page 1", "Long page 2"]);
+  });
+
+  it("on the yes, moves to backlog the items of a goal that was declined or dropped while the request waited", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+    const proposed = await aGoal();
+    expect((await schedule([item({ title: "Page of the declined goal", goalId: proposed.id }), item({ title: "Page of no goal" })])).status).toBe(202);
+    const [goalAsk] = await pendingOf("set_goal");
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${goalAsk!.id}/reject`, { reason: "Not now." })).status).toBe(200);
+    const [held] = await pendingOf("schedule_work");
+    expect((await accept(held!.id)).status).toBe(200);
+    const made = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    expect(made.find((row) => row.title === "Page of the declined goal")).toMatchObject({ status: "backlog", goalId: proposed.id });
+    expect(made.find((row) => row.title === "Page of no goal")).toMatchObject({ status: "scheduled" });
+
+    await dropGoalGuardrail();
+    const active = await aGoal();
+    expect((await schedule([item({ title: "Page of the dropped goal", goalId: active.id })])).status).toBe(202);
+    expect((await ctx.request("POST", `/api/v1/agents/me/goals/${active.id}/decide`, { status: "dropped", reason: "The site moved." }, await on(lead))).status).toBe(200);
+    const [second] = await pendingOf("schedule_work");
+    expect((await accept(second!.id)).status).toBe(200);
+    const [dropped] = await ctx.db.select().from(tasks).where(eq(tasks.title, "Page of the dropped goal"));
+    expect(dropped).toMatchObject({ status: "backlog", goalId: active.id });
+  });
+
+  it("lists the goal's scheduled work on the request of a proposed goal", async () => {
+    const goal = await aGoal();
+    expect(goal.status).toBe("proposed");
+    await schedule([item({ title: "Long page on reading time", startsAt: at(4), goalId: goal.id })]);
+    const [held] = await pendingOf("set_goal");
+    const detail = (held!.payload as { detail: string }).detail;
+    expect(detail).toContain("Long page on reading time");
+    expect(detail).toContain(at(4).slice(0, 10));
+    expect(detail).not.toContain("No work is on the schedule for this goal yet.");
+  });
+
+  it("warns ends-before-results on the goal's next read when its last result comes after endOn", async () => {
+    await dropGoalGuardrail();
+    const goal = await aGoal({ endOn: inDays(20) });
+    // An article's result shows 672 hours (28 days) after it goes out, so work that starts in 2 days reads after day 20.
+    await schedule([item({ startsAt: at(2), goalId: goal.id })]);
+    const list = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}`, undefined, await on(lead))).json()) as GoalList;
+    expect(list.items.find((row) => row.id === goal.id)?.warnings).toEqual(["ends-before-results"]);
+  });
+});
+
+describe("PATCH /agents/me/schedule/{taskId}", () => {
+  it("moves a scheduled task, and cancel sets cancelled", async () => {
+    const [first, second] = ((await (await schedule([item(), item({ title: "Second page" })])).json()) as ScheduleResult).items;
+    const later = at(5);
+    const moved = await changeScheduled(first!.id, { startsAt: later }, writer);
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect((await taskRow(first!.id)).startsAt?.getTime()).toBe(Date.parse(later));
+    expect((await changeScheduled(second!.id, { cancel: true })).status).toBe(200);
+    expect(await taskRow(second!.id)).toMatchObject({ status: "cancelled" });
+  });
+
+  it("refuses a start time that has passed with 400, and a task that is not scheduled with 409", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    expect((await changeScheduled(first!.id, { startsAt: at(-1) })).status).toBe(400);
+    await ctx.db.update(tasks).set({ status: "todo" }).where(eq(tasks.id, first!.id));
+    expect((await changeScheduled(first!.id, { startsAt: at(5) })).status).toBe(409);
+  });
+});
+
+describe("an agent and a scheduled task", () => {
+  it("cannot check the task out before its start, and gets 409", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${first!.id}/checkout`, {}, await on(writer));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("The task starts at its time. Move it with change_scheduled_work.");
+    expect(await taskRow(first!.id)).toMatchObject({ status: "scheduled" });
+  });
+
+  it("cannot move the status out of scheduled with PATCH, and gets 409", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" }, await on(writer));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("The task starts at its time. Move it with change_scheduled_work.");
+    expect(await taskRow(first!.id)).toMatchObject({ status: "scheduled" });
+    // The agent may still change the title.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { title: "A longer page" }, await on(writer))).status).toBe(200);
+    // The person may still move it.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" })).status).toBe(200);
+  });
+});
+
+describe("a person's PATCH /tasks/{id}", () => {
+  it("moves a scheduled task with startsAt, and cancels it with the status", async () => {
+    const [first, second] = ((await (await schedule([item(), item({ title: "Second page" })])).json()) as ScheduleResult).items;
+    const later = at(6);
+    const moved = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { startsAt: later });
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect((await taskRow(first!.id)).startsAt?.getTime()).toBe(Date.parse(later));
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { startsAt: at(-1) })).status).toBe(400);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${second!.id}`, { status: "cancelled" })).status).toBe(200);
+    expect(await taskRow(second!.id)).toMatchObject({ status: "cancelled" });
+  });
+
+  it("starts a scheduled task early with status todo, and wakes its agent once with scheduled_start", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const wakes = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first!.id))).filter((wake) => wake.reason === "scheduled_start");
+    expect(await wakes()).toEqual([]);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" })).status).toBe(200);
+    expect(await wakes()).toEqual([expect.objectContaining({ agentId: writer.id })]);
+  });
+});
+
+describe("the task read", () => {
+  /** PRD 4.4: the Scheduled column names the goal of each item, and says when the goal waits for a yes. */
+  it("names the goal of a scheduled task, and says while the goal is proposed", async () => {
+    const goal = await aGoal();
+    expect(goal.status).toBe("proposed");
+    const [first] = ((await (await schedule([item({ goalId: goal.id })])).json()) as ScheduleResult).items;
+    const read = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${first!.id}`)).json()) as { goal: { id: string; measureKey: string; target: number; proposed: boolean } | null };
+    expect((await read()).goal).toMatchObject({ measureKey: "readers", target: 200, proposed: true });
+    const held = (await pendingOf("set_goal")).find((row) => JSON.stringify(row.payload).includes(goal.id));
+    expect((await accept(held!.id)).status).toBe(200);
+    expect((await read()).goal).toMatchObject({ proposed: false });
+  });
+});
+
+describe("endsBeforeResults", () => {
+  const goal = { id: "g1", endOn: "2026-12-01" };
+  const typesById = new Map([["t-article", { resultAfterHours: 672 }], ["t-post", { resultAfterHours: 2 }]]);
+  it("is true when the last item's start plus the result wait of its type comes after the end of endOn", () => {
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-11-10T09:00:00Z"), typeId: "t-article" }], typesById)).toBe(true);
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-11-30T09:00:00Z"), typeId: "t-post" }], typesById)).toBe(false);
+  });
+  it("reads an item with no type as a result at its start, and leaves out items of other goals", () => {
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-01T23:00:00Z"), typeId: null }], typesById)).toBe(false);
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById)).toBe(true);
+    expect(endsBeforeResults(goal, [{ goalId: "g2", startsAt: new Date("2027-01-10T09:00:00Z"), typeId: "t-article" }], typesById)).toBe(false);
+  });
+  it("ends the goal at the end of its end day in the function's timezone", () => {
+    // 2026-12-02 01:00 UTC is 2026-12-01 19:00 in Chicago, so the goal has not ended there yet.
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById, "America/Chicago")).toBe(false);
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T07:00:00Z"), typeId: null }], typesById, "America/Chicago")).toBe(true);
+  });
+});
+
+describe("schedule.startDue", () => {
+  /** Puts work on the schedule and moves its start to `startsAt`, as if the time came. */
+  const due = async (startsAt: Date, over: Record<string, unknown> = {}) => {
+    const [task] = ((await (await schedule([item(over)])).json()) as ScheduleResult).items;
+    await ctx.db.update(tasks).set({ startsAt }).where(eq(tasks.id, task!.id));
+    return task!;
+  };
+  const startWakes = async (taskId: string) => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId))).filter((wake) => wake.reason === "scheduled_start");
+
+  it("moves each due task to todo with an activity row and a scheduled_start wake, and leaves a task in the future", async () => {
+    const now = new Date();
+    const started = await due(new Date(now.getTime() - 60_000));
+    const later = await due(new Date(now.getTime() + DAY_MS), { title: "Later page" });
+    expect(await ctx.services.schedule.startDue(now)).toBe(1);
+    expect(await taskRow(started.id)).toMatchObject({ status: "todo" });
+    expect(await taskRow(later.id)).toMatchObject({ status: "scheduled" });
+    expect(await startWakes(started.id)).toEqual([expect.objectContaining({ agentId: writer.id })]);
+    expect(await startWakes(later.id)).toEqual([]);
+    const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, started.id), eq(taskActivity.kind, "status_changed")));
+    expect(activity.map((row) => row.data)).toEqual([expect.objectContaining({ before: "scheduled", after: "todo" })]);
+  });
+
+  it("starts each task once when two calls run at the same time", async () => {
+    const now = new Date();
+    const made = [await due(new Date(now.getTime() - 60_000)), await due(new Date(now.getTime() - 60_000), { title: "Second page" })];
+    const counts = await Promise.all([ctx.services.schedule.startDue(now), ctx.services.schedule.startDue(now)]);
+    expect(counts[0]! + counts[1]!).toBe(2);
+    for (const task of made) expect(await startWakes(task.id)).toHaveLength(1);
+  });
+
+  const quietLog = (): Logger & { errors: Record<string, unknown>[] } => {
+    const errors: Record<string, unknown>[] = [];
+    return { debug: () => {}, info: () => {}, warn: () => {}, error: (_msg, meta) => errors.push(meta ?? {}), errors };
+  };
+
+  it("starts the other due tasks when one task fails, and logs the id of the task that failed", async () => {
+    const now = new Date();
+    const made = [await due(new Date(now.getTime() - 3_000)), await due(new Date(now.getTime() - 2_000), { title: "Second page" }), await due(new Date(now.getTime() - 1_000), { title: "Third page" })];
+    const bad = made[1]!.id;
+    const log = quietLog();
+    const service = createScheduleService({
+      db: ctx.db,
+      log,
+      tasks: {
+        startScheduledWithin: async (tx, orgId, taskId) => {
+          const started = await ctx.services.tasks.startScheduledWithin(tx, orgId, taskId);
+          if (taskId === bad) throw new Error("the wake failed");
+          return started;
+        },
+      },
+    });
+    expect(await service.startDue(now)).toBe(2);
+    expect(await taskRow(made[0]!.id)).toMatchObject({ status: "todo" });
+    expect(await taskRow(made[2]!.id)).toMatchObject({ status: "todo" });
+    // The savepoint of the bad task rolls back its own change and nothing else.
+    expect(await taskRow(bad)).toMatchObject({ status: "scheduled" });
+    expect(await startWakes(bad)).toEqual([]);
+    expect(log.errors).toEqual([expect.objectContaining({ taskId: bad })]);
+  });
+
+  it("starts at most the limit of tasks on one tick, and the rest on the next tick", async () => {
+    const now = new Date();
+    const made = [];
+    for (let i = 0; i < 3; i += 1) made.push(await due(new Date(now.getTime() - 3_000 + i * 1_000), { title: `Page ${i}` }));
+    const service = createScheduleService({ db: ctx.db, log: quietLog(), tasks: ctx.services.tasks, startsPerTick: 2 });
+    expect(await service.startDue(now)).toBe(2);
+    expect(await taskRow(made[2]!.id)).toMatchObject({ status: "scheduled" });
+    expect(await service.startDue(now)).toBe(1);
+    for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
+  });
+
+  it("tries a task that failed after the tasks that did not, so failing tasks do not hold the others back", async () => {
+    const now = new Date();
+    const made = [];
+    for (let i = 0; i < 5; i += 1) made.push(await due(new Date(now.getTime() - 5_000 + i * 1_000), { title: `Page ${i}` }));
+    // The two oldest tasks fail each time. With two starts a tick, they would fill every tick.
+    const bad = new Set([made[0]!.id, made[1]!.id]);
+    const tried: string[][] = [];
+    let tick: string[] = [];
+    const service = createScheduleService({
+      db: ctx.db,
+      log: quietLog(),
+      startsPerTick: 2,
+      tasks: {
+        startScheduledWithin: async (tx, orgId, taskId) => {
+          tick.push(taskId);
+          if (bad.has(taskId)) throw new Error("the wake failed");
+          return ctx.services.tasks.startScheduledWithin(tx, orgId, taskId);
+        },
+      },
+    });
+    const run = async () => {
+      tick = [];
+      const started = await service.startDue(now);
+      tried.push(tick);
+      return started;
+    };
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(2);
+    expect(tried[1]).toEqual([made[2]!.id, made[3]!.id]);
+    // The last good task goes first. Then the failed task that failed first is tried again.
+    expect(await run()).toBe(1);
+    expect(tried[2]).toEqual([made[4]!.id, made[0]!.id]);
+    // Each failed task gets its turn, the one that failed longest ago first.
+    expect(await run()).toBe(0);
+    expect(tried[3]).toEqual([made[1]!.id, made[0]!.id]);
+    bad.clear();
+    expect(await run()).toBe(2);
+    for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
+  });
+
+  it("keeps the work of a proposed goal scheduled past its start", async () => {
+    const goal = await aGoal();
+    expect(goal.status).toBe("proposed");
+    const task = await due(new Date(Date.now() - DAY_MS), { goalId: goal.id });
+    expect(await ctx.services.schedule.startDue(new Date())).toBe(0);
+    expect(await taskRow(task.id)).toMatchObject({ status: "scheduled" });
+  });
+
+  it("moves the work of a goal that becomes active late by the time it waited, and keeps the spacing", async () => {
+    const goal = await aGoal();
+    const now = Date.now();
+    const first = await due(new Date(now - 3 * DAY_MS), { goalId: goal.id });
+    const second = await due(new Date(now + 4 * DAY_MS), { goalId: goal.id, title: "Second page" });
+    const [held] = await pendingOf("set_goal");
+    expect((await accept(held!.id)).status).toBe(200);
+    const [a, b] = [(await taskRow(first.id)).startsAt!.getTime(), (await taskRow(second.id)).startsAt!.getTime()];
+    // The first item was 3 days late, so each item moves 3 days. The gap of 7 days stays.
+    expect(Math.abs(a - now)).toBeLessThan(60_000);
+    expect(b - a).toBe(7 * DAY_MS);
+  });
+
+  it("moves the scheduled work of a declined or a dropped goal to backlog", async () => {
+    const proposed = await aGoal();
+    const waiting = await due(new Date(Date.now() + DAY_MS), { goalId: proposed.id });
+    const [held] = await pendingOf("set_goal");
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held!.id}/reject`, { reason: "Not now." })).status).toBe(200);
+    expect(await taskRow(waiting.id)).toMatchObject({ status: "backlog" });
+
+    await dropGoalGuardrail();
+    const active = await aGoal();
+    const planned = await due(new Date(Date.now() + DAY_MS), { goalId: active.id });
+    expect((await ctx.request("POST", `/api/v1/agents/me/goals/${active.id}/decide`, { status: "dropped", reason: "The site moved." }, await on(lead))).status).toBe(200);
+    expect(await taskRow(planned.id)).toMatchObject({ status: "backlog" });
+  });
+});

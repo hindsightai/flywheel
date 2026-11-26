@@ -1,0 +1,301 @@
+import { and, eq } from "drizzle-orm";
+import { agentSkills, businessFunctions, lessonSets, newId, skills } from "@hindsight-os/db";
+import { RoutineCreate } from "@hindsight-os/shared";
+import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
+import { createCompany } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+
+let ctx: TestContext;
+let companyId: string;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { databaseSuffix: "skillsservice" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+afterAll(() => ctx.close());
+
+const installEntry = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, { kind: "user", id: ctx.operator.id });
+const skillSlugs = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).map((skill) => skill.slug);
+const setTrait = (functionId: string, hasArms: boolean) => ctx.db.update(businessFunctions).set({ hasArms }).where(eq(businessFunctions.id, functionId));
+
+describe("the skills in an agent's prompt", () => {
+  it("gives testing-two-values-of-a-choice only to agents of a function that tests", async () => {
+    const made = await installEntry("start-from-nothing");
+    const lead = made.agentIds[0]!;
+    await setTrait(made.businessFunctionId, false);
+    expect(await skillSlugs(lead)).not.toContain("testing-two-values-of-a-choice");
+    await setTrait(made.businessFunctionId, true);
+    expect(await skillSlugs(lead)).toContain("testing-two-values-of-a-choice");
+    await setTrait(made.businessFunctionId, false);
+    expect(await skillSlugs(lead)).not.toContain("testing-two-values-of-a-choice");
+  });
+
+  it("keeps every other skill when testing is off", async () => {
+    const made = await installEntry("start-from-nothing");
+    const lead = made.agentIds[0]!;
+    await setTrait(made.businessFunctionId, true);
+    const on = await skillSlugs(lead);
+    await setTrait(made.businessFunctionId, false);
+    expect(await skillSlugs(lead)).toEqual(on.filter((slug) => slug !== "testing-two-values-of-a-choice"));
+  });
+
+  it("gives the skill to a YouTube agent, whose entry has testing on", async () => {
+    const made = await installEntry("run-a-youtube-channel");
+    const [row] = await ctx.db.select().from(businessFunctions).where(and(eq(businessFunctions.id, made.businessFunctionId)));
+    expect(row?.hasArms).toBe(true);
+    const slugs = await Promise.all(made.agentIds.map(skillSlugs));
+    expect(slugs.some((list) => list.includes("testing-two-values-of-a-choice"))).toBe(true);
+  });
+});
+
+describe("a team owns its skills", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+  const skillsOfTeam = (teamId: string) => ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId)));
+  const promptOf = async (agentId: string, slug: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === slug)?.body;
+  const rewrite = async (skillId: string, line: string) => {
+    const detail = await ctx.services.skills.get(companyId, skillId, null);
+    const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\n${line}\n` } : file));
+    return ctx.services.skills.write(companyId, skillId, { files, summary: "The findings say so" }, actor());
+  };
+
+  it("gives two teams of one entry two copies of each skill, each at version 1 from the catalog", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    const first = await skillsOfTeam(one.teamId);
+    const second = await skillsOfTeam(two.teamId);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.map((row) => row.slug).sort()).toEqual(first.map((row) => row.slug).sort());
+    expect(new Set([...first, ...second].map((row) => row.id)).size).toBe(first.length + second.length);
+    for (const row of [...first, ...second]) expect(row.origin).toBe("catalog");
+    const listed = await ctx.services.skills.list(companyId, null);
+    for (const skill of listed.filter((row) => row.teamId === one.teamId)) expect(skill.currentVersion).toBe(1);
+  });
+
+  it("changes the prompt of team 1 with a version of team 1, and leaves team 2 as it was", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
+    const lead1 = one.agentIds[0]!;
+    const lead2 = two.agentIds[0]!;
+    const before = await promptOf(lead2, skill!.slug);
+    expect(before).toBeDefined();
+    await rewrite(skill!.id, "Team one learned this.");
+    expect(await promptOf(lead1, skill!.slug)).toContain("Team one learned this.");
+    expect(await promptOf(lead2, skill!.slug)).toBe(before);
+  });
+
+  it("keeps the edit of a team when a second entry in the same team names the same skill", async () => {
+    const one = await newTeam("Team one");
+    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
+    await rewrite(skill!.id, "Team one learned this.");
+    await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "Second", variables: {}, team: { kind: "existing", teamId: one.teamId } }, actor());
+    const after = await ctx.services.skills.get(companyId, skill!.id, null);
+    expect(after.currentVersion).toBe(2);
+    expect(after.files.find((file) => file.path === "SKILL.md")?.body).toContain("Team one learned this.");
+  });
+
+  it("lists only the skills of one team, with the reason of the last change", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    const [skill] = await skillsOfTeam(one.teamId);
+    await rewrite(skill!.id, "Team one learned this.");
+    const listed = await ctx.services.skills.list(companyId, null, { teamId: one.teamId });
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.every((row) => row.teamId === one.teamId)).toBe(true);
+    expect(listed.some((row) => row.teamId === two.teamId)).toBe(false);
+    const changed = listed.find((row) => row.id === skill!.id);
+    expect(changed?.lastChange?.summary).toBe("The findings say so");
+    expect(changed?.lastChange?.author).toEqual(actor());
+    expect(changed?.agentIds.length).toBeGreaterThan(0);
+  });
+
+  it("refuses to give a skill of team 1 to an agent of team 2", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    const [skill] = await skillsOfTeam(one.teamId);
+    await expect(ctx.services.skills.giveToAgent(companyId, two.agentIds[0]!, skill!.id, null)).rejects.toThrow(/team/);
+    await expect(ctx.services.skills.putAgents(companyId, skill!.id, [two.agentIds[0]!], null)).rejects.toThrow(/team/);
+  });
+
+  it("deletes the skills of a team with the team", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    expect((await skillsOfTeam(one.teamId)).length).toBeGreaterThan(0);
+    await ctx.services.functionRemoval.removeTeam(companyId, one.teamId, actor());
+    expect(await skillsOfTeam(one.teamId)).toEqual([]);
+    expect((await skillsOfTeam(two.teamId)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("plan Task B2: the lessons of a skill in an agent's prompt", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  /** An agent and one skill it reads. The lesson texts are placeholders. They teach no work. */
+  async function agentAndSkill() {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {} }, actor());
+    const agentId = made.agentIds[0]!;
+    const [first] = await ctx.services.skills.forAgent(companyId, agentId);
+    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, first!.slug)));
+    return { agentId, skillId: row!.id, slug: first!.slug, plain: first!.body };
+  }
+  const bodyOf = async (agentId: string, slug: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === slug)?.body;
+  const activate = async (skillId: string, texts: string[]) => {
+    const set = await ctx.services.lessons.propose(companyId, { skillId }, texts.map((text) => ({ text, authority: "agent" as const })), "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+  };
+
+  it("renders each active lesson as one bullet under #### Lessons, after the body", async () => {
+    const { agentId, skillId, slug, plain } = await agentAndSkill();
+    await activate(skillId, ["Lesson one", "Lesson two"]);
+    expect(await bodyOf(agentId, slug)).toBe(`${plain}\n\n#### Lessons\n\n- Lesson one\n- Lesson two`);
+  });
+
+  it("renders nothing of a reverted set", async () => {
+    const { agentId, skillId, slug, plain } = await agentAndSkill();
+    await activate(skillId, ["Lesson one"]);
+    await activate(skillId, ["Lesson two"]);
+    await ctx.services.lessons.revert(companyId, { skillId });
+    expect(await bodyOf(agentId, slug)).toBe(`${plain}\n\n#### Lessons\n\n- Lesson one`);
+    // With every set reverted, no set is active, and the body is as it was written.
+    await ctx.db.update(lessonSets).set({ status: "reverted" }).where(eq(lessonSets.skillId, skillId));
+    expect(await bodyOf(agentId, slug)).toBe(plain);
+  });
+
+  it("leaves a skill with no lessons as it was", async () => {
+    const { agentId, slug, plain } = await agentAndSkill();
+    expect(await bodyOf(agentId, slug)).toBe(plain);
+    expect(plain).not.toContain("#### Lessons");
+  });
+
+  it("stops at the token budget, and keeps the order of the set", async () => {
+    const { agentId, skillId, slug } = await agentAndSkill();
+    // Each lesson is 200 characters, about 51 tokens with its bullet. The budget of 500 tokens holds 9 of the 30.
+    const texts = Array.from({ length: 30 }, (_, i) => `Lesson ${String(i).padStart(2, "0")} ${"x".repeat(190)}`);
+    await activate(skillId, texts);
+    const section = `#### Lessons${(await bodyOf(agentId, slug))!.split("#### Lessons")[1]!}`;
+    const bullets = section.split("\n").filter((line) => line.startsWith("- "));
+    expect(bullets).toEqual(texts.slice(0, 9).map((text) => `- ${text}`));
+    expect(estimateTokens(section)).toBeLessThanOrEqual(LESSON_TOKEN_BUDGET);
+  });
+});
+
+describe("lessonsSection", () => {
+  it("is empty with no lessons, and puts each lesson on one line", () => {
+    expect(lessonsSection([])).toBe("");
+    expect(lessonsSection(["Two\nlines"])).toBe("#### Lessons\n\n- Two lines");
+  });
+
+  it("never spends more than its budget", () => {
+    const texts = Array.from({ length: 100 }, (_, i) => `Lesson ${i}`);
+    for (const budget of [10, 50, 200, LESSON_TOKEN_BUDGET]) expect(estimateTokens(lessonsSection(texts, budget))).toBeLessThanOrEqual(budget);
+    expect(lessonsSection(texts, 1)).toBe("");
+  });
+});
+
+describe("review of Part B: lesson text stays inside its skill", () => {
+  /** A Markdown line that opens a heading or a fence. Each one must stay text in the prompt. */
+  const opensABlock = (line: string) => /^\s{0,3}(#{1,6}(\s|$)|`{3,}|~{3,})/.test(line);
+
+  it("renders the lessons under #### Lessons, below the skill's ### heading", () => {
+    expect(lessonsSection(["Lesson one"])).toBe("#### Lessons\n\n- Lesson one");
+  });
+
+  it("lets no lesson open a fence or a heading", () => {
+    const section = lessonsSection(["```js", "# A heading", "## Another heading", "~~~", "Uses ``` inside", "Text\n## on a new line"]);
+    const lines = section.split("\n");
+    expect(lines.filter(opensABlock)).toEqual(["#### Lessons"]);
+    // A list item can hold a block too: "- ```" or "- # x". The text after the marker must not open one.
+    expect(lines.filter((line) => line.startsWith("- ")).map((line) => line.slice(2)).filter(opensABlock)).toEqual([]);
+    expect(section).not.toMatch(/(^|[^\\])`{3}/m);
+  });
+
+  it("keeps the next skill as its own section in the prompt", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const agentId = made.agentIds[0]!;
+    const before = await ctx.services.skills.forAgent(companyId, agentId);
+    expect(before.length).toBeGreaterThan(1);
+    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, before[0]!.slug)));
+    const set = await ctx.services.lessons.propose(companyId, { skillId: row!.id }, ["```js", "# A heading", "## Another heading"].map((text) => ({ text, authority: "agent" as const })), "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    const after = await ctx.services.skills.forAgent(companyId, agentId);
+    // The prompt renders each skill as `### Skill: slug` and then its body (runtime/prompt.ts).
+    const prompt = after.map((skill) => `### Skill: ${skill.slug}\n${skill.description}\n\n${skill.body}`).join("\n\n");
+    expect(after.slice(1)).toEqual(before.slice(1));
+    const fences = prompt.split("\n").filter((line) => /^\s{0,3}(`{3,}|~{3,})/.test(line)).length;
+    const fencesBefore = before.map((skill) => skill.body).join("\n").split("\n").filter((line) => /^\s{0,3}(`{3,}|~{3,})/.test(line)).length;
+    expect(fences).toBe(fencesBefore);
+    expect(prompt).toContain(`### Skill: ${after[1]!.slug}`);
+    expect(after[0]!.body.split("#### Lessons")[1]!.split("\n").filter(opensABlock)).toEqual([]);
+  });
+});
+
+describe("plan Part A, Task A3: the files of a skill in an agent's prompt", () => {
+  it("forAgent returns the other files of a skill, and not SKILL.md", async () => {
+    const made = await installEntry("start-from-nothing");
+    const agentId = made.agentIds[0]!;
+    const [first] = await ctx.services.skills.forAgent(companyId, agentId);
+    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, first!.slug)));
+    const detail = await ctx.services.skills.get(companyId, row!.id, null);
+    const files = [...detail.files.filter((file) => file.path !== "examples/check.md"), { path: "examples/check.md", body: "Check it." }];
+    await ctx.services.skills.write(companyId, row!.id, { files, summary: "Add an example" }, { kind: "user", id: ctx.operator.id });
+    const after = (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === first!.slug);
+    expect(after?.files).toContainEqual({ path: "examples/check.md", body: "Check it." });
+    expect(after?.files.map((file) => file.path)).not.toContain("SKILL.md");
+  });
+});
+
+describe("the skills a routine gives to the run of its task (plan 2026-11-24, Part B)", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+  /** One skill row with no version. `teamId` null makes an organization skill. */
+  const aSkill = async (teamId: string | null, slug: string) => {
+    const id = newId();
+    await ctx.db.insert(skills).values({ id, companyId, teamId, slug, name: slug, description: `How to do ${slug}.` });
+    return id;
+  };
+  const aRoutine = async (businessFunctionId: string, slugs: string[]) =>
+    (await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Weekly summary", taskTitle: "Summary", businessFunctionId, skills: slugs }), actor())).routine.id;
+  const slugsOf = async (agentId: string, routineId?: string) => (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: null, routineId: routineId ?? null })).map((skill) => skill.slug);
+
+  it("a run of a routine's task reads the routine's skills, and the agent's", async () => {
+    const one = await newTeam("Team one");
+    const lead = one.agentIds[0]!;
+    await aSkill(one.teamId, "routine-only-skill");
+    await aSkill(null, "organization-routine-skill");
+    const routineId = await aRoutine(one.businessFunctionId, ["routine-only-skill", "organization-routine-skill"]);
+    const own = await slugsOf(lead);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own).not.toContain("routine-only-skill");
+    const withRoutine = await slugsOf(lead, routineId);
+    expect(withRoutine).toEqual(expect.arrayContaining([...own, "routine-only-skill", "organization-routine-skill"]));
+
+    // An agent with no skills of its own still reads the routine's skills.
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
+    expect(await slugsOf(lead)).toEqual([]);
+    expect((await slugsOf(lead, routineId)).sort()).toEqual(["organization-routine-skill", "routine-only-skill"]);
+  });
+
+  it("a routine's skill of another team does not reach the run", async () => {
+    const one = await newTeam("Team one");
+    const two = await newTeam("Team two");
+    await aSkill(two.teamId, "team-two-skill");
+    const routineId = await aRoutine(two.businessFunctionId, ["team-two-skill"]);
+    expect(await slugsOf(two.agentIds[0]!, routineId)).toContain("team-two-skill");
+    // A person moves the task to an agent of team one. The run of that agent does not read the skill.
+    expect(await slugsOf(one.agentIds[0]!, routineId)).not.toContain("team-two-skill");
+  });
+
+  it("a skill both give appears once", async () => {
+    const one = await newTeam("Team one");
+    const lead = one.agentIds[0]!;
+    const own = await slugsOf(lead);
+    const shared = own.find((slug) => slug !== "testing-two-values-of-a-choice")!;
+    const routineId = await aRoutine(one.businessFunctionId, [shared]);
+    const withRoutine = await slugsOf(lead, routineId);
+    expect(withRoutine.filter((slug) => slug === shared)).toHaveLength(1);
+    expect(withRoutine).toEqual(own);
+  });
+});

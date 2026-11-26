@@ -15,8 +15,8 @@ import { agents, newId, ruleHits, rules, skillAmendments, taskComments, teams } 
 import { createRealHindsight, health, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import { TaskCreate } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
-import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../../src/test/fixtures";
-import { createTestContext, type TestContext } from "../../src/test/harness";
+import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../../test/support/fixtures";
+import { createTestContext, type TestContext } from "../../test/support/harness";
 
 /** A number under this fails the run. */
 export const PASS_MARK = 0.8;

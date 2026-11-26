@@ -1,0 +1,185 @@
+import { eq } from "drizzle-orm";
+import { agentApiKeys, tasks } from "@hindsight-os/db";
+import { BusinessFunctionCreate } from "@hindsight-os/shared";
+import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+
+let ctx: TestContext;
+let companyId: string;
+let writer: { id: string; apiKey: { token: string } };
+let editor: { id: string; apiKey: { token: string } };
+let runId: string;
+let task: { id: string; identifier: string };
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });
+  editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } });
+  task = await createTask(ctx, companyId, { title: "Hook", status: "in_progress", assignee: { kind: "agent", id: writer.id } });
+  const run = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: task.id, wakeId: null, invocationSource: "assigned", harness: "fake" });
+  await ctx.runtime.runs.start(run.id);
+  runId = run.id;
+});
+afterAll(() => ctx.close());
+
+const asWriter = () => ({ authorization: `Bearer ${writer.apiKey.token}`, "x-hos-run-id": runId });
+const me = (path: string, body?: unknown, method = "POST") => ctx.request(method, `/api/v1/agents/me${path}`, body, asWriter());
+const getTask = async (id = task.id) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
+const thread = async (id = task.id) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}/thread`)).json()).items;
+
+describe("agent action routes", () => {
+  it("create_task makes a subtask of the bound task, created by the agent in this run, and wakes the assignee", async () => {
+    const res = await me("/tasks", { title: "Draft", assigneeAgentId: editor.id, priority: 2 });
+    expect(res.status).toBe(201);
+    const child = await res.json();
+    expect(child).toMatchObject({ parentTaskId: task.id, status: "todo", assignee: { kind: "agent", id: editor.id }, createdBy: { kind: "agent", id: writer.id } });
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${editor.id}/wakes`)).json();
+    expect(wakes.items.some((w: { reason: string; taskId: string }) => w.reason === "assigned" && w.taskId === child.id)).toBe(true);
+    expect((await ctx.runtime.runs.get(companyId, runId)).id).toBe(runId); // effects are counted at finalize (Task 9)
+  });
+  it("create_task with blockedByTaskIds adds blocks relations", async () => {
+    const blocker = await createTask(ctx, companyId, { title: "Blocker" });
+    const child = await (await me("/tasks", { title: "After", blockedByTaskIds: [blocker.id] })).json();
+    const detail = await getTask(child.id);
+    expect(detail.relations).toEqual([expect.objectContaining({ taskId: blocker.id, relatedTaskId: child.id, kind: "blocks" })]);
+  });
+  /** Recommendation 3, the guard: the order an agent gives at create time holds without the agent. */
+  it("create_task with blockedByTaskIds starts no run on the child until the blocker is done, then wakes its assignee", async () => {
+    const blocker = await createTask(ctx, companyId, { title: "Research the market" });
+    const child = await (await me("/tasks", { title: "Write the brief", assigneeAgentId: editor.id, blockedByTaskIds: [blocker.id] })).json();
+    const runsOnChild = async () => (await ctx.runtime.runs.list(companyId, { taskId: child.id, limit: 50 })).items.length;
+    const clearedWakes = async () => (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.taskId === child.id && w.reason === "dependency_cleared");
+
+    await ctx.runtime.tick();
+    expect(await runsOnChild()).toBe(0);
+    expect(await clearedWakes()).toEqual([]);
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
+    expect(await clearedWakes()).toHaveLength(1);
+  });
+  it("upsert_document creates on first write and revises on the second, authored by the agent in this run", async () => {
+    const first = await me("/documents", { key: "draft", title: "Draft", body: "# v1" });
+    expect(first.status).toBe(200);
+    expect((await first.json()).currentRevision).toMatchObject({ revisionNumber: 1, author: { kind: "agent", id: writer.id } });
+    const second = await (await me("/documents", { key: "draft", title: "Draft", body: "# v2", summary: "tightened" })).json();
+    expect(second.currentRevision).toMatchObject({ revisionNumber: 2, summary: "tightened" });
+  });
+  it("upsert_document needs an ownerId for a routine (400) and refuses an owner this company does not have (404)", async () => {
+    const missing = await me("/documents", { ownerKind: "routine", key: "brief", title: "Brief", body: "x" });
+    expect(missing.status).toBe(400);
+    expect((await missing.json()).error.details.fields[0].path).toBe("ownerId");
+    expect((await me("/documents", { ownerKind: "routine", ownerId: UNKNOWN_ID, key: "brief", title: "Brief", body: "x" })).status).toBe(404);
+  });
+  it("request_review comments, moves the task to in_review, and marks the run", async () => {
+    const res = await me(`/tasks/${task.id}/request-review`, { summary: "Ready for a look." });
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("in_review");
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ reviewRequested: true });
+    expect((await thread()).some((i: { comment?: { body: string } }) => i.comment?.body === "Ready for a look.")).toBe(true);
+  });
+  /** Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment. Nothing woke the Editor. */
+  it("block_task wakes the lead of the task's function with the reason, and names the lead on the task", async () => {
+    const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
+    const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: editor.id }));
+    await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    await me(`/tasks/${task.id}/block`, { reason: "The draft must go back to Draft." });
+    // A lead page, not a mention: the wake queue drops every mention, and three blocks woke nobody on 2026-11-19.
+    const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.reason === "supervision");
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ status: "pending", taskId: null, payload: { teamId: team.id, stalls: [expect.objectContaining({ cause: "agent_blocked", detail: "The draft must go back to Draft" })] } });
+    expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
+  });
+
+  it("block_task by the lead itself wakes nobody else", async () => {
+    const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: writer.id, agentIds: [writer.id] });
+    const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: writer.id }));
+    await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+    expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer" } });
+    expect((await getTask()).blockedReason.params.lead).toBeUndefined();
+  });
+
+  it("block_task comments, sets the status to blocked, writes the agent's sentence, releases the checkout, and marks the run", async () => {
+    await me(`/tasks/${task.id}/checkout`, {});
+    const res = await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+    expect(res.status).toBe(200);
+    const detail = await getTask();
+    expect(detail).toMatchObject({ status: "blocked", checkout: null, blockedReason: { code: "agent_blocked", params: { agent: "Writer", detail: "I need the brand guide" } } });
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ blocked: true });
+    const kinds = (await thread()).map((i: { type: string; activity?: { kind: string } }) => i.activity?.kind ?? i.type);
+    expect(kinds).toEqual(expect.arrayContaining(["status_changed", "blocked", "comment"]));
+  });
+  /**
+   * An agent waiting on a colleague is waiting on the company, not on a person.
+   *
+   * Every block said `agent_blocked`, which is one of the causes only the operator can clear, so an agent that
+   * used the tool exactly as offered — "and optionally which tasks must finish first" — still put the task on the
+   * Boss's desk. On a live company the Boss's inbox read "Integrate and verify all six daily plans, Needs you",
+   * and the answer was another agent finishing its maps.
+   */
+  it("block_task names a dependency when it names the tasks, and keeps the operator's cause when it names none", async () => {
+    const maps = await createTask(ctx, companyId, { title: "Build the maps" });
+    const done = await createTask(ctx, companyId, { title: "Already finished" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${done.id}`, { status: "done" });
+
+    await me(`/tasks/${task.id}/checkout`, {});
+    await me(`/tasks/${task.id}/block`, { reason: "I need the six tested maps.", blockedByTaskIds: [maps.id, done.id] });
+    // Only the open one holds it up, and the cause is the one the runtime clears itself.
+    expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "dependency", params: { agent: "Writer", blocker: maps.identifier } } });
+
+    // Nothing named is still the operator's: a person really must act.
+    const other = await createTask(ctx, companyId, { title: "Needs a person", assignee: { kind: "agent", id: writer.id } });
+    await me(`/tasks/${other.id}/block`, { reason: "The brand guide is not anywhere I can read." });
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${other.id}`)).json();
+    expect(detail).toMatchObject({ blockedReason: { code: "agent_blocked" } });
+  });
+
+  it("set_dependencies replaces the incoming blocks relations", async () => {
+    const a = await createTask(ctx, companyId, { title: "A" });
+    const b = await createTask(ctx, companyId, { title: "B" });
+    await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [a.id] }, "PUT");
+    const after = await (await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [b.id] }, "PUT")).json();
+    expect(after.relations.map((r: { taskId: string }) => r.taskId)).toEqual([b.id]);
+  });
+  it("schedule_wake enqueues a scheduled wake not before the delay and marks the run", async () => {
+    const res = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600, note: "wait for the data" });
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body.wake).toMatchObject({ reason: "scheduled", status: "pending" });
+    expect(Date.parse(body.wake.notBefore)).toBeGreaterThan(Date.now() + 500_000);
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ wakeScheduled: true });
+    // Keyed on the minute: the same time again is told to the agent as a duplicate; another time is another wake.
+    const again = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600 });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details.code).toBe("duplicate");
+    expect((await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 7200 })).status).toBe(202);
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${writer.id}/wakes`)).json();
+    expect(wakes.items.filter((w: { reason: string; status: string }) => w.reason === "scheduled" && w.status === "pending")).toHaveLength(2);
+  });
+  it("reassign_task hands another task to the editor with a reason and wakes it; the bound task and finished tasks are refused", async () => {
+    const other = await createTask(ctx, companyId, { title: "Other", status: "in_progress", assignee: { kind: "agent", id: writer.id } });
+    const res = await me(`/tasks/${other.id}/reassign`, { assigneeAgentId: editor.id, reason: "Editor owns tone." });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "todo", assignee: { kind: "agent", id: editor.id } });
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${editor.id}/wakes`)).json();
+    expect(wakes.items.some((w: { reason: string }) => w.reason === "reassigned")).toBe(true);
+    const self = await me(`/tasks/${task.id}/reassign`, { assigneeAgentId: editor.id, reason: "x" });
+    expect(self.status).toBe(409);
+    expect((await self.json()).error.details.code).toBe("reassignment_current_task");
+    const done = await createTask(ctx, companyId, { title: "Done", status: "done" });
+    expect((await me(`/tasks/${done.id}/reassign`, { assigneeAgentId: editor.id, reason: "x" })).status).toBe(409);
+  });
+  it("every action route needs an agent key with the claim and a running run", async () => {
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" })).status).toBe(401);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" }, { authorization: `Bearer ${writer.apiKey.token}` })).status).toBe(401);
+    // A key narrowed to reads (P3 narrows per key; here the row is edited) is refused with the claim it lacks.
+    // `block` is always on, so the narrowed key is shown against a route that does carry a claim.
+    await ctx.db.update(agentApiKeys).set({ claims: ["discovery:tasks:read"] }).where(eq(agentApiKeys.agentId, writer.id));
+    const denied = await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [] }, "PUT");
+    expect(denied.status).toBe(403);
+    expect((await denied.json()).error.details).toMatchObject({ code: "missing_claim", claim: "dependencies:write" });
+  });
+});

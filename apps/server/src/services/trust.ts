@@ -183,7 +183,7 @@ export function createTrustService(deps: TrustServiceDeps) {
      * so a sandbox around the agent is not on the path the write takes. What would make this safe is the
      * workspace and the in-sandbox HTTP bridge, which are P4b: at that point the condition becomes "the agent's
      * environment is a sandbox *and* its side effects go through the bridge", and every call site still stays
-     * where it is. `apps/server/src/services/trust.test.ts` has a test that a reviewed agent configured to
+     * where it is. `apps/server/test/services/trust.test.ts` has a test that a reviewed agent configured to
      * run in a sandbox is still refused, so this reasoning fails loudly rather than being quietly reversed.
      *
      * It reads the derived `riskLevel` of the connection's active catalog entries, never an entered field, so a

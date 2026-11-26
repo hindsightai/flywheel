@@ -2,7 +2,7 @@
 /**
  * Runs each coding harness for real, once, in a temporary git repository.
  *
- * The contract test in apps/server/src/adapters/contract.test.ts uses a fake binary. It cannot show that the real
+ * The contract test in apps/server/test/adapters/contract.test.ts uses a fake binary. It cannot show that the real
  * CLI creates a file, reaches the network and commits. This script shows it. It needs a signed-in CLI and it uses
  * tokens, so CI does not run it. Run it by hand after you change a coding adapter.
  *

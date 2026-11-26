@@ -1,0 +1,329 @@
+import { eq } from "drizzle-orm";
+import { artifacts, facts, measures, newId, taskInteractions, tasks as tasksTable } from "@hindsight-os/db";
+import type { TaskDetail, TaskList, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+
+/**
+ * Spec 2026-11-03, section 4: the reads the Work page, the work product page and the Task Board draw from, and the
+ * writes a person makes on a work product.
+ */
+let ctx: TestContext;
+let companyId: string;
+let writer: { id: string; name: string };
+let editor: { id: string; name: string };
+let teamId: string;
+let functionId: string;
+let articleTypeId: string;
+let ticketTypeId: string;
+let stages: Map<string, string>;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as typeof writer;
+  editor = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })) as typeof editor;
+  teamId = (await createTeam(ctx, companyId, { name: "Articles", slug: "articles-team", agentIds: [writer.id, editor.id] })).id;
+  const made = await createBusinessFunction(ctx, companyId, {
+    teamId,
+    name: "Articles",
+    slug: "articles",
+    deliverableTypes: [
+      { key: "article", label: "Article", isDeliverable: true, fields: [{ name: "term", kind: "text", required: true }] },
+      { key: "ticket", label: "Ticket", isDeliverable: false, fields: [] },
+    ],
+  });
+  functionId = made.id;
+  articleTypeId = made.deliverableTypes.find((type) => type.key === "article")!.id;
+  ticketTypeId = made.deliverableTypes.find((type) => type.key === "ticket")!.id;
+  stages = await stagesForType(
+    ctx,
+    companyId,
+    articleTypeId,
+    [
+      { key: "draft", name: "Draft", ownerAgentId: writer.id },
+      { key: "review", name: "Review", ownerAgentId: editor.id },
+      { key: "published", name: "Published" },
+    ],
+    [["review", "draft"]],
+  );
+});
+afterAll(() => ctx.close());
+
+const base = () => `/api/v1/companies/${companyId}`;
+const read = async <T>(path: string) => {
+  const res = await ctx.request("GET", `${base()}${path}`);
+  expect(res.status).toBe(200);
+  return (await res.json()) as T;
+};
+
+const anArticle = (title = "Agent memory") => aWorkProduct(ctx, companyId, { functionId, typeId: articleTypeId, title, fields: { term: "agent memory" } });
+
+/** A measure of the function, and one reading of it. */
+async function aReading(input: { workProductId?: string; taskId?: string; value: number; readAt: Date; key?: string }) {
+  const key = input.key ?? "views";
+  let [measure] = await ctx.db.select().from(measures).where(eq(measures.key, key));
+  if (!measure) [measure] = await ctx.db.insert(measures).values({ id: newId(), companyId, businessFunctionId: functionId, key, name: key === "views" ? "Views" : key, source: "agent" }).returning();
+  await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure!.id, businessFunctionId: functionId, workProductId: input.workProductId ?? null, taskId: input.taskId ?? null, value: String(input.value), source: "agent", readAt: input.readAt });
+}
+
+/** A pending request on a task, as an agent's `request_approval` writes one. */
+const aRequest = (taskId: string, payload: Record<string, unknown> = {}) =>
+  ctx.db.insert(taskInteractions).values({ id: newId(), companyId, taskId, kind: "approve", title: "Approve the draft", payload, requestedByAgentId: editor.id });
+
+describe("GET /work-products", () => {
+  it("lists each work product with its function, type, stage, task counts and flags", async () => {
+    const { workProduct, task } = await anArticle();
+    const { items } = await read<WorkProductList>("/work-products");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: workProduct.id,
+      title: "Agent memory",
+      fields: { term: "agent memory" },
+      function: { id: functionId, name: "Articles", slug: "articles" },
+      type: { id: articleTypeId, key: "article", label: "Article", isDeliverable: true },
+      stage: { id: stages.get("draft"), key: "draft", name: "Draft", position: 0, isTerminal: false },
+      sentOutAt: null,
+      closedAt: null,
+      source: "person",
+      tasks: { done: 0, total: 1, open: 1 },
+      workingNow: null,
+      flags: { waitingOnYou: false, blocked: false, blockedReason: null },
+      latestFacts: [],
+    });
+    expect(task).not.toBeNull();
+  });
+
+  it("names the agent working now: the open task with a running run", async () => {
+    const { task } = await anArticle();
+    const run = await startRun(ctx, companyId, writer.id, task!.id);
+    const [item] = (await read<WorkProductList>("/work-products")).items;
+    expect(item!.workingNow).toEqual({ agent: { id: writer.id, name: "Writer" }, task: { id: task!.id, identifier: task!.identifier, title: "Agent memory (Draft)" }, since: run.startedAt });
+  });
+
+  it("flags a work product whose open task waits on a person", async () => {
+    const { task } = await anArticle();
+    await ctx.db.update(tasksTable).set({ status: "in_review" }).where(eq(tasksTable.id, task!.id));
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags.waitingOnYou).toBe(false);
+    await aRequest(task!.id);
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: true, blocked: false, blockedReason: null });
+  });
+
+  it("does not flag an optional request", async () => {
+    const { task } = await anArticle();
+    await ctx.db.update(tasksTable).set({ status: "in_review" }).where(eq(tasksTable.id, task!.id));
+    await aRequest(task!.id, { optional: true });
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags.waitingOnYou).toBe(false);
+  });
+
+  it("flags a work product with a blocked open task", async () => {
+    const { task } = await anArticle();
+    await ctx.db.update(tasksTable).set({ status: "blocked" }).where(eq(tasksTable.id, task!.id));
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: false, blocked: true, blockedReason: null });
+  });
+
+  it("carries the three newest readings, by the work product or by one of its tasks", async () => {
+    const { workProduct, task } = await anArticle();
+    for (let day = 1; day <= 4; day += 1) await aReading({ workProductId: workProduct.id, value: day * 10, readAt: new Date(`2026-11-0${day}T08:00:00Z`) });
+    await aReading({ taskId: task!.id, value: 99, readAt: new Date("2026-11-05T08:00:00Z") });
+    const [item] = (await read<WorkProductList>("/work-products")).items;
+    expect(item!.latestFacts.map((fact) => [fact.measureName, fact.value])).toEqual([
+      ["Views", 99],
+      ["Views", 40],
+      ["Views", 30],
+    ]);
+    expect(item!.latestFacts[0]!.readAt).toBe("2026-11-05T08:00:00.000Z");
+  });
+
+  it("filters by function, type, team, open and sent out", async () => {
+    const first = (await anArticle("First")).workProduct;
+    const second = (await anArticle("Second")).workProduct;
+    const ticket = (await aWorkProduct(ctx, companyId, { functionId, typeId: ticketTypeId, title: "A ticket" })).workProduct;
+    const moved = await ctx.request("POST", `${base()}/work-products/${second.id}/move`, { stageKey: "review" });
+    expect(moved.status).toBe(200);
+    expect((await ctx.request("POST", `${base()}/work-products/${second.id}/move`, { stageKey: "published" })).status).toBe(200);
+    const ids = async (query: string) => (await read<WorkProductList>(`/work-products${query}`)).items.map((item) => item.title).sort();
+
+    expect(await ids("")).toEqual(["A ticket", "First", "Second"]);
+    expect(await ids(`?typeId=${articleTypeId}`)).toEqual(["First", "Second"]);
+    expect(await ids(`?functionId=${functionId}&typeId=${ticketTypeId}`)).toEqual(["A ticket"]);
+    expect(await ids(`?teamId=${teamId}`)).toEqual(["A ticket", "First", "Second"]);
+    expect(await ids(`?teamId=${UNKNOWN_ID}`)).toEqual([]);
+    expect(await ids("?open=true")).toEqual(["A ticket", "First"]);
+    expect(await ids("?open=false")).toEqual(["Second"]);
+    expect(await ids("?sentOut=true")).toEqual(["Second"]);
+    expect(await ids("?sentOut=false")).toEqual(["A ticket", "First"]);
+    expect((await read<WorkProductList>("/work-products?limit=1")).items).toHaveLength(1);
+    expect([first.id, ticket.id]).toHaveLength(2);
+  });
+
+  it("refuses a malformed flag", async () => {
+    expect((await ctx.request("GET", `${base()}/work-products?open=yes`)).status).toBe(400);
+  });
+});
+
+describe("GET /work-products/{id}", () => {
+  it("answers the stages, the tasks with the stage each served, what happened, artifacts and facts", async () => {
+    const { workProduct, task: draft } = await anArticle();
+    await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
+    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "The draft", body: "Words", taskId: draft!.id });
+    await aReading({ workProductId: workProduct.id, value: 7, readAt: new Date("2026-11-02T08:00:00Z") });
+
+    const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(detail.stages).toEqual([
+      { id: stages.get("draft"), key: "draft", name: "Draft", position: 0, isTerminal: false, ownerAgentId: writer.id, ownerAgentName: "Writer" },
+      { id: stages.get("review"), key: "review", name: "Review", position: 1, isTerminal: false, ownerAgentId: editor.id, ownerAgentName: "Editor" },
+      { id: stages.get("published"), key: "published", name: "Published", position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
+    ]);
+    // The edges let the page say what a done task does: one forward edge from each stage, and Review back to Draft.
+    const edge = (from: string, to: string) => ({ fromStageId: stages.get(from), toStageId: stages.get(to) });
+    expect(detail.transitions).toHaveLength(3);
+    expect(detail.transitions).toEqual(expect.arrayContaining([edge("draft", "review"), edge("review", "published"), edge("review", "draft")]));
+    expect(detail.stage?.key).toBe("review");
+    expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
+    expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([
+      ["Agent memory (Draft)", stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
+      ["Agent memory (Review)", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
+    ]);
+    expect(detail.activity.map((entry) => [entry.kind, entry.fromStage?.name ?? null, entry.toStage?.name ?? null])).toEqual([
+      ["moved", "Draft", "Review"],
+      ["created", null, "Draft"],
+    ]);
+    expect(detail.activity[0]!.actor).toEqual({ kind: "user", id: ctx.operator.id, name: expect.any(String) });
+    expect(detail.artifacts).toEqual([expect.objectContaining({ kind: "text", title: "The draft", taskId: draft!.id })]);
+    expect(detail.facts).toEqual([expect.objectContaining({ measureName: "Views", value: 7 })]);
+  });
+
+  it("says why a blocked task waits, on the task and on the list item", async () => {
+    const { workProduct, task } = await anArticle();
+    const since = new Date("2026-11-02T08:00:00Z");
+    await ctx.db.update(tasksTable).set({ status: "blocked", blockedReasonCode: "dependency", blockedReasonParams: { agent: "Writer", blocker: "WORKPR-9" }, blockedSince: since }).where(eq(tasksTable.id, task!.id));
+    const reason = { code: "dependency", params: { agent: "Writer", blocker: "WORKPR-9" }, since: since.toISOString() };
+
+    const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(detail.tasks.items[0]!.blockedReason).toEqual(reason);
+    expect(detail.flags).toEqual({ waitingOnYou: false, blocked: true, blockedReason: reason });
+    const list = await read<WorkProductList>(`/work-products?teamId=${teamId}`);
+    expect(list.items.find((item) => item.id === workProduct.id)!.flags.blockedReason).toEqual(reason);
+
+    await ctx.db.update(tasksTable).set({ status: "todo", blockedReasonCode: null, blockedReasonParams: null, blockedSince: null }).where(eq(tasksTable.id, task!.id));
+    const cleared = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(cleared.tasks.items[0]!.blockedReason).toBeNull();
+    expect(cleared.flags.blockedReason).toBeNull();
+  });
+
+  it("answers 404 for a work product of no organization", async () => {
+    expect((await ctx.request("GET", `${base()}/work-products/${UNKNOWN_ID}`)).status).toBe(404);
+  });
+});
+
+describe("POST /work-products", () => {
+  it("makes a work product in the first stage and opens the stage owner's task", async () => {
+    const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "Memory for agents", fields: { term: "memory" } });
+    expect(res.status).toBe(201);
+    const detail = (await res.json()) as WorkProductDetail;
+    expect(detail).toMatchObject({ title: "Memory for agents", source: "person", stage: { key: "draft" }, tasks: { total: 1, open: 1 } });
+    expect(detail.tasks.items[0]).toMatchObject({ title: "Memory for agents (Draft)", assignee: { kind: "agent", id: writer.id } });
+  });
+
+  it("refuses a field the type does not declare", async () => {
+    const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "X", fields: { colour: "red" } });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("colour is not a field of this type");
+  });
+
+  it("refuses an unknown type", async () => {
+    expect((await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: UNKNOWN_ID, title: "X" })).status).toBe(404);
+  });
+});
+
+describe("PATCH /work-products/{id}", () => {
+  it("changes the title and the fields, and records fields_changed", async () => {
+    const { workProduct } = await anArticle();
+    const res = await ctx.request("PATCH", `${base()}/work-products/${workProduct.id}`, { title: "Agent memory, again", fields: { term: "recall" } });
+    expect(res.status).toBe(200);
+    const detail = (await res.json()) as WorkProductDetail;
+    expect(detail).toMatchObject({ title: "Agent memory, again", fields: { term: "recall" } });
+    expect(detail.activity[0]).toMatchObject({ kind: "fields_changed", note: "Changed title and fields" });
+  });
+
+  it("refuses a field the type does not declare", async () => {
+    const { workProduct } = await anArticle();
+    expect((await ctx.request("PATCH", `${base()}/work-products/${workProduct.id}`, { fields: { colour: "red" } })).status).toBe(400);
+  });
+
+  it("records nothing when nothing changed", async () => {
+    const { workProduct } = await anArticle();
+    const detail = (await (await ctx.request("PATCH", `${base()}/work-products/${workProduct.id}`, { title: "Agent memory" })).json()) as WorkProductDetail;
+    expect(detail.activity.map((entry) => entry.kind)).toEqual(["created"]);
+  });
+});
+
+describe("POST /work-products/{id}/move", () => {
+  const message = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+
+  it("moves along a transition, by key or by id, and sends back with a note", async () => {
+    const { workProduct } = await anArticle();
+    const forward = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageId: stages.get("review") });
+    expect(((await forward.json()) as WorkProductDetail).stage?.key).toBe("review");
+    const back = (await (await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "draft", note: "Name the source." })).json()) as WorkProductDetail;
+    expect(back.stage?.key).toBe("draft");
+    expect(back.activity[0]).toMatchObject({ kind: "sent_back", note: "Name the source.", fromStage: { name: "Review" }, toStage: { name: "Draft" } });
+  });
+
+  it("refuses a move with no transition with 400 and the reason", async () => {
+    const { workProduct } = await anArticle();
+    const res = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "published" });
+    expect(res.status).toBe(400);
+    expect(await message(res)).toBe("Draft cannot go straight to Published");
+  });
+
+  it("refuses a move to the stage it is in, and a move of a finished work product, with 409", async () => {
+    const { workProduct } = await anArticle();
+    const same = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "draft" });
+    expect(same.status).toBe(409);
+    expect(await message(same)).toBe("That work product is already in Draft");
+    await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
+    await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "published" });
+    const finished = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
+    expect(finished.status).toBe(409);
+    expect(await message(finished)).toBe("That work product is finished. It does not move.");
+  });
+
+  it("refuses a stage of another type with 404, and a body with no stage with 400", async () => {
+    const { workProduct } = await anArticle();
+    expect((await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "nowhere" })).status).toBe(404);
+    expect((await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { note: "x" })).status).toBe(400);
+  });
+});
+
+describe("task reads", () => {
+  it("name the work product and its stage, or null for a one-off task", async () => {
+    const { workProduct, task } = await anArticle();
+    const oneOff = (await createTask(ctx, companyId, { title: "A one-off" })) as { id: string };
+    const { items } = await read<TaskList>("/tasks");
+    expect(items.find((item) => item.id === task!.id)).toMatchObject({ workProduct: { id: workProduct.id, title: "Agent memory", typeLabel: "Article", stageId: stages.get("draft"), stageName: "Draft" }, waitsOnPerson: false });
+    expect(items.find((item) => item.id === oneOff.id)).toMatchObject({ workProduct: null, waitsOnPerson: false });
+    const detail = await read<TaskDetail>(`/tasks/${task!.id}`);
+    expect(detail.workProduct).toEqual({ id: workProduct.id, title: "Agent memory", typeLabel: "Article", stageId: stages.get("draft"), stageName: "Draft" });
+  });
+
+  it("say waitsOnPerson for an in_review task with a pending request or a person as assignee", async () => {
+    const { task } = await anArticle();
+    const personal = (await createTask(ctx, companyId, { title: "Sign the contract", assignee: { kind: "user", id: ctx.operator.id } })) as { id: string };
+    const waits = async (id: string) => (await read<TaskDetail>(`/tasks/${id}`)).waitsOnPerson;
+
+    await aRequest(task!.id);
+    expect(await waits(task!.id)).toBe(false);
+    await ctx.db.update(tasksTable).set({ status: "in_review" }).where(eq(tasksTable.id, task!.id));
+    expect(await waits(task!.id)).toBe(true);
+    expect((await read<TaskList>("/tasks")).items.find((item) => item.id === task!.id)?.waitsOnPerson).toBe(true);
+
+    expect(await waits(personal.id)).toBe(false);
+    await ctx.db.update(tasksTable).set({ status: "in_review" }).where(eq(tasksTable.id, personal.id));
+    expect(await waits(personal.id)).toBe(true);
+  });
+});

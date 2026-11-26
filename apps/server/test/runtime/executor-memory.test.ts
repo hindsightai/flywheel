@@ -1,0 +1,220 @@
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { businessFunctions, newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { aConnection, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+import { toolLessonsFor } from "../../src/services/run-reads";
+import { runSkillsDir } from "../../src/runtime/workdir";
+import { RoutineCreate } from "@hindsight-os/shared";
+
+vi.setConfig({ testTimeout: 20_000 });
+
+/**
+ * Plan Task F3: a run reads the agent's own lessons, the team's instructions, the tool lessons of the tools it
+ * reaches, and the library list of a task on a skill that reads the library. Nothing of it needs a recall. The texts
+ * are placeholders that name no work.
+ */
+let ctx: TestContext;
+let companyId: string;
+let agentId: string;
+let teamId: string;
+const instanceDir = mkdtempSync(join(tmpdir(), "hos-executormemory-"));
+
+beforeAll(async () => {
+  // The suite's own instance directory, so the skill files of a run never land in the home directory.
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual", databaseSuffix: "executormemory" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  agentId = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })).id;
+  teamId = (await createTeam(ctx, companyId, { name: "Team One", slug: "team-one", agentIds: [agentId] })).id;
+});
+afterAll(() => ctx.close());
+
+const run = async () => {
+  await ctx.runtime.tick();
+  await ctx.runtime.drain();
+};
+const promptOfTask = async (taskId: string) => {
+  await run();
+  const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_TASK_ID === taskId).at(-1);
+  expect(call, "a run on the task").toBeDefined();
+  return call!.prompt;
+};
+
+describe("a run reads memory with no recall", () => {
+  it("reads the team's instructions, newest first, and not a removed line", async () => {
+    const at = (minutes: number) => new Date(Date.UTC(2026, 10, 1, 10, minutes));
+    await ctx.db.insert(teamInstructions).values([
+      { id: newId(), companyId, teamId, text: "The older line.", createdAt: at(0) },
+      { id: newId(), companyId, teamId, text: "The newer line.", createdAt: at(5) },
+      { id: newId(), companyId, teamId, text: "A removed line.", status: "removed", createdAt: at(9) },
+    ]);
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const prompt = await promptOfTask(task.id);
+    expect(prompt).toContain("## How this team works");
+    expect(prompt).toContain("- The newer line.\n- The older line.");
+    expect(prompt).not.toContain("A removed line.");
+  });
+
+  /** Review of Part F: a run reads the lines of the team whose work it is, not of the agent's own team. */
+  it("reads the lines of the team of the task's function", async () => {
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: otherTeam, name: "Other work", slug: "other-work" });
+    await ctx.db.insert(teamInstructions).values([
+      { id: newId(), companyId, teamId, text: "A line of the agent's team." },
+      { id: newId(), companyId, teamId: otherTeam, text: "A line of the task's team." },
+    ]);
+    const task = await createTask(ctx, companyId, { title: "A task", businessFunctionId: fn.id, assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const prompt = await promptOfTask(task.id);
+    expect(prompt).toContain("- A line of the task's team.");
+    expect(prompt).not.toContain("A line of the agent's team.");
+  });
+
+  it("reads the agent's own active lessons", async () => {
+    const set = await ctx.services.lessons.propose(companyId, { agentId }, [{ text: "An own lesson.", authority: "agent" }], "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const prompt = await promptOfTask(task.id);
+    expect(prompt).toContain("## Your lessons");
+    expect(prompt).toContain("- An own lesson.");
+  });
+
+  it("lists the library documents of the organization, each with its team, for a task on a skill that reads the library, and for no other task", async () => {
+    const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: reading-a\ndescription: The skill reading-a.\nreads: library\n---\n\n# Body\n" }] });
+    expect(skill.status, await skill.clone().text()).toBeLessThan(300);
+    const skillId = ((await skill.json()) as { id: string }).id;
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;
+    await ctx.services.library.write({ companyId, teamId, kind: "research", title: "Widget report", body: "The widget counts.", sourceRef: "task:x" });
+    await ctx.services.library.write({ companyId, teamId: otherTeam, kind: "lookback", title: "Widget look-back", body: "The widget counts fell.", sourceRef: "task:y" });
+    const reads = await createTask(ctx, companyId, { title: "Count the widgets", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    await ctx.db.update(tasks).set({ skillId }).where(eq(tasks.id, reads.id));
+    const prompt = await promptOfTask(reads.id);
+    expect(prompt).toContain("## Related documents in the library");
+    expect(prompt).toMatch(/- "Widget report" \(research, \d{4}-\d{2}-\d{2}, team team-one\)/);
+    expect(prompt).toMatch(/- "Widget look-back" \(lookback, \d{4}-\d{2}-\d{2}, team team-two\)/);
+    expect(prompt).not.toContain("The widget counts.");
+    const plain = await createTask(ctx, companyId, { title: "Count the widgets again", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    expect(await promptOfTask(plain.id)).not.toContain("## Related documents in the library");
+  });
+});
+
+describe("the tool lessons of the tools a run reaches", () => {
+  it("gives each tool its most written lessons and its most common error of the last 30 days", async () => {
+    const { company, connection } = await aConnection(ctx, { companyId });
+    const other = await aConnection(ctx, { companyId: company.id, applicationKey: "another", connectionName: "Another" });
+    const reached = [{ connectionId: connection.id, name: connection.name, through: "direct" as const, tools: [{ identity: "notion", name: "Notion", kinds: [] }] }];
+    await ctx.db.insert(toolLessons).values([
+      { id: newId(), companyId: company.id, toolName: "tool_one", connectionId: connection.id, mistake: "Rare.", fix: "Fix rare.", timesWritten: 1 },
+      { id: newId(), companyId: company.id, toolName: "tool_one", connectionId: connection.id, mistake: "Often.", fix: "Fix often.", timesWritten: 5 },
+      { id: newId(), companyId: company.id, toolName: "Notion", connectionId: null, mistake: "By name.", fix: "Fix by name.", timesWritten: 2 },
+      { id: newId(), companyId: company.id, toolName: "tool_two", connectionId: other.connection.id, mistake: "Not reached.", fix: "No.", timesWritten: 9 },
+    ]);
+    const now = new Date("2026-11-20T00:00:00.000Z");
+    const call = (code: string, daysAgo: number) => ({ id: newId(), companyId: company.id, connectionId: connection.id, toolName: "tool_one", status: "failed" as const, argumentsHash: newId(), errorCode: code, createdAt: new Date(now.getTime() - daysAgo * 86_400_000) });
+    await ctx.db.insert(toolInvocations).values([call("timeout", 1), call("timeout", 2), call("bad_input", 3), call("old_error", 40), call("old_error", 41), call("old_error", 42)]);
+    const tools = await toolLessonsFor(ctx.db, company.id, reached, now);
+    expect(tools.map((tool) => tool.tool)).toEqual(["tool_one", "Notion"]);
+    expect(tools[0]!.lessons.map((lesson) => lesson.mistake)).toEqual(["Often.", "Rare."]);
+    expect(tools[0]!.commonError).toEqual({ code: "timeout", times: 2 });
+    expect(tools[1]!.lessons.map((lesson) => lesson.mistake)).toEqual(["By name."]);
+  });
+});
+
+/** Plan Part A, Task A4: a harness that reads files gets each skill as a line that names its file. */
+describe("the skills of a run as files", () => {
+  const giveSkill = async () => {
+    const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: counting-a\ndescription: Use when a task asks for a count.\n---\n\n# Counting\n\nThe body of counting-a.\n" }] });
+    expect(skill.status, await skill.clone().text()).toBeLessThan(300);
+    const skillId = ((await skill.json()) as { id: string }).id;
+    const given = await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skillId}/agents`, { agentIds: [agentId] });
+    expect(given.status, await given.clone().text()).toBeLessThan(300);
+  };
+
+  it("lists the skill by its file, writes the file for the run, and deletes the directory after the run", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    try {
+      await ctx.runtime.tick();
+      // The run sleeps inside the fake, so the file is read while the run is live.
+      const call = await vi.waitFor(() => {
+        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+        if (!found) throw new Error("no run on the task yet");
+        return found;
+      });
+      const path = /- counting-a: Use when a task asks for a count\. Read (\S+) before you do that work\./.exec(call.prompt)?.[1];
+      expect(path, call.prompt).toBeDefined();
+      expect(path).toBe(join(runSkillsDir({ instanceDir, companyId, runId: call.runId }), "counting-a", "SKILL.md"));
+      expect(existsSync(path!)).toBe(true);
+      expect(readFileSync(path!, "utf8")).toContain("The body of counting-a.");
+      expect(call.prompt).not.toContain("The body of counting-a.");
+      expect(call.prompt).not.toContain("### Skill: counting-a");
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+      expect(existsSync(runSkillsDir({ instanceDir, companyId, runId: call.runId }))).toBe(false);
+    } finally {
+      ctx.fakeAdapter.behave({});
+      await ctx.fakeAdapter.releaseAll();
+    }
+  });
+
+  it("deletes the directory of a run that fails", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed" });
+    try {
+      await run();
+      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+      expect(call?.prompt).toContain("- counting-a: Use when a task asks for a count.");
+      expect(existsSync(runSkillsDir({ instanceDir, companyId, runId: call!.runId }))).toBe(false);
+    } finally {
+      ctx.fakeAdapter.behave({});
+    }
+  });
+
+  it("gives the skill body in the prompt to a harness that does not read files", async () => {
+    await giveSkill();
+    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const fake = ctx.fakeAdapter as { skillFiles: boolean };
+    fake.skillFiles = false;
+    try {
+      const prompt = await promptOfTask(task.id);
+      expect(prompt).toContain("### Skill: counting-a");
+      expect(prompt).toContain("The body of counting-a.");
+      expect(prompt).not.toContain("Your skills are files.");
+    } finally {
+      fake.skillFiles = true;
+    }
+  });
+});
+
+/** Plan 2026-11-24, Part B, Task B3: the run of a routine's task reads the routine's skills. */
+describe("the skills of a routine's task", () => {
+  it("passes the routine of the task to forAgent, and lists the routine's skill", async () => {
+    const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: summing-a\ndescription: Use when a task asks for a sum.\n---\n\n# Summing\n\nThe body of summing-a.\n" }] });
+    expect(skill.status, await skill.clone().text()).toBeLessThan(300);
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Sums", slug: "sums" });
+    // A function that is still setting up skips its routines.
+    await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, fn.id));
+    const operator = { kind: "user" as const, id: ctx.operator.id };
+    const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Daily sum", taskTitle: "Sum", agentId, businessFunctionId: fn.id, skills: ["summing-a"] }), operator);
+    const spy = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      const fired = await ctx.services.routines.runNow(companyId, routine.id, operator);
+      expect(fired.taskId, fired.detail).not.toBeNull();
+      const prompt = await promptOfTask(fired.taskId!);
+      expect(spy).toHaveBeenCalledWith(companyId, agentId, expect.objectContaining({ routineId: routine.id }));
+      expect(prompt).toContain("- summing-a: Use when a task asks for a sum.");
+      // A task that no routine made reads no routine's skills.
+      const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      expect(await promptOfTask(plain.id)).not.toContain("summing-a");
+      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ routineId: null }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
