@@ -90,12 +90,6 @@ export const BLOCKED_REASON_CODES = [
    * and the server shows the problem where it shows its own health.
    */
   "runtime_fault",
-  /** The task names a repository, and the agent's environment is not `local`. The person changes the environment. */
-  "coding_needs_local",
-  /** The task names a repository and has no work product. The person or the lead puts it on one. */
-  "coding_needs_work_product",
-  /** The work product's clone holds another repository than the task names. A person checks the task. */
-  "coding_other_repository",
   "stopped_inactive",
   /** P1: the agent is a hire waiting in the operator's inbox, so nothing can run for it yet. */
   "hire_pending_approval",
@@ -129,7 +123,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
  * P3's four `supervisor_*` "did it" codes stay out: the system handled them, and nothing is asked of the operator.
  */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
-  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "coding_needs_local", "coding_needs_work_product", "coding_other_repository", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "usage_refused", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
   "supervisor_finding",
@@ -220,9 +214,6 @@ const KIND_FOR_CODE: Partial<Record<BlockedReasonCode, BlockedKind>> = {
   setup_invalid_default: "setup",
   auth_required: "setup",
   environment_unavailable: "setup",
-  coding_needs_local: "setup",
-  coding_needs_work_product: "setup",
-  coding_other_repository: "setup",
 };
 
 /**

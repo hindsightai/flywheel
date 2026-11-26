@@ -34,13 +34,11 @@ import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
-import { CloneOfOtherRepository, prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { BriefInput } from "../services/brief";
 import { outcomeOfRun } from "../services/outcome-of-run";
 import { isPlanTask } from "../services/setup";
 import type { PromptSkill } from "../services/skills";
-import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
 import type { InteractionService } from "../services/interactions";
 import type { TaskService } from "../services/tasks";
@@ -96,8 +94,6 @@ export interface ExecutorDeps {
    * never throws, so a teardown that fails cannot turn a completed run into a failed one.
    */
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
-  /** The repository of a task and a token for it. Only this service reads the App's key. */
-  pullRequests: Pick<PullRequestService, "repositoryForRun" | "approvalOwed">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
@@ -141,7 +137,6 @@ export const MAX_CONTINUATIONS = 2;
  */
 export const MAX_CARRY_ONS = 3;
 const FINALIZE_DEADLINE_MS = 60_000;
-const PREPARE_BEAT_MS = 60_000;
 const CANCEL_POLL_MS = 200;
 /**
  * A resume past this size starts a new session. One task resumed a session four times in one evening, and its last
@@ -162,13 +157,12 @@ async function countEffects(deps: ExecutorDeps, runId: string, taskId: string | 
   return { comments, taskPatches, documents, childTasks, blocked: marks.blocked === true, reviewRequested: marks.reviewRequested === true, wakeScheduled: marks.wakeScheduled === true, pullRequestOpened: marks.pullRequestOpened === true };
 }
 
-/** `waitsOnPullRequest`: the next event on this task comes from GitHub, so a run that only read it left nothing undone. */
-export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean, waitsOnPullRequest = false): RunOutcome {
+export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean): RunOutcome {
   if (failed) return "failed";
   if (taskStatus === "done") return "completed";
   if (effects.blocked || taskStatus === "blocked") return "blocked";
   if (effects.reviewRequested || taskStatus === "in_review") return "needs_followup";
-  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled || effects.pullRequestOpened === true || waitsOnPullRequest) return "advanced";
+  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled || effects.pullRequestOpened === true) return "advanced";
   return "no_progress";
 }
 
@@ -258,16 +252,6 @@ export function createExecutor(deps: ExecutorDeps) {
       if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
       // The media tools are installed on this machine only: `hindsight-os media install`.
       else Object.assign(env, mediaEnv(deps.config.instanceDir, process.env.PATH));
-      // A task with a repository runs in a clone, when its agent can change code. A refusal comes before the acquire, so it costs no lease.
-      const repositoryId = harness.config.codeAccess === true ? (built.task?.repositoryId ?? null) : null;
-      if (repositoryId && !built.task?.workProductId) {
-        await finalize(runId, failed("coding_needs_work_product", "This task names a repository and has no work product."), producedOutput, false, environmentName);
-        return;
-      }
-      if (repositoryId && environment.driver !== "local") {
-        await finalize(runId, failed("coding_needs_local", "Coding work runs on the local environment for now."), producedOutput, false, environmentName);
-        return;
-      }
       try {
         placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
       } catch (err) {
@@ -275,38 +259,12 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, failed("environment_unavailable", err instanceof Error ? err.message : String(err)), producedOutput, false, environmentName);
         return;
       }
-      let cloneCwd: string | null = null;
-      if (repositoryId && built.task?.workProductId) {
-        // A prepare prints nothing, and a first fetch can take many minutes. The watchdog must not read that as silence.
-        const stillPreparing = () => void updateRun(db, runId, { lastOutputAt: new Date() }).catch(() => undefined);
-        stillPreparing();
-        const beat = setInterval(stillPreparing, PREPARE_BEAT_MS);
-        beat.unref();
-        try {
-          const { repository, token } = await deps.pullRequests.repositoryForRun(run.companyId, repositoryId);
-          cloneCwd = (await prepareClone({ instanceDir: deps.config.instanceDir, companyId: run.companyId, workProductId: built.task.workProductId, agentName: agent.name, repository, token, signal: controller.signal })).cwd;
-        } catch (err) {
-          // Only the class is logged. The text of a git error can hold a URL. The adapter is never reached.
-          log.warn("a clone could not be prepared", { runId, kind: err instanceof Error ? err.constructor.name : "unknown" });
-          const code = err instanceof CloneOfOtherRepository ? "coding_other_repository" : "environment_unavailable";
-          await finalize(runId, failed(code, prepareFailure(err)), producedOutput, controller.signal.aborted, environmentName);
-          return;
-        } finally {
-          clearInterval(beat);
-          stillPreparing();
-        }
-        // A cancel can land after the last git command. The adapter is never reached.
-        if (controller.signal.aborted) {
-          await finalize(runId, failed("environment_unavailable", "A person cancelled the run during its prepare."), producedOutput, true, environmentName);
-          return;
-        }
-      }
-      const defaultCwd = cloneCwd ?? ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId });
+      const defaultCwd = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId });
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       // A session with no stored directory ran somewhere else, so it does not resume in a clone. Off a clone it still resumes.
-      const resumable = session && session.harness === harness.kind && !(cloneCwd && session.cwd === null) ? session : null;
+      const resumable = session && session.harness === harness.kind ? session : null;
       const record = resumable ? await lastSessionRecordOf(db, agent.id, resumable.sessionId) : null;
       // A big session costs its whole size again on every turn. Past the limit the run starts a new session, and the
       // full prompt carries the task's thread, documents and results into it. A session whose last run recorded
@@ -381,7 +339,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
       const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
-      const finished = { ...executed, result: { ...executed.result, systemPromptHash, promptHeld, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
+      const finished = { ...executed, result: { ...executed.result, systemPromptHash, promptHeld } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
@@ -732,8 +690,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
     // The server woke the agent to ask the person. A run that ends with no ask left the task with nobody to move it.
-    const approvalOwed = task?.repositoryId ? await deps.pullRequests.approvalOwed(run.companyId, task) : false;
-    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null, Boolean(task?.waitingOn && task.repositoryId) && !approvalOwed);
+    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : typeof result.result.cwd === "string" ? result.result.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
@@ -825,7 +782,7 @@ export function createExecutor(deps: ExecutorDeps) {
         // times in a row… change its setup", and neither clause is true of a restart: the agent did not fail and
         // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
         const cause: BlockedReasonCode =
-          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" || failureCode === "coding_other_repository" ? failureCode : failureCode === "runtime_fault" ? "runtime_fault" : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
+          failureCode === "runtime_fault" ? "runtime_fault" : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
@@ -856,8 +813,6 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!fresh || fresh.status === "done" || fresh.status === "cancelled") return;
     if (fresh.assigneeKind !== "agent" || fresh.assigneeId !== agent.id) return;
     if (fresh.blockedReasonCode) return;
-    // A task with a repository names who holds the work: its pull request on GitHub. The person owes nothing here.
-    if (fresh.waitingOn && fresh.repositoryId && !(await deps.pullRequests.approvalOwed(run.companyId, fresh))) return;
     if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
     // Wakes that arrived during the run come back as the next run once it ends: that run is what is next.
     if ((await listDeferredForTask(db, run.companyId, task.id)).length > 0) return;
