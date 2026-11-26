@@ -1,5 +1,5 @@
 import type { Hypothesis, ProgressGoal, ProgressNorthStar } from "@hindsight-os/shared";
-import { ids } from "@/test/fixtures";
+import { ids } from "@test/fixtures";
 import { functionIds, teamIds } from "@/components/teams/test-fixtures";
 
 /** Test data for the outcome tiles of the team page. */

@@ -1,0 +1,95 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { AccessRequest } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
+import { accessRequest, api, company, ids } from "@test/fixtures";
+import { mockFetch } from "@test/mock-fetch";
+import { renderWithProviders } from "@test/render";
+import { AccessRequestsList } from "../../../src/components/connectors/access-requests-list";
+
+const base = api(`/companies/${ids.company}`);
+const L1 = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac71";
+const request = (over: Partial<AccessRequest> = {}) => accessRequest(over);
+
+const renderList = (items: AccessRequest[]) => {
+  const calls = mockFetch([
+    { path: `${base}/access-requests`, body: { items, browserConnectionId: null } },
+    { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/use-saved-login`, status: 200, body: { ...items[0], status: "connected" } },
+    { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: { ...items[0], status: "declined" } },
+    { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/sign-in`, status: 200, body: { taskId: ids.task1, taskIdentifier: "ACME-9", browserId: ids.connection, connectionId: ids.connection, identityId: L1 } },
+  ]);
+  renderWithProviders(<AccessRequestsList companyId={ids.company} slug="acme" />, { company: company() });
+  return { calls };
+};
+
+describe("AccessRequestsList", () => {
+  beforeEach(() => jest.mocked(useRouter().push).mockClear());
+
+  it("lists a pending request with the ways of the tool the agent named", async () => {
+    renderList([request({ account: "Google Analytics", identity: "googleanalytics", ways: { identity: "googleanalytics", name: "Google Analytics", logo: null, connected: false, ways: [{ kind: "aggregator", provider: "composio", held: true }] } })]);
+    expect(await screen.findByText("Google Analytics")).toBeInTheDocument();
+    expect(screen.getByText("Through Composio")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What your agents asked for" })).toBeInTheDocument();
+  });
+
+  it("lists every tool of the kind when the agent named a kind", async () => {
+    const tool = (identity: string, name: string) => ({ identity, name, logo: null, connected: false, ways: [{ kind: "aggregator" as const, provider: "composio" as const, held: true }] });
+    renderList([request({ account: "web analytics", kind: "web-analytics", ways: { kind: "web-analytics", label: "Web analytics", tools: [tool("googleanalytics", "Google Analytics"), tool("plausibleanalytics", "Plausible Analytics")] } })]);
+    expect(await screen.findByText("Google Analytics")).toBeInTheDocument();
+    expect(screen.getByText("Plausible Analytics")).toBeInTheDocument();
+  });
+
+  it("asks once whether the same sign-in covers the new site, and adds it on yes", async () => {
+    const { calls } = renderList([request({ account: "Google Calendar", sameLogin: { identityId: L1, name: "Google" } })]);
+    expect(await screen.findByText("Use your Google sign-in for Google Calendar too?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/use-saved-login"))?.body).toEqual({ identityId: L1 }));
+  });
+
+  it("declines the request on no", async () => {
+    const { calls } = renderList([request({ account: "Google Calendar", sameLogin: { identityId: L1, name: "Google" } })]);
+    await userEvent.click(await screen.findByRole("button", { name: "No" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toMatchObject({ status: "declined" }));
+  });
+
+  it("declines a request with ways on Say no", async () => {
+    const { calls } = renderList([request({ account: "Plausible", identity: "plausibleanalytics", ways: { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser", signInUrl: "https://plausible.io/login" }] } })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Say no" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toEqual({ status: "declined" }));
+  });
+
+  it("declines a request with no tool and no kind on Say no", async () => {
+    const { calls } = renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Say no" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toEqual({ status: "declined" }));
+  });
+
+  it("draws a request with no tool, no kind and no sign-in page as a link to the catalogue", async () => {
+    renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null, origins: [] })]);
+    const row = await screen.findByTestId(`access-request-${ids.accessRequest}`);
+    expect(within(row).getByText("YouTube Studio")).toBeInTheDocument();
+    expect(within(row).getByText(/The analyst reads watch hours/)).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "Connect YouTube Studio" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube%20Studio");
+  });
+
+  /** 2026-11-18: "Connect Google" led to the catalogue, and the person found no way to open a browser and sign in. */
+  it("opens the organization's browser at the sign-in page an ask names, when no tool answers it", async () => {
+    const { calls } = renderList([request({ account: "Google", ways: null, sameLogin: null, origins: ["https://accounts.google.com"] })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in at accounts.google.com" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/sign-in"))?.body).toEqual({}));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-9?tab=browser&browser=${ids.connection}`));
+  });
+
+  it("opens the organization's browser on the sign-in page for the browser way", async () => {
+    const { calls } = renderList([request({ account: "Plausible", identity: "plausibleanalytics", ways: { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser", signInUrl: "https://plausible.io/login" }] } })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/sign-in"))?.body).toEqual({ url: "https://plausible.io/login" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-9?tab=browser&browser=${ids.connection}`));
+  });
+
+  it("shows nothing when no request is pending", async () => {
+    const { calls } = renderList([request({ status: "declined" })]);
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/access-requests"))).toBe(true));
+    expect(screen.queryByRole("heading", { name: "What your agents asked for" })).toBeNull();
+  });
+});

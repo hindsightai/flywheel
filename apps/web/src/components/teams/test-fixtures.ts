@@ -1,6 +1,6 @@
 import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
-import { agent, api, ids, interaction, task } from "@/test/fixtures";
-import type { MockRoute } from "@/test/mock-fetch";
+import { agent, api, ids, interaction, task } from "@test/fixtures";
+import type { MockRoute } from "@test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
 
 export const teamIds = {

@@ -1,7 +1,7 @@
 import type { WorkProductDetail, WorkProductListItem, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
 import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
 import { functionIds, typeIds } from "@/components/teams/test-fixtures";
-import { ids } from "@/test/fixtures";
+import { ids } from "@test/fixtures";
 
 /** Work products of the video function's short-video type. The type moves through Triage, Working and Done. */
 export const workProductIds = {

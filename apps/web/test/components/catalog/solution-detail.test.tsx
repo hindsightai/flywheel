@@ -1,0 +1,551 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { ANY_WORK_CATEGORY } from "@hindsight-os/shared";
+import userEvent from "@testing-library/user-event";
+import { api, company, ids } from "@test/fixtures";
+import { useRouter } from "@/i18n/navigation";
+import { mockFetch } from "@test/mock-fetch";
+import { renderWithProviders } from "@test/render";
+import { catalogRoutes, detectedHarness, runningFunction, teamId, videoSolution } from "@/components/catalog/test-fixtures";
+import { SolutionDetail } from "../../../src/components/catalog/solution-detail";
+
+const made = {
+  teamId,
+  businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac02",
+  // The response carries the slugs, so the screen routes without refetching a list.
+  organizationSlug: "acme",
+  teamSlug: "video-production",
+  businessFunctionSlug: "example-channel",
+  pipelineId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac03",
+  agentIds: [],
+  skillIds: [],
+  routineIds: [],
+  documentIds: [],
+  taskIds: [],
+  measureIds: [],
+  kpiIds: [],
+  ruleIds: [],
+};
+
+const team = {
+  id: teamId,
+  companyId: ids.company,
+  name: "Video Production",
+  slug: "video-production",
+  leadAgentId: null,
+  leadAgentName: null,
+  agentIds: [],
+  createdAt: "2026-10-28T09:00:00.000Z",
+  updatedAt: "2026-10-28T09:00:00.000Z",
+};
+
+const render = (key = "publish-a-daily-video", extra: Parameters<typeof catalogRoutes>[0] = {}, more: Parameters<typeof mockFetch>[0] = []) => {
+  const calls = mockFetch([...more, ...catalogRoutes(extra)]);
+  return { calls, ...renderWithProviders(<SolutionDetail organizationSlug="acme" solutionKey={key} />, { company: company() }) };
+};
+
+/** Opens the harness and model choice under the "Runs on" line. */
+const openRunsOn = async () => userEvent.click(await screen.findByRole("button", { name: "Change" }));
+
+/** The routes a pick needs: the call it makes, and the team list it reads on the way out. */
+const startRoutes = [
+  { method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: made },
+  { path: api(`/companies/${ids.company}/teams`), body: { items: [team] } },
+];
+
+/** The pick alone. The teams come from `catalogRoutes`, so each test names the teams the organization has. */
+const instantiateRoute = (answer: Partial<typeof made> = {}) => ({ method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: { ...made, ...answer } });
+
+const marketingTeamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac09";
+
+/**
+ * Two ways the same process can run.
+ *
+ * They share the producer, so switching one off drops only the editor it alone wanted. A sum per strategy
+ * would say four agents for a team of three.
+ */
+const STRATEGIES = [
+  { key: "shorts", name: "Shorts", description: "Four a day.", roles: ["producer"], routines: [], output: "", items: [], on: true, required: false, producesPerMonth: null },
+  { key: "long-form", name: "Long form", description: "One a week.", roles: ["producer", "editor"], routines: [], output: "", items: [], on: true, required: false, producesPerMonth: null },
+];
+
+describe("SolutionDetail", () => {
+  /**
+   * The discovery screen: the name, the team, and what the team will improve.
+   *
+   * It used to carry a cadence, a monthly output and a price. Nobody had chosen any of those, so each one was a
+   * claim the product could not keep. What is left is read from the solution.
+   */
+  it("names the solution, the agents it hires, and the numbers it will report", async () => {
+    render();
+    expect(await screen.findByRole("heading", { name: "Publish a daily video" })).toBeInTheDocument();
+    expect(screen.getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
+    expect(screen.getByText("Producer")).toBeInTheDocument();
+    expect(screen.getByText("Editor")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What this team will improve" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("solution-number")).toHaveLength(2);
+    expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
+  });
+
+  /** The roles a solution declares, counted once each, times the number of each. One producer and two editors. */
+  it("says how many agents it will hire, and what they run on", async () => {
+    render();
+    expect(await screen.findByText("3 agents on Claude Code.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
+  /** The page has no rail, so the bar says which organization the team is built into, and the way back. */
+  it("names the organization the team is built into, and the way back to it", async () => {
+    render();
+    expect(await screen.findByText("Building in Acme Video")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
+  });
+
+  /**
+   * "One thing needs you" said nothing about what. The line counts only what blocks the start: the jobs that
+   * block and the required tools. A question is a field of the Start form, so it is not counted. A recommended tool waits on its own line, as one the person can connect later.
+   */
+  it("counts only what blocks the start, and the optional tools on a line of their own", async () => {
+    render();
+    expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
+    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
+  });
+
+  /** The count alone hid what the job was. Each blocking job and each required tool is named. */
+  it("names each thing to do and each tool to connect", async () => {
+    render();
+    const items = await screen.findByTestId("setup-items");
+    expect(within(items).getByText("Do: Verify the phone number of the channel")).toBeInTheDocument();
+    expect(within(items).getByText(/^Connect: /)).toBeInTheDocument();
+  });
+
+  it("says under the button that nobody is hired until the plan is accepted", async () => {
+    render();
+    expect(await screen.findByText("The rules decide whether you accept the plan before anyone is hired.")).toBeInTheDocument();
+  });
+
+  it("does not count a job that does not block, or a recommended tool, as setup", async () => {
+    const entry = videoSolution();
+    render("publish-a-daily-video", {
+      solutions: [
+        videoSolution({
+          startingWork: {
+            ...entry.startingWork,
+            jobs: entry.startingWork.jobs.map((job) => ({ ...job, blocks: false })),
+            connections: entry.startingWork.connections.filter((slot) => slot.level === "recommended"),
+          },
+        }),
+      ],
+    });
+    expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
+    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
+  });
+
+  it("says when the first output lands", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ firstOutputWithin: "the same day" })] });
+    expect(await screen.findByText("The first one lands the same day.")).toBeInTheDocument();
+  });
+
+  /** Media parity, Task B2: the install grants code access by itself. The person reads one line and ticks nothing. */
+  it("says in one line which roles run programs on this machine, and keeps Build enabled", async () => {
+    const base = videoSolution();
+    render("publish-a-daily-video", { solutions: [videoSolution({ roles: base.roles.map((role) => (role.key === "editor" ? { ...role, codeAccess: true } : role)) })] });
+    expect(await screen.findByText("Editor runs programs on this machine to make the work.")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
+  it("says nothing about programs when no role runs them", async () => {
+    render();
+    await screen.findByText("1 thing to do and 1 tool to connect.");
+    expect(screen.queryByText(/programs on this machine/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing about the first output when the solution declares no time", async () => {
+    render();
+    await screen.findByText("1 thing to do and 1 tool to connect.");
+    expect(screen.queryByText(/The first one lands/)).not.toBeInTheDocument();
+  });
+
+  it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ goals: [], northStar: null, startingWork: { jobs: [], asks: [], connections: [], begins: [] } })] });
+    expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
+  });
+
+  /** No price. This is an open source project, and the screen said $120 a month. */
+  it("names no price", async () => {
+    render();
+    expect(await screen.findByRole("button", { name: "Build this team" })).toBeInTheDocument();
+    expect(screen.queryByText(/per month/)).toBeNull();
+    expect(screen.queryByText(/\$/)).toBeNull();
+  });
+
+  /**
+   * The switches are the point of this screen.
+   *
+   * A person shapes the team here and the pick hires exactly that, so the figure on the button is the figure
+   * they get. Switching one off drops the roles only that strategy wanted.
+   */
+  it("counts the agents again when a strategy is switched off", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
+    expect(await screen.findByText("3 agents on Claude Code.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("switch", { name: "Include Long form" }));
+    expect(screen.getByText("1 agent on Claude Code.")).toBeInTheDocument();
+  });
+
+  /** Every strategy names the roles that work on it. A row that hid them left the team count unexplained. */
+  it("names the agents each line of work needs", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
+    const rows = await screen.findAllByTestId("strategy");
+    expect(within(rows[0]!).getByText("Producer")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("Editor")).toBeInTheDocument();
+  });
+
+  /** One line of work is no choice, so it has no switch, no number and no count. */
+  it("draws one line of work with no switch and no count", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES.slice(0, 1) })] });
+    expect(await screen.findByRole("heading", { name: "Line of work" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/lines of work on/)).toBeNull();
+  });
+
+  /** A function with no line of output has nothing to make, so the last switch on cannot be switched off. */
+  it("refuses to switch the last strategy off", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
+    await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
+    expect(screen.getByRole("switch", { name: "Include Shorts" })).toBeDisabled();
+    expect(screen.getByText("Keep at least one")).toBeInTheDocument();
+  });
+
+  /** The organization is the one in the path. A pick that named none built into the install's first organization. */
+  it("builds the team into the organization in the path and goes to its setup queue", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production/waiting"));
+    expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
+  });
+
+  /** The pick carries the chosen set, so the server hires what the figure on the button promised. */
+  /** The Boss: Start with nothing filled in is one click. The first goal is chosen, and every field has a default. */
+  it("chooses the first goal, and sends no answer and no north star when nothing is filled in", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    expect(await screen.findByRole("radio", { name: /Grow the channel/ })).toBeChecked();
+    expect(screen.getByText("More views each day.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ goal: "grow", answers: {}, northStar: null, timezone: expect.any(String) });
+  });
+
+  /** A goal shows the fields it needs. The rest, and the north star, wait behind "Change the defaults". */
+  it("shows the fields the chosen goal needs, and sends what the person wrote", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await screen.findByRole("radio", { name: /Grow the channel/ });
+    expect(screen.queryByTestId("ask-what-you-sell")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: /Sell what I make/ }));
+    const field = screen.getByTestId("ask-what-you-sell");
+    expect(within(field).getByText("Optional")).toBeInTheDocument();
+    expect(within(field).getByText("Empty: The lead finds the offer.")).toBeInTheDocument();
+    await userEvent.type(within(field).getByRole("textbox", { name: "What do you sell?" }), "https://example.com/course");
+    // The goal's own default for the format.
+    expect(screen.getByRole("option", { name: "Default: Long form" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ goal: "sell", answers: { "what-you-sell": "https://example.com/course" }, northStar: null });
+  });
+
+  it("prefills the goal's north star behind Change the defaults, and sends the person's change", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await userEvent.click(await screen.findByText("Change the defaults"));
+    const fields = screen.getByTestId("north-star-fields");
+    expect(within(fields).getByRole("textbox", { name: "The outcome, in one sentence" })).toHaveValue("The channel gets more views each day.");
+    expect(within(fields).getByRole("combobox", { name: "The measure" })).toHaveValue("video-views");
+    const done = within(fields).getByRole("spinbutton", { name: "Done at" });
+    expect(done).toHaveValue(1000);
+    await userEvent.clear(done);
+    await userEvent.type(done, "5000");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ northStar: { statement: "The channel gets more views each day.", measureKey: "video-views", doneValue: 5000 } });
+  });
+
+  it("holds the button until each field needed to start holds words", async () => {
+    const entry = videoSolution();
+    render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, asks: entry.startingWork.asks.map((ask) => (ask.key === "what-it-is-about" ? { ...ask, required: true, default: "" } : ask)) } })] });
+    const field = await screen.findByTestId("ask-what-it-is-about");
+    expect(within(field).getByText("Needed to start")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
+    expect(screen.getByText("Fill in each field that is needed to start.")).toBeInTheDocument();
+    await userEvent.type(within(field).getByRole("textbox"), "Woodworking for beginners");
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
+  it("sends the strategies that are on", async () => {
+    const { calls } = render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] }, startRoutes);
+    await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ name: "", strategies: ["shorts"] });
+  });
+
+  /**
+   * What the team will run on, read from the machine.
+   *
+   * The install already detected every harness. The pick took the recommendation without saying so, so a person
+   * with two installed never learned there was a choice and never saw which one the team got.
+   */
+  it("offers the harnesses on the machine and the models that harness has", async () => {
+    render();
+    expect(await screen.findByTestId("runs-on")).toBeInTheDocument();
+    await openRunsOn();
+    const harness = screen.getByRole("radiogroup", { name: "Harness" });
+    expect(within(harness).getByRole("radio", { name: /Claude Code/ })).toBeChecked();
+    expect(within(harness).getByText("2.1.269")).toBeInTheDocument();
+    const model = screen.getByRole("radiogroup", { name: "Model" });
+    expect(within(model).getAllByRole("radio").map((option) => option.textContent)).toEqual(["opusDefault", "sonnet", "haiku"]);
+  });
+
+  /** Under a harness that lists other models, the roles' Claude names are not sent. The line says so before the click. */
+  it("says every role runs the harness default when the harness has none of the roles' models", async () => {
+    const codex = detectedHarness({ kind: "codex_local", label: "Codex", status: "ready", models: [{ id: "gpt-5.6-sol", detail: "" }, { id: "gpt-5.6-terra", detail: "" }], defaultModel: "gpt-5.6-terra" });
+    render("publish-a-daily-video", { harnesses: [detectedHarness(), codex] });
+    await openRunsOn();
+    await userEvent.click(await screen.findByRole("radio", { name: /Codex/ }));
+    expect(await screen.findByText("Under Codex every role runs gpt-5.6-terra. Pick a model to change that for the whole team.")).toBeInTheDocument();
+  });
+
+  /** Nothing is preselected, so the line says each role keeps the model its job asks for. */
+  it("picks no model until the person picks one", async () => {
+    render();
+    await openRunsOn();
+    expect(await screen.findByText("Each role runs the model its job asks for. Pick one for the whole team.")).toBeInTheDocument();
+    const model = screen.getByRole("radiogroup", { name: "Model" });
+    expect(within(model).getAllByRole("radio").every((option) => option.getAttribute("aria-checked") === "false")).toBe(true);
+  });
+
+  /** A harness that is signed out still appears, with the sign-in beside it rather than a dead tile. */
+  it("offers the sign-in for a harness that is signed out", async () => {
+    render("publish-a-daily-video", { harnesses: [detectedHarness({ status: "needs_login", account: null })], recommended: null });
+    expect(await screen.findByTestId("runs-on")).toBeInTheDocument();
+    expect(screen.getByText("Not signed in")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
+  /** The harness and model are one line. The choice stays closed until the person asks to change it. */
+  it("says what the team runs on in one line, and opens the choice on Change", async () => {
+    render();
+    expect(await screen.findByText("Runs on Claude Code · opus, sonnet")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Model" })).not.toBeInTheDocument();
+    await openRunsOn();
+    await userEvent.click(within(screen.getByRole("radiogroup", { name: "Model" })).getByRole("radio", { name: /haiku/ }));
+    expect(screen.getByText("Runs on Claude Code · haiku")).toBeInTheDocument();
+  });
+
+  /** A signed-out harness needs the person, so its choice is open without a click. */
+  it("opens the choice by itself when the harness is not signed in", async () => {
+    render("publish-a-daily-video", { harnesses: [detectedHarness({ status: "needs_login", account: null })], recommended: null });
+    expect(await screen.findByText("Claude Code is not signed in. Sign in before you build the team.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("sends the harness the person chose, and the one model they named for the whole team", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await openRunsOn();
+    const model = await screen.findByRole("radiogroup", { name: "Model" });
+    await userEvent.click(within(model).getByRole("radio", { name: /sonnet/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ harness: { kind: "claude_local", model: "sonnet" } });
+  });
+
+  /** Untouched means the machine's own recommendation, and each role keeps the model its job asks for. */
+  it("sends the detected harness and no model when nobody touches it", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"))?.body).toMatchObject({ harness: { kind: "claude_local", model: null } });
+  });
+
+  /**
+   * A second team from the same solution is allowed.
+   *
+   * The screen used to refuse it and offer only a way to the first one. A person who runs two YouTube channels
+   * needs two teams, so the button stays and the way to the first one sits under it.
+   */
+  /**
+   * The Team field, section 3.2 of the functional teams design.
+   *
+   * The page selects the existing team whose name equals the category's default name. The match is exact, the
+   * same rule the server uses for a null choice.
+   */
+  it("selects the existing team with the category's name, and sends it", async () => {
+    const { calls } = render("publish-a-daily-video", { teams: [team, { ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute()]);
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    expect(within(choice).getByRole("radio", { name: "Add to Video Production" })).not.toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "New team" })).not.toBeChecked();
+    // The name field shows only while "New team" is on.
+    expect(screen.queryByRole("textbox", { name: "Team name" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "existing", teamId: marketingTeamId } });
+  });
+
+  it("shows the name field with the category's name when the person picks New team", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] });
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await userEvent.click(within(choice).getByRole("radio", { name: "New team" }));
+    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
+  });
+
+  /** A name that differs only in case is another name. The server reads it so, and so does the page. */
+  it("does not select a team whose name differs from the category's name only in case", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "marketing team", slug: "marketing-team" }] });
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked());
+    expect(within(choice).getByRole("radio", { name: "Add to marketing team" })).not.toBeChecked();
+  });
+
+  /** An organization with no teams has nothing to pick from, so the field is only the name. */
+  it("offers a new team with the category's name when none exists, and sends the name the person typed", async () => {
+    const { calls } = render("publish-a-daily-video", { teams: [] }, [instantiateRoute()]);
+    const field = await screen.findByRole("textbox", { name: "Team name" });
+    expect(field).toHaveValue("Marketing team");
+    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "Growth");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "Growth" } });
+  });
+
+  /** A new team needs a name. The button waits until the field holds one. */
+  it("does not build while the new team has no name", async () => {
+    render("publish-a-daily-video", { teams: [] });
+    const field = await screen.findByRole("textbox", { name: "Team name" });
+    await screen.findByText("3 agents on Claude Code.");
+    await userEvent.clear(field);
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
+  });
+
+  /** "Build your own" starts a new team each time. The person can still pick a team that exists. */
+  it("selects a new team for Build your own, also when a New team exists", async () => {
+    const buildYourOwn = videoSolution({ identity: { ...videoSolution().identity, category: ANY_WORK_CATEGORY } });
+    const { calls } = render("publish-a-daily-video", { solutions: [buildYourOwn], teams: [{ ...team, id: marketingTeamId, name: "New team", slug: "new-team" }] }, [instantiateRoute()]);
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await screen.findByRole("radio", { name: "Add to New team" });
+    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "Add to New team" })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("New team");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "New team" } });
+  });
+
+  /** The server says which team it used. A function that joined a team lives under that team's address. */
+  it("goes to the team the install answers with", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute({ teamId: marketingTeamId, teamSlug: "marketing-team" })]);
+    await waitFor(async () => expect(within(await screen.findByRole("radiogroup", { name: "Team" })).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team/waiting"));
+  });
+
+  /** While the organization in the path is not known, the page has no teams to offer, so it shows the name alone. */
+  it("shows only the name field while the organization in the path is not known", async () => {
+    mockFetch(catalogRoutes({ teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }));
+    renderWithProviders(<SolutionDetail organizationSlug="not-yet-made" solutionKey="publish-a-daily-video" />, { company: company() });
+    expect(await screen.findByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
+    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+  });
+
+  it("still builds a team for a solution this organization already runs", async () => {
+    render("publish-a-daily-video", { functions: [runningFunction()] });
+    expect(await screen.findByText("You already run one of these")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Go to the team you already built" })).toHaveAttribute("href", "/c/acme/f/example-channel");
+  });
+
+  describe("what the team connects", () => {
+    /** One read slot and one delivery. The delivery is a home the lead picks, so setup does not count it. */
+    const withSlots = () =>
+      videoSolution({
+        startingWork: {
+          ...videoSolution().startingWork,
+          connections: [{ key: "analytics", label: "Analytics", level: "required", unlocks: "The visits.", fallback: "", purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
+        },
+        deliveries: [{ key: "pages", kinds: ["website"], label: "Where your pages are published", purpose: "Publish the page." }],
+      });
+
+    it("counts the read slots only, and says how many homes the lead picks", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
+      expect(screen.getByText("The lead picks 1 home for the work in the plan.")).toBeInTheDocument();
+    });
+
+    it("lists a read slot by kind, with the tools of the kind and the Composio mark without Composio", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      const slot = await screen.findByTestId("read-slot-analytics");
+      expect(within(slot).getByText("Web analytics")).toBeInTheDocument();
+      expect(await within(slot).findByText("Google Analytics")).toBeInTheDocument();
+      expect(within(slot).getByText("Plausible Analytics")).toBeInTheDocument();
+      expect(within(slot).getByRole("img", { name: "Composio" })).toBeInTheDocument();
+      // Nothing is installed yet, so the page offers no connect.
+      expect(within(slot).queryByRole("button")).toBeNull();
+    });
+
+    it("lists a delivery as one the lead picks in the plan, with its kind", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      const home = await screen.findByTestId("delivery-pages");
+      expect(within(home).getByText("Where your pages are published")).toBeInTheDocument();
+      expect(within(home).getByText("Website and CMS. The lead picks this in the plan.")).toBeInTheDocument();
+      // Make do: with no tool of the kind, the team hands over the work. Nobody is asked which tool they use.
+      expect(within(home).getByText("With no tool of this kind, the team hands over each finished piece for you to paste or publish.")).toBeInTheDocument();
+    });
+
+    it("says no home line when the entry names no delivery", async () => {
+      render();
+      await screen.findByText("1 thing to do and 1 tool to connect.");
+      expect(screen.queryByText(/The lead picks/)).toBeNull();
+    });
+
+    /** Spec section 8: setup makes no task for a tool. A required tool is needed to start. The rest are optional. */
+    it("says a required tool is needed to start, and makes no task of a connection", async () => {
+      render();
+      const slot = await screen.findByTestId("read-slot-airtable");
+      expect(within(slot).getByText("Needed to start")).toBeInTheDocument();
+      expect(screen.queryByText(/a task asks you/)).toBeNull();
+      expect(screen.queryByText(/You pick the tool on that task/)).toBeNull();
+    });
+
+    it("says a recommended tool is optional, with what it unlocks and what the team does until then", async () => {
+      render();
+      const slot = await screen.findByTestId("read-slot-video-builder");
+      expect(within(slot).getByText("Optional")).toBeInTheDocument();
+      expect(within(slot).getByText("It unlocks: The video.")).toBeInTheDocument();
+      expect(within(slot).getByText("Until you connect it: The team renders nothing.")).toBeInTheDocument();
+    });
+
+    it("lists no suggested tool, and says the team may suggest one later", async () => {
+      const entry = videoSolution();
+      const suggested = { key: "keywords", label: "Keyword research", level: "suggested" as const, unlocks: "Real volumes.", fallback: "The team estimates.", purpose: "Read the volumes.", needs: null, kind: "keyword-research" as const, suggested: null };
+      render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, connections: [...entry.startingWork.connections, suggested] } })] });
+      await screen.findByTestId("read-slot-airtable");
+      expect(screen.queryByTestId("read-slot-keywords")).toBeNull();
+      expect(screen.getByText("The team may suggest other tools later, under Ways to do better.")).toBeInTheDocument();
+    });
+
+    it("says no suggestion line when the entry has no suggested tool", async () => {
+      render();
+      await screen.findByTestId("read-slot-airtable");
+      expect(screen.queryByText(/The team may suggest/)).toBeNull();
+    });
+  });
+});

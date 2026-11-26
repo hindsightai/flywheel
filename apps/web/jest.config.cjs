@@ -10,12 +10,13 @@ const createJestConfig = nextJest({ dir: "./" });
 const config = {
   testEnvironment: "jest-environment-jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
-  testMatch: ["<rootDir>/src/**/*.test.(ts|tsx)"],
+  testMatch: ["<rootDir>/test/**/*.test.(ts|tsx)"],
   clearMocks: true,
   // A test that types into a form takes more than the default 5 seconds when the whole suite runs on a busy runner.
   testTimeout: 20_000,
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
+    "^@test/(.*)$": "<rootDir>/test/support/$1",
     "^@hindsight-os/ui$": "<rootDir>/../../packages/ui/src/index.ts",
     "^@hindsight-os/ui/testing/jsdom-shims$": "<rootDir>/../../packages/ui/src/testing/jsdom-shims.ts",
     "^@hindsight-os/shared$": "<rootDir>/../../packages/shared/src/index.ts",
