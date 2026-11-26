@@ -37,6 +37,8 @@ export interface TestDatabaseOptions {
    * context resets its database.
    */
   suffix?: string;
+  /** A folder of migrations to apply in place of every migration. A test of an old data migration gives the schema of that time. */
+  dir?: string;
 }
 
 /** `hindsight_os` → `hindsight_os_test`, so tests never touch the development data. A suffix gives one suite its own. */
@@ -169,7 +171,7 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
   const sql = postgres(withDatabase(baseUrl, name), { max: 4, onnotice: () => {}, connection: { application_name: `hos-test-${process.pid}-${name}`.slice(0, 63) } });
   const db = createDatabase(sql);
   // A copy of the template is migrated already, and this finds nothing to apply. A suffixed database may be older.
-  await migrate(db);
+  await migrate(db, options.dir === undefined ? {} : { dir: options.dir });
 
   // Null until the first reset finds out whether this role may switch off foreign-key checks.
   let canSkipForeignKeys: boolean | null = null;

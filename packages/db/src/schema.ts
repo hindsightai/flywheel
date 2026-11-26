@@ -240,15 +240,11 @@ export const actKind = hos.enum("act_kind", [
   "new_kind_of_act",
   "hire_agent",
   "change_skill",
-  "approve_preview",
-  "merge_pull_request",
   "accept_plan",
   "cancel_task",
   "change_testing",
-  "choose_repository",
   "create_function",
   "retire_agent",
-  "close_pull_request",
   "change_north_star",
   "set_goal",
   "decide_goal",
@@ -589,8 +585,6 @@ export const tasks = hos.table(
     workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     /** The stage of the work product this task served. Null for a task added outside a stage, and for a one-off. */
     workProductStageId: uuid("work_product_stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
-    /** The repository this task changes. Null for a task that changes no code. */
-    repositoryId: uuid("repository_id").references((): AnyPgColumn => repositories.id, { onDelete: "set null" }),
     /** When a scheduled task starts. Null for a task with no planned start. */
     startsAt: tz("starts_at"),
     /** The goal this work serves. Null for work under no goal. */
@@ -2230,18 +2224,11 @@ export const chatEndpoints = hos.table(
      */
     botExternalId: text("bot_external_id"),
     botDisplayName: text("bot_display_name"),
-    /**
-     * The credential the channel speaks with, and null where the provider issues no such thing.
-     *
-     * Nullable because a GitHub App has none at all: it signs a short assertion with the private key below and
-     * trades that for an installation token good for an hour. A non-null value here for one would have to name
-     * some other credential under a column that says "bot token", which is exactly the sort of thing a later
-     * reader acts on.
-     */
+    /** The credential the channel speaks with, and null where the provider issues no such thing. */
     botTokenSecretKey: text("bot_token_secret_key"),
     /**
      * What this provider's inbound requests are checked against — Slack's signing secret, Discord's Ed25519 public
-     * key, the secret token Telegram hands back to us, AgentMail's webhook secret, GitHub's webhook secret — and
+     * key, the secret token Telegram hands back to us, AgentMail's webhook secret — and
      * null when the provider gives us nothing to hold.
      *
      * Nullable, and that is the honest shape rather than a convenience: Microsoft signs its bearer tokens with keys
@@ -2257,21 +2244,6 @@ export const chatEndpoints = hos.table(
      * cannot answer, so the column says "no such credential" rather than naming a missing one.
      */
     clientSecretKey: text("client_secret_key"),
-    /**
-     * GitHub only: the vault key naming the App's private key.
-     *
-     * The key *is* the credential — it signs the assertion an installation token is traded for — and it is bound
-     * to `connection_id` exactly as Slack's bot token is. A column of its own rather than reusing
-     * `bot_token_secret_key`, because a PEM under a column called "bot token" is a lie a later reader would act on.
-     */
-    appPrivateKeySecretKey: text("app_private_key_secret_key"),
-    /** GitHub only: the App's own numeric id, which its assertion is issued by. Public, and not a credential. */
-    providerAppId: text("provider_app_id"),
-    /**
-     * GitHub only: `all` or `selected`, as GitHub reported it when the installation was read back. A cache of
-     * GitHub's own answer, kept so a page can say which without a call; the repository list itself is not stored.
-     */
-    repositorySelection: text("repository_selection"),
     /**
      * The provider's own id for this application. Not a credential: it travels in the authorization URL the
      * operator's own browser follows, and for Teams it is also the audience every inbound token must name.
@@ -2311,9 +2283,8 @@ export const chatEndpoints = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email', 'github')`),
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
     check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
-    check("chat_endpoints_repository_selection", sql`${t.repositorySelection} is null or ${t.repositorySelection} in ('all', 'selected')`),
     check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
     check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
     /** The inbound URL resolves an endpoint by this and nothing else, so it has to be unique across every company. */
@@ -2360,7 +2331,7 @@ export const chatExternalPrincipals = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email', 'github')`),
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
     check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
     uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
   ],
@@ -2495,7 +2466,7 @@ export const chatDeliveries = hos.table(
     check("chat_deliveries_state", sql`${t.state} in ('received', 'filtered', 'processed', 'failed')`),
     check(
       "chat_deliveries_outcome_code",
-      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event', 'foreign_installation')`,
+      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event')`,
     ),
     /** The replay guard. A provider that retries an event it got no answer for must not produce a second task. */
     uniqueIndex("chat_deliveries_event_uq").on(t.endpointId, t.providerEventId),
@@ -3847,8 +3818,6 @@ export const pipelineStages = hos.table(
     position: integer("position").notNull().default(0),
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
     isTerminal: boolean("is_terminal").notNull().default(false),
-    /** True when the server moves a work product out of this stage, for example when a pull request merges. */
-    advancedByServer: boolean("advanced_by_server").notNull().default(false),
     /** A task that has sat here longer than this needs somebody. Null is a stage with no expectation. */
     slaMinutes: integer("sla_minutes"),
     /** The skill the tasks of this stage use: a skill of the pipeline's team or of the organization. Null: none. */
@@ -5847,122 +5816,4 @@ export const actSamples = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.companyId, t.act, t.scope] })],
-);
-
-/**
- * A code repository a team may change.
- *
- * `installationId` and `endpointId` say which GitHub App installation reaches it. The endpoint holds the App's
- * private key. The key is never in this row.
- *
- * Both `endpoint_id` here and `pull_requests.repository_id` refuse a delete (`no action`). A person who deletes
- * an endpoint or a repository cannot erase an open pull request. `no action` is checked at the end of the
- * statement, so deleting a whole organization still works: its endpoints, repositories and pull requests all go
- * in the same statement. `restrict` would fire first and block that.
- */
-export const repositories = hos.table(
-  "repositories",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    provider: text("provider").notNull(),
-    owner: text("owner").notNull(),
-    name: text("name").notNull(),
-    defaultBranch: text("default_branch").notNull(),
-    installationId: text("installation_id").notNull(),
-    /** The chat endpoint that holds the App's private key. */
-    endpointId: uuid("endpoint_id")
-      .notNull()
-      .references(() => chatEndpoints.id, { onDelete: "no action" }),
-    /** When the poll first read a deployment of this repository. With none, a head with no deployment counts as having no preview after 15 minutes. */
-    previewSeenAt: tz("preview_seen_at"),
-    /** The last two labels of the first preview host the poll accepted. A preview on any other domain is not shown. */
-    previewHost: text("preview_host"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    check("repositories_provider", sql`${t.provider} in ('github')`),
-    /** GitHub ignores case in owner and name, so the index does too. */
-    uniqueIndex("repositories_provider_owner_name_uq").on(t.companyId, t.provider, sql`lower(${t.owner})`, sql`lower(${t.name})`),
-  ],
-);
-
-/**
- * The delivery a business function chose, by key. One key names one delivery for one function.
- */
-export const functionDeliveries = hos.table(
-  "function_deliveries",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    businessFunctionId: uuid("business_function_id")
-      .notNull()
-      .references(() => businessFunctions.id, { onDelete: "cascade" }),
-    deliveryKey: text("delivery_key").notNull(),
-    kind: text("kind").notNull(),
-    repositoryId: uuid("repository_id").references(() => repositories.id, { onDelete: "set null" }),
-  },
-  (t) => [uniqueIndex("function_deliveries_function_key_uq").on(t.businessFunctionId, t.deliveryKey)],
-);
-
-/**
- * The pull request of one work product.
- *
- * Each stage of a work product opens a new task, so the pull request belongs to the work product.
- * The row exists before the push, so `number` and `url` start null.
- */
-export const pullRequests = hos.table(
-  "pull_requests",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    repositoryId: uuid("repository_id")
-      .notNull()
-      .references(() => repositories.id, { onDelete: "no action" }),
-    /** One work product has one pull request. Unique. */
-    workProductId: uuid("work_product_id")
-      .notNull()
-      .references(() => workProducts.id, { onDelete: "cascade" }),
-    /** Null until GitHub has answered. The row exists before the push, so `last_pushed_sha` survives a failed call. */
-    number: integer("number"),
-    url: text("url"),
-    state: text("state").notNull(),
-    /** The commit the server last pushed. Written directly after the push. The poll never writes it, so a person's commit cannot move the lease. */
-    lastPushedSha: text("last_pushed_sha"),
-    /** The branch's tip on GitHub, as the poll last read it. */
-    headSha: text("head_sha"),
-    /** The newest commit of somebody else that a push took in. Each later push must keep it in its history. */
-    foreignTipSha: text("foreign_tip_sha"),
-    /** One sentence from the server when the last push failed. It holds no text from git or GitHub, and it survives a restart. */
-    lastFailure: text("last_failure"),
-    /** `none` means the host recorded no deployment. */
-    previewState: text("preview_state").notNull().default("building"),
-    previewUrl: text("preview_url"),
-    previewPath: text("preview_path"),
-    /** When this commit's preview started to build. The poll counts 15 minutes from here. */
-    previewBuildingSince: tz("preview_building_since"),
-    /** The commit whose failed preview the task already reports, so the task says it once. */
-    previewNoticeSha: text("preview_notice_sha"),
-    /** The commit a person approved. A later commit shows on the card as a change since the approval. */
-    approvedSha: text("approved_sha"),
-    /** When the poll first read this pull request as closed. It reads a closed pull request at a slow rate for 30 days. */
-    closedSeenAt: tz("closed_seen_at"),
-    /** How many reads in a row GitHub answered 404. The task hears of it once. */
-    missingReads: integer("missing_reads").notNull().default(0),
-    /** The newest comment the poll read of each kind, so a comment wakes the agent once. GitHub numbers each kind on its own. */
-    lastCommentIds: jsonb("last_comment_ids").$type<{ inline?: string; general?: string; review?: string }>().notNull().default({}),
-    /** How many failed checks of this commit woke the agent. The poll stops at 3. */
-    failedCheckWakes: integer("failed_check_wakes").notNull().default(0),
-    /** The names of the checks that failed at the last poll, so the same failure wakes the agent once. */
-    failedCheckKey: text("failed_check_key"),
-    lastPolledAt: tz("last_polled_at"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    check("pull_requests_state", sql`${t.state} in ('pushing', 'draft', 'ready', 'merged', 'closed')`),
-    check("pull_requests_preview_state", sql`${t.previewState} in ('building', 'ready', 'none')`),
-    uniqueIndex("pull_requests_work_product_uq").on(t.workProductId),
-    index("pull_requests_repository_idx").on(t.repositoryId),
-  ],
 );

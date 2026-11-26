@@ -83,31 +83,36 @@ beforeAll(async () => {
   t = await createTestDatabase({ fresh: true, suffix: "migrate" });
 });
 
+/** A folder with the migrations up to the file with this index, so a test can use the schema of that time. */
+async function migrationsThrough(last: number): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "hos-migrations-"));
+  await cp(MIGRATIONS_DIR, dir, { recursive: true });
+  const journalPath = join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
+  await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((entry) => entry.idx <= last) }));
+  return dir;
+}
+
+/**
+ * A database with the schema before 0116. That file removed the 4 acts of the server's GitHub code from `act_kind`.
+ * The data migrations 0067 and 0070 write those acts, so their tests run their statements here.
+ */
+let before0116: Promise<{ t: TestDatabase; dir: string }> | null = null;
+const databaseBefore0116 = async (): Promise<TestDatabase> => {
+  before0116 ??= migrationsThrough(115).then(async (dir) => ({ t: await createTestDatabase({ fresh: true, suffix: "before_0116", dir }), dir }));
+  return (await before0116).t;
+};
+
 afterAll(async () => {
   await t.close();
+  if (before0116) {
+    const old = await before0116;
+    await old.t.close();
+    await rm(old.dir, { recursive: true, force: true });
+  }
 });
 
 describe("migrate", () => {
-  it("0055 adds its columns to tables that hold rows, and each row keeps what it had", async () => {
-    const statements = (await readFile(join(MIGRATIONS_DIR, "0055_pull_request_review_faults.sql"), "utf8")).split("--> statement-breakpoint");
-    const [company, repository, pull] = [newId(), newId(), newId()];
-    await t.sql.begin(async (tx) => {
-      // Back to the state before this migration, with a row in each table. The foreign keys are off, because only the columns matter here.
-      await tx.unsafe(`set local session_replication_role = replica`);
-      await tx.unsafe(`alter table hindsight_os.pull_requests drop column approved_sha, drop column closed_seen_at, drop column missing_reads`);
-      await tx.unsafe(`alter table hindsight_os.repositories drop column preview_host`);
-      await tx.unsafe(`insert into hindsight_os.repositories (id, company_id, provider, owner, name, default_branch, installation_id, endpoint_id) values ('${repository}', '${company}', 'github', 'acme', 'site', 'main', '1', '${newId()}')`);
-      await tx.unsafe(`insert into hindsight_os.pull_requests (id, company_id, repository_id, work_product_id, number, state, head_sha) values ('${pull}', '${company}', '${repository}', '${newId()}', 7, 'draft', 'abc')`);
-      for (const statement of statements) await tx.unsafe(statement);
-      const [row] = await tx.unsafe(`select number, state, head_sha, approved_sha, closed_seen_at, missing_reads from hindsight_os.pull_requests where id = '${pull}'`);
-      expect(row).toEqual({ number: 7, state: "draft", head_sha: "abc", approved_sha: null, closed_seen_at: null, missing_reads: 0 });
-      const [host] = await tx.unsafe(`select name, preview_host from hindsight_os.repositories where id = '${repository}'`);
-      expect(host).toEqual({ name: "site", preview_host: null });
-      await tx.unsafe(`delete from hindsight_os.pull_requests where id = '${pull}'`);
-      await tx.unsafe(`delete from hindsight_os.repositories where id = '${repository}'`);
-    });
-  });
-
   it("0086 drops each current first-use guardrail as a person's drop does, keeps a rule the person wrote, and a second run writes nothing", async () => {
     const statement = await readFile(join(MIGRATIONS_DIR, "0086_first_use_guardrail_dropped.sql"), "utf8");
     const [company, fn, guardrail, own, other] = [newId(), newId(), newId(), newId(), newId()];
@@ -288,16 +293,8 @@ describe("constraints", () => {
     expect(await t.db.select().from(companySecrets)).toHaveLength(0);
   });
 
-  it("refuses to delete a chat endpoint or a repository that an open pull request depends on", async () => {
-    const rows = await t.sql<{ conname: string; confdeltype: string }[]>`
-      select conname, confdeltype from pg_constraint
-      where conname in ('repositories_endpoint_id_chat_endpoints_id_fk', 'pull_requests_repository_id_repositories_id_fk')`;
-    // "a" is no action: the delete is refused, but only at the end of the statement.
-    expect(rows.map((row) => row.confdeltype)).toEqual(["a", "a"]);
-  });
-
   it("lets a company delete remove a parent and its child in one statement, while a direct parent delete fails", async () => {
-    // The same shape as endpoint, repository and pull request, in a scratch schema: no action, with the company on top.
+    // A parent and a child in a scratch schema: no action, with the company on top.
     await t.sql`create schema delete_rules`;
     await t.sql`create table delete_rules.company (id int primary key)`;
     await t.sql`create table delete_rules.parent (id int primary key, company_id int references delete_rules.company(id) on delete cascade)`;
@@ -1047,6 +1044,12 @@ const GUARDRAILS_BEFORE_0086 = [
 ];
 
 describe("0067 existing functions keep every stop", () => {
+  // The outer `t` has the schema of today. These statements need the 4 acts that 0116 removed.
+  let t: TestDatabase;
+  beforeAll(async () => {
+    t = await databaseBefore0116();
+  });
+
   const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
   /** The six guardrails an install wrote before Part C. */
   const SIX = GUARDRAILS_BEFORE_0086.slice(0, 6);
@@ -1114,6 +1117,12 @@ describe("0067 existing functions keep every stop", () => {
 const OLD_REPOSITORY_TEXT = "Ask me before the lead picks or changes the repository.";
 
 describe("0070 every function keeps every stop", () => {
+  // The outer `t` has the schema of today. These statements need the 4 acts that 0116 removed.
+  let t: TestDatabase;
+  beforeAll(async () => {
+    t = await databaseBefore0116();
+  });
+
   const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
   const SYSTEM_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -1272,13 +1281,9 @@ describe("migrate commits a file that adds an enum label before the next file", 
     await maintenance.unsafe(`CREATE DATABASE "${name}"`);
     url.pathname = `/${name}`;
     const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
-    const dir = await mkdtemp(join(tmpdir(), "hos-upgrade-"));
+    // The migrations up to 0065, as a database had them before Part C.
+    const dir = await migrationsThrough(65);
     try {
-      // The migrations up to 0065, as a database had them before Part C.
-      await cp(MIGRATIONS_DIR, dir, { recursive: true });
-      const journalPath = join(dir, "meta", "_journal.json");
-      const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
-      await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((entry) => entry.idx <= 65) }));
       const db = createDatabase(sql);
       await migrate(db, { dir });
       expect(await pendingMigrations(db)).toEqual(expect.arrayContaining(["0066_act_kinds", "0067_guardrails_for_old_stops"]));
@@ -1294,7 +1299,7 @@ describe("migrate commits a file that adds an enum label before the next file", 
       await migrate(db);
       const rows = await sql<{ act: string; status: string }[]>`select act, status from hindsight_os.rules where company_id = ${companyId} and retired_at is null`;
       expect(rows.filter((r) => r.status === "dropped").map((r) => r.act)).toEqual(["new_kind_of_act"]);
-      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_north_star", "change_pacing", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request", "set_goal"].sort());
+      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "cancel_task", "change_north_star", "change_pacing", "change_testing", "create_function", "new_kind_of_act", "retire_agent", "set_goal"].sort());
       expect(await pendingMigrations(db)).toEqual([]);
     } finally {
       await sql.end({ timeout: 5 });

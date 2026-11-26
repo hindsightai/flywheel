@@ -189,8 +189,8 @@ describe("PermissionTable (Task C1)", () => {
 
 describe("the group Hindsight OS (Task C2)", () => {
   const rules = api(`/companies/${ids.company}/rules`);
-  const mergeRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
-  const droppedPreview = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa2";
+  const testingRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
+  const droppedPlan = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa2";
   const guardrailOfRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa3";
   const ownRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa4";
   const act = (over: Partial<HindsightOsActSetting> & Pick<HindsightOsActSetting, "act" | "phrase">): HindsightOsActSetting => ({
@@ -204,8 +204,8 @@ describe("the group Hindsight OS (Task C2)", () => {
     ...over,
   });
   const acts = (): HindsightOsActSetting[] => [
-    act({ act: "merge_pull_request", phrase: "merge a pull request", text: "Ask me before a pull request is merged.", holdingRuleIds: [mergeRule] }),
-    act({ act: "approve_preview", phrase: "approve the preview of a pull request", permission: "allow", scope: null, restoreRuleId: droppedPreview }),
+    act({ act: "change_testing", phrase: "turn testing on or off", text: "Ask me before the lead turns testing on or off.", holdingRuleIds: [testingRule] }),
+    act({ act: "accept_plan", phrase: "accept the team's plan", permission: "allow", scope: null, restoreRuleId: droppedPlan }),
     act({ act: "cancel_task", phrase: "cancel a task it did not create", permission: "allow", scope: null }),
     act({ act: "set_goal", phrase: "set or change a goal", scope: "everyTeam" }),
     act({ act: "retire_agent", phrase: "retire another agent", holdingRuleIds: [guardrailOfRetire], ownRuleIds: [ownRetire] }),
@@ -219,8 +219,8 @@ describe("the group Hindsight OS (Task C2)", () => {
     return mockFetch([
       withRole(role),
       { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: [], hindsightOs: { name: "Hindsight OS", acts: state } }) },
-      { method: "POST", path: `${rules}/${mergeRule}/drop`, status: 200, body: () => (set("merge_pull_request", "allow"), rule({ id: mergeRule, status: "dropped", source: "guardrail" })) },
-      { method: "POST", path: `${rules}/${droppedPreview}/restore`, status: 200, body: () => (set("approve_preview", "ask"), rule({ source: "guardrail" })) },
+      { method: "POST", path: `${rules}/${testingRule}/drop`, status: 200, body: () => (set("change_testing", "allow"), rule({ id: testingRule, status: "dropped", source: "guardrail" })) },
+      { method: "POST", path: `${rules}/${droppedPlan}/restore`, status: 200, body: () => (set("accept_plan", "ask"), rule({ source: "guardrail" })) },
       { method: "POST", path: rules, body: () => (set("cancel_task", "ask"), rule({ source: "person" })) },
     ]);
   }
@@ -236,11 +236,11 @@ describe("the group Hindsight OS (Task C2)", () => {
     renderGroup();
     const group = await screen.findByTestId("hindsight-os-group");
     expect(within(group).getByRole("heading", { name: "Hindsight OS" })).toBeInTheDocument();
-    const row = await actRow("merge_pull_request");
-    expect(row).toHaveTextContent("Merge a pull request");
-    expect(row).toHaveTextContent("Rule: Ask me before a pull request is merged.");
+    const row = await actRow("change_testing");
+    expect(row).toHaveTextContent("Turn testing on or off");
+    expect(row).toHaveTextContent("Rule: Ask me before the lead turns testing on or off.");
     expect(row).toHaveTextContent("Default");
-    await user.click(within(row).getByRole("combobox", { name: "Permission of Merge a pull request" }));
+    await user.click(within(row).getByRole("combobox", { name: "Permission of Turn testing on or off" }));
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Allow", "Ask me first"]);
   });
 
@@ -248,21 +248,21 @@ describe("the group Hindsight OS (Task C2)", () => {
     const user = userEvent.setup();
     const calls = serveGroup();
     renderGroup();
-    await user.click(within(await actRow("merge_pull_request")).getByRole("combobox"));
+    await user.click(within(await actRow("change_testing")).getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "Allow" }));
-    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${mergeRule}/drop`)).toBe(true));
-    await waitFor(async () => expect(within(await actRow("merge_pull_request")).getByRole("combobox")).toHaveTextContent("Allow"));
-    expect(await actRow("merge_pull_request")).toHaveTextContent("Reset to default");
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${testingRule}/drop`)).toBe(true));
+    await waitFor(async () => expect(within(await actRow("change_testing")).getByRole("combobox")).toHaveTextContent("Allow"));
+    expect(await actRow("change_testing")).toHaveTextContent("Reset to default");
   });
 
   it("Ask me first restores the team's removed guardrail through the rules route", async () => {
     const user = userEvent.setup();
     const calls = serveGroup();
     renderGroup();
-    await user.click(within(await actRow("approve_preview")).getByRole("combobox"));
+    await user.click(within(await actRow("accept_plan")).getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "Ask me first" }));
-    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${droppedPreview}/restore`)).toBe(true));
-    await waitFor(async () => expect(within(await actRow("approve_preview")).getByRole("combobox")).toHaveTextContent("Ask me first"));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${rules}/${droppedPlan}/restore`)).toBe(true));
+    await waitFor(async () => expect(within(await actRow("accept_plan")).getByRole("combobox")).toHaveTextContent("Ask me first"));
   });
 
   it("Reset to default on an act with no removed guardrail writes the guardrail's rule again", async () => {
@@ -293,7 +293,7 @@ describe("the group Hindsight OS (Task C2)", () => {
   it("gives a member who cannot change rules the setting of each act and no menu", async () => {
     serveGroup("member");
     renderGroup();
-    const row = await actRow("merge_pull_request");
+    const row = await actRow("change_testing");
     expect(within(row).queryByRole("combobox")).toBeNull();
     expect(within(row).getByTestId("permission-value")).toHaveTextContent("Ask me first");
   });

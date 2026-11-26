@@ -16,15 +16,11 @@ export const ACT_KINDS = [
   "new_kind_of_act", // The first call of each connector write tool by a team. Only a rule from the person holds it.
   "hire_agent", // A hire by an agent. No guardrail holds it.
   "change_skill", // A new skill or a new version of a skill, by an agent. No guardrail and no catalog entry holds it.
-  "approve_preview", // The done that moves a pull request deliverable from its preview into review. Guardrail 7.
-  "merge_pull_request", // A merge of a pull request by an agent.
   "accept_plan", // The first plan of a function, before the team hires or runs its routines.
   "cancel_task", // A cancel by an agent of a task it did not create.
   "change_testing", // The lead turns testing of its function on or off.
-  "choose_repository", // The lead picks the repository of its function. A function keeps the first one.
   "create_function", // An agent creates a team or a function, or installs a catalog entry.
   "retire_agent", // An agent retires another agent.
-  "close_pull_request", // An agent closes a pull request with no merge.
   "change_north_star", // An agent changes the north star of its function.
   "set_goal", // An agent sets a goal for its function.
   "decide_goal", // An agent marks a goal as met, missed or dropped.

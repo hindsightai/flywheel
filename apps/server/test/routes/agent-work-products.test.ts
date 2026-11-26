@@ -289,7 +289,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const written = (await res.json()) as Task;
     expect(written).toMatchObject({ status: "backlog", parentTaskId: null, workProductId: card.id, title: "Draft the Mem0 card", description: "1. Read the fact sheet.", assignee: expect.objectContaining({ kind: "agent", id: writer.id }) });
     const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, written.id));
-    expect(row).toMatchObject({ waitsForStage: true, workProductStageId: stageIds.get("drafted"), skillId: null, repositoryId: null });
+    expect(row).toMatchObject({ waitsForStage: true, workProductStageId: stageIds.get("drafted"), skillId: null });
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, written.id))).toEqual([]);
     expect(await ctx.db.select().from(runs).where(eq(runs.taskId, written.id))).toEqual([]);
     // The card stays in Watched. The written task does not start a stage.

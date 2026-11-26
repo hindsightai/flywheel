@@ -12,8 +12,11 @@ const GITHUB_GUARDRAILS = [
   { after: "change-testing", key: "choose-repository", text: "Ask me before the lead picks the repository.", act: "choose_repository" },
 ] as const;
 
+/** A guardrail as an old migration wrote it. Its act can be a label that the type `act_kind` no longer has. */
+export type OldGuardrail = Omit<StandardGuardrail, "act"> & { act: string };
+
 /** The standard guardrails as the migrations up to 0115 knew them: the list of today with each GitHub guardrail in its old place. */
-export const GUARDRAILS_WITH_GITHUB: readonly StandardGuardrail[] = GITHUB_GUARDRAILS.reduce<StandardGuardrail[]>(
+export const GUARDRAILS_WITH_GITHUB: readonly OldGuardrail[] = GITHUB_GUARDRAILS.reduce<OldGuardrail[]>(
   (list, { after, ...guardrail }) => {
     const at = list.findIndex((one) => one.key === after) + 1;
     return [...list.slice(0, at), guardrail, ...list.slice(at)];

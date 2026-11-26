@@ -71,7 +71,7 @@ type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
 
 /**
  * The 409 of a yes whose request changed after the read before the deciding transaction. The act needs that read, and
- * it must not wait on GitHub or a harness under the locks of the deciding transaction.
+ * it must not wait on a harness under the locks of the deciding transaction.
  */
 const REQUEST_CHANGED = "The request changed. Open it again.";
 
