@@ -75,11 +75,6 @@ describe("tool catalog", () => {
       "change_team_page",
       "retire_team_page",
       "suggest_connection",
-      "open_pull_request",
-      "get_pull_request",
-      "merge_pull_request",
-      "close_pull_request",
-      "choose_repository",
       "record_reading",
       "record_lookback",
       "recall",
@@ -181,49 +176,6 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
-    ]);
-  });
-
-  /** An agent pushes through one tool. It holds no credential. */
-  it("open_pull_request and get_pull_request reach the agent routes and need no claim", async () => {
-    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-    const open = CATALOG.find((t) => t.name === "open_pull_request")!;
-    const read = CATALOG.find((t) => t.name === "get_pull_request")!;
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof open.call>[1];
-    expect(open.claims).toEqual([]);
-    expect(read.claims).toEqual([]);
-    expect(open.sideEffect).toBe("write");
-    expect(read.sideEffect).toBe("read");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof open.call>[2];
-    await open.call({ taskId: "t1", title: "T", body: "B", previewPath: null }, api, env);
-    await read.call({ taskId: "t1" }, api, env);
-    expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/pull-requests", body: { taskId: "t1", title: "T", body: "B" } },
-      { method: "GET", path: "/api/v1/agents/me/pull-requests/t1", body: undefined },
-    ]);
-  });
-
-  /** Part C3: the server merges for the agent. The rules decide whether a person approves the merge. */
-  it("merge_pull_request reaches the agent route with the method, and needs code access", async () => {
-    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-    const merge = CATALOG.find((t) => t.name === "merge_pull_request")!;
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof merge.call>[1];
-    expect(merge.claims).toEqual([]);
-    expect(merge.sideEffect).toBe("write");
-    expect(merge.needsCodeAccess).toBe(true);
-    expect(merge.description).toContain("The rules decide whether a person approves");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof merge.call>[2];
-    await merge.call({ taskId: "t1", method: "squash" }, api, env);
-    await merge.call({ taskId: "t1", method: null }, api, env);
-    expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/pull-requests/t1/merge", body: { method: "squash" } },
-      { method: "POST", path: "/api/v1/agents/me/pull-requests/t1/merge", body: {} },
     ]);
   });
 
@@ -483,21 +435,6 @@ describe("tool catalog", () => {
     ]);
   });
 
-  it("choose_repository reaches the agent route, and says the rules decide", async () => {
-    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-    const choose = CATALOG.find((t) => t.name === "choose_repository")!;
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof choose.call>[1];
-    expect(choose.sideEffect).toBe("write");
-    expect(choose.needsCodeAccess).toBeFalsy();
-    expect(choose.description).toContain("The rules decide whether a person approves first.");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof choose.call>[2];
-    await choose.call({ businessFunctionId: "f1", owner: "acme", name: "site", reason: "The pages live here." }, api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/repository", body: { businessFunctionId: "f1", owner: "acme", name: "site", reason: "The pages live here." } }]);
-  });
-
   it("retire_agent reaches the agent route with the reason, and says the rules decide", async () => {
     const calls: Array<{ method: string; path: string; body?: unknown }> = [];
     const retire = CATALOG.find((t) => t.name === "retire_agent")!;
@@ -532,22 +469,6 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/business-functions", body: { teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." } },
       { method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "watch-competitors", name: "Battlecards", team: null, reason: "Sales asks for battlecards." } },
     ]);
-  });
-
-  it("close_pull_request reaches the agent route, and needs code access", async () => {
-    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-    const close = CATALOG.find((t) => t.name === "close_pull_request")!;
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof close.call>[1];
-    expect(close.claims).toEqual([]);
-    expect(close.sideEffect).toBe("write");
-    expect(close.needsCodeAccess).toBe(true);
-    expect(close.description).toContain("The rules decide whether a person approves");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof close.call>[2];
-    await close.call({ taskId: "t1" }, api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/pull-requests/t1/close", body: {} }]);
   });
 
   /** Part 1, Task 6: a tool would make the work better. The agent says so, and goes on without it. */

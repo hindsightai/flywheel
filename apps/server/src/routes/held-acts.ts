@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, PacingChangeByAgent, RepositoryChoose, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
+import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, PacingChangeByAgent, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
@@ -61,22 +61,6 @@ const r = {
       401: errorResponse("No agent key or no run"),
       403: errorResponse("The function is not the work of the agent's team"),
       404: errorResponse("Business function not found"),
-    },
-  }),
-  repository: createRoute({
-    method: "post",
-    path: "/api/v1/agents/me/repository",
-    tags: ["Agent (code)"],
-    summary: "choose_repository: the lead picks the repository of its function. The server hires the engineer and adds the stages. A rule with the act choose_repository holds the pick for a person",
-    request: body(RepositoryChoose),
-    responses: {
-      200: json("The function delivers to the repository", HeldActResult),
-      202: json("A rule holds the pick. The request waits for a person", HeldActResult),
-      400: errorResponse("No reason, no such delivery, or no GitHub App reaches the repository"),
-      401: errorResponse("No agent key or no run"),
-      403: errorResponse("Not the lead of the function"),
-      404: errorResponse("Business function or channel not found"),
-      409: errorResponse("The App cannot change code, the lead's harness cannot, the stages have no one end, or another repository holds this delivery"),
     },
   }),
   retire: createRoute({
@@ -160,11 +144,6 @@ export function heldActRoutes(deps: HeldActRouteDeps) {
   app.openapi(r.pacing, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.changePacing({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
-    return result.held ? c.json(result, 202) : c.json(result, 200);
-  });
-  app.openapi(r.repository, async (c) => {
-    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    const result = await deps.heldActs.chooseRepository({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(r.retire, async (c) => {

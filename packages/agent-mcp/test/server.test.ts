@@ -1,8 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { liveTools } from "../src/catalog";
-import { readEnv } from "../src/env";
-import { createAgentMcpServer, createAgentMcpServerAsync, toolsFor } from "../src/server";
+import { createAgentMcpServer, createAgentMcpServerAsync } from "../src/server";
 
 function recordingFetch(answers: Record<string, unknown>) {
   const calls: { method: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
@@ -131,7 +130,7 @@ describe("the server registers both kinds of tool", () => {
     const client = await connect(recordingFetch({}).impl);
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names.every((n) => n.startsWith("hos_"))).toBe(true);
-    expect(names).toHaveLength(liveTools().filter((tool) => !tool.needsCodeAccess).length);
+    expect(names).toHaveLength(liveTools().length);
   });
 
   it("a connector's parameters are advertised and nothing the model wrote is dropped on the way to the server", async () => {
@@ -181,23 +180,3 @@ async function toolNames(withEnv: typeof env & { claims?: string[] }): Promise<s
   await client.close();
   return names;
 }
-
-describe("the pull request tools", () => {
-  const names = (codeAccess: boolean | undefined) => toolsFor({ claims: null, ...(codeAccess === undefined ? {} : { codeAccess }) }).map((tool) => tool.name);
-
-  it("are offered to an agent that can change code", () => {
-    expect(names(true)).toEqual(expect.arrayContaining(["open_pull_request", "get_pull_request"]));
-  });
-
-  it.each([false, undefined])("are not offered with codeAccess %s", (value) => {
-    const offered = names(value);
-    expect(offered).not.toContain("open_pull_request");
-    expect(offered).not.toContain("get_pull_request");
-  });
-
-  it("read the flag from the run's environment", () => {
-    const base = { HOS_API_URL: "http://x", HOS_API_KEY: "k", HOS_COMPANY_ID: "c", HOS_AGENT_ID: "a" };
-    expect(readEnv({ ...base, HOS_AGENT_CODE_ACCESS: "1" }).codeAccess).toBe(true);
-    expect(readEnv(base).codeAccess).toBe(false);
-  });
-});

@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-code-through-a-pull-request", "changing-the-plan", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "supervising-the-organization", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "supervising-the-organization", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -54,40 +54,6 @@ describe("the shipped skills", () => {
     expect(editor).not.toContain("update_work_product`. Do it before");
     const publisher = playbook.files.find((file) => file.path === "references/role-publisher.md")!.body;
     expect(publisher).toContain("`browser_upload` with `assetId`");
-  });
-
-  describe("changing-code-through-a-pull-request", () => {
-    const skill = () => shippedSkills().find((candidate) => candidate.slug === "changing-code-through-a-pull-request")!;
-    const body = () => skill().files[0]!.body;
-
-    it("teaches each step of the method", () => {
-      expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
-      expect(body()).toContain("Read a build's scripts before you run them.");
-      expect(body()).toContain("1. Commit in the clone.");
-      expect(body()).toContain("When a person must look at a page, give `previewPath`.");
-      expect(body()).toContain("Do not call `request_review` on this work.");
-      expect(body()).toContain("After `open_pull_request`, end your run.");
-      expect(body()).toContain("fetch that branch from origin, put your commits on top of it, and call the tool again");
-      expect(body()).toContain("Write on your task what the text asked, and block the task for a person.");
-    });
-
-    it("teaches the merge and the close, and a later try with schedule_wake", () => {
-      expect(body()).toContain("When the work is done and the checks pass, merge with `merge_pull_request`.");
-      expect(body()).not.toMatch(/You cannot merge|A person merges/);
-      expect(body()).toContain("then call `close_pull_request`. The rules decide whether a person approves the close.");
-      expect(body()).toContain("call `schedule_wake` with a delay of one hour");
-    });
-
-    it("supplies no answer an agent can copy, and names no domain", () => {
-      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
-      expect(body()).not.toMatch(/\b(video|profile|subscribers|followers|article|blog|seo|keyword|marketing|vercel|netlify)\b/i);
-    });
-
-    it("keeps each sentence under 20 words, with no em dash", () => {
-      expect(body()).not.toContain("\u2014");
-      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
-    });
   });
 
   it("name no removed tool or input in any shipped skill", () => {
