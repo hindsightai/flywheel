@@ -251,7 +251,4 @@ export const queryKeys = {
   workProductsRoot: (companyId: string) => ["company", companyId, "work-products"] as const,
   workProducts: (companyId: string, filters: unknown) => ["company", companyId, "work-products", "list", filters] as const,
   workProduct: (companyId: string, workProductId: string) => ["company", companyId, "work-products", "one", workProductId] as const,
-  pullRequest: (companyId: string, workProductId: string) => ["company", companyId, "work-products", "one", workProductId, "pull-request"] as const,
-  functionDeliveries: (companyId: string, functionId: string) => ["company", companyId, "function-deliveries", functionId] as const,
-  githubRepositories: (companyId: string, endpointId: string) => ["company", companyId, "chat-endpoints", endpointId, "repositories"] as const,
 };

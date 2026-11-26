@@ -180,34 +180,12 @@ describe("WorkProductPage", () => {
       await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url === detailPath).length).toBeGreaterThan(1));
     });
 
-    describe("on a preview", () => {
-      const pullPath = api(`/companies/${ids.company}/work-products/${workProductIds.first}/pull-request`);
-      const pull = { workProductId: workProductIds.first, branch: "hos/wp-abc", state: "draft", number: 7, url: "https://github.com/acme/site/pull/7", lastPushedSha: "first", headSha: "first", approvedSha: null, previewState: "ready", previewUrl: "https://site-abc.example.test", previewPath: "/pages/new", previewFailed: false, note: null, checks: [], statuses: [] };
-      const request = sendOutRequest({ payload: { title: "Approve the page", effect: { kind: "send_out", taskId: deliverableTaskId }, previewCommit: "first", previewWorkProductId: workProductIds.first } });
-      const routesWith = (view: object) => [{ path: pullPath, body: view }, { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [request] } }, { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), body: sendOutRequest({ status: "accepted" }) }];
-
-      it("leads with the finished page, and Approve sends the commit", async () => {
-        const { calls } = render(held(), routesWith(pull));
-        const bar = await screen.findByTestId("decision-bar");
-        expect(await within(bar).findByRole("link", { name: /Open the finished page/ })).toHaveAttribute("href", "https://site-abc.example.test/pages/new");
-        await userEvent.click(within(bar).getByRole("button", { name: "Approve" }));
-        await waitFor(() => expect(calls.find((call) => call.url.endsWith("/accept"))?.body).toEqual({ previewCommit: "first" }));
-      });
-
-      it("stops Approve while the preview builds, and says why", async () => {
-        render(held(), routesWith({ ...pull, previewState: "building", previewUrl: null }));
-        const bar = await screen.findByTestId("decision-bar");
-        expect(await within(bar).findByText(/It is still building/)).toBeInTheDocument();
-        expect(within(bar).getByRole("button", { name: "Approve" })).toBeDisabled();
-      });
-
-      it("stops Approve when the request cannot be read", async () => {
-        const broken = sendOutRequest({ payload: { title: "Approve the page", detail: "x".repeat(30_000), effect: { kind: "send_out", taskId: deliverableTaskId } } });
-        render(held(), [{ path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [broken] } }]);
-        const bar = await screen.findByTestId("decision-bar");
-        expect(await within(bar).findByText(/cannot read this request/)).toBeInTheDocument();
-        expect(within(bar).getByRole("button", { name: /Approve/ })).toBeDisabled();
-      });
+    it("stops Approve when the request cannot be read", async () => {
+      const broken = sendOutRequest({ payload: { title: "Approve the page", detail: "x".repeat(30_000), effect: { kind: "send_out", taskId: deliverableTaskId } } });
+      render(held(), [{ path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [broken] } }]);
+      const bar = await screen.findByTestId("decision-bar");
+      expect(await within(bar).findByText(/cannot read this request/)).toBeInTheDocument();
+      expect(within(bar).getByRole("button", { name: /Approve/ })).toBeDisabled();
     });
 
     /** MYORGA-818: the Editor handed over a new version while the request waited. The person approves what they see. */

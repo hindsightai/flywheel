@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChatDiscordInstallStarted, ChatGithubInstallStarted, ChatEndpoint, ChatEndpointList, ChatExternalPrincipalList, ChatSlackInstallStarted, type ChatEndpointPatch, type ChatIdentityLinkCreate } from "@hindsight-os/shared";
+import { ChatDiscordInstallStarted, ChatEndpoint, ChatEndpointList, ChatExternalPrincipalList, ChatSlackInstallStarted, type ChatEndpointPatch, type ChatIdentityLinkCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -28,13 +28,6 @@ export function useChatEndpoints(companyId: string, options: { poll?: boolean } 
 
 /** The four rules every install chooses, written once so four forms cannot drift apart. */
 type DoorRules = { allowDirectMessages: boolean; requireAtMention: boolean; allowGroupChats: boolean; allowUnlinkedPeople: boolean };
-
-/** Begin a GitHub install. The answer is a URL of ours that holds the form GitHub needs, and a person's click opens it. */
-export function useStartGithubInstall(companyId: string) {
-  return useMutation({
-    mutationFn: (body: { agentId: string; appName: string; organization?: string }) => apiFetch(`${path(companyId)}/github/install`, { method: "POST", body, schema: ChatGithubInstallStarted }),
-  });
-}
 
 /** Begin an install. The answer is a URL; the caller's own click opens it, because a popup from a promise is blocked. */
 export function useStartSlackInstall(companyId: string) {

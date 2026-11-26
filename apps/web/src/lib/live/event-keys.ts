@@ -50,7 +50,6 @@ export function queryKeysForEvent(event: OrganizationEvent): QueryKey[] {
         queryKeys.functionTasks(c),
         queryKeys.overview(c),
         ...ofFunction(c, event.workProduct.businessFunctionId),
-        ...(event.workProduct.businessFunctionId ? [queryKeys.functionDeliveries(c, event.workProduct.businessFunctionId)] : []),
         ...(event.taskId ? [queryKeys.task(c, event.taskId)] : []),
       ];
   }

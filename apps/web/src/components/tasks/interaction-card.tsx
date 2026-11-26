@@ -7,7 +7,6 @@ import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPaylo
 import { Badge, Button, cn, Checkbox, Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
-import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCan } from "@/lib/api/me";
 import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
@@ -18,7 +17,7 @@ import { RequestSubject } from "@/components/tasks/request-subject";
 import { HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { StopAskingConfirm, TrustOffer, stoppedAskingKey, type OfferedRule } from "@/components/teams/stop-asking";
-import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { BlockedRequest } from "@/components/tasks/blocked-request";
 
 type Verdict = "approve" | "reject" | "defer";
 
@@ -120,18 +119,13 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   // place. A no declines a new goal (PRD 4.2). The shared list says which acts take a change.
   const effect = payload?.effect;
   const sealed = effect ? !TAKES_A_CHANGE[effect.kind] : false;
-  // A held merge or close names a commit. The yes names the same one, so a newer commit the person did not see is refused.
-  const shownHead = (effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request") && effect.headSha ? { shownHead: effect.headSha } : null;
-  const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
-  const errorMessage = useApiErrorMessage();
   // A held tool call or a held hire reads from its payload: who asks, why, why it waits, and what each answer does.
   const { held, agentName, title } = useRequestWords(interaction, companyId);
   // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
   const act = heldActOf(interaction.payload);
   const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
   const answers = useToolCallAnswers(interaction.payload, held, companyId);
-  // A preview's detail goes on past the rule's words, so its rule is quoted from the rule itself.
-  const ruleText = rule.current?.text ?? (act === "approve_preview" ? null : ruleTextOf(payload?.detail));
+  const ruleText = rule.current?.text ?? ruleTextOf(payload?.detail);
   const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
   // Part E, Task E3b: a fault in an agent's runtime with one fix. The card asks in plain words and keeps the raw error under Details.
   const runtimeFix = effect?.kind === "turn_on_shell_network" ? effect : null;
@@ -151,23 +145,17 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           {fixLocked ? <p className="text-[13px] leading-[19px] text-muted-foreground">{t("runtimeFix.notYours")}</p> : null}
         </>
       ) : null}
-      {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !gate.applies && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
-      {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
+      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
         </Link>
       ) : null}
       <ApprovalChain request={interaction} />
-      {gate.applies && accept.error ? (
-        <p role="alert" className="text-[13px] text-danger-text">
-          {errorMessage(accept.error)}
-        </p>
-      ) : null}
       {/*
         Every held request can stop its rule here. A held call allows its one tool in the answers below, so it shows the
         stop of the whole rule only once the rule offers it.
@@ -208,7 +196,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
               </Button>
             ) : null}
             {fixLocked ? null : (
-              <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
+              <Button size="sm" disabled={busy || !parsed.success} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
                 {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : runtimeFix ? t("runtimeFix.turnOn") : answers && held?.kind === "tool_call" && !held.remembers ? t("approveOnce") : t("approve")}
               </Button>
             )}

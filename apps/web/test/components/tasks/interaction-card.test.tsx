@@ -174,19 +174,6 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ note: "https://hindsight.vectorize.io" }));
   });
 
-  it("approves a held merge with the commit the card shows, and offers a decline in place of a change", async () => {
-    const head = "a".repeat(40);
-    const merge = interaction({
-      kind: "approve",
-      title: "Merge the pull request: ACME-9",
-      payload: { title: "Merge the pull request: ACME-9", detail: `The engineer asks to merge pull request #4 at commit ${head.slice(0, 7)}, with the method merge.`, effect: { kind: "merge_pull_request", taskId: ids.task1, workProductId: ids.task1, method: "merge", pullNumber: 4, headSha: head } },
-    });
-    const calls = open(merge);
-    expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ shownHead: head }));
-  });
-
   /** PRD 4.2: the request of a proposed goal shows the goal, its hypothesis, its scheduled work and the warning. A no declines it. */
   it("shows a held goal with its hypothesis, its scheduled work and the warning, and offers a decline in place of a change", async () => {
     const detail = [

@@ -17,7 +17,6 @@ import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeleteSection } from "@/components/removal/delete-section";
-import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamInstructions } from "@/components/teams/team-instructions";
 import { SetupChanges } from "@/components/teams/setup-changes";
 import { TeamName } from "@/components/teams/team-name";
@@ -180,7 +179,6 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
       return (
         <section className="flex flex-col gap-4">
           <TeamTools team={team.team} functions={team.functions} />
-          <TeamDelivery functions={team.functions} leadAgentId={team.team.leadAgentId} />
         </section>
       );
     case "spend":

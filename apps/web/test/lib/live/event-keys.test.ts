@@ -88,7 +88,6 @@ describe("the queries each event refreshes", () => {
     const keys = queryKeysForEvent(events.stageChanged());
     has(keys, queryKeys.workProductsRoot(c));
     has(keys, queryKeys.businessFunction(c, ids.project));
-    has(keys, queryKeys.functionDeliveries(c, ids.project));
     has(keys, queryKeys.task(c, ids.task1));
   });
 

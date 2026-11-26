@@ -1324,7 +1324,8 @@
       "showLess": "Show less",
       "cutNote": "The request kept only the first {count} characters. The call sends the full text.",
       "charterHeading": "The job {name} is hired for"
-    }
+    },
+    "unreadable": "The page cannot read this request, so you cannot approve it here. Ask for a change."
   },
   "budgets": {
     "heading": "Budget",
@@ -4995,72 +4996,6 @@
     "cancelled": "Cancelled",
     "routineSkipped": "{routine} skipped at {time}: {detail}",
     "routineRefused": "{routine} could not start at {time}: {detail}"
-  },
-  "pullRequest": {
-    "title": "Pull request",
-    "number": "#{number}",
-    "state": {
-      "pushing": "Pushing",
-      "draft": "Draft",
-      "ready": "Ready for review",
-      "merged": "Merged",
-      "closed": "Closed"
-    },
-    "openOnGithub": "Open on GitHub",
-    "openFinishedPage": "Open the finished page",
-    "opensInNewTab": "Opens {host} in a new tab. The host may ask you to sign in.",
-    "noPreview": "This site has no preview. Read the change in the pull request.",
-    "readPullRequest": "Read the pull request",
-    "preview": "Preview",
-    "previewBuilding": "The preview is building.",
-    "previewFailed": "The newest commit has no preview to show. It did not build, or it came from another host. Read the checks, or ask for a change.",
-    "checks": "Checks",
-    "noChecks": "No check has reported yet.",
-    "checkResult": {
-      "passed": "Passed",
-      "failed": "Failed",
-      "running": "Running"
-    },
-    "notPushed": "No commit has reached GitHub yet.",
-    "approveBlocked": {
-      "building": "You can approve when the new preview is ready. It is still building.",
-      "pushing": "You can approve when the new preview is ready. A new commit is on its way.",
-      "changed": "The work changed after this request was made. The engineer asks you again when the new preview is ready.",
-      "failed": "You cannot approve this page. Its preview did not build.",
-      "closed": "This work has no open pull request now. Ask for a change, or read the pull request on GitHub.",
-      "unreadable": "The page cannot read this request, so you cannot approve it here. Ask for a change."
-    },
-    "changedSinceApproval": "Changed since approval",
-    "changedSinceApprovalDetail": "The engineer pushed a new commit after a person approved. The merge review covers this commit.",
-    "openNewPreview": "Open the new preview on {host}"
-  },
-  "repositoryDelivery": {
-    "title": "Where the team delivers",
-    "note": "The team changes this repository through pull requests.",
-    "intro": "Pick the repository that holds {label}. The server hires an engineer and adds two stages, Preview and In pull request. The rules decide whether a person approves the finished page and the merge.",
-    "fallbackLabel": "this work",
-    "loading": "Reading the repositories on GitHub.",
-    "unreachable": "GitHub did not answer. Try again in a few minutes.",
-    "noRepositories": "The GitHub App reaches no repository. On GitHub, add a repository to the App's installation.",
-    "repository": "Repository",
-    "chooseRepository": "Choose a repository",
-    "private": "Private",
-    "pick": "Deliver to this repository",
-    "picking": "Saving",
-    "picked": "This team delivers to {repository}. Its pull requests go to {branch}.",
-    "cannotChange": "You cannot move this team to another repository, because its pull requests stay with this one.",
-    "noProtection": "Anyone with write access can change {branch}. Add a protection rule on GitHub.",
-    "noProtectionWhy": "The team still works. The rule stops a merge with no review.",
-    "appNeeded": "The team needs a GitHub App to read this repository, push a branch and open a pull request. The App holds the key, so an agent holds no credential.",
-    "appName": "Name of the App on GitHub",
-    "appNameHint": "GitHub needs a name that no other App has.",
-    "appOrganization": "GitHub organization",
-    "appOrganizationHint": "Leave this empty to create the App on your own account.",
-    "appCreate": "Create the GitHub App",
-    "appOpenGithub": "Continue on GitHub",
-    "appWaiting": "Finish the steps on GitHub, then install the App on one repository. This page reads the result.",
-    "noLead": "This team has no lead, so the App has nobody to answer it. Name a lead first.",
-    "previewHost": "Previews of this repository come from {host}. The server shows a preview from no other domain."
   },
   "live": {
     "started": "{agent} started {task}",

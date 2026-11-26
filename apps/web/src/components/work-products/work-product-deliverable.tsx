@@ -9,14 +9,13 @@ import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
 import { fetchDocuments, useDocument, useRevision } from "@/lib/api/documents";
-import { useApiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { useAgentLabel } from "@/components/actor-chip";
 import { InteractionCard } from "@/components/tasks/interaction-card";
-import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { BlockedRequest } from "@/components/tasks/blocked-request";
 import { DeliverableMedia, DeliverableText } from "@/components/teams/deliverable-media";
 import { isOpenTask } from "@/components/teams/work-board";
 
@@ -88,8 +87,6 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
   const parsed = ApprovePayload.safeParse(request.payload);
   const payload = parsed.data ?? null;
   const effect = payload?.effect;
-  const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
-  const errorMessage = useApiErrorMessage();
   const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
   const changed = payload?.revisionId !== undefined && newestRevisionId !== null && payload.revisionId !== newestRevisionId;
   const seen = onScreenRevisionId ?? newestRevisionId;
@@ -113,16 +110,10 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
   }
   return (
     <div className="flex w-full flex-col gap-3 sm:w-auto sm:max-w-[320px]">
-      {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
       {changed ? (
         <p data-testid="decision-changed" role="status" className="text-[13px] text-warning-text">
           {t("workChanged")}
-        </p>
-      ) : null}
-      {gate.applies && accept.error ? (
-        <p role="alert" className="text-[13px] text-danger-text">
-          {errorMessage(accept.error)}
         </p>
       ) : null}
       <div className="flex shrink-0 flex-wrap gap-2">
@@ -136,8 +127,8 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
           </Button>
         )}
         {/* A preview names no act. The merge does the act, so this button only approves. */}
-        <Button disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: request.id, body: { ...gate.accept, ...shown } })}>
-          {act && !gate.applies ? t("approveAnd", { act }) : t("approve")}
+        <Button disabled={busy || !parsed.success} onClick={() => accept.mutate({ interactionId: request.id, body: { ...shown } })}>
+          {act ? t("approveAnd", { act }) : t("approve")}
         </Button>
       </div>
     </div>

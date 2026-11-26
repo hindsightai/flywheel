@@ -22,7 +22,7 @@ import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DecisionBar } from "@/components/review/decision-bar";
-import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { BlockedRequest } from "@/components/tasks/blocked-request";
 import { Deliverable, useDeliverableSource } from "@/components/work-products/work-product-deliverable";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -167,7 +167,6 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const revise = useRequestChange(company.id);
   const parsedHold = ApprovePayload.safeParse(held?.payload);
   const errorMessage = useApiErrorMessage();
-  const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
   const { decided, after } = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
   const td = useTranslations("workProduct.decision");
   const [onScreen, setOnScreen] = useState<string | null>(null);
@@ -257,18 +256,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
       </header>
 
-      {/* A person approves work on a preview by looking at the finished page, so that comes first. */}
-      {gate.applies && step ? (
-        <section className="rounded-lg border border-border bg-card p-4">
-          <PreviewLead pull={gate.pull} block={gate.block} />
-        </section>
-      ) : null}
       {step && !parsedHold.success ? <BlockedRequest /> : null}
-      {gate.applies && approve.error ? (
-        <p role="alert" className="text-[13px] text-danger-text">
-          {errorMessage(approve.error)}
-        </p>
-      ) : null}
 
       {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
       <div className={narrow ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
@@ -361,12 +349,12 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <DecisionBar
           key={step.id}
           title={stepTitle ?? step.title}
-          approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
-          approveDisabled={gate.block !== null || loading || missing}
+          approveLabel={type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
+          approveDisabled={(held !== null && !parsedHold.success) || loading || missing}
           busy={busy}
           onApprove={() =>
             approve.mutate(
-              { interactionId: step.id, body: { ...gate.accept, ...shownRevision } },
+              { interactionId: step.id, body: { ...shownRevision } },
               {
                 onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })),
                 // A refusal, such as a newer version, reads the work product and the request again, so the page shows the newest.
@@ -386,7 +374,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
               {td("workChanged")}
             </p>
           ) : null}
-          {!gate.applies && approve.error ? (
+          {approve.error ? (
             <p role="alert" className="text-[12px] text-danger-text">
               {errorMessage(approve.error)}
             </p>

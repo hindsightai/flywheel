@@ -50,7 +50,6 @@ import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
 import { detailOf, ownHeldRequest } from "@/components/tasks/held-request";
-import { PullRequestCard } from "@/components/work-products/pull-request-card";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
 
@@ -211,7 +210,6 @@ export function TaskConversation({
 
   return (
     <div className="flex flex-col gap-4">
-      <PullRequestCard companyId={companyId} workProductId={task.workProductId} />
       {/* A task that exists only for a held request holds the request's rule sentence. The card says it in full. */}
       {heldOwn && detailOf(heldOwn)?.trim() === task.description.trim() ? null : <DescriptionEntry task={task} companyId={companyId} />}
       {entries.length === 0 ? (
