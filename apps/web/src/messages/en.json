@@ -1506,7 +1506,7 @@
       "title": "Where your agents can be reached",
       "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this organization, so each one says who may use it.",
       "add": "Add a channel",
-      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram, Microsoft Teams or email, or take part in review on GitHub.",
+      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram, Microsoft Teams or email.",
       "live": "Listening",
       "speaksAs": "{agent} answers here",
       "where": {
@@ -1514,16 +1514,14 @@
         "discord": "In the {account} Discord server",
         "telegram": "As {account} on Telegram",
         "teams": "In the {account} Microsoft tenant",
-        "email": "Mail to {account} reaches this agent",
-        "github": "On the {account} GitHub account"
+        "email": "Mail to {account} reaches this agent"
       },
       "provider": {
         "slack": "Slack",
         "discord": "Discord",
         "telegram": "Telegram",
         "teams": "Microsoft Teams",
-        "email": "Email",
-        "github": "GitHub"
+        "email": "Email"
       },
       "status": {
         "draft": "Not finished",

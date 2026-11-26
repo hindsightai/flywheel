@@ -189,7 +189,6 @@ import { createChatEmailService } from "./services/chat-email";
 import { createDiscordClient, type DiscordClient } from "./services/discord";
 import { createTelegramClient, type TelegramClient } from "./services/telegram";
 import { createTeamsClient, type TeamsClient, type TeamsKeyStore } from "./services/teams";
-import { createGithubClient, type GithubClient } from "./services/github";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
@@ -310,7 +309,6 @@ export type AppDeps = HealthDeps & {
    * signs its own tokens with it, and the production verification code runs unchanged against them.
    */
   teamsKeys?: TeamsKeyStore | undefined;
-  github?: GithubClient | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -611,7 +609,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A channel is a tool connection with a purpose, so it is built here with the aggregators for the same reason:
   // the bot token is bound to that connection, and binding needs the tool layer. The seam above is closed straight
   // after, which is what makes an agent's comment come out in Slack.
-  const github = deps.github ?? createGithubClient();
   const channels = createChatChannelsService({
     db: deps.db,
     log: deps.log,
@@ -624,7 +621,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     telegram: deps.telegram ?? createTelegramClient(),
     teams: deps.teams ?? createTeamsClient(),
     ...(deps.teamsKeys ? { teamsKeys: deps.teamsKeys } : {}),
-    github,
     publicUrl: config.publicUrl,
   });
   /**

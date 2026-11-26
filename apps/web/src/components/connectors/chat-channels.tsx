@@ -12,7 +12,7 @@ import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
 /** Where an operator goes to get the details each provider asks them to copy out of its own settings page. */
-const PROVIDER_CONSOLE: Record<InstallableProvider, string> = {
+const PROVIDER_CONSOLE: Record<ChatProvider, string> = {
   slack: "https://api.slack.com/apps",
   discord: "https://discord.com/developers/applications",
   telegram: "https://core.telegram.org/bots/features#botfather",
@@ -45,19 +45,7 @@ type InstallField = { name: string; secret: boolean; hint?: boolean; placeholder
  * rules, the agent picker and the "nothing is kept when this closes" behaviour cannot drift between providers,
  * because there is only one of each.
  */
-/**
- * The providers this dialog can actually install, which is not every provider the product serves.
- *
- * GitHub is absent on purpose. Its install is three hops — we hand GitHub an app manifest, its own page creates
- * the App, and it hands the credentials back exactly once — so it is not a form with fields and offering it here
- * would be offering a control that cannot finish. A channel on GitHub is created through its route until that
- * flow has a page of its own; the card renders one correctly once it exists.
- */
-type InstallableProvider = Exclude<ChatProvider, "github">;
-
-const INSTALLABLE_PROVIDERS: readonly InstallableProvider[] = CHAT_PROVIDERS.filter((candidate): candidate is InstallableProvider => candidate !== "github");
-
-const INSTALL_FIELDS: Record<InstallableProvider, readonly InstallField[]> = {
+const INSTALL_FIELDS: Record<ChatProvider, readonly InstallField[]> = {
   slack: [
     { name: "clientId", secret: false, hint: true, placeholder: "1234567890.1234567890" },
     { name: "clientSecret", secret: true },
@@ -160,7 +148,7 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
           {/*
             Where it is installed, in the provider's own terms, one sentence per provider rather than one shared
             one with the provider's name substituted in. "In support@acme.com on Email" is grammatical and tells
-            an operator nothing; a Slack workspace is not a GitHub account, and a mailbox is neither.
+            an operator nothing; a Slack workspace is not a mailbox.
           */}
           <p className="text-[13px] leading-[19px] text-muted-foreground">
             {endpoint.providerAccountLabel ? t(`where.${endpoint.provider}`, { account: endpoint.providerAccountLabel }) : providerName}
@@ -299,7 +287,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
   const telegram = useInstallTelegram(companyId);
   const teams = useInstallTeams(companyId);
   const email = useInstallEmailChannel(companyId);
-  const [provider, setProvider] = useState<InstallableProvider>("slack");
+  const [provider, setProvider] = useState<ChatProvider>("slack");
   const [agentId, setAgentId] = useState("");
   const [values, setValues] = useState<Record<string, string>>(INITIAL_VALUES);
   const [requireAtMention, setRequireAtMention] = useState(true);
@@ -383,7 +371,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
             <Select
               value={provider}
               onValueChange={(next) => {
-                setProvider(next as InstallableProvider);
+                setProvider(next as ChatProvider);
                 // A credential typed for one provider is not a credential for another, so the fields start over.
                 setValues(INITIAL_VALUES);
               }}
@@ -392,7 +380,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
                 <SelectValue placeholder={t("providerPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                {INSTALLABLE_PROVIDERS.map((candidate) => (
+                {CHAT_PROVIDERS.map((candidate) => (
                   <SelectItem key={candidate} value={candidate}>
                     {help(`provider.${candidate}`)}
                   </SelectItem>

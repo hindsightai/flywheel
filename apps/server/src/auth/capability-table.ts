@@ -121,7 +121,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PUT", "budgets", "budgets:configure"],
   ["POST", "chat/endpoints/discord/install", "connections:configure"],
   ["POST", "chat/endpoints/email/install", "connections:configure"],
-  ["POST", "chat/endpoints/github/install", "connections:configure"],
   ["POST", "chat/endpoints/slack/install", "connections:configure"],
   ["POST", "chat/endpoints/teams/install", "connections:configure"],
   ["POST", "chat/endpoints/telegram/install", "connections:configure"],

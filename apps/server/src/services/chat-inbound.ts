@@ -73,30 +73,6 @@ export async function linkedUserId(tx: Executor, companyId: string, endpointId: 
   return link?.userId ?? null;
 }
 
-/**
- * True when a GitHub comment comes from a bot, or from this App. There are three tests because GitHub gives three chances
- * to be wrong: the sender of the event, the author of the comment, and the App's own bot login. The login is checked by
- * name because GitHub owns the login namespace, so no other account can take ours.
- */
-export function isGithubBot(endpoint: { botExternalId: string | null }, author: { login: string; type: string | undefined; senderType?: string | undefined }): boolean {
-  return author.senderType === "Bot" || author.type === "Bot" || (Boolean(endpoint.botExternalId) && author.login.toLowerCase() === endpoint.botExternalId!.toLowerCase());
-}
-
-/**
- * Who speaks on GitHub, and the user linked to that person. A GitHub login is an external principal, as a Slack user is. The
- * key is the numeric account id, because a person can change a login, and a link must not follow a name onto another account.
- */
-export async function githubPersonOf(tx: Executor, endpoint: { id: string; companyId: string }, input: { providerAccountId: string; externalId: string; login: string }): Promise<{ principalId: string; userId: string | null }> {
-  const principalId = await upsertPrincipal(tx, {
-    companyId: endpoint.companyId,
-    provider: "github",
-    providerAccountId: input.providerAccountId,
-    externalId: input.externalId,
-    profile: { displayName: null, handle: input.login || null, isBot: false },
-  });
-  return { principalId, userId: await linkedUserId(tx, endpoint.companyId, endpoint.id, principalId) };
-}
-
 /** The delivery row, written before any decision is acted on, so a replay of this event finds it already here. */
 export async function openDelivery(tx: Executor, companyId: string, endpointId: string, providerEventId: string): Promise<string | null> {
   const [row] = await tx

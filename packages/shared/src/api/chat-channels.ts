@@ -15,22 +15,21 @@ import { SecretKey } from "./secrets";
  */
 
 /**
- * The providers an adapter actually answers for. Six, and no seventh: naming one here puts its value in a check
+ * The providers an adapter actually answers for. Five, and no sixth: naming one here puts its value in a check
  * constraint and its name on the Connectors page, which reads as a promise, and a promise with no adapter behind
  * it is the one kind of lie a connector list can tell.
  *
  * They differ in exactly one interesting way — how a request proves it came from them — and in little else that
  * reaches this file. Slack signs the bytes with a shared secret; Discord signs them with its own private key and
  * hands us the public half; Telegram signs nothing and instead returns a secret we chose; Microsoft signs a
- * bearer token with keys it publishes; AgentMail signs with Svix over the raw bytes; GitHub signs them with a
- * webhook secret. Everything after that proof is one set of rules.
+ * bearer token with keys it publishes; AgentMail signs with Svix over the raw bytes. Everything after that proof
+ * is one set of rules.
  *
- * Two of the six are not quite the same shape underneath, and both say so where it matters. `email` has no
- * thread of its own to answer in, which is why `chat_conversations.routing_token` exists, and carries no evidence
- * of who is speaking, which is why it links nobody on install. `github` has no conversation either — its thread
- * is a pull request, its reply is a review comment, and its credential is minted per call from an App key.
+ * `email` does not have the same shape underneath. It has no thread of its own to answer in, which is why
+ * `chat_conversations.routing_token` exists. It carries no evidence of who is speaking, which is why it links
+ * nobody on install.
  */
-export const CHAT_PROVIDERS = ["slack", "discord", "telegram", "teams", "email", "github"] as const;
+export const CHAT_PROVIDERS = ["slack", "discord", "telegram", "teams", "email"] as const;
 export const ChatProvider = z.enum(CHAT_PROVIDERS);
 export type ChatProvider = z.infer<typeof ChatProvider>;
 
@@ -104,14 +103,6 @@ export const CHAT_DELIVERY_OUTCOME_CODES = [
   "author_is_a_bot",
   /** Nothing in the payload this adapter knows how to turn into a message. */
   "unsupported_event",
-  /**
-   * The event belongs to a different installation of the same GitHub App.
-   *
-   * A GitHub App has one webhook URL for every account it is installed on, so an install somewhere else delivers
-   * to this same door. Those events are not this channel's and the refusal is kept rather than silently dropped,
-   * because an operator seeing a run of them is seeing somebody else's installation pointed at their instance.
-   */
-  "foreign_installation",
 ] as const;
 export const ChatDeliveryOutcomeCode = z.enum(CHAT_DELIVERY_OUTCOME_CODES);
 export type ChatDeliveryOutcomeCode = z.infer<typeof ChatDeliveryOutcomeCode>;
@@ -179,15 +170,15 @@ export const ChatEndpoint = z
     connectionId: Id,
     /**
      * Where the channel is installed, as the provider identifies and labels it: a Slack workspace, a Discord
-     * server, a Microsoft tenant, the inbox a mailbox belongs to, a GitHub installation and the account it sits
-     * on, or — for Telegram, which has no such thing — the bot itself. Metadata an operator reads, never a
+     * server, a Microsoft tenant, the inbox a mailbox belongs to, or — for Telegram, which has no such thing —
+     * the bot itself. Metadata an operator reads, never a
      * credential.
      */
     providerAccountId: z.string().nullable(),
     providerAccountLabel: z.string().nullable(),
     botExternalId: z.string().nullable(),
     botDisplayName: z.string().nullable(),
-    /** Null for a provider that issues no such thing: a GitHub App has no bot token for this to be the name of. */
+    /** Null for a provider that issues no such thing. */
     botTokenSecretKey: SecretKey.nullable(),
     /**
      * The vault key naming whatever this provider's inbound requests are checked against, and null when the
@@ -195,18 +186,6 @@ export const ChatEndpoint = z
      * has no verification material of its own and the honest column value is nothing at all.
      */
     signingSecretKey: SecretKey.nullable(),
-    /**
-     * GitHub only, and null for Slack. A GitHub App has no standing token: it signs a short assertion with its
-     * private key and trades that for one that lasts an hour, so the key is the credential and this names it.
-     */
-    appPrivateKeySecretKey: SecretKey.nullable(),
-    /** GitHub only: the App's own numeric id, which its assertion is issued by. Public, and not a credential. */
-    providerAppId: z.string().nullable(),
-    /**
-     * GitHub only: whether the installation covers every repository on the account or a chosen few. GitHub owns
-     * that choice — it is made on GitHub's own screen and changed there — so this is read back, never set here.
-     */
-    repositorySelection: z.enum(["all", "selected"]).nullable(),
     capabilities: ChatCapabilities,
     /** The door. Four answers to "who may make this company's agents work", and nothing else decides it. */
     allowDirectMessages: z.boolean(),
@@ -378,67 +357,6 @@ export const ChatTeamsInstallStart = z
   })
   .meta({ id: "ChatTeamsInstallStart" });
 export type ChatTeamsInstallStart = z.infer<typeof ChatTeamsInstallStart>;
-/**
- * Begin a GitHub install.
- *
- * Nothing is copied by hand, which is the difference from Slack: GitHub will create the app for us from a
- * description we hand its own page, and then tell us the credentials exactly once. So this body carries no
- * secret at all — only who answers, what the app should be called, and the door.
- */
-export const ChatGithubInstallStart = z
-  .object({
-    /** The agent that will take part in review. Required: a channel with nobody behind it is a dead door. */
-    agentId: Id,
-    /**
-     * What the app is called on GitHub. Globally unique there, so a name somebody else has taken fails on
-     * GitHub's own page — before anything here is written.
-     */
-    appName: z.string().trim().min(1).max(34),
-    /**
-     * The organization to create the app under. Omitted, GitHub creates it on the account of whoever is signed in
-     * to that browser, which for a person trying this out is the right default.
-     */
-    organization: z
-      .string()
-      .trim()
-      .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, "A GitHub account name")
-      .optional(),
-    /**
-     * The door, chosen while it is being hung. `requireAtMention` on by default is what keeps an agent out of a
-     * review conversation between two people: it answers when it is named, and not otherwise.
-     */
-    requireAtMention: z.boolean().default(true),
-    allowUnlinkedPeople: z.boolean().default(false),
-    /** A pull request is a conversation several people are in, so this is the rule GitHub's door turns on. */
-    allowGroupChats: z.boolean().default(true),
-    /** GitHub has no direct messages. Stored as given so the row says what it is, and nothing reads it. */
-    allowDirectMessages: z.boolean().default(false),
-  })
-  .meta({ id: "ChatGithubInstallStart" });
-export type ChatGithubInstallStart = z.infer<typeof ChatGithubInstallStart>;
-
-/**
- * Where to send the operator's browser, and the endpoint the two callbacks will finish.
- *
- * A URL of ours rather than GitHub's, because GitHub's app-creation page is reached by a form POST and not a
- * link: the page this points at is a form that submits itself.
- */
-export const ChatGithubInstallStarted = z.object({ endpointId: Id, registrationUrl: z.url() }).meta({ id: "ChatGithubInstallStarted" });
-export type ChatGithubInstallStarted = z.infer<typeof ChatGithubInstallStarted>;
-
-/**
- * A repository this channel's installation covers, read live from GitHub.
- *
- * Not stored. Which repositories an installation reaches is GitHub's own record, changed on GitHub's own screen,
- * and a copy of it here would be a second answer that goes stale — and one an operator might trust.
- */
-export const ChatGithubRepository = z.object({ fullName: z.string(), private: z.boolean() }).meta({ id: "ChatGithubRepository" });
-export type ChatGithubRepository = z.infer<typeof ChatGithubRepository>;
-export const ChatGithubRepositoryList = z
-  .object({ selection: z.enum(["all", "selected"]).nullable(), items: z.array(ChatGithubRepository) })
-  .meta({ id: "ChatGithubRepositoryList" });
-export type ChatGithubRepositoryList = z.infer<typeof ChatGithubRepositoryList>;
-
 /** Changing the door after the fact, or who answers it. Every field optional; nothing here can carry a credential. */
 export const ChatEndpointPatch = z
   .object({
