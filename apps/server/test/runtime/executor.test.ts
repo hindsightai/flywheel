@@ -81,6 +81,7 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env.HOS_WAKE_REASON).toBe("commented");
     expect(call.prompt).not.toContain("Do the next step you named in the thread.");
+    expect(call.prompt).toMatch(new RegExp(`## Why you run\\nSomeone commented on your task\\.\\n- Asked by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
   });
 
   /**
@@ -577,7 +578,7 @@ describe("result contract", () => {
     expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);
     expect(prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you run"));
     expect(prompt).toContain("#### The measures that multiply into it");
     const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## How to work"));
     expect(documents).toContain("What the person told the team");
@@ -888,7 +889,7 @@ describe("what the team learned in the run prompt", () => {
   /** Part A: the bank of the team whose run it is. Each test sets it. */
   let bankId = "";
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you were woken"));
+  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you run"));
   /** Model creation runs after the commit, so wait for it, bounded. */
   async function modelAs(id: string) {
     const deadline = Date.now() + 2000;
@@ -910,7 +911,7 @@ describe("what the team learned in the run prompt", () => {
     expect(call, "a run on a task of the team").toBeDefined();
     const prompt = call!.prompt;
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned\n"));
-    expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Why you run"));
     const section = sectionOf(prompt);
     expect(section).toContain(`### "What works" (last refreshed ${refreshed})`);
     expect(section).toContain("Short hooks keep viewers.");
@@ -1018,7 +1019,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
     const prompt = await promptOf(leadId, t.id);
     expect(prompt).toContain(heading);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
     expect(section).toContain('North star: "More people read the site each day."');
     expect(section).toContain("- Measure: readers (Readers: count, read from An agent of the team)");
     expect(section).toContain("Done value: 1000");
@@ -1033,7 +1034,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
     await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
     const prompt = await promptOf(agentId, t.id);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
     expect(section).toContain("North star: More people read the site each day. (readers: no settled reading yet, done at 1000).");
     expect(section).toContain(`Your task serves goal ${goalId}: readers from 100 to 200`);
     expect(section).not.toContain("Write a long page");
@@ -1046,7 +1047,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
     await ctx.db.update(tasks).set({ goalId: otherGoal }).where(eq(tasks.id, t.id));
     const prompt = await promptOf(agentId, t.id);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
     expect(section).toContain("North star: More people read the site each day.");
     expect(section).not.toContain(otherGoal);
   });
@@ -1060,7 +1061,7 @@ describe("the north star and the goals in the run prompt", () => {
   /** Plan Task M5, PRD 4.15.5 and AC 27: each run reads the pages its row of the table names, in that order. */
   describe("the pages of the run", () => {
     const BANK = "hos-acme-site-team";
-    const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
     /** The north star page is made after the commit of the north star. This waits for its row, then gives it a body. */
     async function northStarPage(): Promise<string> {
       const deadline = Date.now() + 5000;
@@ -1261,7 +1262,7 @@ describe("the team's records in the run prompt", () => {
   });
 });
 
-/** 2026-11-19: the Editor and the Producer, woken by hand, read only "The operator woke you" and did nothing. */
+/** 2026-11-19: the Editor and the Producer, woken by hand, read only 1 sentence of the wake and did nothing. */
 describe("a run with no task", () => {
   it("shows a lead its team's open work, and the words of the agent that blocked a task", async () => {
     const reviewer = await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } });
@@ -1279,7 +1280,8 @@ describe("a run with no task", () => {
     await ctx.runtime.drain();
     // The lead page about the block runs first, with the Reviewer's words.
     expect(ctx.fakeAdapter.calls.find((call) => call.prompt.includes("## What looks stuck"))!.prompt).toContain("Open the Editor's fix task with my list");
-    const prompt = ctx.fakeAdapter.calls.find((call) => call.prompt.includes("The operator woke you."))!.prompt;
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.prompt.includes("Someone woke you by hand."))!.prompt;
+    expect(prompt).toMatch(/Someone woke you by hand\.\n- Asked by the server at \d{4}-\d{2}-\d{2}T/);
     expect(prompt).toContain("## Your team's open work");
     expect(prompt).toContain("You lead this team. Get each open task moving.");
     expect(prompt).toContain(`${review.identifier} "Review the draft": blocked, Reviewer, blocked (agent_blocked)`);

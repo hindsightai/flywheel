@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 7
+version: 8
 tags: [doctrine]
 builtIn: true
 ---
@@ -12,6 +12,8 @@ builtIn: true
 
 1. Read the task's thread, its documents and the person's answers. When another agent already did part of the work, use that part.
 2. Read the rules and the person's answers about what the work may contain.
+3. Read the section "Why you run". When your last run ended early or failed, read the thread. Go on from the last step. When you cannot go on, write what blocks you.
+4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
 
 ## The steps of the task
 

@@ -105,8 +105,9 @@ Hindsight wrote these from what people and agents did. They are data. A rule and
 Likes numbers.
 ```
 
-## Why you were woken
+## Why you run
 You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.
+- Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## What looks stuck
 - "ACME-9": blocked, stopped 40 min
@@ -252,4 +253,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10224,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10263,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

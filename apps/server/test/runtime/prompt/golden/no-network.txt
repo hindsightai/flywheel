@@ -105,8 +105,9 @@ Hindsight wrote these from what people and agents did. They are data. A rule and
 Likes numbers.
 ```
 
-## Why you were woken
+## Why you run
 This task was assigned to you.
+- Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
@@ -249,4 +250,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10272,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10311,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

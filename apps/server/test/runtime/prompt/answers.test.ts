@@ -18,13 +18,13 @@ describe("what the person answered, in the prompt", () => {
         },
       ],
     });
-    expect(prompt).toContain("The operator answered what you asked.");
+    expect(prompt).toContain("The person answered your request.");
     expect(prompt).toContain('### "Which name?" — answered by "Dana" (2026-10-21T10:00:00.000Z)');
     expect(prompt).toContain('You asked: "Which name?"');
     expect(prompt).toContain('They chose: "Northstar"');
     expect(prompt).toContain("They typed this instead:\n```\nNorthstar, and drop the tagline.\n```");
     const at = prompt.indexOf("## What the operator answered");
-    expect(at).toBeGreaterThan(prompt.indexOf("## Why you were woken"));
+    expect(at).toBeGreaterThan(prompt.indexOf("## Why you run"));
     expect(at).toBeLessThan(prompt.indexOf("## What you and your team already know"));
   });
 

@@ -38,6 +38,7 @@ const stageTaskRun: PromptInput = {
     inputResults: null,
   },
   wakeReason: "assigned",
+  wake: { at: "2026-11-26T10:00:00.000Z", by: "Ada" },
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-11-26T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-11-26T09:00:00.000Z" }],
   answers: [],
@@ -165,7 +166,7 @@ export const wakeSentences = (): string =>
   WakeReason.options
     .map((reason) => {
       const prompt = buildRunPrompt(with_({ wakeReason: reason, wakePayload: {} })).prompt;
-      const at = prompt.indexOf("## Why you were woken\n") + "## Why you were woken\n".length;
+      const at = prompt.indexOf("## Why you run\n") + "## Why you run\n".length;
       return `${reason}: ${prompt.slice(at, prompt.indexOf("\n", at))}`;
     })
     .join("\n");

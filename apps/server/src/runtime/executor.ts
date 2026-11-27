@@ -417,6 +417,8 @@ export function createExecutor(deps: ExecutorDeps) {
       if (kind === "agent") return names.get(`agent:${id}`) ?? "Agent";
       return (await findUserById(db, id))?.displayName ?? "Operator";
     };
+    // The kind `system` is the server. `label` gives "Operator" for it, so the server is decided here.
+    const wakeBy = wake?.requestedByKind && wake.requestedById && wake.requestedByKind !== "system" ? await label(wake.requestedByKind, wake.requestedById) : null;
     let delivered: TaskComment[] = [];
     if (task) {
       // Queued comments become real comments by their author before the prompt is built (Task 7).
@@ -633,6 +635,7 @@ export function createExecutor(deps: ExecutorDeps) {
           }
         : null,
       wakeReason: run.invocationSource as WakeReason,
+      wake: wake ? { at: wake.createdAt.toISOString(), by: wakeBy } : undefined,
       wakeComments,
       thread: thread.slice(-30),
       // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for

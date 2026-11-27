@@ -8,7 +8,7 @@ describe("the look-back", () => {
 
   it("says why the agent was woken, asks the three questions and names record_lookback", () => {
     const { prompt } = buildRunPrompt({ ...base, task: done, wakeReason: "look_back", wakeComments: [], wakePayload: payload });
-    expect(prompt).toContain("## Why you were woken\nThis deliverable is done. It was sent back or failed a review first. Look back on it.");
+    expect(prompt).toContain("## Why you run\nThis deliverable is done. It was sent back or failed a review first.");
     expect(prompt).toContain("## Look back on this deliverable\nACME-7 is done. Send-backs by a person: 1. Failed reviews: 1.");
     for (const line of ["1. What went wrong?", "2. Why did it go wrong?", "3. What will you do differently next time?", "Call record_lookback with whatWentWrong, why and nextTime."]) expect(prompt).toContain(line);
     expect(prompt).toContain("Then change your charter too, and put the reason in the summary.");

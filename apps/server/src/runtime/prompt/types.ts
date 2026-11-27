@@ -75,6 +75,11 @@ export interface PromptInput {
     inputResults?: TaskResults | null | undefined;
   } | null;
   wakeReason: WakeReason;
+  /**
+   * Who asked for this run and when, from the wake row. `by` is the name of the agent or the person. Null: the server
+   * asked, or the row gives nobody. A merged wake keeps the values of its first wake.
+   */
+  wake?: { at: string; by: string | null } | undefined;
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];

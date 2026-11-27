@@ -161,9 +161,9 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
           if ((await repo.countActionsForTask(db, blocker.taskId, "stranded")) >= MAX_RELEASES_PER_TASK) continue;
           if (!agentId) continue; // nothing to hand the task back to
           await deps.agentApi.forceRelease(blocker.companyId, blocker.taskId, null, false);
-          // `continuation` and not `manual`: "The operator woke you" would be false, and the continuation wake word says
-          // exactly what this is — finish what you started or say what blocks you. It counts as a continuation run too,
-          // so the executor's own no-progress bound stays the bound.
+          // The reason is `continuation`, because nobody woke the agent by hand. The fact of that reason says that the
+          // last run ended and did not change the task. It counts as a continuation run too, so the executor's own
+          // no-progress bound stays the bound.
           const woke = await deps.wakes.enqueue(null, { companyId: blocker.companyId, agentId, taskId: blocker.taskId, reason: "continuation", detail: `supervisor:${blocker.id}`, requestedBy: null, payload: { supervisorReleasedBlockerId: blocker.id } });
           if (unableToAct(blocker, woke.kind === "refused" ? woke.code : null)) continue;
           await record({ ...base, agentId, cause: "stranded", action: "released_and_rewoke", code: "supervisor_released", params });

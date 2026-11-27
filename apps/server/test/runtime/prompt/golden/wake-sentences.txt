@@ -3,24 +3,24 @@ reassigned: This task was handed to you from another agent.
 commented: Someone commented on your task.
 mentioned: You were mentioned.
 children_completed: Every subtask of this task is finished.
-continuation: Your last run ended without changing the task; finish what you started or say what blocks you.
+continuation: Your last run ended and did not change the task.
 dependency_cleared: A task that was blocking this one is done.
 reopened: This task was reopened.
 cancelled: A related task was cancelled.
 approval_approved: Your request was approved.
 checked_out: You checked this task out.
 scheduled: You asked to be woken now.
-timer: This is your scheduled check-in. Look at your inbox and continue the most important open task.
-manual: The operator woke you.
-retry: Your previous run failed; this is a retry.
-recovery: Your previous run was interrupted by a restart; continue from the thread.
-question_answered: The operator answered what you asked.
+timer: This is your scheduled check-in.
+manual: Someone woke you by hand.
+retry: Your previous run failed. This run is a retry.
+recovery: A restart interrupted your previous run.
+question_answered: The person answered your request.
 supervision: You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.
 task_closed_by_other: Someone else closed this task.
-look_back: This deliverable is done. It was sent back or failed a review first. Look back on it.
+look_back: This deliverable is done. It was sent back or failed a review first.
 scheduled_start: Planned work starts now.
-plan_ahead: Plan the schedule.
-goal_ended: A goal reached its end day. Review the goal.
-strategy_review: Review the strategy against the north star.
-setup_change: The person asked for a change to how the team works. Make it.
-reflection: Look back on a piece of work and on the trace of your runs on it.
+plan_ahead: The schedule of your function is due for its plan.
+goal_ended: A goal reached its end day.
+strategy_review: The review of the strategy is due.
+setup_change: The person asked for a change to how the team works.
+reflection: A reflection on a piece of work is due.

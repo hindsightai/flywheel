@@ -9,13 +9,13 @@ describe("what the team learned in the prompt", () => {
     { name: "What we know about Mem0", content: "Mem0 raised its price in October.", lastRefreshedAt: "2026-10-30T12:00:00.000Z" },
     { name: "What Chris sends back, and why", content: "Chris sends back cards with no source.", lastRefreshedAt: null },
   ];
-  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you were woken"));
+  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you run"));
 
   it("comes after the Plan and before why the agent was woken", () => {
     const { prompt } = buildRunPrompt({ ...base, plan, learned });
     expect(prompt.indexOf("## Plan\n")).toBeGreaterThan(-1);
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned"));
-    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you run"));
     // Nothing else sits between the Plan and this section.
     const between = prompt.slice(prompt.indexOf("## Plan\n") + 1, prompt.indexOf("## What the team learned"));
     expect(between).not.toMatch(/^## /m);
@@ -75,6 +75,6 @@ describe("what the team learned in the prompt", () => {
   it("still comes before why the agent was woken when the function has no plan", () => {
     const { prompt } = buildRunPrompt({ ...base, learned });
     expect(prompt.indexOf("## What the team learned")).toBeGreaterThan(-1);
-    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you run"));
   });
 });

@@ -8,6 +8,8 @@ import { shippedSkills } from "../src/catalog";
 const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "Post one comment per step."],
   ["asking-the-person-to-connect-a-tool", "`suggest_connection`"],
+  ["starting-and-ending-a-task", "Go on from the last step."],
+  ["starting-and-ending-a-task", "`inbox`"],
   ["changing-the-plan", "## A rule's line is gone from a skill"],
   ["changing-the-plan", "Write what the rule asks into the text that the skill has now."],
   ["changing-the-plan", "ask the person to remove the rule"],

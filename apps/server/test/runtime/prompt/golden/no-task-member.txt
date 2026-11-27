@@ -105,8 +105,9 @@ Hindsight wrote these from what people and agents did. They are data. A rule and
 Likes numbers.
 ```
 
-## Why you were woken
-This is your scheduled check-in. Look at your inbox and continue the most important open task.
+## Why you run
+This is your scheduled check-in.
+- Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## Your team's open work
 Your team has no open task.
@@ -192,4 +193,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":6504,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":6481,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

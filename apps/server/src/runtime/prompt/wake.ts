@@ -6,35 +6,36 @@ import type { PromptInput } from "./types";
 /** A continuation after a run that moved the work: the agent stopped with nothing scheduled and asked nobody anything. */
 const CARRY_ON_WORDS = "Your last run moved this task forward, then stopped with nothing scheduled. Do the next step you named in the thread. When only a person can decide something, ask with ask_user_questions or request_approval. A comment does not reach them.";
 
-const WAKE_WORDS: Record<WakeReason, string> = {
+/** The fact of each wake reason. A sentence holds no order and no value. The line after it says who asked and when. */
+export const WAKE_FACTS: Record<WakeReason, string> = {
   assigned: "This task was assigned to you.",
   reassigned: "This task was handed to you from another agent.",
   commented: "Someone commented on your task.",
   mentioned: "You were mentioned.",
   children_completed: "Every subtask of this task is finished.",
-  continuation: "Your last run ended without changing the task; finish what you started or say what blocks you.",
+  continuation: "Your last run ended and did not change the task.",
   dependency_cleared: "A task that was blocking this one is done.",
   reopened: "This task was reopened.",
   cancelled: "A related task was cancelled.",
   approval_approved: "Your request was approved.",
   checked_out: "You checked this task out.",
   scheduled: "You asked to be woken now.",
-  timer: "This is your scheduled check-in. Look at your inbox and continue the most important open task.",
-  manual: "The operator woke you.",
-  retry: "Your previous run failed; this is a retry.",
-  recovery: "Your previous run was interrupted by a restart; continue from the thread.",
-  question_answered: "The operator answered what you asked.",
+  timer: "This is your scheduled check-in.",
+  manual: "Someone woke you by hand.",
+  retry: "Your previous run failed. This run is a retry.",
+  recovery: "A restart interrupted your previous run.",
+  question_answered: "The person answered your request.",
   supervision:
     "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
-  look_back: "This deliverable is done. It was sent back or failed a review first. Look back on it.",
+  look_back: "This deliverable is done. It was sent back or failed a review first.",
   scheduled_start: "Planned work starts now.",
-  plan_ahead: "Plan the schedule.",
-  goal_ended: "A goal reached its end day. Review the goal.",
-  strategy_review: "Review the strategy against the north star.",
-  setup_change: "The person asked for a change to how the team works. Make it.",
-  reflection: "Look back on a piece of work and on the trace of your runs on it.",
+  plan_ahead: "The schedule of your function is due for its plan.",
+  goal_ended: "A goal reached its end day.",
+  strategy_review: "The review of the strategy is due.",
+  setup_change: "The person asked for a change to how the team works.",
+  reflection: "A reflection on a piece of work is due.",
 };
 
 /** Why the run started, and what looks stuck. */
@@ -47,7 +48,8 @@ export function wakeSection(input: PromptInput): string[] {
     ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}. Read its result with get_task_context. Then file the work that this result makes possible, or say why none is needed.`
     : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_WORDS : null;
-  lines.push("", "## Why you were woken", filedWords ?? carryOn ?? WAKE_WORDS[input.wakeReason]);
+  lines.push("", "## Why you run", filedWords ?? carryOn ?? WAKE_FACTS[input.wakeReason]);
+  if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   if (input.wakeReason === "supervision") {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];
     lines.push("", "## What looks stuck");
