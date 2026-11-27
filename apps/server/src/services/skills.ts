@@ -427,19 +427,27 @@ export function createSkillService(deps: SkillServiceDeps) {
     await markWithin(tx, plan.back, "active");
     if (plan.gone.length === 0) return;
     const [skill] = await tx.select().from(skills).where(eq(skills.id, skillId)).limit(1);
-    if (!skill) return;
-    const leads = await leadsOfSkill(tx, companyId, skill, plan.gone);
+    if (skill) await staleWithin(tx, companyId, skill, plan.gone, (inner) => causeOf(inner, skill, summary, actor));
+  }
+
+  /**
+   * The amendments whose line is gone become `stale`, and each lead gets one task to check the new text. The stale
+   * mark and the tasks happen in one savepoint. An amendment with no lead stays `active`, also when a task fails to
+   * open: with no quote it changes nothing.
+   */
+  async function staleWithin(tx: Executor, companyId: string, skill: SkillRow, gone: AmendmentRow[], cause: (inner: Executor) => Promise<StaleCause>): Promise<void> {
+    const leads = await leadsOfSkill(tx, companyId, skill, gone);
     if (leads.length === 0) {
-      log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId });
+      log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId: skill.id });
       return;
     }
     try {
       await tx.transaction(async (inner) => {
-        await markWithin(inner, plan.gone.filter((row) => leads.some((lead) => lead.gone.includes(row))).map((row) => row.id), "stale");
-        await openStaleChecksWithin(inner, companyId, skill, leads, await causeOf(inner, skill, summary, actor));
+        await markWithin(inner, gone.filter((row) => leads.some((lead) => lead.gone.includes(row))).map((row) => row.id), "stale");
+        await openStaleChecksWithin(inner, companyId, skill, leads, await cause(inner));
       });
     } catch (err) {
-      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId, error: err instanceof Error ? err.message : String(err) });
+      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -696,29 +704,53 @@ export function createSkillService(deps: SkillServiceDeps) {
    * the organization's skill did not reach that team.
    *
    * A changed copy stays: an agent or a person wrote a version after the install, or the team wrote the skill itself.
-   * An unchanged copy that a stage, a routine or a task points at stays too. The lessons, the lesson inputs and the
-   * amendments of a deleted copy go with it. The log line gives their counts. `ensureBuiltIn` runs first, so the
-   * organization's row is there and is on.
+   * An unchanged copy that a stage points at stays too, because a stage cannot take a built-in skill. An unchanged
+   * copy with an amendment of an organization rule stays: on the organization's skill, that amendment would change
+   * the line for every team.
+   *
+   * Each other amendment of the copy moves to the organization's skill. It is an amendment of a rule of a function,
+   * so it reaches the same agents there. One that the organization's skill already has goes with the copy. A moved
+   * amendment whose line the organization's skill does not have becomes `stale`, and the lead of the team gets the
+   * task to check it. Each task and each routine that points at the copy then points at the organization's skill.
+   * The lessons and the lesson inputs of the copy go with it. The log line gives the counts.
+   *
+   * `ensureBuiltIn` and the update to the shipped version run first, so the organization's row is there, is on, and
+   * has the text that the team reads from now on.
    */
   async function removeUnchangedTeamCopies(companyId: string): Promise<void> {
     const slugs = builtInOf(catalog).map((entry) => entry.slug);
     if (slugs.length === 0) return;
     const copies = await db.select().from(skills).where(and(eq(skills.companyId, companyId), isNotNull(skills.teamId), inArray(skills.slug, slugs))).orderBy(asc(skills.slug), asc(skills.id));
-    const countOf = async (tx: Executor, table: typeof pipelineStages | typeof routineSkills | typeof tasks | typeof lessonInputs | typeof skillAmendments, skillId: string) => Number((await tx.select({ n: count() }).from(table).where(eq(table.skillId, skillId)))[0]?.n ?? 0);
     for (const copy of copies) {
       const meta = { companyId, teamId: copy.teamId, skillId: copy.id, slug: copy.slug };
       const outcome = await db.transaction(async (tx) => {
         // `editedNow` locks the row, so a write that comes now waits for this delete.
         if (copy.origin !== "catalog" || (await editedNow(tx, copy.id))) return { kind: "changed" as const };
-        const uses = { stages: await countOf(tx, pipelineStages, copy.id), routines: await countOf(tx, routineSkills, copy.id), tasks: await countOf(tx, tasks, copy.id) };
-        if (uses.stages + uses.routines + uses.tasks > 0) return { kind: "used" as const, uses };
-        const gone = { lessons: (await activeLessonsOfSkills(tx, companyId, [copy.id])).get(copy.id)?.length ?? 0, lessonInputs: await countOf(tx, lessonInputs, copy.id), amendments: await countOf(tx, skillAmendments, copy.id) };
+        const stages = Number((await tx.select({ n: count() }).from(pipelineStages).where(eq(pipelineStages.skillId, copy.id)))[0]?.n ?? 0);
+        if (stages > 0) return { kind: "used" as const, stages };
+        const amendments = await tx.select().from(skillAmendments).where(eq(skillAmendments.skillId, copy.id));
+        // A stale amendment changes no line again, so it does not count.
+        const ofOrganization = amendments.filter((row) => row.businessFunctionId === null && row.status !== "stale").length;
+        if (ofOrganization > 0) return { kind: "organization rule" as const, amendments: ofOrganization };
+        const [own] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, copy.slug))).limit(1);
+        if (!own) throw new Error(`The organization has no row of the built-in skill ${copy.slug}.`);
+        const there = await tx.select().from(skillAmendments).where(eq(skillAmendments.skillId, own.id));
+        const moved = amendments.filter((row) => !there.some((other) => other.ruleKey === row.ruleKey && other.quote === row.quote && other.businessFunctionId === row.businessFunctionId && other.status === row.status));
+        if (moved.length > 0) await tx.update(skillAmendments).set({ skillId: own.id }).where(inArray(skillAmendments.id, moved.map((row) => row.id)));
+        const tasksMoved = (await tx.update(tasks).set({ skillId: own.id }).where(eq(tasks.skillId, copy.id)).returning({ id: tasks.id })).length;
+        const routinesMoved = (await tx.update(routineSkills).set({ skillId: own.id }).where(eq(routineSkills.skillId, copy.id)).returning({ id: routineSkills.routineId })).length;
+        const gone = { lessons: (await activeLessonsOfSkills(tx, companyId, [copy.id])).get(copy.id)?.length ?? 0, lessonInputs: Number((await tx.select({ n: count() }).from(lessonInputs).where(eq(lessonInputs.skillId, copy.id)))[0]?.n ?? 0) };
         await tx.delete(skills).where(eq(skills.id, copy.id));
-        return { kind: "deleted" as const, gone };
+        const [saved] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, own.currentVersionId!), eq(skillFiles.path, "SKILL.md"))).limit(1);
+        const plan = await settlePlanOf(tx, companyId, own.id, saved?.body ?? "", (row) => moved.some((one) => one.id === row.id));
+        // The organization's text differs from the copy's text when a person changed it, or when it has another shipped version.
+        if (plan.gone.length > 0) await staleWithin(tx, companyId, own, plan.gone, async (inner) => (own.origin === "catalog" && !(await editedNow(inner, own.id)) ? { kind: "catalog" } : { kind: "person" }));
+        return { kind: "deleted" as const, counts: { ...gone, amendmentsMoved: moved.length, amendmentsAlreadyThere: amendments.length - moved.length, routinesMoved, tasksMoved } };
       });
       if (outcome.kind === "changed") log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { ...meta, origin: copy.origin });
-      else if (outcome.kind === "used") log.warn("a team's unchanged copy of a built-in skill stays, because a stage, a routine or a task uses it", { ...meta, ...outcome.uses });
-      else log.info("the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill", { ...meta, ...outcome.gone });
+      else if (outcome.kind === "used") log.warn("a team's unchanged copy of a built-in skill stays, because a stage uses it", { ...meta, stages: outcome.stages });
+      else if (outcome.kind === "organization rule") log.warn("a team's unchanged copy of a built-in skill stays, because a rule of the organization changes a line of it for this team only", { ...meta, amendments: outcome.amendments });
+      else log.info("the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill", { ...meta, ...outcome.counts });
     }
   }
 
@@ -1331,9 +1363,10 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /**
-     * The start of the server, for every organization. First the built-in rows. Then each team's unchanged copy of a
-     * built-in slug goes. Then each catalog copy that nobody changed takes the shipped version, for the organization
-     * and for each team: the same function as "Update all unedited". The log gets 1 line for each row written and
+     * The start of the server, for every organization. First the built-in rows. Then each catalog copy that nobody
+     * changed takes the shipped version, for the organization and for each team: the same function as "Update all
+     * unedited". Then each team's unchanged copy of a built-in slug goes. The update runs first, so an amendment of
+     * such a copy moves to the text that the team reads from now on. The log gets 1 line for each row written and
      * for each copy turned on, deleted or updated. It gets 1 line for each changed copy of a built-in slug too. That
      * copy keeps its text, so it does not get what a new version adds. 1 organization that fails does not stop the
      * others.
@@ -1343,10 +1376,10 @@ export function createSkillService(deps: SkillServiceDeps) {
         try {
           const { written } = await service.ensureBuiltIn(companyId);
           for (const slug of written) log.info("the start wrote a built-in skill that the organization did not have", { companyId, slug });
-          await removeUnchangedTeamCopies(companyId);
           const { updated, failed } = await service.updateUnedited(companyId, null);
           for (const skill of updated) log.info("a skill took the shipped version", { companyId, teamId: skill.teamId, skillId: skill.id, slug: skill.slug, declaredVersion: skill.declaredVersion });
           for (const { skill, reason } of failed) log.warn("a skill could not take the shipped version", { companyId, skillId: skill.id, slug: skill.slug, reason });
+          await removeUnchangedTeamCopies(companyId);
           for (const skill of (await service.list(companyId, null)).filter((row) => row.builtIn && row.edited)) {
             log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { companyId, teamId: null, skillId: skill.id, slug: skill.slug, origin: skill.origin });
           }
