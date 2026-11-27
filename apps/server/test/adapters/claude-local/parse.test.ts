@@ -19,6 +19,31 @@ describe("claude stream-json parser", () => {
     expect(r.numTurns).toBe(3);
     expect(events.map((e) => (e as [string])[0])).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
   });
+  /**
+   * The CLI gives 2 sets of counts in a result record. `modelUsage` and `total_cost_usd` count the whole session, so
+   * a resumed run repeats the counts of the runs before it. `model_usage_since_last_result` counts the calls since the
+   * result record before. On 2026-11-27 a run of 3 turns stored 70,084 output tokens and 86 cents: 68,860 and 76
+   * were of the run before it. The fixtures are the result records of that walk, with a short `result`.
+   */
+  it("stores the usage of a resumed run only, and its model is the 1 model that the run called", () => {
+    const p = createClaudeStreamParser(() => {});
+    p.feed(readFileSync(new URL("./__fixtures__/resumed-result.jsonl", import.meta.url), "utf8"));
+    const r = p.result();
+    expect(r.usage).toMatchObject({ inputTokens: 10, outputTokens: 1224, cachedInputTokens: 348565, cacheWriteTokens: 12988, model: "claude-sonnet-5-5" });
+    expect(r.costCents).toBe(10); // 0.0990685 USD
+  });
+  it("adds the counts of each result record of 1 run", () => {
+    const events: Array<Record<string, unknown>> = [];
+    const p = createClaudeStreamParser((kind, data) => void (kind === "usage" && events.push(data)));
+    p.feed(readFileSync(new URL("./__fixtures__/resumed-three-results.jsonl", import.meta.url), "utf8"));
+    const r = p.result();
+    // The session total is 61,135 output tokens of the first model and 4.62 USD. The run before used 4,938 and 0.80.
+    expect(r.usage).toMatchObject({ outputTokens: 56197 + 148234, model: "mixed" });
+    expect(r.costCents).toBe(382);
+    expect(events).toHaveLength(3);
+    expect(events[2]).toMatchObject({ outputTokens: 56197 + 148234 });
+    expect(Number(events[2]!.costUsd)).toBeCloseTo(3.8229, 3);
+  });
   it("reads the size of the session from the last API call, and no compaction", () => {
     const p = createClaudeStreamParser(() => {});
     for (const line of fixture.split("\n")) p.feed(`${line}\n`);

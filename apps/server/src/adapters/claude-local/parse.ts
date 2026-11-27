@@ -110,10 +110,18 @@ function zoneOffsetMs(at: Date, zone: string): number {
 /** The CLI says `"none"` when the user's login paid. Anything else names the key, which means the API bills it. */
 const billingOf = (apiKeySource: string | null): RunBilling | null => (apiKeySource === null ? null : apiKeySource === "none" ? "subscription" : "api");
 
+const OWN_COUNTS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "costUSD"] as const;
+
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
   const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0, contextTokens: null, compacted: false };
   const perMessage = new Map<string, { input: number; output: number; cached: number; cacheWrite: number }>();
+  /**
+   * The counts of this run for each model, added over its result records. `modelUsage` and `total_cost_usd` of a
+   * result record count the whole session, so a resumed run repeats the counts of each run before it.
+   * `model_usage_since_last_result` counts only the calls since the result record before.
+   */
+  const ownUsage: Record<string, Record<string, number>> = {};
 
   function handle(record: Record<string, unknown>): void {
     state.records += 1;
@@ -167,7 +175,14 @@ export function createClaudeStreamParser(emit: Emit) {
       state.numTurns = typeof record.num_turns === "number" ? record.num_turns : null;
       if (typeof record.result === "string" && record.result) state.summary = record.result;
       const usage = (record.usage ?? {}) as Record<string, number>;
-      const modelUsage = (record.modelUsage ?? {}) as Record<string, Record<string, number>>;
+      const since = record.model_usage_since_last_result as Record<string, Record<string, number>> | undefined;
+      for (const [model, counts] of Object.entries(since ?? {})) {
+        const sum = (ownUsage[model] ??= {});
+        for (const count of OWN_COUNTS) sum[count] = (sum[count] ?? 0) + (counts[count] ?? 0);
+      }
+      // A CLI with no counts for each result gives the counts of the session only.
+      const modelUsage = since ? ownUsage : ((record.modelUsage ?? {}) as Record<string, Record<string, number>>);
+      const costUsd = since ? Object.values(ownUsage).reduce((total, counts) => total + (counts.costUSD ?? 0), 0) : record.total_cost_usd;
       const models = Object.keys(modelUsage);
       // Cache writes are their own dimension in both halves: the rate card bills them above the input rate, so a
       // fold here would charge every cache write twice, once at 1.0x input and once at 1.25x.
@@ -175,8 +190,8 @@ export function createClaudeStreamParser(emit: Emit) {
         ? models.reduce((acc, m) => ({ input: acc.input + (modelUsage[m]!.inputTokens ?? 0), output: acc.output + (modelUsage[m]!.outputTokens ?? 0), cached: acc.cached + (modelUsage[m]!.cacheReadInputTokens ?? 0), cacheWrite: acc.cacheWrite + (modelUsage[m]!.cacheCreationInputTokens ?? 0) }), { input: 0, output: 0, cached: 0, cacheWrite: 0 })
         : { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
       state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, cacheWriteTokens: totals.cacheWrite, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic", billing: billingOf(state.apiKeySource) };
-      state.costCents = typeof record.total_cost_usd === "number" ? Math.round(record.total_cost_usd * 100) : null;
-      emit("usage", { ...state.usage, costUsd: record.total_cost_usd, durationMs: record.duration_ms, numTurns: state.numTurns });
+      state.costCents = typeof costUsd === "number" ? Math.round(costUsd * 100) : null;
+      emit("usage", { ...state.usage, costUsd, durationMs: record.duration_ms, numTurns: state.numTurns });
       if (state.isError) {
         // subtype (error_max_turns, error_during_execution…), terminal_reason, and the text all carry signal; api_error_status wins when present.
         const c = classifyClaudeFailure(`${String(record.subtype ?? "")} ${String(record.terminal_reason ?? "")} ${String(record.result ?? "")}`, typeof record.api_error_status === "number" ? record.api_error_status : null);
