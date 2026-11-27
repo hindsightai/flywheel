@@ -127,7 +127,6 @@ async function failTheCheck(cardId: string, review: Task, note: string): Promise
   expect((await ctx.request("POST", `/api/v1/agents/me/work-products/${cardId}/review`, { checks: [{ ruleKey, passed: false, note }] }, key)).status).toBe(200);
   const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${cardId}/move`, { stageKey: "drafted", task: { title: "Draft the card again", description: note } }, key);
   expect(res.status, await res.clone().text()).toBe(200);
-  expect((await done(review.id, key)).status).toBe(200);
   await settle();
 }
 

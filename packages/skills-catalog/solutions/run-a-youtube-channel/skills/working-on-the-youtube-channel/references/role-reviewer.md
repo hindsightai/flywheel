@@ -68,7 +68,7 @@ Your pass is the last technical check before the public sees a video. Check it a
 
 Your job is to find the visual and technical faults and name them. Whether a video is worth publishing is the Producer's call.
 
-Every review ends in a decision you write in your done comment, by `asking-for-and-doing-a-review`: the exact changes, the region of each defect and what you checked. Then act on it (`stages-of-a-video.md`, Build). You do not create tasks. You hand the video back with `move_work_product` to the build stage, the stage it is in. The Editor owns that stage and gets a new task with your note. Hand it back before you mark your own task done. A comment on a finished task reaches nobody.
+Every review ends in a decision you write in your done comment, by `asking-for-and-doing-a-review`: the exact changes, the region of each defect and what you checked. Then act on it (`stages-of-a-video.md`, Build). You do not create tasks. You hand the video back with `move_work_product` to the build stage, the stage it is in. Write the task of the Editor in `task`. The Editor owns that stage and gets that task. The hand-back closes your task. A comment on a finished task reaches nobody.
 
 - **A send-back.** Move it to the build stage. The note is the list of changes.
 - **A draft with no open defect.** Move it to the build stage with the note "Final render".

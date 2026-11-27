@@ -144,7 +144,7 @@ describe("a failed review", () => {
     expect(failed?.content).toBe("Analyst (agent) wrote:\nSent back Mem0 battlecard, version 1.");
   });
 
-  it("a send-back to the stage the card is in is retained, and a second one from the same task is round 2", async () => {
+  it("a send-back to the stage the card is in is retained, and it closes the task that sent the card back", async () => {
     const { card } = await aCard();
     await finishTheStage(card.id);
     const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
@@ -163,13 +163,11 @@ describe("a failed review", () => {
     expect(first?.tags).toEqual(expect.arrayContaining(["agent:writer", "kind:review", "review:fail", "fn:battlecards", "competitor:mem0"]));
     expect(first?.scopes).toEqual([["fn:battlecards"]]);
 
-    expect((await move(card.id, { stageKey: "drafted", note: "One defect is still there." }, analystKey)).status).toBe(200);
-    const second = await reviewEndingWith(":r2:fail");
-    expect(second?.content).toContain("One defect is still there.");
-    // The Writer's rework task is still open, so this send-back opens no task. The filer, the Writer, gets the fail.
+    // The send-back closed the review task, so no second send-back comes from it.
+    expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
+    expect((await move(card.id, { stageKey: "drafted", note: "One defect is still there.", task: REWORK }, analystKey)).status).toBe(409);
     const writerTasks = (await detailOf(card.id)).tasks.items.filter((task) => task.status === "todo" && task.assignee?.id === writer.id);
     expect(writerTasks).toHaveLength(1);
-    expect(second?.tags).toEqual(expect.arrayContaining(["agent:writer", "review:fail"]));
   });
 
   it("plan Task C2: a failed review names the skill, the reviewer and the reworker, and writes a finding input", async () => {

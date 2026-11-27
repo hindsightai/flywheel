@@ -159,6 +159,31 @@ describe("a person sends a held card back", () => {
   });
 });
 
+describe("the Analyst sends a held card back", () => {
+  it("marks its task done, withdraws the request of the held done, and a late approve is refused", async () => {
+    await holdEveryCard();
+    const { workProductId, reviewTaskId } = await aCardInReview();
+    const { requestId, runId } = await heldByTheAnalyst(reviewTaskId);
+    const res = await ctx.request(
+      "POST",
+      `/api/v1/agents/me/work-products/${workProductId}/move`,
+      { stageKey: "draft", note: "The verdict is at the end.", task: { title: "Draft the Mem0 card again", description: "Put the verdict first." } },
+      boundAgent(analyst.apiKey.token, runId),
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("draft"), sentOutAt: null });
+    expect(await taskOf(reviewTaskId)).toMatchObject({ status: "done", resolution: "Sent the work back to Draft. The verdict is at the end." });
+    const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, requestId));
+    expect(request!.status).toBe("withdrawn");
+    const waiting = (await (await ctx.request("GET", `${base()}/waiting`)).json()) as { groups: Array<{ questions: Array<{ id: string }>; rules: Array<{ id: string }> }> };
+    expect(JSON.stringify(waiting)).not.toContain(requestId);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(409);
+    expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("draft"), sentOutAt: null });
+    expect(await openTaskIn(workProductId, "draft")).toMatchObject({ title: "Draft the Mem0 card again", assigneeId: writer.id, status: "todo" });
+  });
+});
+
 describe("a person approves a held card", () => {
   it("marks the task done, sends the card out, reaches first_published, and wakes nobody with the answer", async () => {
     await holdEveryCard();

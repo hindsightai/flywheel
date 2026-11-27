@@ -62,7 +62,7 @@ describe("the shipped skills", () => {
 
   it("teach the reviewer to read the deliverable document itself, with no copy", () => {
     const review = shippedSkills().find((skill) => skill.slug === "asking-for-and-doing-a-review")!;
-    expect(String(review.frontmatter.version)).toBe("12");
+    expect(String(review.frontmatter.version)).toBe("13");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("12");
+    expect(String(playbook.frontmatter.version)).toBe("13");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -89,7 +89,7 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!;
-    expect(String(skill.frontmatter.version)).toBe("12");
+    expect(String(skill.frontmatter.version)).toBe("13");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -125,12 +125,12 @@ describe("the shipped skills", () => {
     expect(delegation).not.toMatch(/```|example|for instance|such as|e\.g\./m);
   });
 
-  it("teach the reviewer of a work product to decide with a note, and to send it back before its own done", () => {
+  it("teach the reviewer of a work product to decide with a note, and that the send-back closes its task", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!.files[0]!.body;
     expect(body).toContain("## Reviewing a work product in your stage");
     expect(body).toContain("To approve it, mark your task done with `update_task` and a `resolution`");
     expect(body).toContain("To send it back, move it with `move_work_product` to the earlier stage that must change it.");
-    expect(body).toContain("Send it back before you mark your task done.");
+    expect(body).toContain("The send-back closes your task. Do not mark it done first: a done moves the work product on.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
   });
 

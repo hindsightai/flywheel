@@ -214,7 +214,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     // Part E: an agent wrote the task of this stage. Entry starts it, and opens no second task. A review inside the stage starts none.
     const written = onEntry ? open.find((task) => task.workProductStageId === stage.id && waitsForStage(task)) : undefined;
     if (written) return startWritten(tx, workProduct, stage, written.id, by, note, approved);
-    if (open.some((task) => task.workProductStageId === stage.id && task.id !== besides)) return null;
+    // A task that the mover gives is always created. The server opens a task of its own only when the stage has none.
+    if (!writtenTask && open.some((task) => task.workProductStageId === stage.id && task.id !== besides)) return null;
     const task = await deps.tasks.createWithin(
       tx,
       workProduct.companyId,
@@ -299,7 +300,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    * The Reviewer found four defects. A move to an earlier stage would have thrown the build away, a move to Build
    * was refused. It blocked its task and the work stopped. Now a move to the stage the work product is in, with a
    * note and a task, from an agent's own open task there, opens that task for the stage owner. It counts as a failed
-   * review. The reviewer then marks its own task done, and the work product waits for the owner's task.
+   * review. The send-back marks the reviewer's task done, and the work product waits for the owner's task.
    */
   async function sendBackInStage(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, input: WorkProductMoveInput): Promise<WorkProductOutcome> {
     const note = input.note?.trim() ?? "";
@@ -312,21 +313,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const writtenTask = await writtenTaskOfMove(tx, workProduct, stage, input);
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: "sent_back", fromStageId: stage.id, toStageId: stage.id, actor: actorOf(input.by), taskId: own.id, note });
     const openedTask = await openStageTask(tx, workProduct, stage, input.by, note, own.id, false, false, writtenTask);
+    await finishSender(tx, input, own.id, stage, note);
     return { workProduct, openedTask, sentBack: true };
   }
 
   /**
-   * A send-back from a task of another agent than the stage owner finishes that task. It is done after the move, so its
-   * done moves nothing. On 2026-11-25 the Producer sent Short 8 back from its review task MYORGA-990 in Script, and the
-   * task stayed open. The done of the new Fact sheet task then did not move the work, so no agent wrote the Script task.
-   *
-   * The task of the stage owner stays open. When the work comes back to its stage, the owner reviews the new version on it.
+   * A send-back finishes the task that sends the work back, for every sender. It is done after the send-back, so its
+   * done moves nothing. The close withdraws each request to the person that waits on the task. On 2026-11-25 the
+   * Producer sent Short 8 back from its review task MYORGA-990 in Script, and the task stayed open. The done of the new
+   * Fact sheet task then did not move the work, so no agent wrote the Script task.
    */
-  async function finishSender(tx: Executor, input: WorkProductMoveInput, from: repo.StageRow, to: repo.StageRow, note: string | null): Promise<void> {
-    const [sender] = await tx.select({ assigneeKind: taskTable.assigneeKind, assigneeId: taskTable.assigneeId }).from(taskTable).where(and(eq(taskTable.companyId, input.companyId), eq(taskTable.id, input.taskId!)));
-    if (!sender || (sender.assigneeKind === "agent" && sender.assigneeId === from.ownerAgentId)) return;
+  async function finishSender(tx: Executor, input: WorkProductMoveInput, taskId: string, to: repo.StageRow, note: string | null): Promise<void> {
+    const [sender] = await tx.select({ status: taskTable.status }).from(taskTable).where(and(eq(taskTable.companyId, input.companyId), eq(taskTable.id, taskId)));
+    if (!sender || !reads.isOpen(sender.status)) return;
     const by = input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR;
-    await deps.tasks.doneWithin(tx, input.companyId, input.taskId!, `Sent the work back to ${to.name}.${note ? ` ${note}` : ""}`, by);
+    // A done that a rule held left its resolution on the task. That done did not happen, so the send-back replaces it.
+    await tx.update(taskTable).set({ resolution: null }).where(and(eq(taskTable.companyId, input.companyId), eq(taskTable.id, taskId)));
+    await deps.tasks.doneWithin(tx, input.companyId, taskId, `Sent the work back to ${to.name}.${note ? ` ${note}` : ""}`, by);
   }
 
   /**
@@ -344,12 +347,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     // The task that sends the work back inside its stage is the sender's own. It is no task of the owner.
     const open = (await repo.openTasksOf(tx, input.companyId, workProduct.id, input.taskId ?? null)).filter((task) => task.workProductStageId === to.id);
     const written = open.find((task) => waitsForStage(task));
-    // An open task of the stage is its task when the work comes back, as a review that sent the work back.
-    const waiting = open.find((task) => !waitsForStage(task));
-    if (waiting) {
-      if (given) throw new ConflictError(`${to.name} has an open task: ${waiting.identifier}. The work goes back to it. Comment on it, and move the work without a task.`, { field: "task", identifier: waiting.identifier });
-      return null;
-    }
     if (written) {
       if (given) throw new ConflictError(`The task of ${to.name} is written: ${written.identifier}. Change it with update_task, and move the work without a task.`, { field: "task", identifier: written.identifier });
       return null;
@@ -768,8 +765,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         }
       }
       /*
-       * A send-back ends the open tasks of the stage it leaves, except the task that sends it back. Their pending
-       * requests are withdrawn with them, so a person is never asked to approve a version that went back.
+       * A send-back cancels the open tasks of the stage it leaves, and marks done the task that sends it back. Their
+       * pending requests are withdrawn with them, so a person is never asked to approve a version that went back.
        */
       if (backward && from) {
         for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) {
@@ -780,7 +777,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       }
       const note = input.note?.trim() ? input.note.trim() : null;
       const outcome = await moveTo(tx, workProduct, type, graph, to, backward, input.by, note, input.taskId ?? null, writtenTask);
-      if (backward && from && input.taskId) await finishSender(tx, input, from, to, note);
+      if (backward && from && input.taskId) await finishSender(tx, input, input.taskId, to, note);
       return backward ? { ...outcome, sentBack: true } : outcome;
     },
 

@@ -145,9 +145,9 @@ export async function assertDoneAllowed(exec: Executor, companyId: string, task:
   const checked = review && review.checks.length > 0 && review.revision ? { review, revision: review.revision } : null;
   if (checked) {
     /*
-     * A send-back inside the stage leaves the work product in the stage, and opens a task for the stage owner. The
-     * reviewer then marks its own task done, and the done passes nothing on: the owner's task holds the work. A new
-     * version after the send-back needs answers again.
+     * A send-back inside the stage leaves the work product in the stage, opens a task for the stage owner and marks
+     * the reviewer's task done. When a person opens that task again, its done passes nothing on: the owner's task
+     * holds the work. A new version after the send-back needs answers again.
      */
     const since = checked.revision.createdAt.getTime();
     const sentBack = (await listWorkProductActivity(exec, locked.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
@@ -169,7 +169,7 @@ function checksPassedOf(review: ReviewOfTask, task: TaskRow): boolean {
   if (missing.length === 0 && failed.length === 0) return true;
   const parts = [
     ...(missing.length > 0 ? [`Answer each check with record_review before you mark this review done. These checks have no answer: ${quoted(missing)}`] : []),
-    ...(failed.length > 0 ? [`These checks failed: ${quoted(failed)} A failed check sends the work back. Move it with move_work_product, then mark your task done.`] : []),
+    ...(failed.length > 0 ? [`These checks failed: ${quoted(failed)} A failed check sends the work back. Move it with move_work_product.`] : []),
   ];
   throw new ChecksUnansweredError(parts.join(" "), { taskId: task.id, missing: missing.map((check) => check.ruleKey), failed: failed.map((check) => check.ruleKey) });
 }

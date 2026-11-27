@@ -68,6 +68,8 @@ const detailOf = (id: string) => json<WorkProductDetail>("GET", `/work-products/
 const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 /** The task that a reviewer writes for the stage it sends the work back to. */
 const REWORK = { title: "Draft the card again", description: "Read the note of the send-back." };
+/** The task that the maker writes for the review of its new version. */
+const REVIEW = { title: "Review the card again", description: "Read the new version." };
 const move = (id: string, body: Record<string, unknown>, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/move`, body, key);
 const recordReview = (id: string, checks: unknown[], key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/review`, { checks }, key);
 const done = (taskId: string, key: Record<string, string>) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", resolution: "Checked each claim." }, key);
@@ -162,8 +164,8 @@ describe("a review answers each check", () => {
     expect(failed?.scopes).toEqual([["fn:battlecards"]]);
     const hits = await ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "check_failed")));
     expect(hits.map((hit) => ({ ruleKey: hit.ruleKey, businessFunctionId: hit.businessFunctionId }))).toEqual([{ ruleKey, businessFunctionId: functionId }]);
-    // After the send-back, the reviewer marks its own task done.
-    expect((await done(review.id, key)).status).toBe(200);
+    // The send-back closed the task of the reviewer.
+    expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
   });
 
   it("after a send-back with a failed check, the maker cannot move the work on until it writes a new version", async () => {
@@ -173,7 +175,8 @@ describe("a review answers each check", () => {
     expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, rework.id);
-    // A done of the stage task and a move forward both need a new version.
+    // The maker writes the task of the new review. A done of the stage task and a move forward both need a new version.
+    await writeNextTask(ctx, writerKey, card.id, "review");
     const doneFirst = await done(rework.id, writerKey);
     expect(doneFirst.status).toBe(422);
     const body = (await doneFirst.json()) as { error: { code: string; message: string } };
@@ -182,13 +185,13 @@ describe("a review answers each check", () => {
     expect((await move(card.id, { stageKey: "review" }, writerKey)).status).toBe(422);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
-    // The review task is still open, so the maker moves the card to Review.
+    // The send-back closed the review task. The move to Review starts the task that the maker wrote.
     const moved = await move(card.id, { stageKey: "review" }, writerKey);
     expect(moved.status, await moved.clone().text()).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("review");
   });
 
-  it("a done on the review task after the work comes back to its stage needs answers for the new version", async () => {
+  it("the done of the new review task after a send-back needs answers for the new version", async () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
@@ -196,17 +199,20 @@ describe("a review answers each check", () => {
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, rework.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "review" }, writerKey)).status).toBe(200);
-    // The review task is still open, and the card is back in its stage. The old answer is for version 1.
-    const again = await keyOn(analyst, review.id);
-    const res = await done(review.id, again);
+    expect((await move(card.id, { stageKey: "review", task: REVIEW }, writerKey)).status).toBe(200);
+    // The send-back closed the first review task. The card is back in Review on a new task. The old answer is for version 1.
+    expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
+    const second = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
+    expect(second.id).not.toBe(review.id);
+    const again = await keyOn(analyst, second.id);
+    const res = await done(second.id, again);
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain(QUESTION);
     expect((await recordReview(card.id, [{ ruleKey, passed: true }], again)).status).toBe(200);
-    expect((await done(review.id, again)).status).toBe(200);
+    expect((await done(second.id, again)).status).toBe(200);
   });
 
-  it("a review inside the stage: after its own send-back the reviewer marks its task done, and the owner writes the fix first", async () => {
+  it("a review inside the stage: the send-back closes the task of the reviewer, and the owner writes the fix first", async () => {
     const ruleKey = await aCheck("drafted");
     await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
     const routine = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
@@ -226,8 +232,7 @@ describe("a review answers each check", () => {
     const key = await keyOn(analyst, review.id);
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
     expect((await move(card.id, { stageKey: "drafted", note: "Cite the pricing page.", task: REWORK }, key)).status).toBe(200);
-    const reviewDone = await done(review.id, key);
-    expect(reviewDone.status, await reviewDone.clone().text()).toBe(200);
+    expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const reworkKey = await keyOn(writer, rework.id);
     await writeNextTask(ctx, reworkKey, card.id, "review");
@@ -236,17 +241,19 @@ describe("a review answers each check", () => {
     expect(((await early.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");
   });
 
-  it("after its own send-back, the reviewer's done cannot move the work on when a person moved it back with no new version", async () => {
+  it("after a send-back, the done of the new review task cannot move the work on when a person moved it forward with no new version", async () => {
     const ruleKey = await aCheck("review");
-    const { card, review, key } = await aCardInReview();
+    const { card, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
     expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
-    expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "cancelled" })).status).toBe(200);
+    await aWrittenTask(ctx, companyId, card.id, "review");
     const back = await ctx.request("POST", `${base()}/work-products/${card.id}/move`, { stageKey: "review" });
     expect(back.status, await back.clone().text()).toBe(200);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "cancelled" })).status).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("review");
-    const res = await done(review.id, await keyOn(analyst, review.id));
+    const second = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
+    const res = await done(second.id, await keyOn(analyst, second.id));
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");
     expect((await detailOf(card.id)).stage?.key).toBe("review");

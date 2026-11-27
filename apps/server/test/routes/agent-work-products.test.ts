@@ -200,8 +200,8 @@ describe("move_work_product", () => {
     expect(rework).toHaveLength(1);
     expect(await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).toMatchObject({ title: "Fix the draft", description: "1. Fix each defect in my comment." });
 
-    // The review is done, and the work product waits for the Writer's fix rather than moving on.
-    expect((await ctx.request("PATCH", `${base()}/tasks/${review.id}`, { status: "done", resolution: "Sent back." })).status).toBe(200);
+    // The send-back closed the review task, and the work product waits for the Writer's fix.
+    expect(await json<TaskDetail>("GET", `/tasks/${review.id}`)).toMatchObject({ status: "done", resolution: "Sent the work back to Drafted. Fix the 4 defects in my comment." });
     expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("drafted");
 
     // The owner of the stage cannot send it back to itself, and a move with no note is refused with the way to do it.

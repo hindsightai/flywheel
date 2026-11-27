@@ -1,7 +1,7 @@
 ---
 name: inspecting-a-video-before-it-goes-out
 description: "Open this when you must inspect a still or a video before it goes out. Read here how to use `qc`, the checklist, how to report a defect with its region or time, and how to decide."
-version: 4
+version: 5
 tags: [solution, youtube, review]
 ---
 
@@ -78,7 +78,7 @@ The Editor hands in a draft for each round: `out/<name>-draft.mp4`. The engine r
 Every review ends in a decision, in the same run. `asking-for-and-doing-a-review` says how to record it.
 
 - Approve when no defect a viewer would notice at phone size is open, every measurement meets its target or has a stated reason, and the cold viewer reached the payoff. List the smaller problems as notes in the resolution.
-- Send it back when one of the three worst problems is a defect a viewer would notice, or a measurement misses its target with no stated reason. Hand it back with `move_work_product` to the stage the work product is in. The owner of that stage gets a new task with your note. The note lists each change as a sentence the maker can act on, with its region or its time and the check that shows it. Then mark your own task done, with a resolution that says what you sent back.
+- Send it back when one of the three worst problems is a defect a viewer would notice, or a measurement misses its target with no stated reason. Hand it back with `move_work_product` to the stage the work product is in. The note lists each change as a sentence the maker can act on, with its region or its time and the check that shows it. Write the task of the maker in `task`: a title, and what the maker does this time. The owner of that stage gets that task. The send-back closes your task.
 - A defect that only a new script can fix goes back to the script stage with `move_work_product`, with the reason.
 - Ask for changes only when the item is worth the fix. Spend each round on defects a viewer would notice.
 - A missing self-check is not a defect. Run the checks yourself, because they are commands.

@@ -548,16 +548,6 @@ describe("rule 5: a send-back moves it back", () => {
     expect(review!.status).toBe("cancelled");
   });
 
-  it("keeps open the task that sends it back", async () => {
-    await articleStages();
-    const { workProduct, openedTask } = await anArticle();
-    const reviewTask = (await done(openedTask!.id))!.openedTask!;
-
-    await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: by(), note: "Name the source.", taskId: reviewTask.id }));
-    const review = (await tasksOf(workProduct.id)).find((task) => task.id === reviewTask.id);
-    expect(review!.status).not.toBe("cancelled");
-  });
-
   /** Part E: from Draft, the next stage is Review. The task written for Published can no longer start. */
   it("a move back from Review to Draft cancels the task written for Published", async () => {
     const stages = await articleStages();
@@ -979,6 +969,39 @@ describe("the task of the next stage after a send-back and a move", () => {
     const forward = await done(back.openedTask!.id);
     expect(forward?.workProduct.stageId).toBe(stages.get("review"));
     expect(forward?.openedTask?.assignee).toEqual({ kind: "agent", id: editor.id });
+  });
+
+  it("a send-back from the task of the stage owner marks that task done, and the done of the earlier stage moves the work on", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const review = (await done(openedTask!.id))!.openedTask!;
+    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
+    expect((await tasksOf(workProduct.id)).find((row) => row.id === review.id)).toMatchObject({ status: "done", resolution: "Sent the work back to Draft. The prices are wrong." });
+    await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const again = await done(back.openedTask!.id);
+    expect(again!.workProduct.stageId).toBe(stages.get("review"));
+    expect((await tasksOf(workProduct.id)).filter((row) => row.workProductStageId === stages.get("review") && row.status === "todo")).toHaveLength(1);
+  });
+
+  it("a move back opens the task that the agent gives when the earlier stage has an open task", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    // A person moves the work on while the Draft task is open. The Review task is the written one.
+    await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const review = (await moveTo(workProduct.id, "review")).openedTask!;
+    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
+    expect(back.openedTask).toMatchObject({ title: "Draft again", description: "Read the price page." });
+    expect(back.openedTask!.id).not.toBe(openedTask!.id);
+  });
+
+  it("a send-back inside the stage marks the sender's task done, and the done of the owner's task moves the work on", async () => {
+    const { stages, workProduct, own } = await aReviewInDraft();
+    const back = await agentMove(workProduct.id, "draft", { note: "The title is wrong.", taskId: own.id, task: { title: "Write the title again", description: "1. Read the brief." } });
+    expect((await tasksOf(workProduct.id)).find((row) => row.id === own.id)).toMatchObject({ status: "done", resolution: "Sent the work back to Draft. The title is wrong." });
+    await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const on = await done(back.openedTask!.id);
+    expect(on!.workProduct.stageId).toBe(stages.get("review"));
   });
 
   it("a done of a task of another stage does not move the work", async () => {
