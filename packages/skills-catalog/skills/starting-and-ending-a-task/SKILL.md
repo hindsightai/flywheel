@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 12
+version: 13
 tags: [doctrine]
 builtIn: true
 ---
@@ -25,7 +25,7 @@ When the task description or the thread gives numbered steps, use those steps. W
 1. Write each step that the task needs, in the order that you will do the steps.
 2. For each step, write what the step produces.
 
-Do the steps in their order. A step can fail, or you can find a problem that makes the steps wrong. Then change the steps so that the task can still be finished. Post the changed steps in the thread, and write what made you change them.
+Do the steps in their order. Do each step with a tool call. Do not only describe the step. A step can fail, or you can find a problem that makes the steps wrong. Then change the steps so that the task can still be finished. Post the changed steps in the thread, and write what made you change them.
 
 ## Choices you make yourself
 
@@ -53,6 +53,16 @@ Ask about these with `ask_user_questions`, in the person's words. Give the team'
 
 Do not make one of these choices yourself.
 
+## What this run can do
+
+The section "This run" of your prompt says what this run can do.
+
+Your own directory is for this task only, and no other agent reads it. Put a file that another agent or a later run needs in the shared directory. Say in your comment what you put there.
+
+When the run has no shell, you cannot run a command, download a file or build a thing. Give work that needs a command to an agent that has a shell. Use `reassign_task`, or write the exact commands in a document and file a task with `create_task`. Do not block a task to ask for a shell. Write what you found without one, and which agent runs the rest.
+
+When the shell cannot reach the network, you can still read a page with your web tools. For a file that must be fetched, write the address and the command. Then ask the person to turn on network access. Do not try another way around it.
+
 ## A task of a work product
 
 Write the result of your stage into the deliverable with `write_deliverable`, as a new version. Send the whole text, and 1 line on what changed. Do not put the result in a task document. A task document holds working notes only.
@@ -70,3 +80,4 @@ When you are neither of them, write on your task why the work must not go on. Th
 - Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
 - Post one comment per step. Do not restate a comment you just posted.
 - When you see a large problem that the task does not ask about, write the problem in your comment. Do not fix it.
+- When work stops and will not be finished, set the task to cancelled with `update_task`. Never close such work with done. Done means that the work was done, and the person counts it.

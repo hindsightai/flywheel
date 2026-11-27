@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "8",
-    "sha256": "3bef6eb7670d1bf28a377c6aa9d73442ecd2a35172c317c79aa9aa24899a1e03"
+    "version": "9",
+    "sha256": "809ac83921b18df5a31dde74b5310ddc91ca49a747f84813f458ab28cb6cf5c1"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "7",
@@ -36,8 +36,8 @@
     "sha256": "9c74c3d1b1b2a311ce4e4e56e3a4eafeb4a8564bbfae1b86904f8d3743370a3a"
   },
   "handing-work-to-another-agent": {
-    "version": "12",
-    "sha256": "c75ff481c468ee0420c7eda06270f4f9c8408acb1e6d8a7fcd50d34b8900b1b5"
+    "version": "13",
+    "sha256": "7354955633073b0a19a130f4937e3f2e9f4df58819c047e0c0eba22b03589e81"
   },
   "hiring-an-agent": {
     "version": "7",
@@ -88,8 +88,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "12",
-    "sha256": "a49e1356af38560dc73aeecee563d19b522d33225046da72e473ad11fc22eeee"
+    "version": "13",
+    "sha256": "037347db868f2165bae4d2df12b6974f4d1ecfb5fa27aeddae62c18f0372862b"
   },
   "testing-two-values-of-a-choice": {
     "version": "6",

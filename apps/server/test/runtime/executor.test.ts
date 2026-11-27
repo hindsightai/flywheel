@@ -573,7 +573,7 @@ describe("result contract", () => {
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you run"));
     expect(prompt).toContain("#### The measures that multiply into it");
-    const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## How to work"));
+    const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## Tools you can reach"));
     expect(documents).toContain("What the person told the team");
     expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("The measures that multiply into it");

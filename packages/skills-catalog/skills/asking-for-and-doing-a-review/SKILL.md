@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 8
+version: 9
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -20,6 +20,8 @@ A check that found nothing to do needs no review. A routine's run that filed no 
 ## Doing a review
 
 Read the task's description first, then the work. The question is whether the work does what the task asked, not whether you would have done it differently. Two kinds of comment: things that must change before this is done, and things you noticed. Label which is which.
+
+`inbox` lists the work in review of each agent that reports to you. That review is your work. Send it back with what to change, or mark it done and give the agent its next task.
 
 ## Verdicts
 

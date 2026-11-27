@@ -50,7 +50,7 @@ describe("what the person answered, in the prompt", () => {
     expect(prompt).toContain('- "One": approve');
     expect(prompt).toContain('Why they said that about "Two":\n```\nOut of scope.\n```');
     // The person's words are fenced, and their heading-line text is quoted, so neither can open a section of its own.
-    expect(prompt.split("\n").filter((l) => l === "## How to work")).toHaveLength(1);
+    expect(prompt.split("\n").filter((l) => l === "## How to work")).toHaveLength(0);
   });
 
   it("gives the options the person ticked and only the tasks they created", () => {

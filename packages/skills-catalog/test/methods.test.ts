@@ -46,6 +46,14 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["learning-from-results", "Your charter is yours."],
   ["learning-from-results", "title \"Charter\""],
   ["learning-from-results", "When the prompt cuts your charter, shorten it."],
+  ["starting-and-ending-a-task", "Do not only describe the step."],
+  ["starting-and-ending-a-task", "cancelled"],
+  ["starting-and-ending-a-task", "## What this run can do"],
+  ["starting-and-ending-a-task", "`reassign_task`"],
+  ["starting-and-ending-a-task", "turn on network access"],
+  ["handing-work-to-another-agent", "`hand_over`"],
+  ["handing-work-to-another-agent", "`attach_file`"],
+  ["asking-for-and-doing-a-review", "give the agent its next task"],
 ];
 
 describe("the methods that left the prompt", () => {

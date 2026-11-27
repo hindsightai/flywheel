@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 12
+version: 13
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -78,6 +78,14 @@ A teammate can stop because its own runtime failed: a file write, a shell, a san
 Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the person for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the person on one card, and starts the task again when the fix is in.
 
 When no fix is known, the server retries and shows the problem where it shows its own health. Carry on with the work the fault does not touch.
+
+## Handing a result to the person
+
+Call `hand_over` when you finish something that the person asked for. Give a title that the person knows. Give the file or the document that is the result. On a task of a work product, that text becomes a new version of the deliverable.
+
+Do not hand over working notes. Keep a result that nobody outside the organization opens as a document on the task.
+
+Call `attach_file` when a person must open a file. A person cannot open a path on the server, so never give a path to a person. In the comment of the file, say what the person does with it.
 
 ## Reassigning
 

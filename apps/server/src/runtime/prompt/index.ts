@@ -5,7 +5,6 @@ import { systemPrompt } from "./charter";
 import { closingLines } from "./closing";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
-import { howToWorkSection } from "./how-to-work";
 import { knownSection } from "./known";
 import { briefSection, learnedSection } from "./learned";
 import { lookBackSection } from "./look-back";
@@ -16,6 +15,7 @@ import { rulesSection } from "./rules";
 import { skillsSection } from "./skills";
 import { stageSection } from "./stage";
 import { taskSection, taskTreeSection } from "./task";
+import { thisRunSection } from "./this-run";
 import { teamRuntimeFaultsSection, teamWorkSection } from "./team-work";
 import { documentsSection, threadSection } from "./thread-and-documents";
 import { titleLines } from "./title";
@@ -70,7 +70,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...librarySection(input),
     ...documentsSection(input, held),
     ...toolsSection(input),
-    ...howToWorkSection(input),
+    ...thisRunSection(input),
     ...apiSection(input),
     ...closingLines(),
   ].join("\n");
