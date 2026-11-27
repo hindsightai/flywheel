@@ -4,7 +4,6 @@ import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
   explainHoldInstruction,
-  type AgentRole,
   AGENT_ROLE_HEARTBEATS,
   DEFAULT_HIRE_HEARTBEAT,
   CODING_HARNESS_KINDS,
@@ -79,11 +78,6 @@ export interface AgentServiceDeps {
   registry: Pick<AdapterRegistry, "get">;
   /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
-  /**
-   * P7: what happens after a hire commits, late-bound (the skills service is built after this one):
-   * a supervisor hire is given the supervising skill. Failures are logged, never thrown — a hire without its skill beats no hire.
-   */
-  afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
   /**
    * Task 3.16: a hire waits only when a rule holds it. The rule service and the request store are built after this
    * one, so `app.ts` fills the holder in late. Empty, no rule holds a hire.
@@ -521,15 +515,7 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
     async hire(companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
-      const hired = await db.transaction((tx) => hireWithin(tx, companyId, input, actor));
-      if (deps.afterHire?.current) {
-        try {
-          await deps.afterHire.current(companyId, { id: hired.id, role: hired.role }, actor);
-        } catch (err) {
-          log.warn("after-hire step failed", { companyId, agentId: hired.id, role: hired.role, message: err instanceof Error ? err.message : String(err) });
-        }
-      }
-      return hired;
+      return db.transaction((tx) => hireWithin(tx, companyId, input, actor));
     },
 
     async get(companyId: string, id: string): Promise<Agent> {

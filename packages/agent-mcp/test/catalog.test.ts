@@ -45,8 +45,6 @@ describe("tool catalog", () => {
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
       "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
-      "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
-      "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
       "propose_rule",
       "write_plan",
@@ -692,79 +690,6 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await ask.call(z.object(ask.input).parse({ title: "Spend $200 on ads" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
-  });
-});
-
-describe("the supervisor's read tools (P7)", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "sup", runId: "r1", taskId: null };
-  const record = () => {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
-    return { calls, api };
-  };
-  it("each needs supervision:read, reads, and reaches the agent-facing supervision routes with the agent's own key", async () => {
-    const names = ["company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log"];
-    for (const name of names) {
-      const tool = CATALOG.find((t) => t.name === name)!;
-      expect(tool.claims, name).toEqual(["supervision:read"]);
-      expect(tool.sideEffect, name).toBe("read");
-    }
-    const { calls, api } = record();
-    const call = (name: string, args: Record<string, unknown>) => {
-      const tool = CATALOG.find((t) => t.name === name)!;
-      return tool.call(z.object(tool.input).parse(args), api, env);
-    };
-    await call("company_status", {});
-    await call("task_history", { taskId: "t9" });
-    await call("run_transcript", { runId: "r9", from: 40 });
-    await call("plan_tree", { taskId: "t9" });
-    await call("supervisor_log", {});
-    expect(calls.map((c) => c.path)).toEqual([
-      "/api/v1/agents/me/supervision/company",
-      "/api/v1/agents/me/supervision/tasks/t9/history",
-      "/api/v1/agents/me/supervision/runs/r9/transcript?from=40&limit=500",
-      "/api/v1/agents/me/supervision/plan?taskId=t9",
-      "/api/v1/agents/me/supervision/log?limit=100",
-    ]);
-    expect(calls.every((c) => c.method === "GET")).toBe(true);
-  });
-});
-
-describe("the supervisor's act tools (P7)", () => {
-  it("each needs supervision:act, writes, and reaches the agent-facing supervision routes", async () => {
-    const names = ["wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "record_finding"];
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "sup", runId: "r1", taskId: null };
-    for (const name of names) {
-      const tool = CATALOG.find((t) => t.name === name)!;
-      expect(tool.claims, name).toEqual(["supervision:act"]);
-      expect(tool.sideEffect, name).toBe("write");
-    }
-    const call = (name: string, args: Record<string, unknown>) => {
-      const tool = CATALOG.find((t) => t.name === name)!;
-      return tool.call(z.object(tool.input).parse(args), api, env);
-    };
-    await call("wake_agent", { agentId: "a1", taskId: "t1", instructions: "Read the brief again." });
-    await call("pause_agent", { agentId: "a1", reason: "Deleting the wrong files." });
-    await call("resume_agent", { agentId: "a1" });
-    await call("retry_run", { runId: "r9" });
-    await call("raise_budget", { incidentId: "i1", percent: 10 });
-    await call("record_finding", { taskId: "t1", summary: "Writer answered a different question.", severity: "wrong" });
-    expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/supervision/wake", body: { agentId: "a1", taskId: "t1", instructions: "Read the brief again." } },
-      { method: "POST", path: "/api/v1/agents/me/supervision/agents/a1/pause", body: { reason: "Deleting the wrong files." } },
-      { method: "POST", path: "/api/v1/agents/me/supervision/agents/a1/resume", body: {} },
-      { method: "POST", path: "/api/v1/agents/me/supervision/runs/r9/retry", body: {} },
-      { method: "POST", path: "/api/v1/agents/me/supervision/budget-incidents/i1/raise", body: { percent: 10 } },
-      { method: "POST", path: "/api/v1/agents/me/supervision/findings", body: { taskId: "t1", summary: "Writer answered a different question.", severity: "wrong" } },
-    ]);
   });
 });
 

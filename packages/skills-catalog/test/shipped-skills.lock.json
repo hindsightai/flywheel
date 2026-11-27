@@ -91,10 +91,6 @@
     "version": "7",
     "sha256": "d341c1eb4808e1c9c914a38ceb9a0301574b8479084d1f4b6679edebf5d96a18"
   },
-  "supervising-the-organization": {
-    "version": "3",
-    "sha256": "c02947114fd317f5487e76c56c2052a8607328497371ce7c2baf067dde93fe17"
-  },
   "testing-two-values-of-a-choice": {
     "version": "6",
     "sha256": "3e407147a63e60dbff504d5e7816cbbebe728ccc6395f206284dcd088e6d65cc"

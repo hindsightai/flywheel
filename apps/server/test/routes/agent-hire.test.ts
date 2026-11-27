@@ -315,11 +315,6 @@ describe("hiring a supervisor (P7)", () => {
     expect(trust).toMatchObject({ preset: "supervisor", boundary: null });
     expect(trust.effectiveClaims).toEqual(expect.arrayContaining(["supervision:read", "supervision:act", "discovery:tasks:read"]));
     expect(trust.effectiveClaims).not.toContain("governance:approvals:decide");
-    // It arrives knowing how to supervise: the shipped skill is installed and given to it, and to it only.
-    const skills = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${sup.id}/skills`)).json()).items as Array<{ slug: string }>;
-    expect(skills.map((s) => s.slug)).toContain("supervising-the-organization");
-    // P10b: writing objectives is the Chief of Staff's job, so a supervisor is not given that doctrine.
-    expect(skills.map((s) => s.slug)).not.toContain("writing-okrs");
     // An engineer is untouched by the new role: it keeps the standard preset and the hire's own heartbeat.
     // UX fixes, Task 10: the hire has no timer. Timer runs with no task held the agent's slot for 18 to 22 minutes
     // in each organization. Work in review wakes its reviewer, and the answer wakes the hire.

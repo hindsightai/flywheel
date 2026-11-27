@@ -24,12 +24,6 @@ export interface FakeBehaviour {
   sessionId?: string;
   /** The size the session reports at the end of the run, as the Claude adapter reports it. */
   contextTokens?: number;
-  /**
-   * P7: a scripted run. Instead of the echo comment, perform these calls against the agent API with the run's own
-   * key, in order, recording each as a `tool_use` event with the status it got. Not a model: the way the drill proves
-   * that a supervisor run can see the company, act within limits, and record a finding through the real door.
-   */
-  script?: Array<{ method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown }>;
   /** Print this variable of the child's environment to the log and to an event, as an agent that prints a secret does. */
   echoEnv?: string;
   /** Part E: events to send through `onEvent` before the run does its work, as a real harness reports a tool result. */
@@ -159,17 +153,6 @@ export function createFakeAdapter(
       // The one widening: see `failWith`. A runtime-written code reaches the finalizer the same way an adapter's does.
       if (b.failWith) return failed(b.failWith as AdapterFailureCode, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
-      if (b.script) {
-        for (const step of b.script) {
-          const res = await fetchImpl(`${ctx.env.HOS_API_URL}${step.path}`, { method: step.method, headers, ...(step.body === undefined ? {} : { body: JSON.stringify(step.body) }) });
-          const text = await res.text();
-          await ctx.onEvent("tool_use", { tool: "api_request", method: step.method, path: step.path, status: res.status });
-          await ctx.onEvent("tool_result", { status: res.status, text: text.slice(0, 2000) });
-        }
-        await ctx.onEvent("assistant", { text: "Scripted run finished." });
-        await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
-        return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Scripted run finished.", sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { scripted: b.script.length, resumeAttempted } };
-      }
       if (ctx.task && !b.noComment) {
         // The comment says the agent was woken and on what, and nothing else. It used to echo the first 500
         // characters of the prompt, which is fine on an ordinary task and wrong on the Chief's conversation: that

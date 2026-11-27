@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "supervising-the-organization", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);

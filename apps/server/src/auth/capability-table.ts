@@ -363,9 +363,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // §5.3: who can use each tool of a connection, and the switch that turns one agent off for one tool.
   ["PUT", "tool-connections/{id}/scopes/{identity}", "tools:configure"],
   ["PUT", "agents/{id}/tool-switches/{connectionId}/{identity}", "tools:configure"],
-  // P7: what the supervisor agent may do on its own is the operator's to set.
-  ["PUT", "supervisor-limits", "company:configure"],
-  ["POST", "tasks/{id}/monitor/check", "tasks:write"],
   ["POST", "tool-connections/{id}/browser-identities", "tools:configure"],
   ["PATCH", "tool-connections/{id}/browser-identities/{identityId}", "tools:configure"],
   ["DELETE", "tool-connections/{id}/browser-identities/{identityId}", "tools:configure"],

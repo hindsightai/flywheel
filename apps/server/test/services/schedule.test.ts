@@ -81,12 +81,10 @@ describe("POST /agents/me/schedule", () => {
     expect(wakes).toEqual([]);
   });
 
-  it("keeps scheduled work out of the inbox and out of the supervisor's open work", async () => {
+  it("keeps scheduled work out of the inbox", async () => {
     const body = (await (await schedule([item()])).json()) as ScheduleResult;
     const inbox = await ctx.request("GET", "/api/v1/agents/me/inbox", undefined, { authorization: `Bearer ${writer.apiKey.token}` });
     expect(((await inbox.json()) as { items: Array<{ task: { id: string } }> }).items.map((entry) => entry.task.id)).not.toContain(body.items[0]!.id);
-    const view = await ctx.services.supervision.companyView(companyId);
-    expect(view.tasks.map((task) => task.id)).not.toContain(body.items[0]!.id);
   });
 
   it("refuses an item whose startsAt has passed with 400", async () => {

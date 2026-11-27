@@ -20,7 +20,6 @@ const IDENTIFIER = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
 const TASK_SEGMENTS: readonly (readonly string[])[] = [
   ["api", "v1", "companies", "*", "tasks"],
   ["api", "v1", "agents", "me", "tasks"],
-  ["api", "v1", "agents", "me", "supervision", "tasks"],
 ];
 
 /** The body and query fields that hold one task. `ownerId` holds one only beside `ownerKind: "task"`. */

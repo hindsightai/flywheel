@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import { toolConnections as toolConnectionsTable } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { SYSTEM_ACTOR, TaskCreate, TaskListQuery, type Actor, type AgentHarness } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
 import type postgres from "postgres";
 import { EXAMPLE_PLUGINS } from "@hindsight-os/plugin-examples";
 import { createPluginService, type PluginService } from "./plugins/service";
@@ -13,7 +13,7 @@ import { pluginUiRoutes } from "./plugins/ui";
 import { pluginRoutes } from "./routes/plugins";
 import { portabilityRoutes } from "./routes/portability";
 import { browserRoutes } from "./routes/browsers";
-import { supervisionRoutes } from "./routes/supervision";
+import { learningsRoutes } from "./routes/learnings";
 import { createSupervisionService } from "./services/supervision";
 import { createBrowserService, type BrowserServiceDeps } from "./services/browsers";
 import { createLocalBrowserHost, type LocalBrowserHost } from "./services/browser-local";
@@ -114,7 +114,6 @@ import { connectorRoutes } from "./routes/connectors";
 import { connectorWaysRoutes } from "./routes/connector-ways";
 import { connectionReachRoutes } from "./routes/connection-reach";
 import { secretRoutes } from "./routes/secrets";
-import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
 import { workProductRoutes } from "./routes/work-products";
 import { toolApplicationRoutes } from "./routes/tool-applications";
@@ -417,7 +416,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // puts it there needs the task service to turn an arriving message into a task. One of the two is filled in late.
   // A no-op rather than a thrower: a comment on a task that is not a conversation is the ordinary case.
   const channelsRef: ChannelPublishSeam = { publishComment: async () => undefined };
-  const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
   // Task 3.16: a hire waits only when a rule holds it. The rules and the request store are built below.
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
   // Part 9, Task 9.4: a hire by role key reads the catalog entry. The solution service is built below.
@@ -441,7 +439,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     runs,
     registry,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
-    afterHire: afterHireRef,
     hireHolds: hireHoldsRef,
     catalogRoles: catalogRolesRef,
     memory,
@@ -855,20 +852,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   catalogRolesRef.current = solutions.roleHires;
   heldSolutionsRef.current = solutions;
   /**
-   * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)
-   * and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.
-   */
-  afterHireRef.current = async (companyId, agent, actor) => {
-    if (agent.role !== "supervisor") return;
-    const by = actor.kind === "user" ? { kind: "user" as const, id: actor.id } : null;
-    const slugs = ["supervising-the-organization"];
-    for (const slug of slugs) {
-      const have = (await skillsService.list(companyId, null)).find((skill) => skill.slug === slug);
-      const current = have ? (await skillsService.get(companyId, have.id, null)).agentIds : [];
-      await skillsService.install(companyId, slug, null, [...new Set([...current, agent.id])], by);
-    }
-  };
-  /**
    * Plugins: a product inside the product, kept at arm's length. Without the raw client there is no host and
    * the install route answers 409; the harness passes its own.
    */
@@ -1016,7 +999,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, teamPages, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, teamPages, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -1067,7 +1050,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, plans, db: deps.db }));
-  app.route("/", supervisionRoutes({ supervision, trust, principal }));
+  app.route("/", learningsRoutes({ supervision }));
   app.route("/", agentGovernanceRoutes({ db: deps.db, principal, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", agentProjectRoutes({ principal, trust, projects }));
   app.route("/", interactionRoutes({ interactions, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
@@ -1118,7 +1101,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));
   app.route("/", budgetRoutes({ budgets }));
-  app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects, webUrl: config.webUrl }));
   app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, interactions, currentActor }));

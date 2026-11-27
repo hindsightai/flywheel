@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { agents, businessFunctions, newId, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database } from "@hindsight-os/db";
-import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind, type SupervisorActionList } from "@hindsight-os/shared";
+import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listHeldForTerminalRuns, releaseForRun } from "../repos/budget-reservations";
@@ -293,10 +293,6 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         deps.log.info("supervisor paged", { companyId, supervisor: supervisor.id, stalls: fresh.length });
       }
       return paged;
-    },
-
-    async list(companyId: string): Promise<SupervisorActionList> {
-      return { items: (await repo.listActions(db, companyId)).map(repo.toSupervisorAction) };
     },
   };
 }

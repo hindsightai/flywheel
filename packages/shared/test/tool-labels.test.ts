@@ -10,7 +10,6 @@ describe("tool call labels", () => {
 
   it("reads as a sentence for the company's tools, the browser's and the harness's own", () => {
     expect(describeToolCall("mcp__hindsight_os__hos_me").label).toBe("Checked who it is");
-    expect(describeToolCall("hos_company_status").label).toBe("Read the company's status");
     expect(describeToolCall("hos_list_tasks").label).toBe("Listed the tasks");
     expect(describeToolCall("hos_hindsight_browser__browser_navigate").label).toBe("Went to a page");
     expect(describeToolCall("ToolSearch").label).toBe("Looked up a tool");
