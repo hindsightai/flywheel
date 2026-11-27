@@ -61,6 +61,10 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-for-and-doing-a-review", "`lessonChecks`"],
   ["memory-protocol", "`search_library`"],
   ["memory-protocol", "`read_team_page`"],
+  ["handing-work-to-another-agent", "as a numbered list"],
+  ["handing-work-to-another-agent", "file 1 task for the result first"],
+  ["handing-work-to-another-agent", "do not move the work product forward"],
+  ["handing-work-to-another-agent", "Give a project a target date only when"],
 ];
 
 describe("the methods that left the prompt", () => {

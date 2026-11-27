@@ -738,7 +738,7 @@ describe("work products and their tasks", () => {
     expect(calls[0]?.body).toMatchObject({ title: "Check the sources", workProductId: "wp1" });
     // UX fixes, Task 2: the server picks the parent of work that names none. The tool sends none.
     expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
-    expect(create.description).toContain("Create it with create_work_product.");
+    expect(create.description).toContain("To create a new deliverable, use create_work_product.");
   });
 
   it("moves a work product by stage key with its note, and throws the server's sentence on a refusal", async () => {
@@ -746,10 +746,10 @@ describe("work products and their tasks", () => {
     const move = tool("move_work_product");
     await move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "draft", stageId: null, note: "Cite the pricing page." }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "draft", note: "Cite the pricing page." } }]);
-    expect(move.description).toContain("Send it back first, then mark your own task done.");
-    expect(move.description).toContain("Do not move it forward when done on a task moves it.");
+    expect(move.description).not.toContain("Send it back first");
+    expect(move.description).toContain("When a stage has 1 next stage, done on its last open task moves the work product.");
     // Part E: a move forward carries the task of the stage it enters.
-    expect(move.description).toContain("To move it forward: write the task of the stage it enters in task");
+    expect(move.description).toContain("Give task with a move forward: the title and the description of the task of that stage.");
     calls.length = 0;
     await move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } } }]);
@@ -806,11 +806,11 @@ describe("work products and their tasks", () => {
     expect(create.description).toContain("Such a task without moves is refused.");
   });
 
-  it("says the child names its inputs, and the plan task is never its parent", () => {
+  it("leaves the inputs of a child to the skill, and says that the plan task is never its parent", () => {
     const create = tool("create_task");
-    expect(create.description).toContain("Name in the description each input document by its key and each input task by its identifier.");
+    expect(create.description).not.toContain("Name in the description");
     // UX fixes, Task 2: the plan task is never the parent of work by default.
-    expect(create.description).toContain("The plan task is never the parent of work that names no parent.");
+    expect(create.description).toContain("The plan task is never the parent of work that gives no parent.");
   });
 
   it("says that done on a deliverable sends it out, and that a rule may hold it", () => {

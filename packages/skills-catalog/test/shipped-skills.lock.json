@@ -40,8 +40,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "15",
-    "sha256": "3ad06b461c789f3f926cbb0635f7dd56fc733fadc80bb097414f54a2f54f6f6f"
+    "version": "16",
+    "sha256": "e40621f67e38595e5f1a200e76d2278f9cb8b8f2357affb009735b26655547da"
   },
   "hiring-an-agent": {
     "version": "7",

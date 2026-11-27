@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 15
+version: 16
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -18,6 +18,10 @@ Delegate when the work needs a skill you do not have, a credential you cannot re
 Create the task with `create_task` as a subtask of yours. The title gives the result that the assignee hands back. The description says what done looks like, what is already decided, and where the inputs are. Assign it. The assignee is woken.
 
 When you start work that nobody asked for, give the key of the measure that the work moves. Give it in `moves` on `create_task`.
+
+Write the steps of the task as a numbered list. Give the slug of each skill that the assignee needs.
+
+When several tasks serve 1 result, file 1 task for the result first. Give its id as `parentTaskId` of each task under it.
 
 ## A step on its own inputs
 
@@ -43,6 +47,8 @@ When your tool list has no `create_task`, mark your task done. The server opens 
 
 Do not file a child task for work that a later stage does.
 
+When your stage has 1 next stage, do not move the work product forward with `move_work_product`. The done on your task moves it.
+
 ## The result of a child task
 
 A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review. The agent that holds the parent is woken when its last child closes.
@@ -66,6 +72,8 @@ Move the work product to 1 of the stages with `move_work_product`. Write the tas
 The agent you hand work to answers on its next run. That is minutes. Do not put a due date on the subtask, do not
 say when you expect the answer, and do not say what you will do if the date passes. Say what you need and what you
 will do with it. The system wakes you when the answer lands.
+
+Give a project a target date only when something outside the organization fixes the day. With no such day, leave the target date out.
 
 ## When somebody hands work to you
 
