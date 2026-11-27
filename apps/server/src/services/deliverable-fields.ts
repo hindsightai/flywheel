@@ -2,6 +2,7 @@ import type { Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, type DeliverableField } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { findFunction, type DeliverableTypeRow } from "../repos/business-functions";
+import { identityFieldIn } from "../repos/function-of-task";
 
 /**
  * The field values of one piece of work, checked against its type's field list.
@@ -45,20 +46,12 @@ export function validateTaskFields(declared: DeliverableField[], values: Record<
  * decides, because the entry is a typed constant.
  */
 export async function identityFieldOf(db: Executor, companyId: string, type: DeliverableTypeRow): Promise<string | undefined> {
-  const declared = (type.fields as DeliverableField[] | null) ?? [];
-  const flagged = declared.find((field) => field.identity)?.name;
+  const fields = type.fields as DeliverableField[] | null;
+  const flagged = identityFieldIn(fields, type.key, null);
   if (flagged) return flagged;
   const fn = await findFunction(db, companyId, type.businessFunctionId);
-  const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
-  if (!solution) return undefined;
-  for (const declaredType of declaredTypesOf(solution)) {
-    if (declaredType.key !== type.key) continue;
-    const name = declaredType.fields.find((field) => field.identity)?.name;
-    if (name) return name;
-  }
-  return undefined;
+  return identityFieldIn(fields, type.key, fn?.solutionKey ? findSolution(fn.solutionKey) : null);
 }
-
 
 /**
  * Part 4: the names of the type's choice fields, such as a video's hook.

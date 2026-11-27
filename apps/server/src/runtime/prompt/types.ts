@@ -85,7 +85,8 @@ export interface PromptInput {
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
-  documents: { key: string; title: string; body: string }[];
+  /** `id` and `ofFunction` are set for a document of the function. The function section lists those. */
+  documents: { key: string; title: string; body: string; id?: string | undefined; ofFunction?: boolean | undefined }[];
   /**
    * P6b W12: the skills this agent has been given, requirements first.
    *
@@ -188,21 +189,19 @@ export interface PromptInput {
   /**
    * The function this run works for, when it works for one.
    *
-   * The documents the person and the team wrote for the function ride in `documents`. This names the function,
-   * the types it sends out, and where to read more, so the agent never has to guess a UUID.
+   * The documents the person and the team wrote for the function are in `documents`. This gives the function, its
+   * stages and its types with their ids, so the agent never has to guess a UUID.
    */
   businessFunction?:
     | {
         name: string;
         functionId?: string;
         pipelineId: string | null;
-        deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; completedBy: string | null; filedBy?: string | null | undefined; firstStageOwnerId?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
+        deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; completedBy: string | null; identityField?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
-        /** The function's stages in order, each with its owner's name. Entering a stage opens a task for its owner. */
+        /** The function's stages in order, each with its key and its owner's name. */
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
-        /** Whether this agent leads the function's team. The lead assigns the deliverable work, so it reads every type's ID. */
-        byLead?: boolean | undefined;
       }
     | null
     | undefined;

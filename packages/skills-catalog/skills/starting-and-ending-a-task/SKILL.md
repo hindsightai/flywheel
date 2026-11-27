@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 11
+version: 12
 tags: [doctrine]
 builtIn: true
 ---
@@ -16,6 +16,7 @@ builtIn: true
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
 5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
+7. The section "Your business function" lists the documents of your team. For the other documents of the team, call `list_documents` with `ownerKind` "pipeline". Give the `pipelineId` of that section as `ownerId`.
 
 ## The steps of the task
 

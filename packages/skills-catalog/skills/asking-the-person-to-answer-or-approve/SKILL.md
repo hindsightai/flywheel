@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first. Read here which tool to call and what to read before you ask."
-version: 6
+version: 7
 tags: [doctrine]
 builtIn: true
 ---
@@ -11,6 +11,8 @@ builtIn: true
 ## Before you ask
 
 Read the thread of the task. When the thread has the answer, do not ask.
+
+Read the document "What the person told the team" of your business function. The section "Your business function" of your prompt lists the documents. When the document has the answer, do not ask.
 
 ## Which tool to call
 

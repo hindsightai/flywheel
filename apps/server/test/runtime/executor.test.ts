@@ -510,16 +510,16 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     expect(call!.prompt).toContain("## Your business function");
-    expect(call!.prompt).toContain(`ownerId ${made.pipelineId}`);
+    expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
+    expect(call!.prompt).toMatch(/- Document: "What the person told the team", key "[a-z-]+", documentId [0-9a-f-]{36}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
-  /** Spec 2026-11-03: the prompt lists the stages and says a done task moves the work product on. */
-  it("the prompt of a function's task lists its stages in order with their owners", async () => {
+  it("the prompt of a function's task lists its stages in order, each with its key and its owner", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();
     const rows = await ctx.db
-      .select({ name: pipelineStages.name, owner: agents.name })
+      .select({ key: pipelineStages.key, name: pipelineStages.name, owner: agents.name })
       .from(pipelineStages)
       .leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId))
       .where(eq(pipelineStages.pipelineId, made.pipelineId!))
@@ -527,8 +527,7 @@ describe("result contract", () => {
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.some((row) => row.owner !== null)).toBe(true);
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
-    expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
-    expect(call!.prompt).toContain("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.\n");
+    expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => `${JSON.stringify(row.name)}, key ${JSON.stringify(row.key)}, ${row.owner ? `owner ${row.owner}` : "no owner"}`).join("; ")}\n`);
     expect(call!.prompt).not.toMatch(/move_task|forStage|deliverableTypeId/);
   });
   /** The prompt prints the next stage as a fact. The claims of the run do not change the line. */

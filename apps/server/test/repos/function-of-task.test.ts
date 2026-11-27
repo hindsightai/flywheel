@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, newId, pipelineStages, rules, skills, tasks, teams, workProducts } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, skills, tasks, teams, workProducts } from "@hindsight-os/db";
 import { TaskCreate } from "@hindsight-os/shared";
 import { aWorkProduct, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -31,7 +31,7 @@ describe("the function a task works for", () => {
     // Task 3.9: the function names no case.
     expect(found).not.toHaveProperty("caseIdentifier");
     // Only the type the entry sends out. A type the function only tracks is never a deliverable.
-    expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Video", "publish", "editor"]]);
+    expect(found?.deliverables.map((d) => [d.label, d.completedBy])).toEqual([["Video", "publish"]]);
   });
 
   it("finds it on a task a routine made, which carries the routine's function", async () => {
@@ -98,6 +98,17 @@ describe("the function a task works for", () => {
     const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     // The entry reports one number.
     expect(again?.counts).toEqual([{ name: "Battlecards published", value: 3, unit: "count" }]);
+  });
+
+  it("answers the identity field of a type, and null for a type with no such field", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const taskId = (await firstTaskOf(made.businessFunctionId))!;
+    const battlecard = (await functionOfTask(ctx.db, companyId, taskId))!.deliverables[0]!;
+    expect(battlecard.identityField).toBe("competitor");
+    const stored = (await ctx.db.select({ fields: deliverableTypes.fields }).from(deliverableTypes).where(eq(deliverableTypes.id, battlecard.id)))[0]!.fields;
+    await ctx.db.update(deliverableTypes).set({ key: "a-type-of-no-entry", fields: stored.map((field) => ({ ...field, identity: false })) }).where(eq(deliverableTypes.id, battlecard.id));
+    expect((await functionOfTask(ctx.db, companyId, taskId))!.deliverables.find((type) => type.id === battlecard.id)!.identityField).toBeNull();
   });
 });
 

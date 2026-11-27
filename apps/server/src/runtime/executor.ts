@@ -451,7 +451,7 @@ export function createExecutor(deps: ExecutorDeps) {
           const body = deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId);
           // The function's plan has its own section, right after the rules. Documents does not repeat it.
           if (kind === "pipeline" && d.key === PLAN_DOCUMENT.key) continue;
-          documents.push({ key: d.key, title: d.title, body });
+          documents.push({ key: d.key, title: d.title, body, id: d.id, ofFunction: kind === "pipeline" });
         }
       }
       if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId);
@@ -642,7 +642,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
-      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], byLead: fn.pipelineId ? (await leadOfPipeline(db, run.companyId, fn.pipelineId)) === agent.id : false } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       connections,
       toolLessons,

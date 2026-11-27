@@ -37,6 +37,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["learning-from-results", "`whatWentWrong`"],
   ["learning-from-results", "What will you do differently next time?"],
   ["learning-from-results", "Do not record them as a rule from the person."],
+  ["asking-the-person-to-answer-or-approve", "What the person told the team"],
+  ["starting-and-ending-a-task", "`list_documents`"],
+  ["handing-work-to-another-agent", "`create_work_product`"],
 ];
 
 describe("the methods that left the prompt", () => {

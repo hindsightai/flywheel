@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 11
+version: 12
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -28,6 +28,8 @@ A step of a work product belongs to that work product. Give `workProductId` when
 The description lists the inputs. Give each input document by its key, and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
 
 A review is a stage of the work product. Do not file a child task to review a deliverable. When the work of your stage is done, write the task of the review stage, as for each next stage. Then mark your task done. The done moves the work product to the review stage.
+
+Create a new work product when its work begins. Do this only when your task or your role starts that work. Call `create_work_product` with the `businessFunctionId`, the `typeId` and the required fields of the type. The section "Your business function" of your prompt gives them. Write the other fields with `update_work_product` when the task reaches your stage.
 
 ## The task of the next stage
 

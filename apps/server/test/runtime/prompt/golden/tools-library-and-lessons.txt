@@ -153,18 +153,11 @@ Work from version 2, the outline.
 - Description: The page is written against the brief.
 
 ## Your business function
-- Name: "SEO"
-- What the person told the team, and the team's own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.
-- More documents: list_documents with ownerKind "pipeline" and ownerId pipe-1.
+- Name: "SEO". businessFunctionId fn-1. pipelineId pipe-1.
+- Stages: "Brief", key "brief", owner Researcher; "Draft", key "draft", owner Writer; "Review", key "review", owner Reviewer; "Published", key "published", owner Editor
+- Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
-- Stages: Brief (Researcher) → Draft (Writer) → Review (Reviewer) → Published (Editor)
-- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.
-- A new work product starts in the first stage. The owner of that stage gets its task.
-- Create a new work product when its work begins, with its required fields only. Write the rest with update_work_product when its task reaches your stage.
-- To send a work product back, move it with move_work_product to the earlier stage. Give a note that says what must change.
-- This function sends out "Article". Create one per piece with create_work_product with businessFunctionId fn-1, typeId type-1 and its fields.
-  Fields: search-term (required).
-  It goes out when it reaches its last stage. A rule may hold the last done for the person first.
+- Document: "Style guide", key "style-guide", documentId doc-1.
 
 ## Parent
 ACME-1: "Launch"
@@ -255,4 +248,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9389,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":8669,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

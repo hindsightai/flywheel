@@ -43,7 +43,7 @@ const stageTaskRun: PromptInput = {
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-11-26T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-11-26T09:00:00.000Z" }],
   answers: [],
-  documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words." }],
+  documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words.", id: "doc-1", ofFunction: true }],
   skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" }],
   rules: [{ text: "Hold every article for my approval before it goes out.", effect: "hold", tool: null }],
   plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", pipelineId: "pipe-1", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
@@ -62,7 +62,7 @@ const stageTaskRun: PromptInput = {
     name: "SEO",
     functionId: "fn-1",
     pipelineId: "pipe-1",
-    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, completedBy: "publish", filedBy: "writer", firstStageOwnerId: "agent-2", fields: [{ name: "search-term", required: true }] }],
+    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, completedBy: "publish", identityField: "search-term", fields: [{ name: "search-term", required: true }] }],
     counts: [{ name: "Articles published", value: 3, unit: "count" }],
     stages: [
       { key: "brief", name: "Brief", owner: "Researcher" },
@@ -70,7 +70,6 @@ const stageTaskRun: PromptInput = {
       { key: "review", name: "Review", owner: "Reviewer" },
       { key: "published", name: "Published", owner: "Editor" },
     ],
-    byLead: false,
   },
 };
 
@@ -94,7 +93,7 @@ export const kinds: Record<string, PromptInput> = {
   }),
   "a-skill-that-always-prints": with_({ skills: [...stageTaskRun.skills, { slug: "the-house-rules", description: "Open this when you write.", body: "# The house rules\n\n## The sentence\n\nUse short sentences.", path: "/run/skills/the-house-rules/SKILL.md", always: true }] }),
   "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
-  "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true }, businessFunction: { ...stageTaskRun.businessFunction!, byLead: true } }),
+  "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true } }),
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: "2026-11-20" } }),
   "no-task-lead": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "blocked", assignee: "Wren", blockedReasonCode: "agent_blocked", blockedReasonParams: { detail: "I need the login." } }] } }),
   "no-task-member": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [] } }),
@@ -125,7 +124,7 @@ export const kinds: Record<string, PromptInput> = {
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
-  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences." }] }),
+  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences.", id: "doc-1", ofFunction: true }] }),
   "lead-with-outcome-and-records": with_({
     outcome: {
       byLead: true,

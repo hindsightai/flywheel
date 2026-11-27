@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
-import { findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type MeasureUnit } from "@hindsight-os/shared";
+import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
 export interface FunctionOfTask {
@@ -26,11 +26,21 @@ export interface FunctionDeliverable {
   /** True for a type that goes out. False for a type the function only tracks. */
   sendsOut: boolean;
   completedBy: string | null;
-  /** The solution role that creates one. Null when the solution names none, so every agent may create it. */
-  filedBy: string | null;
-  /** The owner of the type's first stage. The owner creates one too: its own stage starts the work. */
-  firstStageOwnerId: string | null;
+  /** The field that tells 1 work product of the type from another. Null when the type has none. */
+  identityField: string | null;
   fields: Array<{ name: string; required: boolean }>;
+}
+
+/** The identity field of a type: the field with the flag, else the identity field of the same type in the catalog entry. */
+export function identityFieldIn(fields: readonly DeliverableField[] | null, typeKey: string, solution: Solution | null | undefined): string | undefined {
+  const flagged = (fields ?? []).find((field) => field.identity)?.name;
+  if (flagged) return flagged;
+  for (const declared of solution ? declaredTypesOf(solution) : []) {
+    if (declared.key !== typeKey) continue;
+    const name = declared.fields.find((field) => field.identity)?.name;
+    if (name) return name;
+  }
+  return undefined;
 }
 
 /**
@@ -81,15 +91,12 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .from(deliverableTypes)
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
     .orderBy(desc(deliverableTypes.isDeliverable), asc(deliverableTypes.key));
-  // The filer is read from the catalog entry, which is a typed constant: a change to it reaches every function.
   const solution = findSolution(fn.solutionKey);
-  const filerOf = (key: string) => solution?.produces.find((type) => type.key === key)?.filedBy ?? (solution?.tracks?.key === key ? solution.tracks.filedBy : null) ?? null;
   const deliverables: FunctionDeliverable[] = [];
   for (const t of types) {
     // Spec 2026-11-03: only a type with stages makes work products an agent creates. A type with none is not listed.
     if (!t.pipelineId && !t.isDeliverable) continue;
-    const [first] = t.pipelineId ? await db.select({ ownerAgentId: pipelineStages.ownerAgentId }).from(pipelineStages).where(eq(pipelineStages.pipelineId, t.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key)).limit(1) : [];
-    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, completedBy: t.completedBy, filedBy: filerOf(t.key), firstStageOwnerId: first?.ownerAgentId ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
+    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, completedBy: t.completedBy, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
   }
   const counts = await countsOf(db, companyId, functionId);
   return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, deliverables, counts };
