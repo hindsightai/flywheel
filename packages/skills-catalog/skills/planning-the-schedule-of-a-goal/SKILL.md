@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule-of-a-goal
 description: "Open this when you lead a business function and work on a \"Plan the schedule\" task, or when a goal ends. Read here how to turn each goal into dated work and leave time for results."
-version: 4
+version: 5
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses]
 ---
@@ -58,6 +58,8 @@ Give each goal of the task one answer.
 
 Put the work the goal needs on the schedule with `schedule_work`. Give each item its title, description, assignee, kind of work, start time and goal.
 
+An item with a kind of work creates its work product at once. Give the fields of that kind in `fields`. The title and the description of the item are the first task of the work product. Write the description as numbered steps for the assignee. Give the item to the agent that owns the first stage of that kind of work.
+
 Or call `hold_plan` with the goal and the reason to add no work. Give the reason with its numbers. Name the result the team waits for, or the work already on the schedule.
 
 `read_plan_needs` then gives no reason for that goal. It gives the goal again when a result check of its work finishes. It gives it again when the goal changes or reaches its end day.
@@ -76,7 +78,9 @@ When a goal ends or is dropped, move or cancel its work.
 
 The server moves the scheduled work of a declined or dropped goal to the backlog. Then the routine runs within a minute. When its task is open, the reason goes on that task as a comment. Read each item. When it serves another goal, put it on the schedule again with `schedule_work` and the `goalId` of that goal. Then cancel the backlog item with `cancel_task`. Cancel it when it serves no goal.
 
-Move or cancel an item that is still scheduled with `change_scheduled_work`.
+A backlog item with a kind of work has a work product. For such an item, stop the work product with `stop_work_product` first. That cancels the item. Then put the work on the schedule again when it serves another goal.
+
+Move or cancel an item that is still scheduled with `change_scheduled_work`. A cancel of an item with a work product stops that work product.
 
 When a result is far from the median, change the next items of its goal. Name the result in the reason of the change.
 

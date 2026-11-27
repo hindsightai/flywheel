@@ -1086,7 +1086,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1135,7 +1135,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       workProductStageId: linked?.stageId ?? null,
       ...(extra.startsAt ? { startsAt: extra.startsAt } : {}),
       ...(extra.goalId ? { goalId: extra.goalId } : {}),
-      ...(extra.plannedTypeId ? { plannedTypeId: extra.plannedTypeId } : {}),
       ...(extra.resultOfWorkProductId ? { resultOfWorkProductId: extra.resultOfWorkProductId } : {}),
       ...(extra.resultOffsetHours !== undefined ? { resultOffsetHours: extra.resultOffsetHours } : {}),
       ...(extra.openedWith ? { openedWith: extra.openedWith } : {}),

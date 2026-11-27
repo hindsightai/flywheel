@@ -56,6 +56,15 @@ export interface WorkProductCreateInput {
   createdByTaskId?: string | null;
   /** The task of the first stage, written by the creator. A type with no owner of its first stage takes none. */
   task: WrittenStageTask | null;
+  /** An item on the schedule creates the work product: who gets the first task, when it starts and the goal it serves. Null for any other create. */
+  scheduled: ScheduledStart | null;
+}
+
+/** The first task of a work product that an item on the schedule creates. The task has the status `scheduled` until its start. */
+export interface ScheduledStart {
+  assignee: Actor;
+  startsAt: Date;
+  goalId: string | null;
 }
 
 export interface WorkProductMoveInput {
@@ -185,14 +194,18 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     return stages.length === 0 ? null : { stages, edges };
   }
 
-  /** The task that the creator or the mover gives for a stage: 1 task with that title and description, for the stage owner, signed by `by`. */
-  async function openGivenTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, given: WrittenStageTask): Promise<Task> {
+  /**
+   * The task that the creator or the mover gives for a stage: 1 task with that title and description, for the stage
+   * owner, signed by `by`. With `scheduled`, the task goes to the assignee of the item. It waits for its start and
+   * wakes nobody. A type with no stages gives no stage.
+   */
+  async function openGivenTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow | null, by: RequestActor | null, given: WrittenStageTask, scheduled: ScheduledStart | null): Promise<Task> {
     return deps.tasks.createWithin(
       tx,
       workProduct.companyId,
-      { title: given.title, description: given.description, status: "todo", priority: 0, assignee: { kind: "agent", id: stage.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
+      { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id } },
+      { workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
     );
   }
 
@@ -236,7 +249,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const written = (await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)).find((task) => task.workProductStageId === stage.id && waitsForStage(task));
     if (written) return { workProduct, openedTask: await startWritten(tx, workProduct, stage, written.id, by) };
     if (!stage.ownerAgentId) return { workProduct, openedTask: null };
-    if (given) return { workProduct, openedTask: await openGivenTask(tx, workProduct, stage, by, given) };
+    if (given) return { workProduct, openedTask: await openGivenTask(tx, workProduct, stage, by, given, null) };
     // No path may leave a stage that has an owner with no task. The agent that finishes the stage before writes it.
     throw new ConflictError(noTaskYet(workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
   }
@@ -275,7 +288,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     }
     const given = await writtenTaskOfMove(tx, workProduct, stage, input, true);
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: "sent_back", fromStageId: stage.id, toStageId: stage.id, actor: actorOf(input.by), taskId: own.id, note });
-    const openedTask = given ? await openGivenTask(tx, workProduct, stage, input.by, given) : null;
+    const openedTask = given ? await openGivenTask(tx, workProduct, stage, input.by, given, null) : null;
     await finishSender(tx, input, own.id, stage, note);
     return { workProduct, openedTask, sentBack: true };
   }
@@ -573,7 +586,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     /** A work product made through the company routes. It starts in its first stage. */
     async create(companyId: string, input: WorkProductCreate, by: RequestActor): Promise<WorkProductDetail> {
       return deps.db.transaction(async (tx) => {
-        const { workProduct } = await service.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields, source: sourceOf(by), by, task: input.task ?? null });
+        const { workProduct } = await service.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields, source: sourceOf(by), by, task: input.task ?? null, scheduled: null });
         return detailWithin(tx, companyId, workProduct.id);
       });
     },
@@ -640,12 +653,14 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const reason = input.reason.trim();
       if (reason === "") throw new ValidationError("Say why the work stops", { field: "reason" });
       const by = actorOf(input.by) ?? SYSTEM_ACTOR;
+      // A work product whose every task waits on the schedule never started. It holds no lesson.
+      const started = (await reads.tasksOfWorkProducts(tx, input.companyId, [workProduct.id])).some((task) => task.status !== "scheduled");
       for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) await deps.tasks.cancelWithin(tx, input.companyId, task.id, by);
       const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
       await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
       // Task L2: a stop holds a lesson. The agent that wrote the current version looks back, with the reason.
-      await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
+      if (started) await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
       log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
       return { workProduct: updated, openedTask: null };
     },
@@ -695,8 +710,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const graph = await graphOf(tx, type);
       const first = graph?.stages[0] ?? null;
       const task = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
-      if (first?.ownerAgentId && !(task?.title && task.description)) throw new ValidationError(`Give task for ${first.name}: a title and a description.`, { field: "task", stage: first.name });
-      if (!first?.ownerAgentId && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
+      // The item on the schedule is the first task, so a scheduled create needs the task for every type.
+      if ((first?.ownerAgentId || input.scheduled) && !(task?.title && task.description)) throw new ValidationError(`Give task for ${first?.name ?? type.label}: a title and a description.`, { field: "task", ...(first ? { stage: first.name } : {}) });
+      if (!first?.ownerAgentId && !input.scheduled && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
       const by = actorOf(input.by);
       const workProduct = await repo.insertWorkProduct(tx, {
         id: newId(),
@@ -717,6 +733,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
       // Part 5, Task 5.5: the first work product for an identity value creates its model. It reads only committed rows.
       if (deps.memory) void deps.memory.createEntityModel(input.companyId, { functionId: input.functionId, typeId: type.id, fields });
+      // The work product waits in its first stage until the start of the item. The assignee of the item gets the task.
+      if (input.scheduled) return { workProduct, openedTask: await openGivenTask(tx, workProduct, first, input.by, task!, input.scheduled) };
       if (!graph || !first) return { workProduct, openedTask: null };
       return enter(tx, workProduct, type, graph, first, input.by, input.createdByTaskId ?? null, task);
     },

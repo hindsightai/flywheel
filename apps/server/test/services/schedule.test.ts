@@ -162,6 +162,7 @@ describe("POST /agents/me/schedule", () => {
     await schedule([item({ startsAt: at(2), goalId: goal.id })]);
     const list = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}`, undefined, await on(lead))).json()) as GoalList;
     expect(list.items.find((row) => row.id === goal.id)?.warnings).toEqual(["ends-before-results"]);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.goalId, goal.id))).map((row) => [row.plannedTypeId, row.workProductId !== null])).toEqual([[null, true]]);
   });
 });
 
@@ -176,7 +177,7 @@ const anArticleType = async () => {
   return { typeId: type!.id, stages };
 };
 const anOpenArticle = async (typeId: string, fields: Record<string, unknown>) =>
-  (await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "An open article", fields, source: "person", by: person(), task: FIRST_TASK }))).workProduct;
+  (await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "An open article", fields, source: "person", by: person(), task: FIRST_TASK, scheduled: null }))).workProduct;
 const refusalOf = async (res: Response) => ((await res.json()) as { error: { message: string; details: { field: string } } }).error;
 
 describe("the fields of an item", () => {
@@ -216,6 +217,117 @@ describe("the fields of an item", () => {
     const [held] = await pendingOf("schedule_work");
     const effect = (held!.payload as { effect: { asks: Array<{ items: Array<{ fields: Record<string, unknown> }> }> } }).effect;
     expect(effect.asks[0]!.items[0]!.fields).toEqual({ "search-term": "agent memory" });
+  });
+});
+
+describe("an item with a type creates its work product", () => {
+  const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const workProductsOf = (typeId: string) => ctx.db.select().from(workProducts).where(eq(workProducts.typeId, typeId));
+  const article = (term: string, over: Record<string, unknown> = {}) => item({ title: `Page on ${term}`, description: "1. Read the 3 price pages.", fields: { "search-term": term }, ...over });
+  /** One scheduled article of the Writer. */
+  const scheduledArticle = async (over: Record<string, unknown> = {}) => {
+    const res = await schedule([article("vector database pricing", over)]);
+    expect(res.status, await res.clone().text()).toBe(201);
+    return ((await res.json()) as ScheduleResult).items[0]!;
+  };
+  const holdTheSchedule = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+
+  it("creates the work product in its first stage, with the item as its scheduled first task", async () => {
+    const { typeId, stages } = await anArticleType();
+    const task = await scheduledArticle({ title: "Vector database pricing" });
+    const [workProduct] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, task.workProductId!));
+    expect(workProduct).toMatchObject({ title: "Vector database pricing", typeId, stageId: stages.get("draft"), fields: { "search-term": "vector database pricing" }, source: "agent", createdByKind: "agent", createdById: lead.id, sentOutAt: null, closedAt: null });
+    expect(await taskRow(task.id)).toMatchObject({ status: "scheduled", title: "Vector database pricing", description: "1. Read the 3 price pages.", assigneeId: writer.id, createdByKind: "agent", createdById: lead.id, workProductStageId: stages.get("draft"), plannedTypeId: null });
+    expect(await wakesOf(task.id)).toHaveLength(0);
+  });
+
+  it("at the start time the task goes to todo and its assignee wakes, and no second work product exists", async () => {
+    const { typeId } = await anArticleType();
+    const task = await scheduledArticle();
+    expect(await ctx.services.schedule.startDue(new Date(Date.parse(task.startsAt!) + 1000))).toBe(1);
+    expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
+    expect((await wakesOf(task.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[writer.id, "scheduled_start"]]);
+    expect(await workProductsOf(typeId)).toHaveLength(1);
+  });
+
+  it("gives the first task to the assignee of the item, also when the first stage has another owner or no owner", async () => {
+    const { stages } = await anArticleType();
+    const ofLead = await scheduledArticle({ assignee: { kind: "agent", id: lead.id } });
+    expect(await taskRow(ofLead.id)).toMatchObject({ assigneeId: lead.id, workProductStageId: stages.get("draft") });
+    await ctx.db.insert(deliverableTypes).values({ id: newId(), companyId, businessFunctionId: functionId, key: "note", label: "Note" });
+    const noStage = ((await (await schedule([item({ deliverableType: "note" })])).json()) as ScheduleResult).items[0]!;
+    expect(await taskRow(noStage.id)).toMatchObject({ status: "scheduled", assigneeId: writer.id, workProductStageId: null });
+    expect(noStage.workProductId).not.toBeNull();
+  });
+
+  it("an item with no type creates a task and no work product", async () => {
+    const res = await schedule([item({ deliverableType: null })]);
+    expect(((await res.json()) as ScheduleResult).items[0]!.workProductId).toBeNull();
+    expect(await ctx.db.select().from(workProducts)).toHaveLength(0);
+  });
+
+  it("refuses an item with a type and no description", async () => {
+    await anArticleType();
+    const res = await schedule([article("agent memory", { description: "" })]);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: "An item with a deliverable type needs a description. The description is the first task of the work product.", details: { field: "items.0.description" } });
+  });
+
+  it("a cancel of a scheduled item stops its work product, and wakes nobody to look back", async () => {
+    await anArticleType();
+    const task = await scheduledArticle();
+    expect((await changeScheduled(task.id, { cancel: true })).status).toBe(200);
+    const [workProduct] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, task.workProductId!));
+    expect(workProduct!.closedAt).not.toBeNull();
+    expect(workProduct!.stopReason).toBe("The item was taken off the schedule.");
+    expect((await taskRow(task.id)).status).toBe("cancelled");
+    expect(await wakesOf(task.id)).toHaveLength(0);
+  });
+
+  it("with a person's rule on schedule_work, no work product exists while the request waits, and the yes creates 1 for each item with a type", async () => {
+    const { typeId } = await anArticleType();
+    await holdTheSchedule();
+    expect((await schedule([article("agent memory"), article("vector database pricing", { startsAt: at(9) }), item({ deliverableType: null, title: "Read the numbers" })])).status).toBe(202);
+    expect(await workProductsOf(typeId)).toHaveLength(0);
+    const [held] = await pendingOf("schedule_work");
+    expect((await accept(held!.id)).status).toBe(200);
+    expect((await workProductsOf(typeId)).map((row) => row.fields["search-term"]).sort()).toEqual(["agent memory", "vector database pricing"]);
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.status, "scheduled"))).toHaveLength(3);
+  });
+
+  it("the yes fails with the identity sentence when a work product with that identity opened while the request waited", async () => {
+    const { typeId } = await anArticleType();
+    await holdTheSchedule();
+    expect((await schedule([article("agent memory")])).status).toBe(202);
+    const open = await anOpenArticle(typeId, { "search-term": "agent memory" });
+    const [held] = await pendingOf("schedule_work");
+    await accept(held!.id);
+    const [decided] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, held!.id));
+    expect(decided!.result).toMatchObject({ effectState: "failed", effectError: `Article "agent memory" is open already: work product ${open.id}. An item creates no second work product with that search-term.` });
+    expect(await workProductsOf(typeId)).toHaveLength(1);
+  });
+
+  it("refuses an item with the identity of an item that waits for a person", async () => {
+    await anArticleType();
+    await holdTheSchedule();
+    expect((await schedule([article("agent memory")])).status).toBe(202);
+    const res = await schedule([article("vector database pricing"), article("agent memory", { startsAt: at(9) })], writer);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: 'Item 2 has the same search-term as an item that waits for a person: "agent memory".', details: { field: "items.1.fields" } });
+  });
+
+  it("the result check of a scheduled work product gets the goal of the item", async () => {
+    await dropGoalGuardrail();
+    const goal = await aGoal();
+    await anArticleType();
+    const task = await scheduledArticle({ goalId: goal.id });
+    await ctx.services.schedule.startDue(new Date(Date.parse(task.startsAt!) + 1000));
+    const move = (toStageKey: string, by: { id: string }) =>
+      ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey, by: { kind: "agent", id: by.id }, note: null, task: { title: `Do ${toStageKey}`, description: "Read the work product first." } }));
+    await move("review", writer);
+    await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey: "published", by: person(), note: null }));
+    const [check] = await ctx.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, task.workProductId!));
+    expect(check).toMatchObject({ status: "scheduled", goalId: goal.id });
   });
 });
 

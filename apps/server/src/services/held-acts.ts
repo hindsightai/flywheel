@@ -56,7 +56,7 @@ import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, req
 import type { PlanHook } from "./outcome-loop";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
 import type { MemoryService } from "./memory";
-import { backlogWorkOfClosedGoalsWithin, checkItems, goalScheduleInWords, requireFuture, requireScheduled, scheduleWithin, startWords } from "./schedule";
+import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
@@ -436,8 +436,8 @@ interface HeldActServiceDeps {
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
-  /** The checks of the work product that a scheduled item creates. */
-  workProducts: Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
+  /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
+  workProducts: Pick<WorkProductService, "createWithin" | "stopWithin" | "openWithIdentity" | "checkNewWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
   /** Part C5b: a new team, a new function and an install go through the person's paths. */
@@ -487,6 +487,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * of each goal it touched again, after its commit. Each write locks that request alone. A failure is logged and does
    * not undo the change of the schedule.
    */
+  /** A scheduled item leaves the schedule. An item with a work product stops that work product, and the stop cancels the item. */
+  async function offTheSchedule(tx: Executor, companyId: string, task: Pick<TaskRow, "id" | "workProductId">, by: Actor): Promise<void> {
+    if (task.workProductId) await deps.workProducts.stopWithin(tx, { companyId, workProductId: task.workProductId, reason: OFF_THE_SCHEDULE, by, taskId: task.id });
+    else await deps.tasks.cancelWithin(tx, companyId, task.id, by);
+  }
+
   async function refreshGoalCards(companyId: string, goalIds: Iterable<string>): Promise<void> {
     for (const goalId of new Set(goalIds)) {
       try {
@@ -1009,7 +1015,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
 
     /**
      * schedule_work. Any agent of the function's team puts dated work on the schedule (PRD 4.4). Each item becomes a
-     * task with status `scheduled`, and it wakes nobody until it starts. No standard guardrail holds it. A person's rule
+     * task with status `scheduled`, and it wakes nobody until it starts. An item with a type creates its work product,
+     * and the item is the first task of it. No standard guardrail holds it. A person's rule
      * on `schedule_work` holds the whole list in one request. A second ask while one waits adds its items to it.
      */
     async scheduleWork(agent: ActingAgent, input: ScheduleCreate): Promise<ScheduleResult> {
@@ -1020,8 +1027,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const items = await checkItems(db, companyId, found, input.items, new Date(), deps.workProducts);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
-        if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps.tasks, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
-        const asks = [...(waitingEffectOf(open, "schedule_work")?.asks ?? []), { agentId, items }];
+        if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
+        const waiting = waitingEffectOf(open, "schedule_work")?.asks ?? [];
+        await requireNoHeldIdentity(tx, companyId, fn, waiting.flatMap((ask) => ("items" in ask ? ask.items : [])), items);
+        const asks = [...waiting, { agentId, items }];
         const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
@@ -1053,7 +1062,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         await requireScheduled(tx, companyId, taskId);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
         if (!rule) {
-          if (startsAt === null) await deps.tasks.cancelWithin(tx, companyId, taskId, { kind: "agent", id: agentId });
+          if (startsAt === null) await offTheSchedule(tx, companyId, task, { kind: "agent", id: agentId });
           else await updateTask(tx, companyId, taskId, { startsAt: new Date(startsAt) });
           return { kind: "done" as const, task: toTask((await findTask(tx, companyId, taskId))!) };
         }
@@ -1196,7 +1205,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           for (const ask of effect.asks) {
             if ("items" in ask) {
               planned.push({ agentId: ask.agentId, items: ask.items });
-              const made = await scheduleWithin(tx, deps.tasks, companyId, fn, ask.items, ask.agentId, by);
+              // The fields and the open work products can differ from the time of the ask.
+              await checkWorkProductsOfItems(tx, companyId, fn, ask.items, deps.workProducts);
+              const made = await scheduleWithin(tx, deps, companyId, fn, ask.items, ask.agentId, by);
               const goalIds = made.flatMap((task) => (task.goalId ? [task.goalId] : []));
               // A goal declined or dropped while the request waited gets no scheduled work.
               await backlogWorkOfClosedGoalsWithin(tx, companyId, goalIds, new Date(), deps.plan);
@@ -1206,7 +1217,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
             // A task that started or closed after the ask keeps its state. The yes does the other asks.
             const task = await lockTask(tx, companyId, ask.taskId);
             if (task?.status !== "scheduled") continue;
-            if (ask.startsAt === null) await deps.tasks.cancelWithin(tx, companyId, task.id, by);
+            if (ask.startsAt === null) await offTheSchedule(tx, companyId, task, by);
             else await updateTask(tx, companyId, task.id, { startsAt: new Date(ask.startsAt) });
             if (task.goalId) touched.push(task.goalId);
           }

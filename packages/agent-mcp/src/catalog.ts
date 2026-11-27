@@ -535,7 +535,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "schedule_work",
     title: "Put work on the schedule",
     description:
-      `Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most ${SCHEDULE_ITEMS_MAX}. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Give fields when the item has a deliverable type: the values of the fields of the type. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.`,
+      `Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most ${SCHEDULE_ITEMS_MAX}. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Give fields when the item has a deliverable type: the values of the fields of the type. An item with a deliverable type creates the work product in its first stage. Its title and description are the first task of that work product, with status scheduled. An item with no type becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.`,
     input: {
       businessFunctionId: Id,
       items: z
@@ -562,7 +562,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_scheduled_work",
     title: "Move or cancel scheduled work",
     description:
-      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give exactly 1 of startsAt and cancel. Only a task with status scheduled moves. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give exactly 1 of startsAt and cancel. A cancel of an item with a work product stops that work product. Only a task with status scheduled moves. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { taskId: Id, startsAt: z.string().min(1).optional(), cancel: z.literal(true).optional() },
     claims: [],
     sideEffect: "write",

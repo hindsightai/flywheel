@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
-import { deliverableTypes, goals, newId, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, goals, newId, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
@@ -33,6 +33,10 @@ const NOT_AN_AGENT = "The assignee is not an agent of this organization.";
 const NO_TYPE_NO_FIELDS = "An item with no deliverable type takes no fields.";
 const OPEN_ALREADY = (label: string, identity: string, value: string, workProductId: string) => `${label} ${JSON.stringify(value)} is open already: work product ${workProductId}. An item creates no second work product with that ${identity}.`;
 const SAME_IDENTITY = (first: number, second: number, identity: string, value: string) => `Items ${first} and ${second} have the same ${identity}: ${JSON.stringify(value)}.`;
+const NO_DESCRIPTION = "An item with a deliverable type needs a description. The description is the first task of the work product.";
+const HELD_IDENTITY = (item: number, identity: string, value: string) => `Item ${item} has the same ${identity} as an item that waits for a person: ${JSON.stringify(value)}.`;
+/** What the history of a work product says when its item leaves the schedule. */
+export const OFF_THE_SCHEDULE = "The item was taken off the schedule.";
 const NOT_SCHEDULED = (status: string) => `The task is ${status}. Only a scheduled task moves on the schedule.`;
 
 /** One item of planned work, as the warning reads it. */
@@ -79,9 +83,18 @@ export async function plannedOfGoal(db: Executor, companyId: string, goalId: str
 /** The warnings of a goal from its planned work. The server warns and does not refuse (PRD 4.2). */
 export async function scheduleWarningsOf(db: Executor, companyId: string, goal: { id: string; endOn: string }): Promise<GoalWarning[]> {
   const planned = await plannedOfGoal(db, companyId, goal.id);
-  const typeIds = [...new Set(planned.map((row) => row.plannedTypeId).filter((id): id is string => id !== null))];
-  const types = typeIds.length > 0 ? await db.select({ id: deliverableTypes.id, resultAfterHours: deliverableTypes.resultAfterHours }).from(deliverableTypes).where(inArray(deliverableTypes.id, typeIds)) : [];
-  const items = planned.map((row) => ({ goalId: row.goalId, startsAt: row.startsAt!, typeId: row.plannedTypeId }));
+  const workProductIds = [...new Set(planned.map((row) => row.workProductId).filter((id): id is string => id !== null))];
+  // The type of an item is the type of its work product.
+  const types =
+    workProductIds.length > 0
+      ? await db
+          .select({ workProductId: workProductsTable.id, id: deliverableTypes.id, resultAfterHours: deliverableTypes.resultAfterHours })
+          .from(workProductsTable)
+          .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProductsTable.typeId))
+          .where(and(eq(workProductsTable.companyId, companyId), inArray(workProductsTable.id, workProductIds)))
+      : [];
+  const typeOf = new Map(types.map((type) => [type.workProductId, type.id]));
+  const items = planned.map((row) => ({ goalId: row.goalId, startsAt: row.startsAt!, typeId: row.workProductId ? (typeOf.get(row.workProductId) ?? null) : null }));
   const functionId = planned[0]?.businessFunctionId ?? null;
   const zone = functionId ? await zoneOf(db, functionId) : "UTC";
   return endsBeforeResults(goal, items, new Map(types.map((type) => [type.id, type])), zone) ? ["ends-before-results"] : [];
@@ -113,26 +126,71 @@ export interface CheckedItem {
 /** The work product checks that the schedule asks: the checks of a new work product, and the open one with an identity. */
 export type ScheduleWorkProducts = Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
 
+/** What an item gives for the checks of its work product. A checked item and an item of a held ask both have it. */
+type ItemOfWork = Pick<CheckedItem, "deliverableType" | "fields" | "description">;
+
+/** The types of the function that the items give, by key. */
+async function typesOfItems(db: Executor, fn: Pick<BusinessFunctionRow, "id">, items: readonly ItemOfWork[]): Promise<Map<string, DeliverableTypeRow>> {
+  const keys = [...new Set(items.map((item) => item.deliverableType).filter((key): key is string => key !== null))];
+  const types = keys.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, fn.id), inArray(deliverableTypes.key, keys))) : [];
+  return new Map(types.map((type) => [type.key, type]));
+}
+
+/** The identity of the work product of an item: the field of its type and the value. Null when the type has no identity, or the item gives no value. */
+async function identityOf(db: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<{ field: string; value: string } | null> {
+  const field = await identityFieldOf(db, companyId, type);
+  const value = field ? fields[field] : undefined;
+  return !field || value === undefined || value === null || value === "" ? null : { field, value: String(value) };
+}
+
 /**
- * The 400s of the work product that an item with a type creates. The fields are those of the type. No open work
- * product of the type has the identity of the item, and no earlier item of the list has it.
+ * The 400s of the work product that each item with a type creates. The type is of the function. The item has a
+ * description, and its fields are those of the type. No open work product of the type has the identity of the item,
+ * and no earlier item of the list has it. A person's yes to a held list runs these checks again.
  */
-async function checkWorkProductOfItem(db: Executor, companyId: string, workProducts: ScheduleWorkProducts, type: DeliverableTypeRow, items: readonly ScheduleItem[], n: number): Promise<void> {
-  const item = items[n]!;
-  const field = `items.${n}.fields`;
-  try {
-    await workProducts.checkNewWithin(db, type, type.businessFunctionId, item.fields);
-  } catch (error) {
-    if (error instanceof ValidationError) throw new ValidationError(error.message, { ...error.details, field });
-    throw error;
+export async function checkWorkProductsOfItems(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ItemOfWork[], workProducts: ScheduleWorkProducts): Promise<void> {
+  const types = await typesOfItems(db, fn, items);
+  const seen: Array<{ type: string; value: string }> = [];
+  for (const [n, item] of items.entries()) {
+    const field = `items.${n}.fields`;
+    if (item.deliverableType === null) {
+      if (Object.keys(item.fields).length > 0) throw new ValidationError(NO_TYPE_NO_FIELDS, { field });
+      seen.push({ type: "", value: "" });
+      continue;
+    }
+    const type = types.get(item.deliverableType);
+    if (!type) throw new ValidationError(NOT_A_TYPE, { field: `items.${n}.deliverableType`, deliverableType: item.deliverableType });
+    if (item.description.trim() === "") throw new ValidationError(NO_DESCRIPTION, { field: `items.${n}.description` });
+    try {
+      await workProducts.checkNewWithin(db, type, fn.id, item.fields);
+    } catch (error) {
+      if (error instanceof ValidationError) throw new ValidationError(error.message, { ...error.details, field });
+      throw error;
+    }
+    const identity = await identityOf(db, companyId, type, item.fields);
+    seen.push({ type: identity ? type.key : "", value: identity?.value ?? "" });
+    if (!identity) continue;
+    const open = await workProducts.openWithIdentity(db, companyId, type, item.fields);
+    if (open) throw new ValidationError(OPEN_ALREADY(type.label, identity.field, identity.value, open), { field, workProductId: open });
+    const earlier = seen.findIndex((other, m) => m < n && other.type === type.key && other.value === identity.value);
+    if (earlier >= 0) throw new ValidationError(SAME_IDENTITY(earlier + 1, n + 1, identity.field, identity.value), { field });
   }
-  const identity = await identityFieldOf(db, companyId, type);
-  const value = identity ? item.fields[identity] : undefined;
-  if (!identity || value === undefined || value === null || value === "") return;
-  const open = await workProducts.openWithIdentity(db, companyId, type, item.fields);
-  if (open) throw new ValidationError(OPEN_ALREADY(type.label, identity, String(value), open), { field, workProductId: open });
-  const earlier = items.findIndex((other, m) => m < n && other.deliverableType === item.deliverableType && String(other.fields[identity] ?? "") === String(value));
-  if (earlier >= 0) throw new ValidationError(SAME_IDENTITY(earlier + 1, n + 1, identity, String(value)), { field });
+}
+
+/** A 400 when an item has the identity of an item that waits for a person's yes. A yes to both would create the same work product 2 times. */
+export async function requireNoHeldIdentity(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, held: readonly ItemOfWork[], items: readonly ItemOfWork[]): Promise<void> {
+  if (held.length === 0) return;
+  const types = await typesOfItems(db, fn, [...held, ...items]);
+  const identityOfItem = async (item: ItemOfWork) => {
+    const type = item.deliverableType ? types.get(item.deliverableType) : undefined;
+    const identity = type ? await identityOf(db, companyId, type, item.fields) : null;
+    return type && identity ? { ...identity, key: `${type.key}:${identity.value}` } : null;
+  };
+  const waiting = new Set((await Promise.all(held.map(identityOfItem))).flatMap((identity) => (identity ? [identity.key] : [])));
+  for (const [n, item] of items.entries()) {
+    const identity = await identityOfItem(item);
+    if (identity && waiting.has(identity.key)) throw new ValidationError(HELD_IDENTITY(n + 1, identity.field, identity.value), { field: `items.${n}.fields` });
+  }
 }
 
 /**
@@ -140,42 +198,44 @@ async function checkWorkProductOfItem(db: Executor, companyId: string, workProdu
  * proposed or active. Work for a proposed goal waits until the goal is active (PRD 4.4).
  */
 export async function checkItems(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ScheduleItem[], now: Date, workProducts: ScheduleWorkProducts): Promise<CheckedItem[]> {
-  const typeKeys = [...new Set(items.map((item) => item.deliverableType).filter((key): key is string => key !== null))];
   const goalIds = [...new Set(items.map((item) => item.goalId).filter((id): id is string => id !== null))];
-  const types = typeKeys.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, fn.id), inArray(deliverableTypes.key, typeKeys))) : [];
   const open = goalIds.length > 0 ? await db.select({ id: goals.id }).from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.id, goalIds), inArray(goals.status, ["proposed", "active"]))) : [];
-  const known = new Map(types.map((type) => [type.key, type]));
   const openGoals = new Set(open.map((goal) => goal.id));
   const checked: CheckedItem[] = [];
   for (const [n, item] of items.entries()) {
     requireFuture(item.startsAt, now, `items.${n}.startsAt`);
-    if (item.deliverableType !== null && !known.has(item.deliverableType)) throw new ValidationError(NOT_A_TYPE, { field: `items.${n}.deliverableType`, deliverableType: item.deliverableType });
     if (item.goalId !== null && !openGoals.has(item.goalId)) throw new ValidationError(NOT_A_GOAL, { field: `items.${n}.goalId`, goalId: item.goalId });
     if (item.assignee.kind === "agent") {
       const agent = await findAgent(db, companyId, item.assignee.id);
       if (!agent || agent.status === "retired") throw new ValidationError(NOT_AN_AGENT, { field: `items.${n}.assignee` });
     }
-    const type = item.deliverableType === null ? null : known.get(item.deliverableType)!;
-    if (!type && Object.keys(item.fields).length > 0) throw new ValidationError(NO_TYPE_NO_FIELDS, { field: `items.${n}.fields` });
-    if (type) await checkWorkProductOfItem(db, companyId, workProducts, type, items, n);
     checked.push({ title: item.title, description: item.description, assignee: item.assignee, deliverableType: item.deliverableType, fields: item.fields, startsAt: item.startsAt, goalId: item.goalId });
   }
+  await checkWorkProductsOfItems(db, companyId, fn, checked, workProducts);
   return checked;
 }
 
 /**
- * Puts each item on the schedule as a task with status `scheduled`. The task wakes nobody: the start wakes its
- * assignee. `by` is who did the act. The asking agent is the creator of each task, also on a person's yes.
+ * Puts each item on the schedule. An item with a type creates its work product in the first stage, and the item is the
+ * first task of that work product. An item with no type is a plain task. Each task has the status `scheduled` and
+ * wakes nobody: the start wakes its assignee. The asking agent is the creator of each task and of each work product,
+ * also on a person's yes. `by` is who did the act. Answers the task of each item.
  */
-export async function scheduleWithin(tx: Executor, taskService: Pick<TaskService, "createWithin">, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly CheckedItem[], agentId: string, by: Actor): Promise<Task[]> {
-  const typeKeys = [...new Set(items.map((item) => item.deliverableType).filter((key): key is string => key !== null))];
-  const types = typeKeys.length > 0 ? await tx.select({ id: deliverableTypes.id, key: deliverableTypes.key }).from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, fn.id), inArray(deliverableTypes.key, typeKeys))) : [];
-  const typeIdOf = new Map(types.map((type) => [type.key, type.id]));
+export async function scheduleWithin(tx: Executor, services: { tasks: Pick<TaskService, "createWithin">; workProducts: Pick<WorkProductService, "createWithin"> }, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly CheckedItem[], agentId: string, by: Actor): Promise<Task[]> {
+  const types = await typesOfItems(tx, fn, items);
+  const agent = { kind: "agent" as const, id: agentId };
   const made: Task[] = [];
   for (const item of items) {
+    const startsAt = new Date(item.startsAt);
+    const type = item.deliverableType ? types.get(item.deliverableType) : undefined;
+    if (item.deliverableType && !type) throw new ValidationError(NOT_A_TYPE, { deliverableType: item.deliverableType });
+    if (type) {
+      const created = await services.workProducts.createWithin(tx, { companyId, functionId: fn.id, typeId: type.id, title: item.title, fields: item.fields, source: "agent", by: agent, task: { title: item.title, description: item.description }, scheduled: { assignee: item.assignee, startsAt, goalId: item.goalId } });
+      made.push(created.openedTask!);
+      continue;
+    }
     const args = { title: item.title, description: item.description, status: "scheduled" as const, priority: 0, assignee: item.assignee, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: fn.id };
-    const plannedTypeId = item.deliverableType ? (typeIdOf.get(item.deliverableType) ?? null) : null;
-    made.push(await taskService.createWithin(tx, companyId, args, by, { silentAssign: true, createdBy: { kind: "agent", id: agentId }, startsAt: new Date(item.startsAt), goalId: item.goalId, plannedTypeId }));
+    made.push(await services.tasks.createWithin(tx, companyId, args, by, { silentAssign: true, createdBy: agent, startsAt, goalId: item.goalId }));
   }
   return made;
 }
@@ -274,7 +334,7 @@ export async function putResultCheckWithin(
     log.warn("no result check: the function has no reader and no lead", { companyId: workProduct.companyId, workProductId: workProduct.id });
     return [];
   }
-  const goalId = await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId]);
+  const goalId = (await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId])) ?? (await goalOfWorkProduct(tx, workProduct.companyId, workProduct.id));
   const made: Task[] = [];
   for (const offset of missing) {
     const named = offsets.length > 1 ? offset : null;
@@ -314,6 +374,12 @@ async function goalOfTasks(db: Executor, companyId: string, taskIds: ReadonlyArr
     if (row?.goalId) return row.goalId;
   }
   return null;
+}
+
+/** The goal of the earliest task of the work product that has one. An item on the schedule gives its goal to the first task. */
+async function goalOfWorkProduct(db: Executor, companyId: string, workProductId: string): Promise<string | null> {
+  const [row] = await db.select({ goalId: tasks.goalId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), isNotNull(tasks.goalId))).orderBy(tasks.createdAt, tasks.id).limit(1);
+  return row?.goalId ?? null;
 }
 
 /**

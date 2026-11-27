@@ -86,7 +86,7 @@ const articleStages = () =>
 
 /** `task` is null for a type whose first stage has no owner. */
 const anArticle = (title = "Agent memory", task: typeof FIRST_TASK | null = FIRST_TASK) =>
-  ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title, fields: { term: "agent memory" }, source: "person", by: by(), task }));
+  ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title, fields: { term: "agent memory" }, source: "person", by: by(), task, scheduled: null }));
 
 const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
 
@@ -151,14 +151,26 @@ describe("rule 3: entering a stage starts its task", () => {
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
   });
 
+  it("a scheduled create gives a first task with the status scheduled, the given assignee and no wake", async () => {
+    const stages = await articleStages();
+    const startsAt = new Date(Date.now() + 86_400_000);
+    const { workProduct, openedTask } = await ctx.db.transaction((tx) =>
+      ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "Agent memory", fields: { term: "agent memory" }, source: "agent", by: { kind: "agent", id: editor.id }, task: FIRST_TASK, scheduled: { assignee: { kind: "agent", id: editor.id }, startsAt, goalId: null } }),
+    );
+    expect(workProduct.stageId).toBe(stages.get("draft"));
+    const [row] = await tasksOf(workProduct.id);
+    expect(row).toMatchObject({ id: openedTask!.id, status: "scheduled", assigneeId: editor.id, startsAt, title: FIRST_TASK.title, description: FIRST_TASK.description, workProductStageId: stages.get("draft") });
+    expect(await wakesOf(openedTask!.id)).toHaveLength(0);
+  });
+
   it("refuses a new work product with no task when the first stage has an owner", async () => {
     await articleStages();
-    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "Agent memory", fields: { term: "agent memory" }, source: "person", by: by(), task: null }))).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
+    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "Agent memory", fields: { term: "agent memory" }, source: "person", by: by(), task: null, scheduled: null }))).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
     expect(await ctx.db.select().from(workProducts).where(eq(workProducts.companyId, companyId))).toHaveLength(0);
   });
 
   it("refuses a task with a new work product when the type has no first stage with an owner", async () => {
-    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "person", by: by(), task: FIRST_TASK }))).rejects.toMatchObject({ status: 400, message: "Ticket has no first stage with an owner, so it takes no task." });
+    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "person", by: by(), task: FIRST_TASK, scheduled: null }))).rejects.toMatchObject({ status: 400, message: "Ticket has no first stage with an owner, so it takes no task." });
     expect(await ctx.db.select().from(workProducts).where(eq(workProducts.companyId, companyId))).toHaveLength(0);
   });
 
@@ -317,7 +329,7 @@ describe("rule 3: entering a stage starts its task", () => {
   it("refuses fields the type does not declare", async () => {
     await articleStages();
     await expect(
-      ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "X", fields: { term: "x", colour: "red" }, source: "person", by: by(), task: null })),
+      ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "X", fields: { term: "x", colour: "red" }, source: "person", by: by(), task: null, scheduled: null })),
     ).rejects.toThrow("colour is not a field of this type");
   });
 });
@@ -691,7 +703,7 @@ describe("rule 6: the last stage means it is out", () => {
       ],
       [["open", "closed"]],
     );
-    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "external", externalRef: "T-1", by: null, task: FIRST_TASK }));
+    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "external", externalRef: "T-1", by: null, task: FIRST_TASK, scheduled: null }));
     expect(created.workProduct).toMatchObject({ source: "external", externalRef: "T-1" });
     const out = await done(created.openedTask!.id);
     expect(out!.workProduct).toMatchObject({ stageId: stages.get("closed"), sentOutAt: null });
@@ -762,7 +774,7 @@ describe("rule 7: wouldSendOut", () => {
 
   it("is false for a TRACKS type", async () => {
     await stagesFor(ticketTypeId, "ticket-stages", [{ key: "open", name: "Open", ownerAgentId: editor.id }, { key: "closed", name: "Closed", isTerminal: true }], [["open", "closed"]]);
-    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "person", by: by(), task: FIRST_TASK }));
+    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "person", by: by(), task: FIRST_TASK, scheduled: null }));
     expect(await wouldSendOut(created.openedTask!.id)).toBe(false);
   });
 

@@ -142,7 +142,7 @@ describe("the stdio MCP server against a served app", () => {
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
     const battlecard = types.find((t) => t.key === "battlecard")!;
     const by = { kind: "user" as const, id: ctx.operator.id };
-    const card = await firstTaskOf(ctx, battlecard.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "person", by, task })));
+    const card = await firstTaskOf(ctx, battlecard.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "person", by, task, scheduled: null })));
     // A person moves the card to the stage before Published. That stage opens the last task.
     let opened = card.openedTask;
     for (const toStageKey of ["drafted", "review"]) {

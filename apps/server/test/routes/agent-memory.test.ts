@@ -51,7 +51,7 @@ beforeEach(async () => {
   };
   skillA = await skill("doing-a", [writer.id]);
   skillB = await skill("doing-b", [other.id]);
-  const { workProduct } = await firstTaskOf(ctx, made.deliverableTypes[0]!.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: made.deliverableTypes[0]!.id, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
+  const { workProduct } = await firstTaskOf(ctx, made.deliverableTypes[0]!.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: made.deliverableTypes[0]!.id, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task, scheduled: null })));
   workProductId = workProduct.id;
 });
 afterAll(() => ctx.close());

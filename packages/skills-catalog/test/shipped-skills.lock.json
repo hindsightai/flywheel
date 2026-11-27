@@ -40,8 +40,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "20",
-    "sha256": "5b98928a938467aca2572f80364f9184b2099dc054d7430676348a8ed76753a1"
+    "version": "21",
+    "sha256": "7faaaa9fbfad364ad2426fdaa8ef7b305f557758be57c1b50d8b406e992e8967"
   },
   "hiring-an-agent": {
     "version": "8",
@@ -72,8 +72,8 @@
     "sha256": "658fd430c1cc427bf314f88b79432b56296bf835fa226a8ccd33e61b227285a7"
   },
   "planning-the-schedule-of-a-goal": {
-    "version": "4",
-    "sha256": "bf3ec05eccce65798c0f1268ce6d5179c1afad40ade7c3d9bad98afbbae2f6c7"
+    "version": "5",
+    "sha256": "4d6dd16357b6b4ff2c89cfc77dba990a20ff84cb2d0bff7dfeddedca5e3ed4ca"
   },
   "reviewing-the-strategy": {
     "version": "5",

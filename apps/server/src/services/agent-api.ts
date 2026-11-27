@@ -715,7 +715,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const outcome = await db.transaction(async (tx) => {
         const open = await deps.workProducts.openWithIdentity(tx, p.companyId, type, input.fields);
         if (open) return { id: open, reused: true };
-        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, task: input.task ?? null });
+        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, task: input.task ?? null, scheduled: null });
         return { id: created.workProduct.id, reused: false };
       });
       return { workProduct: await deps.workProducts.get(p.companyId, outcome.id), reused: outcome.reused };

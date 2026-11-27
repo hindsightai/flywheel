@@ -282,7 +282,7 @@ describe("the outcome loop on the database", () => {
   async function aWorkProduct(): Promise<string> {
     const made = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, { key: `page-${newId().slice(-8)}`, label: "Page", fields: [], completedBy: null, deliverableMedia: null, maxBytes: null, needsDocument: null, isDeliverable: true, resultAfterHours: null }, { kind: "user", id: ctx.operator.id });
     const type = made.deliverableTypes.at(-1)!;
-    const created = await firstTaskOf(ctx, type.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: type.id, title: "Long page", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
+    const created = await firstTaskOf(ctx, type.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: type.id, title: "Long page", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task, scheduled: null })));
     return created.workProduct.id;
   }
 

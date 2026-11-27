@@ -358,7 +358,7 @@ describe("the switch and the fallback", () => {
 describe("plan Task C2: an override reaches both skills", () => {
   it("a lesson note on a work product whose last review failed writes one person input for each skill", async () => {
     answer("d1", "lesson");
-    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
+    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task, scheduled: null })));
     const make = (stageKey: string, assignee: string, skillId: string) =>
       ctx.db.transaction(async (tx) => {
         const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: stageKey, assignee: { kind: "agent", id: assignee }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true, workProduct: { id: workProduct.id, stageId: stages.get(stageKey)! } });
@@ -382,7 +382,7 @@ describe("a note on a stage task goes to the skill of the stage", () => {
   const stageSkill = (skillId: string | null) => ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
   /** A work product in Draft, and the task that its entry opened for the owner of Draft. */
   async function aStageTask(): Promise<{ workProductId: string; taskId: string }> {
-    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: operator(), task })));
+    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: operator(), task, scheduled: null })));
     const [task] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProduct.id)));
     return { workProductId: workProduct.id, taskId: task!.id };
   }

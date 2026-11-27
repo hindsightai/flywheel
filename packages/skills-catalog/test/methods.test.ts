@@ -119,6 +119,10 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["changing-the-plan", "Give each task an end that an agent can reach."],
   ["planning-the-schedule-of-a-goal", "When `read_plan_needs` gives no reason"],
   ["planning-the-schedule-of-a-goal", "Give 1 sentence for each goal. Then mark the task done."],
+  ["planning-the-schedule-of-a-goal", "An item with a kind of work creates its work product at once."],
+  ["planning-the-schedule-of-a-goal", "The title and the description of the item are the first task of the work product."],
+  ["planning-the-schedule-of-a-goal", "stop the work product with `stop_work_product`"],
+  ["handing-work-to-another-agent", "An item on the schedule creates its work product."],
 ];
 
 describe("the methods that left the prompt", () => {

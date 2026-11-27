@@ -98,7 +98,7 @@ export async function firstTaskOf(ctx: TestContext, typeId: string): Promise<typ
 export async function aWorkProduct(ctx: TestContext, companyId: string, input: { functionId: string; typeId: string; title: string; fields?: Record<string, unknown>; task?: Record<string, unknown> }) {
   const firstTask = await firstTaskOf(ctx, input.typeId);
   const outcome = await ctx.db.transaction((tx) =>
-    ctx.services.workProducts.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields ?? {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task: firstTask }),
+    ctx.services.workProducts.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields ?? {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task: firstTask, scheduled: null }),
   );
   if (!input.task) return { workProduct: outcome.workProduct, task: outcome.openedTask };
   const task = (await createTask(ctx, companyId, { title: input.title, ...input.task, workProductId: outcome.workProduct.id })) as Task;

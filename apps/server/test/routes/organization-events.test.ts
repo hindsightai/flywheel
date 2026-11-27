@@ -224,7 +224,7 @@ describe("the organization stream: work products", () => {
     await ctx.services.pipelines.putTransitions(companyId, pipeline.id, [{ fromStageId: ids.get("open")!, toStageId: ids.get("doing")! }]);
     await ctx.db.update(deliverableTypes).set({ pipelineId: pipeline.id }).where(eq(deliverableTypes.id, typeId));
     const stream = await openStream();
-    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.id, typeId, title: "Fix the sign-up form", fields: {}, source: "person", by, task })));
+    const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.id, typeId, title: "Fix the sign-up form", fields: {}, source: "person", by, task, scheduled: null })));
     expect(await stream.until("work_product.stage_changed", (e) => e.change === "created")).toMatchObject({ workProduct: { id: workProduct.id, title: "Fix the sign-up form", businessFunctionId: made.id }, stage: { name: "Open" } });
     await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "doing", by, note: null }));
     expect(await stream.until("work_product.stage_changed", (e) => e.change === "moved")).toMatchObject({ stage: { name: "Doing" }, by: { kind: "user" } });
