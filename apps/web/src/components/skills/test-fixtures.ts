@@ -24,6 +24,7 @@ export const skill = (overrides: Partial<Skill> = {}): Skill => ({
   starred: false,
   updateAvailable: false,
   edited: false,
+  builtIn: false,
   createdBy: null,
   createdAt: "2026-10-22T00:00:00.000Z",
   updatedAt: "2026-10-22T00:00:00.000Z",

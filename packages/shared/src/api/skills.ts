@@ -56,6 +56,8 @@ export const Skill = z
      * skills. "Update all unedited" leaves an edited skill alone.
      */
     edited: z.boolean(),
+    /** True for the organization's copy of a built-in skill. Every agent reads it, and nobody deletes it or turns it off. */
+    builtIn: z.boolean(),
     createdBy: Actor.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

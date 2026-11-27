@@ -131,6 +131,36 @@ describe("a team owns its skills", () => {
   });
 });
 
+describe("a built-in skill of an organization", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const installed = (slug: string) => ctx.services.skills.install(companyId, slug, null, [], actor());
+
+  it("says in the API that it is built in, and a skill that is not built in says no", async () => {
+    expect((await installed("memory-protocol")).builtIn).toBe(true);
+    expect((await installed("working-in-a-browser")).builtIn).toBe(false);
+  });
+
+  it("cannot be deleted, turned off or renamed, and its text can change", async () => {
+    const skill = await installed("starting-and-ending-a-task");
+    const refusal = "starting-and-ending-a-task is a built-in skill. Every agent reads it. You can change its text.";
+    await expect(ctx.services.skills.remove(companyId, skill.id)).rejects.toThrow(`${refusal} You cannot delete it.`);
+    await expect(ctx.services.skills.patch(companyId, skill.id, { enabled: false }, ctx.operator.id)).rejects.toThrow(`${refusal} You cannot turn it off.`);
+    await expect(ctx.services.skills.rename(companyId, skill.id, "another-name", actor())).rejects.toThrow(`${refusal} You cannot rename it.`);
+    const files = skill.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nRead the brief first.\n` } : file));
+    expect(await ctx.services.skills.write(companyId, skill.id, { files, summary: "The person asked for it" }, actor())).toMatchObject({ builtIn: true, enabled: true, edited: true });
+  });
+
+  it("leaves a team's copy of the slug to the team: a person can delete it", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "Own copy" } }, actor());
+    const body = "---\nname: memory-protocol\ndescription: The copy of the team.\n---\n\n# It\n\nThe method.\n";
+    const [have] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "memory-protocol")));
+    const copy = have?.id ?? (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor(), { teamId: made.teamId })).id;
+    expect((await ctx.services.skills.get(companyId, copy, null)).builtIn).toBe(false);
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.skillId, copy));
+    await ctx.services.skills.remove(companyId, copy);
+  });
+});
+
 describe("plan Task B2: the lessons of a skill in an agent's prompt", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
   /** An agent and one skill it reads. The lesson texts are placeholders. They teach no work. */

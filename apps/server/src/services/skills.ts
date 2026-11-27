@@ -67,7 +67,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
-import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
+import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -186,6 +186,9 @@ export function createSkillService(deps: SkillServiceDeps) {
   /** Where a catalog skill came from: the general catalog first, then the skills of every solution. */
   const upstreamEntry = (slug: string): CatalogSkill | undefined => catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
 
+  /** True for the organization's copy of a built-in skill. A team's copy of the slug is the team's own. */
+  const isBuiltIn = (row: Pick<SkillRow, "teamId" | "slug">): boolean => row.teamId === null && isBuiltInSlug(catalog, row.slug);
+
   async function requireAgent(companyId: string, agentId: string): Promise<void> {
     const [row] = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
     if (!row) throw new NotFoundError("Agent not found", { agentId });
@@ -257,6 +260,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         updateAvailable: upstream !== undefined && (upstream.frontmatter.version ?? null) !== (current?.declaredVersion ?? null),
         // A version newer than the last one an install or an update wrote. A skill written here has nothing upstream.
         edited: row.origin !== "authored" && current !== undefined && current.versionNumber > (lastUpstream.get(row.id) ?? 0),
+        builtIn: isBuiltIn(row),
         createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
@@ -543,6 +547,15 @@ export function createSkillService(deps: SkillServiceDeps) {
     // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
     if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId }))).onConflictDoNothing();
     return skillId;
+  }
+
+  /**
+   * Every agent reads each built-in skill. So nobody deletes one, turns one off or renames one. A person or an agent
+   * changes its text, and that is the only change.
+   */
+  function refuseForABuiltInSkill(row: SkillRow, act: string): void {
+    if (!isBuiltIn(row)) return;
+    throw new ConflictError(`${row.slug} is a built-in skill. Every agent reads it. You can change its text. You cannot ${act}.`, { code: "built_in_skill", skillId: row.id });
   }
 
   /**
@@ -865,7 +878,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     async patch(companyId: string, skillId: string, input: { enabled?: boolean | undefined }, userId: string | null): Promise<Skill> {
-      await loadRow(companyId, skillId);
+      const row = await loadRow(companyId, skillId);
+      if (input.enabled === false) refuseForABuiltInSkill(row, "turn it off");
       if (input.enabled === false) await refuseWhileAStageUsesIt(companyId, skillId, "turn it off");
       if (input.enabled !== undefined) await db.update(skills).set({ enabled: input.enabled, updatedAt: now() }).where(eq(skills.id, skillId));
       return one(companyId, skillId, userId);
@@ -874,6 +888,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     /** The address changes, and the `SKILL.md` is rewritten to match, as a version. */
     async rename(companyId: string, skillId: string, slug: string, actor: RequestActor | null): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
+      refuseForABuiltInSkill(row, "rename it");
       const files = await filesOf(row.currentVersionId);
       const renamed = files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(/^(---\n(?:[\s\S]*?\n)?name:\s*)[^\n]+/, `$1${slug}`) } : file));
       const meta = checkFiles(renamed);
@@ -891,6 +906,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     async remove(companyId: string, skillId: string): Promise<void> {
+      refuseForABuiltInSkill(await loadRow(companyId, skillId), "delete it");
       await refuseWhileAStageUsesIt(companyId, skillId, "delete it");
       const deleted = await db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, skillId))).returning({ id: skills.id });
       if (deleted.length === 0) throw new NotFoundError("Skill not found", { skillId });
