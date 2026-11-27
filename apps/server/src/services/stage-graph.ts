@@ -39,8 +39,8 @@ export function earlierStagesOf(graph: Graph, stageId: string): repo.StageRow[] 
 }
 
 /**
- * The stage that a change request goes back to when the person picks none: the nearest earlier stage that the
- * reworker owns, else the stage before. Null when no stage is earlier.
+ * The stage that a change request goes back to: the nearest earlier stage that the reworker owns, else the stage
+ * before. Null when no stage is earlier.
  */
 export function changeGoesBackTo(graph: Graph, stageId: string, reworkerAgentId: string | null): repo.StageRow | null {
   const earlier = earlierStagesOf(graph, stageId);
