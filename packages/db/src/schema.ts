@@ -585,11 +585,6 @@ export const tasks = hos.table(
     /** The goal this work serves. Null for work under no goal. */
     goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
     /**
-     * PRD 4.4: the deliverable type that scheduled work makes. The server reads its result wait for the warning of
-     * PRD 4.2. Null for work that makes none. The task has no type. A work product carries the type.
-     */
-    plannedTypeId: uuid("planned_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
-    /**
      * PRD 4.5: the work product whose result this task reads. The server sets it on the result check it puts on the
      * schedule when the work product goes out. Null for every other task. The task is not work on the work product,
      * so `workProductId` stays null.

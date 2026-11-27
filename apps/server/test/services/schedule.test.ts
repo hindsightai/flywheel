@@ -163,7 +163,7 @@ describe("POST /agents/me/schedule", () => {
     await schedule([item({ startsAt: at(2), goalId: goal.id })]);
     const list = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}`, undefined, await on(lead))).json()) as GoalList;
     expect(list.items.find((row) => row.id === goal.id)?.warnings).toEqual(["ends-before-results"]);
-    expect((await ctx.db.select().from(tasks).where(eq(tasks.goalId, goal.id))).map((row) => [row.plannedTypeId, row.workProductId !== null])).toEqual([[null, true]]);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.goalId, goal.id))).map((row) => row.workProductId !== null)).toEqual([true]);
   });
 });
 
@@ -251,7 +251,7 @@ describe("an item with a type creates its work product", () => {
     const task = await scheduledArticle({ title: "Vector database pricing" });
     const [workProduct] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, task.workProductId!));
     expect(workProduct).toMatchObject({ title: "Vector database pricing", typeId, stageId: stages.get("draft"), fields: { "search-term": "vector database pricing" }, source: "agent", createdByKind: "agent", createdById: lead.id, sentOutAt: null, closedAt: null });
-    expect(await taskRow(task.id)).toMatchObject({ status: "scheduled", title: "Vector database pricing", description: "1. Read the 3 price pages.", assigneeId: writer.id, createdByKind: "agent", createdById: lead.id, workProductStageId: stages.get("draft"), plannedTypeId: null });
+    expect(await taskRow(task.id)).toMatchObject({ status: "scheduled", title: "Vector database pricing", description: "1. Read the 3 price pages.", assigneeId: writer.id, createdByKind: "agent", createdById: lead.id, workProductStageId: stages.get("draft") });
     expect(await wakesOf(task.id)).toHaveLength(0);
   });
 

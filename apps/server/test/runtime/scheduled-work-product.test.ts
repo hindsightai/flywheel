@@ -77,8 +77,7 @@ describe("scheduled items create their work products", () => {
     expect(await ctx.services.schedule.startDue(new Date(Date.parse(second!.startsAt!) + 1000))).toBe(1);
     expect((await tasksOf(made2[1]!.id))[0]).toMatchObject({ status: "todo", blockedReasonCode: null });
 
-    // 5. The schedule made each work product. No task has a planned type, and no agent created a work product.
+    // 5. The schedule made each work product, and no agent created a work product.
     expect(await pages()).toHaveLength(2);
-    expect((await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId))).every((task) => task.plannedTypeId === null)).toBe(true);
   });
 });

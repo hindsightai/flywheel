@@ -1454,6 +1454,43 @@ describe("0118 removes the 2 claims of the supervisor agent from each agent", ()
   });
 });
 
+/**
+ * 0119 drops the column that held the type of a scheduled item. This test fills a database at 0118 with 1 task with
+ * a planned type and 1 with none. Then it applies 0119.
+ */
+describe("0119 drops the planned type of a task", () => {
+  it("drops the column, and keeps each task with each other value", async () => {
+    const dir = await migrationsThrough(118);
+    const at0118 = await createTestDatabase({ fresh: true, suffix: "at_0118", dir });
+    const sql = at0118.sql;
+    const [org, planned, plain, type] = [newId(), newId(), newId(), newId()];
+    try {
+      await sql.begin(async (tx) => {
+        // Only the rows of this test matter, so the foreign keys are off.
+        await tx.unsafe("set local session_replication_role = replica");
+        await tx`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'acme', 'Acme', '{}'::jsonb, 'ACME')`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, status, starts_at, planned_type_id) values (${planned}, ${org}, 'ACME-1', 'Vector database pricing', 'scheduled', '2026-12-01T09:00:00Z', ${type})`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, status) values (${plain}, ${org}, 'ACME-2', 'Read the numbers', 'todo')`;
+      });
+
+      await migrate(at0118.db);
+      expect(await pendingMigrations(at0118.db)).toEqual([]);
+
+      const columns = (await sql<{ column_name: string }[]>`select column_name from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'tasks'`).map((row) => row.column_name);
+      expect(columns).not.toContain("planned_type_id");
+      // This client gives a time as text.
+      const rows = await sql<{ identifier: string; title: string; status: string; starts_at: string | null }[]>`select identifier, title, status, starts_at from hindsight_os.tasks where company_id = ${org} order by identifier`;
+      expect(rows.map((row) => ({ ...row, starts_at: row.starts_at ? new Date(row.starts_at).toISOString() : null }))).toEqual([
+        { identifier: "ACME-1", title: "Vector database pricing", status: "scheduled", starts_at: "2026-12-01T09:00:00.000Z" },
+        { identifier: "ACME-2", title: "Read the numbers", status: "todo", starts_at: null },
+      ]);
+    } finally {
+      await at0118.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("migrate commits a file that adds an enum label before the next file", () => {
   it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
     const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;
