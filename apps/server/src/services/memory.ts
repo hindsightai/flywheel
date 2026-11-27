@@ -59,7 +59,6 @@ export type EventKind =
   | "published"
   | "change"
   | "result"
-  | "supervisor"
   | "correction"
   | "lookback"
   | "experiment"
@@ -1710,40 +1709,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         await retainEvent({ company, teamId: fn.teamId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(workProduct.title, await compared(workProduct.id)), context: `reading of ${input.measure.key} for ${workProduct.title}`, speaker: SYSTEM_SPEAKER, tags, scopes: [[fnTag(fn.slug)]], entities, timestamp: input.fact.readAt });
       } catch (err) {
         log.warn("retain reading skipped", { companyId: input.companyId, factId: input.fact.id, error: errorOf(err) });
-      }
-    },
-
-    /**
-     * P7: what the supervisor found and did, kept twice over: in the subject agent's scope (so the agent that was
-     * corrected recalls it on its next run) and in the supervisor's (so the next supervision starts from the answer).
-     * The content is the finding's own sentence plus a structured trailer a reader or a test can parse; the task is
-     * nullable because a finding may be about an agent alone.
-     */
-    async retainFinding(input: { company: CompanyRow; supervisor: AgentRow; subject: AgentRow | null; task: TaskRow | null; finding: { id: string; summary: string; cause: string | null; severity: string; resolution: string | null; createdAt: Date } }): Promise<void> {
-      try {
-        const supervisorScope = await scopeFor(input.company.id, input.supervisor.id);
-        const subjectScope = input.subject ? await scopeFor(input.company.id, input.subject.id) : null;
-        const team = input.task ? await teamTagOf(db, input.company.id, input.task.businessFunctionId) : [];
-        const scopeTags = [...new Set([...supervisorScope.readTags, ...(subjectScope?.readTags ?? []), ...team])];
-        const entities = input.task ? await entityOf(input.company.id, input.task) : [];
-        const tags = [...scopeTags, ...(input.task ? [`task:${input.task.identifier}`] : []), ...entities];
-        // Part A: the team of the task, else the team of the agent the finding is about, else the supervisor's team.
-        const teamId = (input.task ? await teamOfTask(input.company.id, input.task, input.subject) : null) ?? (await teamOfAgent(input.company.id, input.subject)) ?? (await teamOfAgent(input.company.id, input.supervisor));
-        const trailer = [`task=${input.task?.identifier ?? "-"}`, `agent=${input.subject?.slug ?? "-"}`, `cause=${input.finding.cause ?? "-"}`, `severity=${input.finding.severity}`, `resolution=${input.finding.resolution ?? "-"}`, `at=${input.finding.createdAt.toISOString()}`].join(" | ");
-        await retainEvent({
-          company: input.company,
-          teamId,
-          documentId: `finding:${input.finding.id}`,
-          kind: "supervisor",
-          content: `${input.finding.summary}\nsupervisor | ${trailer}`,
-          context: `supervisor finding${input.task ? ` on ${input.task.identifier}` : ""}`,
-          speaker: agentSpeaker(input.supervisor),
-          tags,
-          scopes: scopeTags.map((t) => [t]),
-          entities,
-        });
-      } catch (err) {
-        log.warn("retain finding failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: errorOf(err) });
       }
     },
   };

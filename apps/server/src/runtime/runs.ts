@@ -256,11 +256,11 @@ export function createRunService(deps: RunServiceDeps) {
     },
 
     /** Operator cancel; the executor (Task 9) sees cancelRequestedAt and kills the process. */
-    async requestCancel(companyId: string, id: string, reason: string, cancelledBy: "operator" | "supervisor" = "operator"): Promise<Run> {
+    async requestCancel(companyId: string, id: string, reason: string): Promise<Run> {
       const run = await repo.findRun(db, companyId, id);
       if (!run) throw new NotFoundError("Run not found", { runId: id });
       if (run.status === "queued" || run.status === "scheduled_retry") {
-        return this.finish(id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: reason, result: { cancelledBy } });
+        return this.finish(id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: reason, result: {} });
       }
       if (run.status !== "running") throw new ConflictError(`Run is already ${run.status}`, { status: run.status });
       const updated = (await repo.updateRun(db, id, { cancelRequestedAt: new Date() }))!;

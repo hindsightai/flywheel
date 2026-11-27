@@ -568,7 +568,7 @@ describe("create_function", () => {
   it("refuses an agent that leads no team and no function", async () => {
     const res = await ask(writer, "teams", { name: "Research", slug: "research", reason });
     expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.");
+    expect((await res.json()).error.message).toBe("Only the lead of a team or a function creates a team or a function. Ask your lead.");
     expect(await teamBySlug("research")).toBeUndefined();
   });
 

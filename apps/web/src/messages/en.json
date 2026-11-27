@@ -522,7 +522,7 @@
       "recovery": "After restart",
       "question_answered": "Answered",
       "task_closed_by_other": "Task closed",
-      "supervision": "Supervisor sweep",
+      "supervision": "Page to the lead",
       "look_back": "Look-back",
       "scheduled_start": "Planned start",
       "plan_ahead": "Plan ahead",
@@ -3732,22 +3732,18 @@
   },
   "learnings": {
     "title": "Learnings",
-    "subtitle": "What the organization learned, by day: what the supervisor found and did, what the rules did, what you decided, and the work items a person moved.",
+    "subtitle": "What the organization learned, by day: what the rules did, what you decided, and the work items a person moved.",
     "emptyTitle": "Nothing learned yet",
-    "emptyDescription": "Findings, the supervisor's acts, answered decisions and task moves will show up here as they happen.",
+    "emptyDescription": "The acts of the rules, answered decisions and task moves show here as they happen.",
     "older": "Older",
     "open": "Open",
     "kind": {
-      "finding": "Finding",
-      "supervisor_action": "Supervisor acted",
       "system_action": "Rules acted",
       "decision_answered": "Decision",
       "task_transition": "Task moved",
       "deliverable_done": "Deliverable sent out"
     },
     "sentence": {
-      "finding": "{agent} on {task}: {severity}",
-      "supervisor_action": "{supervisor}: {action} on {task}",
       "system_action": "The rules: {action} for {cause} on {task}",
       "decision_answered": "Raised by {raisedBy} on {task}, answered",
       "task_transition": "Moved by a person to {to}",

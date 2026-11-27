@@ -374,8 +374,8 @@ export async function retireHold(db: Executor, companyId: string, target: Pick<A
   return actHold(db, companyId, functionIds, "retire_agent", place, ignore);
 }
 
-const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.";
-export const ONLY_THE_TEAM_LEAD_ADDS = "Only the lead of this team or of one of its functions, or a supervisor, adds a function to it. Ask that lead.";
+const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function creates a team or a function. Ask your lead.";
+export const ONLY_THE_TEAM_LEAD_ADDS = "Only the lead of this team or of one of its functions adds a function to it. Ask that lead.";
 
 /** Part C5b: true when the agent leads a team or a function of the organization. */
 async function leadsAny(db: Executor, companyId: string, agentId: string): Promise<boolean> {
@@ -386,11 +386,10 @@ async function leadsAny(db: Executor, companyId: string, agentId: string): Promi
 }
 
 /**
- * Part C5b: whether this agent may grow the organization. A supervisor may. A lead of a team or a function may. With a
+ * Part C5b: whether this agent may grow the organization. A lead of a team or a function may. With a
  * team, the agent must lead that team or one of its functions.
  */
 async function requireMayCreate(db: Executor, companyId: string, agentId: string, teamId: string | null): Promise<void> {
-  if ((await findAgent(db, companyId, agentId))?.role === "supervisor") return;
   if (teamId === null) {
     if (!(await leadsAny(db, companyId, agentId))) throw new ForbiddenError(ONLY_A_LEAD_CREATES, { code: "forbidden", agentId });
     return;
@@ -598,7 +597,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   return {
     prepareHeld,
 
-    /** Part C5b: create_function, for a team. A lead or a supervisor asks. The new team has no lead and no members. */
+    /** Part C5b: create_function, for a team. A lead asks. The new team has no lead and no members. */
     async createTeam(agent: ActingAgent, input: TeamCreateByAgent): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
       await requireMayCreate(db, companyId, agentId, null);

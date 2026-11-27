@@ -89,7 +89,7 @@ describe("agent action routes", () => {
     // A lead page, not a mention: the wake queue drops every mention, and three blocks woke nobody on 2026-11-19.
     const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.reason === "supervision");
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toMatchObject({ status: "pending", taskId: null, payload: { teamId: team.id, stalls: [expect.objectContaining({ cause: "agent_blocked", detail: "The draft must go back to Draft" })] } });
+    expect(wakes[0]).toMatchObject({ status: "pending", taskId: null, payload: { stalls: [expect.objectContaining({ cause: "agent_blocked", detail: "The draft must go back to Draft" })] } });
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
   });
 

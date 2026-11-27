@@ -82,6 +82,7 @@ export * from "./api/budgets";
 export * from "./api/costs";
 export * from "./api/trust";
 export * from "./api/supervisor";
+export * from "./api/learnings";
 export * from "./domain/priority";
 export * from "./domain/windows";
 export * from "./domain/guardrails";

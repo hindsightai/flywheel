@@ -7,7 +7,7 @@ import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfAgent, functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
@@ -935,7 +935,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       /*
        * Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment, and nothing woke the Editor.
        * A block that waits on no task and no person is for the team to clear, so the function's lead wakes on the task.
-       * A lead that blocks its own work wakes nobody: that block goes to the supervisor and the person, as before.
+       * A lead that blocks its own work wakes nobody: the person sees that block, and the job pages the lead about it after 30 minutes.
        */
       const blocked = await findTask(db, p.companyId, taskId);
       const leadId = !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
@@ -952,9 +952,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * every mention. Three blocks for the Producer on MYORGA-393, 416 and 417 woke nobody.
          */
         if (lead && blocked?.businessFunctionId) {
-          const teamId = (await findFunction(tx, p.companyId, blocked.businessFunctionId))?.teamId ?? null;
           const stalls = [{ taskIdentifier: blocked.identifier, cause: "agent_blocked", stoppedForMinutes: 0, agent: who, detail }];
-          await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `blocked:${said.id}`, requestedBy: actor, payload: { stalls, agents: [], supervisorAgentId: lead.id, ...(teamId ? { teamId } : {}) } });
+          await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `blocked:${said.id}`, requestedBy: actor, payload: { stalls, agents: [] } });
         }
       });
       await mergeMarks(db, p.runId, { blocked: true });

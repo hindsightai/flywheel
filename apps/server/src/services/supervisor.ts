@@ -16,7 +16,6 @@ import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { WakeService } from "./wakes";
-import { SUPERVISING_ROLES, type SupervisionService } from "./supervision";
 
 /** Bounds from the plan's Decisions. Each one is the point at which waiting longer tells the operator nothing new. */
 export const RETRY_COOLDOWN_MS = 10 * 60_000;
@@ -35,17 +34,19 @@ export interface SupervisorServiceDeps {
   agentApi: Pick<AgentApiService, "forceRelease">;
   /** The stranded release hands the task back and asks the agent to pick it up again; without the wake, "started again" would be a lie. */
   wakes: Pick<WakeService, "enqueue">;
-  /** P7: the operator's limits, read for how old a stall may get before the supervisor agent is paged, and how often. */
-  supervision?: Pick<SupervisionService, "limits"> | undefined;
 }
 
 /** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
 export const UNPRODUCTIVE_RUNS = 3;
-/** The Needs-you codes that page a supervisor: all of them but its own finding, which it wrote and cannot be asked to fix. */
+/** The codes of "Needs you" that the page reads. A finding of the removed agent is left out. */
 const PAGED_NEEDS_YOU_CODES: BlockedReasonCode[] = NEEDS_YOU_CODES.filter((code) => code !== "supervisor_finding");
 
-/** A supervision wake carries at most this many stalls; the company view has the rest. */
+/** A page lists at most this many tasks. */
 export const PAGE_STALLS = 20;
+/** A stop this old, with no activity of a person since, pages the lead. */
+export const PAGE_AFTER_MINUTES = 30;
+/** The most pages that 1 lead gets in an hour. */
+export const MAX_PAGES_PER_HOUR = 4;
 /** A live run silent this long is worth a look. */
 export const SILENT_RUN_MS = 10 * 60_000;
 
@@ -193,50 +194,37 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         reservationsReleased += await releaseForRun(db, row.runId);
       }
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
-      await this.pageSupervisors(now);
+      await this.pageLeads(now);
       return { acted, reservationsReleased };
     },
 
     /**
-     * P7: the rules cannot resolve what they are about to list; they wake the supervisor agent with it. Per company
-     * with an active supervising agent (the `supervisor` role, whatever its preset): Needs-you stalls older than `pageAfterMinutes` with no operator
-     * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
-     * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
-     * twice in an hour. A request that waits on the person (approval, question, confirmation) is listed once for
-     * each blocker, however long it waits. A lead is never paged about one: only the person can answer it.
-     * A company with no supervisor is left exactly as P3 left it.
-     *
-     * Two things are never a stall here, because the supervisor cannot fix either and paging it about them is a loop:
-     * a conversation task (P10a: the Chief's open question to the Boss waits on a person, not on her), and a
-     * `supervisor_finding`, which is the supervisor's own sentence. The first real Chief was paged twice in an hour
-     * about findings she had written herself, and each page was another run.
-     *
-     * An organization with no supervisor pages the lead of each team instead, with the stalls of that team only. A
-     * task is in a team when its business function is, or, with no function, when its assignee is. Six battlecards
-     * went out while the three tasks that tracked them sat open, and no agent was ever woken to close them.
+     * The job pages the active lead of each team about the tasks of that team that do not move. A task is in a team
+     * when its business function is, or, with no function, when its assignee is. The page lists 4 kinds of stop: a
+     * "Needs you" stop older than `PAGE_AFTER_MINUTES` with no activity of a person since, 3 runs in a row with no
+     * progress, a live run silent for 10 minutes, and an agent of the team in error that long. A lead gets at most
+     * `MAX_PAGES_PER_HOUR` pages an hour, of at most `PAGE_STALLS` tasks, and a task is listed 1 time an hour. A
+     * conversation task and a request that waits on the person are never listed: only the person answers them.
+     * Six battlecards went out while the three tasks that tracked them sat open, and no agent was ever woken to close them.
      */
-    async pageSupervisors(now = new Date()): Promise<number> {
-      const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), inArray(agents.role, [...SUPERVISING_ROLES])));
-      const supervised = new Set(supervisors.map((supervisor) => supervisor.companyId));
+    async pageLeads(now = new Date()): Promise<number> {
       const leads = await db.select({ agent: agents, teamId: teams.id }).from(teams).innerJoin(agents, eq(agents.id, teams.leadAgentId)).where(eq(agents.status, "active"));
-      const pagers = [...supervisors.map((agent) => ({ agent, teamId: null as string | null })), ...leads.filter((lead) => !supervised.has(lead.agent.companyId))];
       let paged = 0;
-      for (const { agent: supervisor, teamId } of pagers) {
-        const companyId = supervisor.companyId;
-        const limits = deps.supervision ? await deps.supervision.limits(companyId) : { pageAfterMinutes: 30, maxRunsPerHour: 4 };
-        const gapMs = Math.floor(3_600_000 / Math.max(1, limits.maxRunsPerHour));
+      for (const { agent: lead, teamId } of leads) {
+        const companyId = lead.companyId;
+        const gapMs = Math.floor(3_600_000 / MAX_PAGES_PER_HOUR);
         // A lead's bound is its own: the lead of one team does not wait on a page another lead got.
-        const ownPages = and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), teamId ? eq(supervisorActions.agentId, supervisor.id) : undefined);
+        const ownPages = and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), eq(supervisorActions.agentId, lead.id));
         const [lastPage] = await db.select({ at: supervisorActions.createdAt, params: supervisorActions.params }).from(supervisorActions).where(ownPages).orderBy(desc(supervisorActions.createdAt)).limit(1);
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
-        const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; since: Date | null; stoppedForMinutes: number; needsYou: boolean }> = [];
-        const threshold = new Date(now.getTime() - limits.pageAfterMinutes * 60_000);
+        const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
+        const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
         // Needs-you stalls the operator has left alone.
         const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, PAGED_NEEDS_YOU_CODES), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
           if (Number(touched?.n ?? 0) > 0) continue;
-          stalls.push({ taskId: blocker.taskId, taskIdentifier: identifier, cause: blocker.cause, since: blocker.since, stoppedForMinutes: Math.floor((now.getTime() - blocker.since.getTime()) / 60_000), needsYou: true });
+          stalls.push({ taskId: blocker.taskId, taskIdentifier: identifier, cause: blocker.cause, stoppedForMinutes: Math.floor((now.getTime() - blocker.since.getTime()) / 60_000) });
         }
         // Three no-progress runs in a row on an open task.
         const streaks = await db
@@ -248,49 +236,39 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         for (const row of streaks) {
           if (!row.taskId || row.outcomes.length < UNPRODUCTIVE_RUNS || !row.outcomes.every((o) => o === "no_progress")) continue;
           if (stalls.some((s) => s.taskId === row.taskId)) continue;
-          stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", since: null, stoppedForMinutes: 0, needsYou: false });
+          stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", stoppedForMinutes: 0 });
         }
         // Agents in error that long, and live runs silent that long.
         const agentStalls: Array<{ agent: string; cause: string }> = [];
-        for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), teamId ? eq(agents.teamId, teamId) : undefined))) {
+        for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), eq(agents.teamId, teamId)))) {
           if (a.lastError && a.updatedAt < threshold) agentStalls.push({ agent: a.name, cause: "agent_error" });
         }
         for (const r of await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.status, "running")))) {
           const last = r.lastOutputAt ?? r.startedAt ?? r.createdAt;
           if (now.getTime() - last.getTime() > SILENT_RUN_MS && r.taskId) {
             const [t] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
-            if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", since: null, stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000), needsYou: false });
+            if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000) });
           }
         }
-        // The newest time each task was listed. Only pages that can matter are read: since the oldest request wait, or the last hour.
+        // The newest time each task was listed, from the pages of the last hour.
         const lastListed = new Map<string, Date>();
-        const oldestWait = Math.min(now.getTime() - 3_600_000, ...stalls.flatMap((s) => (s.since && isRequestWait(s.cause as BlockedReasonCode) ? [s.since.getTime()] : [])));
-        for (const row of await db.select({ taskIds: sql<string | null>`${supervisorActions.params}->>'taskIds'`, at: supervisorActions.createdAt }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(oldestWait))))) {
+        for (const row of await db.select({ taskIds: sql<string | null>`${supervisorActions.params}->>'taskIds'`, at: supervisorActions.createdAt }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
           for (const id of (row.taskIds ?? "").split(",")) if (id && (!lastListed.has(id) || lastListed.get(id)! < row.at)) lastListed.set(id, row.at);
         }
-        const listedSince = (taskId: string, since: Date) => (lastListed.get(taskId) ?? new Date(0)) >= since;
         const listedThisHour = (taskId: string) => (lastListed.get(taskId) ?? new Date(0)) >= new Date(now.getTime() - 3_600_000);
-        const inTeam = teamId ? await tasksInTeam(companyId, teamId, stalls.map((s) => s.taskId)) : null;
-        const fresh = stalls.filter((s) => {
-          if (inTeam && !inTeam.has(s.taskId)) return false;
-          // Only the person answers a request. A page to the lead about one wakes a lead that can do nothing.
-          if (inTeam && isRequestWait(s.cause as BlockedReasonCode)) return false;
-          // A request wait is paged once for each blocker. Other stalls come back after an hour.
-          return isRequestWait(s.cause as BlockedReasonCode) ? !listedSince(s.taskId, s.since ?? now) : !listedThisHour(s.taskId);
-        }).slice(0, PAGE_STALLS);
+        const inTeam = await tasksInTeam(companyId, teamId, stalls.map((s) => s.taskId));
+        // Only the person answers a request. A page to the lead about one wakes a lead that can do nothing.
+        const fresh = stalls.filter((s) => inTeam.has(s.taskId) && !isRequestWait(s.cause as BlockedReasonCode) && !listedThisHour(s.taskId)).slice(0, PAGE_STALLS);
         if (fresh.length === 0 && agentStalls.length === 0) continue;
-        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls, supervisorAgentId: supervisor.id, ...(teamId ? { teamId } : {}) };
-        const outcome = await deps.wakes.enqueue(null, { companyId, agentId: supervisor.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
+        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls };
+        const outcome = await deps.wakes.enqueue(null, { companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
         if (outcome.kind === "refused") {
-          deps.log.info("supervisor could not be paged", { companyId, supervisor: supervisor.id, code: outcome.code });
+          deps.log.info("supervisor could not page a lead", { companyId, lead: lead.id, code: outcome.code });
           continue;
         }
-        // The paged tasks say so, where nothing stronger is already said.
-        // The sentence names the supervisor, so a lead's page writes none.
-        if (!teamId) for (const s of fresh) if (!s.needsYou) await deps.blockers.block(null, { companyId, taskId: s.taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
-        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") }, createdAt: now });
+        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: lead.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: lead.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") }, createdAt: now });
         paged += 1;
-        deps.log.info("supervisor paged", { companyId, supervisor: supervisor.id, stalls: fresh.length });
+        deps.log.info("supervisor paged", { companyId, lead: lead.id, stalls: fresh.length });
       }
       return paged;
     },

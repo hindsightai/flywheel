@@ -372,7 +372,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * reads depends on it: a budget hard stop offers Keep paused / Raise the budget, the operator's own pause offers
    * Resume.
    */
-  async function pauseWithin(tx: Executor, companyId: string, id: string, reason: "manual" | "budget" | "supervisor"): Promise<repo.AgentRow> {
+  async function pauseWithin(tx: Executor, companyId: string, id: string, reason: "manual" | "budget"): Promise<repo.AgentRow> {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
     if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
@@ -384,8 +384,8 @@ export function createAgentService(deps: AgentServiceDeps) {
      * `maxDailyCostCents`. A budget stop still pauses every other agent, still writes its blockers, and still
      * refuses her runs at her own caps. The work stops. She stays able to say so.
      *
-     * This returns the row rather than throwing, because three internal callers reach this function:
-     * `budgets.ts` for a hard stop, `supervision.ts`, and `portability.ts` on import. A throw here would abort a
+     * This returns the row rather than throwing, because 2 internal callers reach this function:
+     * `budgets.ts` for a hard stop, and `portability.ts` on import. A throw here would abort a
      * company-wide budget stop part way through and leave the hires running. The HTTP route tests the role
      * itself and answers 409, so a person who asks for this gets a sentence.
      */
@@ -440,7 +440,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     }
   }
 
-  async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined }): Promise<repo.AgentRow> {
+  async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined }): Promise<repo.AgentRow> {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
     if (current.status !== "paused") return current;
@@ -578,14 +578,14 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     /** `reason` distinguishes the operator's pause from a budget hard stop, which answers a different sentence and offers different buttons. */
-    async pause(companyId: string, id: string, reason: "manual" | "budget" | "supervisor" = "manual"): Promise<Agent> {
+    async pause(companyId: string, id: string, reason: "manual" | "budget" = "manual"): Promise<Agent> {
       const row = await db.transaction((tx) => pauseWithin(tx, companyId, id, reason));
-      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : reason === "supervisor" ? "Paused by the supervisor" : "Paused by the operator");
+      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : "Paused by the operator");
       return present(db, row);
     },
 
     /** `onlyPauseReason` makes a budget resume a no-op on an agent the operator paused by hand. */
-    async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined } = {}): Promise<Agent> {
+    async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined } = {}): Promise<Agent> {
       return present(db, await db.transaction((tx) => resumeWithin(tx, companyId, id, options)));
     },
 
