@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOLUTIONS } from "@hindsight-os/shared";
 import { describe, expect, it } from "vitest";
-import { readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "../src/catalog";
+import { allSolutionSkills, builtInSkills, readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "../src/catalog";
 
 describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
@@ -20,6 +20,21 @@ describe("the shipped skills", () => {
   it("require only skills that are also shipped", () => {
     const names = new Set(shippedSkills().map((skill) => skill.slug));
     for (const skill of shippedSkills()) for (const required of skill.frontmatter.requires) expect(names.has(required), `${skill.slug} requires ${required}`).toBe(true);
+  });
+
+  /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
+  it("mark as built in the skills that every agent needs", () => {
+    expect(builtInSkills().map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
+  });
+
+  /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
+  it("mark as built in each skill that a built-in skill requires", () => {
+    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
+    for (const skill of builtInSkills()) for (const required of skill.frontmatter.requires) expect(builtIn.has(required), `${skill.slug} requires ${required}`).toBe(true);
+  });
+
+  it("mark no skill of a solution as built in", () => {
+    expect(allSolutionSkills().filter((skill) => skill.frontmatter.builtIn === true)).toEqual([]);
   });
 
   /** P27: agents posted two near-identical comments in a row. The principles every agent reads say not to. */

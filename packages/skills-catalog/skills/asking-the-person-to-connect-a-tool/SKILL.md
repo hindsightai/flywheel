@@ -3,6 +3,7 @@ name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the person to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
 version: 3
 tags: [doctrine, access]
+builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 

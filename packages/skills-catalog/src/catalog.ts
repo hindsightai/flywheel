@@ -73,6 +73,11 @@ export function shippedSkills(): CatalogSkill[] {
   return cached;
 }
 
+/** The built-in skills: the shipped skills whose file says `builtIn: true`. A skill of a solution is never built in. */
+export function builtInSkills(): CatalogSkill[] {
+  return shippedSkills().filter((skill) => skill.frontmatter.builtIn === true);
+}
+
 const cachedBySolution = new Map<string, CatalogSkill[]>();
 
 /**

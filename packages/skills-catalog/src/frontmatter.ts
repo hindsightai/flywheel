@@ -30,6 +30,16 @@ export const SkillFrontmatter = z
     output: z.enum(["research"], { message: "must be research" }).optional(),
     /** Spec §8.4: `library` gives each task on the skill a list of related library documents. Plan Task F3 reads it. */
     reads: z.enum(["library"], { message: "must be library" }).optional(),
+    /**
+     * True in a shipped file: Hindsight OS gives the skill to every agent, and nobody deletes it or turns it off. The
+     * server reads this flag from the shipped file only. The flag in a copy of an organization changes nothing.
+     */
+    builtIn: z.boolean({ message: "must be true or false" }).optional(),
+    /**
+     * True: the prompt of every run prints the body of the skill. For a built-in skill the server reads this flag
+     * from the shipped file. For an organization's own skill it reads the flag from that skill's file.
+     */
+    always: z.boolean({ message: "must be true or false" }).optional(),
   })
   .strict();
 export type SkillFrontmatter = z.infer<typeof SkillFrontmatter>;
@@ -158,6 +168,8 @@ export function renderSkillMarkdown(frontmatter: SkillFrontmatter, body: string)
   if (frontmatter.requires.length > 0) lines.push(`requires: [${frontmatter.requires.join(", ")}]`);
   if (frontmatter.output) lines.push(`output: ${frontmatter.output}`);
   if (frontmatter.reads) lines.push(`reads: ${frontmatter.reads}`);
+  if (frontmatter.builtIn) lines.push("builtIn: true");
+  if (frontmatter.always) lines.push("always: true");
   for (const [key, list] of [["inputs", frontmatter.inputs] as const, ["outputs", frontmatter.outputs] as const]) {
     if (list.length === 0) continue;
     lines.push(`${key}:`);

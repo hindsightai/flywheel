@@ -3,6 +3,7 @@ name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
 version: 7
 tags: [doctrine]
+builtIn: true
 ---
 
 # Starting and ending a task

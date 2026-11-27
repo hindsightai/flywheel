@@ -3,6 +3,7 @@ name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
 version: 8
 tags: [doctrine, delegation]
+builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 

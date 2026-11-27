@@ -3,6 +3,7 @@ name: memory-protocol
 description: "How to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
 version: 4
 tags: [doctrine, memory]
+builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 

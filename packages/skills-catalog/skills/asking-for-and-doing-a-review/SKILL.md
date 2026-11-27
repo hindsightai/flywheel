@@ -3,6 +3,7 @@ name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
 version: 7
 tags: [doctrine, review]
+builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 

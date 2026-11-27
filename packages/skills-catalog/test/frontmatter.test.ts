@@ -81,3 +81,29 @@ describe("rendering a SKILL.md back", () => {
     expect(again.body.trim()).toBe(original.body.trim());
   });
 });
+
+describe("the flags of a skill", () => {
+  const front = "name: writing-well\ndescription: Open this when you write.";
+
+  it("reads builtIn and always when the file says true", () => {
+    const parsed = parseSkillMarkdown(doc(`${front}\nbuiltIn: true\nalways: true`));
+    expect(parsed.frontmatter.builtIn).toBe(true);
+    expect(parsed.frontmatter.always).toBe(true);
+  });
+
+  it("has neither flag when the file gives none", () => {
+    const parsed = parseSkillMarkdown(doc(front));
+    expect(parsed.frontmatter.builtIn).toBeUndefined();
+    expect(parsed.frontmatter.always).toBeUndefined();
+  });
+
+  it.each(["builtIn", "always"])("refuses %s when the value is not true or false, and gives the field", (field) => {
+    expect(() => parseSkillMarkdown(doc(`${front}\n${field}: yes`))).toThrow(`\`${field}\` must be true or false`);
+  });
+
+  it("writes both flags again when it renders the file", () => {
+    const original = parseSkillMarkdown(doc(`${front}\nbuiltIn: true\nalways: true`));
+    const again = parseSkillMarkdown(renderSkillMarkdown(original.frontmatter, original.body));
+    expect(again.frontmatter).toMatchObject({ builtIn: true, always: true });
+  });
+});

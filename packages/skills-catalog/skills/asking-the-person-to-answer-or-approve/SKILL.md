@@ -3,6 +3,7 @@ name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first. Read here which tool to call and what to read before you ask."
 version: 5
 tags: [doctrine]
+builtIn: true
 ---
 
 # Asking the person to answer or approve
