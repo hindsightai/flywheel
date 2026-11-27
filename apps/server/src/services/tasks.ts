@@ -27,6 +27,7 @@ import type {
 import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, toolNamesInWords, type CommentReaction, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
+import { openTriggeredTask, type TriggeredTask } from "./triggered-tasks";
 import { reach } from "./milestones";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
@@ -1182,6 +1183,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
+    /** Opens a task that the server starts. Its description holds facts, and the slug of the skill with the method. */
+    openTriggered: (tx: Executor, input: TriggeredTask): Promise<Task> => openTriggeredTask(tx, { tasks: { createWithin }, wakes: deps.wakes }, input),
     startScheduledWithin,
 
     /**
