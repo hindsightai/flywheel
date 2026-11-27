@@ -16,7 +16,7 @@ export function lookBackSection(input: PromptInput): string[] {
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const sendBacks = count(lookBack.sendBacks);
   const failedReviews = count(lookBack.failedReviews);
-  // Task L2: a person stopped the work or refused to send it out. That note is the main reason for the run.
+  // A person stopped the work or refused to send it out. That note is the main reason for the run.
   const ended = lookBack.ended === "stopped" || lookBack.ended === "refused" ? lookBack.ended : null;
   const endNote = typeof lookBack.endNote === "string" ? lookBack.endNote.trim() : "";
   // Only a person's stop or refusal is the person's words. An agent's stop names the agent and its title.

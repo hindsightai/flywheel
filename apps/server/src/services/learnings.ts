@@ -17,7 +17,7 @@ export function createLearningsService(deps: { db: Database }) {
       const byId = new Map(agentRows.map((a) => [a.id, a]));
       const [actionRows, decisionRows, workRows, taskRows] = await Promise.all([
         db.select().from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), ne(supervisorActions.action, "paged"), olderThan(supervisorActions.createdAt))).orderBy(desc(supervisorActions.createdAt)).limit(take),
-        // Task 3.18: a person answered a request on a task.
+        // A person answered a request on a task.
         db
           .select()
           .from(taskInteractions)

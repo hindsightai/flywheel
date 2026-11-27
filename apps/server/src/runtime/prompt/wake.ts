@@ -92,10 +92,10 @@ export function sentBackSection(input: PromptInput): string[] {
   const lines: string[] = [];
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
-  // Part 5: a look-back run is about a deliverable that went out. A send-back on it is history, not a change to make.
+  // A look-back run is about a deliverable that went out. A send-back on it is history, so the prompt gives it no section.
   if (sentBack && input.wakeReason !== "look_back") {
     // The work product goes out when the last task before its last stage is done.
-    // Task 3.15: a request the agent made itself names the tool that asks again. A deliverable names none.
+    // A request the agent made itself names the tool that asks again. A deliverable names none.
     const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;
     const identifier = String(sentBack.identifier ?? (again ? "your task" : "a deliverable"));
     if (again) lines.push("", "## A person asked for a change", `A person asked for a change to ${identifier}.`, `- The tool that asks again: ${again}.`);
@@ -109,7 +109,7 @@ export function sentBackSection(input: PromptInput): string[] {
 export function choiceSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
   const lines: string[] = [];
-  // Spec 2026-11-03, rule 4: the last task of a stage with two or more next stages is done. The stage owner chooses.
+  // The last task of a stage with two or more next stages is done. The stage owner chooses.
   const choice = typeof payload.workProductChoice === "object" && payload.workProductChoice !== null ? (payload.workProductChoice as Record<string, unknown>) : null;
   if (choice) {
     const options = Array.isArray(choice.options) ? (choice.options as Array<Record<string, unknown>>).map((option) => String(option.name ?? option.key ?? "?")) : [];

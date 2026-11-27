@@ -5,7 +5,7 @@ import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 export type TaskDone =
   | { kind: "waits"; open: number }
   /**
-   * Part E: `toKey`, `owner` and `nextStages` say whether the server accepts a task written for
+   * `toKey`, `owner` and `nextStages` say whether the server accepts a task written for
    * the next stage. `written` names the open task an agent already wrote for it.
    */
   | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; nextStages?: number | undefined; written?: string | null | undefined }
@@ -36,7 +36,7 @@ export interface TaskWorkProduct {
 }
 
 /**
- * UX fixes, Task 10: what one finished task produced, as the prompt names it.
+ * What one finished task produced, as the prompt names it.
  *
  * Our agents read another task 155 times and its documents 172 times in one run of a team, because the prompt said
  * nothing about what the other tasks produced.
@@ -68,11 +68,11 @@ export interface PromptInput {
     children: { identifier: string; title: string; status: TaskStatus }[];
     /** Who wrote the task and when. `by` is null for a task that the server wrote. */
     writtenBy?: { by: string | null; at: string } | undefined;
-    /** Spec 2026-11-03: the work product this task is one step of. Its type, fields, stages and what done does ride with it. */
+    /** The work product this task is one step of. Its type, fields, stages and what done does ride with it. */
     workProduct?: TaskWorkProduct | null | undefined;
-    /** UX fixes, Task 10: what each finished child task produced. */
+    /** What each finished child task produced. */
     childResults?: TaskResults | null | undefined;
-    /** UX fixes, Task 10: what each finished task that blocks this task produced. These are the task's inputs. */
+    /** What each finished task that blocks this task produced. These are the task's inputs. */
     inputResults?: TaskResults | null | undefined;
   } | null;
   wakeReason: WakeReason;
@@ -87,7 +87,7 @@ export interface PromptInput {
   /** `id` and `ofFunction` are set for a document of the function. The function section lists those. */
   documents: { key: string; title: string; body: string; id?: string | undefined; ofFunction?: boolean | undefined }[];
   /**
-   * P6b W12: the skills this agent has been given, requirements first.
+   * The skills this agent has been given, requirements first.
    *
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
    * them does not know it. They sit below the task and the memory sections.
@@ -95,15 +95,15 @@ export interface PromptInput {
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
-  /** Plan Task F3: what earlier runs learned about the tools this agent can reach, the most written first. */
+  /** What earlier runs learned about the tools this agent can reach, the most written first. */
   toolLessons?: readonly ToolLessonsOfTool[] | undefined;
-  /** Plan Task F3: the agent's own lessons, the most repeated first, then in the order of the active set. */
+  /** The agent's own lessons, the most repeated first, then in the order of the active set. */
   ownLessons?: readonly string[] | undefined;
-  /** Plan Task F3: the lines of the team's instructions, newest first. */
+  /** The lines of the team's instructions, newest first. */
   teamInstructions?: readonly string[] | undefined;
-  /** Plan Task F3: the library documents of a task on a skill that reads the library. Titles and dates only. */
+  /** The library documents of a task on a skill that reads the library. Titles and dates only. */
   library?: readonly LibraryListItem[] | undefined;
-  /** Plan Task F2: the lessons a reviewer answers with record_review, each with its id. */
+  /** The lessons a reviewer answers with record_review, each with its id. */
   lessonsToCheck?: ReadonlyArray<{ id: string; text: string }> | undefined;
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
@@ -113,17 +113,17 @@ export interface PromptInput {
    */
   rules?: readonly PromptRule[] | undefined;
   /**
-   * Part 9: the function's plan. What the team is trying to achieve, the measures, a process per measure, the
+   * The function's plan. What the team is trying to achieve, the measures, a process per measure, the
    * team, what is not known and what good looks like.
    *
    * The team's own text, so the prompt does not quote it as data. It comes after the rules. Only the team lead
    * writes it, so `byLead` says whether this agent is the lead. `acceptedAt` gives the day the plan was accepted.
    */
   plan?: PlanOfRun | null | undefined;
-  /** PRD 4.7: the north star and the goals of the run's function. Null when the function has no north star. */
+  /** The north star and the goals of the run's function. Null when the function has no north star. */
   outcome?: OutcomeOfRun | null | undefined;
   /**
-   * Plan 2026-11-24, Task G2: the records of the function this agent leads. Only the lead gets them. Null for every
+   * The records of the function this agent leads. Only the lead gets them. Null for every
    * other agent. The goals are in the outcome section, so the records section does not repeat them.
    */
   records?: FunctionRecords | null | undefined;
@@ -135,13 +135,13 @@ export interface PromptInput {
    */
   organizationMission?: { body: string } | null | undefined;
   /**
-   * Part 5, Task 5.5: the mental models Hindsight wrote for the team, in order: "What works", the model of the
+   * The mental models Hindsight wrote for the team, in order: "What works", the model of the
    * deliverable's identity value, and the model of the person who decides. Hindsight wrote them from people's and
    * agents' words, so the prompt quotes each one as data.
    */
   learned?: Array<{ name: string; content: string; lastRefreshedAt: string | null; id?: string | undefined }> | undefined;
   /**
-   * Plan Part E, Task E2: what reflect says this work must do and must avoid. Only a task on a work product has one.
+   * What reflect says this work must do and must avoid. Only a task on a work product has one.
    * Hindsight wrote it, so the prompt quotes it as data.
    */
   brief?: string | null | undefined;
@@ -180,7 +180,7 @@ export interface PromptInput {
    */
   wakePayload?: Record<string, unknown> | undefined;
   /**
-   * Part E, Task E3b: the open runtime faults of the lead's team. A lead read a teammate's raw error and asked the
+   * The open runtime faults of the lead's team. A lead read a teammate's raw error and asked the
    * person for another setup. It reads the fault and its fix here. Only a lead's run has them.
    */
   teamRuntimeFaults?: TeamRuntimeFault[] | undefined;
@@ -200,7 +200,7 @@ export interface PromptInput {
         functionId?: string;
         pipelineId: string | null;
         deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; identityField?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
-        /** Task 6.6: the function's count reports, as the server counted them for this run. */
+        /** The function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
         /** The function's stages in order, each with its key and its owner's name. */
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
@@ -246,17 +246,17 @@ export interface PromptRule {
   tool: RuleTool | null;
   /** The act of the rule. Null for a rule that is in the prompt only. */
   act?: ActKind | null | undefined;
-  /** Plan Part E, Task E1: who made the rule. Only a person rule shows its count and its check. */
+  /** Who made the rule. Only a person rule shows its count and its check. */
   source?: RuleSource | undefined;
   /** How many notes of the person said the rule. */
   timesSaid?: number | undefined;
   /** A yes or no question a review answers to see if work follows the rule. */
   checkQuestion?: string | null | undefined;
-  /** Plan Part F, Task F1: the key of a person rule with a check. `record_review` names the check by it. */
+  /** The key of a person rule with a check. `record_review` names the check by it. */
   ruleKey?: string | null | undefined;
 }
 
-/** PRD 4.7: one goal as the prompt shows it. `pace` is null for a goal that is not active. */
+/** One goal as the prompt shows it. `pace` is null for a goal that is not active. */
 export interface OutcomeGoal {
   id: string;
   measureKey: string;
@@ -271,7 +271,7 @@ export interface OutcomeGoal {
 }
 
 /**
- * PRD 4.7: the north star and the goals of the run's function. Null when the function has no active north star.
+ * The north star and the goals of the run's function. Null when the function has no active north star.
  *
  * `byLead` says whether the agent leads the function. The lead gets every value. Another agent gets the north star in
  * one line, and `goals` holds only the goal its task serves.
@@ -299,7 +299,7 @@ export interface OutcomeOfRun {
   /** The most characters the section takes: the setting `outcomePromptChars`. A list that does not fit is cut. */
   maxChars: number;
   /**
-   * PRD 4.15.5: the pages the run reads, in the order of the table. A page with `goalId` goes under that goal. The
+   * The pages the run reads, in the order of the table. A page with `goalId` goes under that goal. The
    * others go after the goals. `id` is the id `read_team_page` takes.
    */
   pages?: readonly OutcomePage[] | undefined;
@@ -307,7 +307,7 @@ export interface OutcomeOfRun {
   pagesMaxChars?: number | undefined;
 }
 
-/** PRD 4.15.5: one page of the run, with its body. */
+/** One page of the run, with its body. */
 export interface OutcomePage {
   id: string;
   name: string;

@@ -3,7 +3,7 @@ import type { PromptInput, PromptRule } from "./types";
 
 /**
  * The line of one rule, with its act. A person rule gives how many times the person said it, when that is more than once, and its
- * check. Task A5: an allow rule gets no mark, because the tool's permission lets a call run.
+ * check. An allow rule gets no mark, because the tool's permission lets a call run.
  */
 function ruleLine(rule: PromptRule, text: string): string {
   // The server holds only some acts. The agents check a rule with any other act, so the line makes no claim for it.

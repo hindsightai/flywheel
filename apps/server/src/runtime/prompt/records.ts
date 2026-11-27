@@ -2,7 +2,7 @@ import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /**
- * Plan 2026-11-24, Task G2: "## Your team, from its records", for the lead. The agents with their stages, the routines,
+ * "## Your team, from its records", for the lead. The agents with their stages, the routines,
  * the running tests and the open hypotheses. A list with no items is left out, and the section with no list.
  * Agents wrote the questions and the hypotheses, so the section quotes them as data.
  */

@@ -2,7 +2,7 @@ import { lessonLine } from "./safe-text";
 import type { PromptInput, ToolLessonsOfTool } from "./types";
 
 /**
- * Plan Task F3: the sections of the run prompt that memory fills. Each section has a hard cap in characters, and the
+ * The sections of the run prompt that memory fills. Each section has a hard cap in characters, and the
  * cap counts the heading, the lead and every line. The lines come in the order of what to keep: the newest or the
  * most used first. A line that does not fit is left out, with every line after it, and one closing line says how
  * many are left out.

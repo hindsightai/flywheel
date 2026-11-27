@@ -8,7 +8,7 @@ const shown = numberWords;
 const goalLine = (goal: OutcomeGoal): string => `Goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}.`;
 
 /**
- * PRD 4.15.5: the blocks of the pages, by goal id ("" for the pages of the function). The pages share `maxChars` in
+ * The blocks of the pages, by goal id ("" for the pages of the function). The pages share `maxChars` in
  * their order. A page that does not fit whole is listed by name and id.
  */
 function pageBlocks(pages: readonly OutcomePage[], maxChars: number): Map<string, string[]> {

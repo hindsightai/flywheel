@@ -673,7 +673,6 @@ export function createExecutor(deps: ExecutorDeps) {
       memory,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
-      // Part E: an agent that sees create_task writes the task of the next stage.
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.
       abilities: agentAbilities(agent.harness as AgentHarness | null),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),

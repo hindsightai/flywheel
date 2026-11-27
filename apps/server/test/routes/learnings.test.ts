@@ -40,7 +40,7 @@ describe("the learnings feed", () => {
     expect(rest.items.map((e: { kind: string }) => e.kind)).toEqual(["system_action"]);
   });
 
-  /** Part 3, Task 3.6: what a person did to the work is read from the task's activity. */
+  /** What a person did to the work is read from the task's activity. */
   it("lists a task of a work product a person marked done, and leaves out a plain task", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const team = await createTeam(ctx, c.id);

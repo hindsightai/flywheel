@@ -17,10 +17,10 @@ import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { WakeService } from "./wakes";
 
-/** Bounds from the plan's Decisions. Each one is the point at which waiting longer tells the operator nothing new. */
+/** The bounds of the job. After each one, a longer wait tells the person nothing new. */
 export const RETRY_COOLDOWN_MS = 10 * 60_000;
 export const QUOTA_GRACE_MS = 10 * 60_000;
-/** Per run for a retry, per task for a release: the supervisor acts once and then the operator is asked. */
+/** Per run for a retry, per task for a release: the job acts 1 time, and then the person decides. */
 export const MAX_RETRIES_PER_RUN = 1;
 export const MAX_RELEASES_PER_TASK = 1;
 
@@ -48,11 +48,12 @@ export const MAX_PAGES_PER_HOUR = 4;
 /** A live run silent this long is worth a look. */
 export const SILENT_RUN_MS = 10 * 60_000;
 
-/** The four causes the supervisor owns. Everything else on a task is the operator's or the runtime's own. */
 /**
- * `restart_stopped` sits beside `retry_exhausted` and is handled by the same branch. A restart that stopped a run
- * twice is the one stall the supervisor is most able to clear: nothing is wrong with the agent, and one more
- * attempt after the cool-down is the whole answer. Left out, it would page the Boss and wait for him.
+ * The 5 causes that the job clears. The person or the runtime clears each other cause of a task.
+ *
+ * The job handles `restart_stopped` as it handles `retry_exhausted`. A restart stopped the run 2 times, and nothing
+ * is wrong with the agent. 1 more attempt after the cool-down clears it. Without this cause in the list, the task
+ * waits for the person.
  */
 const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "restart_stopped", "orphaned", "stranded", "provider_quota"];
 
@@ -72,8 +73,8 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
   }
 
   /**
-   * The agent the stall belongs to: the run's when a run is named, else the task's assignee. Nothing is invented —
-   * a stall with neither is one the supervisor cannot act on.
+   * The agent of the stall: the agent of the run when the stall has a run, or the assignee of the task. The job
+   * cannot act on a stall that has neither.
    */
   async function subject(blocker: BlockerRow): Promise<{ agentId: string | null; params: BlockedReasonParams }> {
     const run = blocker.runId ? await findRunById(db, blocker.runId) : null;
@@ -92,7 +93,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
   async function record(input: { companyId: string; taskId: string | null; runId: string | null; agentId: string | null; cause: BlockedReasonCode; action: SupervisorActionKind; code: BlockedReasonCode; params: BlockedReasonParams }): Promise<void> {
     await repo.insertAction(db, { id: newId(), companyId: input.companyId, taskId: input.taskId, runId: input.runId, agentId: input.agentId, cause: input.cause, action: input.action, code: input.code, params: input.params });
     if (input.taskId) {
-      // The task's sentence becomes what the supervisor did, so the operator reads the outcome rather than the stall.
+      // The task's sentence becomes what the job did. The person reads the outcome in place of the stall.
       await deps.blockers.block(null, { companyId: input.companyId, taskId: input.taskId, cause: input.code, params: input.params, ...(input.runId ? { runId: input.runId } : {}) });
       await insertActivity(db, { id: newId(), companyId: input.companyId, taskId: input.taskId, actorKind: null, actorId: null, kind: "supervisor_action", data: { cause: input.cause, action: input.action, code: input.code, params: input.params, ...(input.runId ? { runId: input.runId } : {}) } });
     }
@@ -100,10 +101,9 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
   }
 
   /**
-   * A wake the queue refused (the agent is paused, has an error, has no harness) means the supervisor could not act
-   * after all. The refusal has already written the true sentence on the task; claiming a retry on top of it would be
-   * the one thing a stall sentence must never be — a promise that is not kept. Nothing is recorded, so nothing in the
-   * ledger says the system did something it did not do.
+   * The queue refuses a wake when the agent is paused, has an error or has no harness. The job then did not act.
+   * The refusal wrote the true sentence on the task. The job records nothing, so the record holds no act that did
+   * not happen.
    */
   function unableToAct(blocker: BlockerRow, refusedCode: BlockedReasonCode | null): boolean {
     if (refusedCode === null) return false;
@@ -157,7 +157,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         }
 
         if (blocker.cause === "stranded") {
-          // Clear the lock and ask the agent to pick it up once more; a second stranding is a question for the operator.
+          // Clear the lock and ask the agent to pick it up once more; a second stranding is a question for the person.
           if ((await repo.countActionsForTask(db, blocker.taskId, "stranded")) >= MAX_RELEASES_PER_TASK) continue;
           if (!agentId) continue; // nothing to hand the task back to
           await deps.agentApi.forceRelease(blocker.companyId, blocker.taskId, null, false);
@@ -217,7 +217,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
         const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
-        // Needs-you stalls the operator has left alone.
+        // The "Needs you" stops that the person left alone.
         const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES]), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
