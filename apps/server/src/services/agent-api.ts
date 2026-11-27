@@ -952,7 +952,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * every mention. Three blocks for the Producer on MYORGA-393, 416 and 417 woke nobody.
          */
         if (lead && blocked?.businessFunctionId) {
-          const stalls = [{ taskIdentifier: blocked.identifier, cause: "agent_blocked", stoppedForMinutes: 0, agent: who, detail }];
+          const stalls = [{ taskIdentifier: blocked.identifier, cause: "agent_blocked", agent: who, detail }];
           await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `blocked:${said.id}`, requestedBy: actor, payload: { stalls, agents: [] } });
         }
       });

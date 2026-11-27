@@ -66,8 +66,8 @@ Obey every rule. A rule wins over your charter, the organization's mission, the 
 - Hold every article for my approval before it goes out.
 
 ## Why you run
-The server woke you as the lead of your team. Nobody moves the tasks in the list below.
-- Asked by "Ada" at 2026-11-26T10:00:00.000Z.
+The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.
+- Asked by the server at 2026-11-26T10:00:00.000Z.
 
 ## What looks stuck
 No task is listed.
@@ -150,4 +150,4 @@ skill:5b3eadfb5eed3cd2
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":2665,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":2688,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

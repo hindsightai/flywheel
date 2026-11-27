@@ -66,16 +66,15 @@ Obey every rule. A rule wins over your charter, the organization's mission, the 
 - Hold every article for my approval before it goes out.
 
 ## Why you run
-The server woke you as the lead of your team. Nobody moves the tasks in the list below.
-- Asked by "Ada" at 2026-11-26T10:00:00.000Z.
+An agent of your team blocked its task. You are the lead of the team.
+- Asked by "Wren" at 2026-11-26T10:00:00.000Z.
 
 ## What looks stuck
-- "ACME-9": blocked, stopped 40 min
+- "ACME-9": agent_blocked
   Wren blocked it and wrote:
 ```
 I need the login.
 ```
-- Agent "Pax": agent_error
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
@@ -202,4 +201,4 @@ skill:5b3eadfb5eed3cd2
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":4277,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":4223,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

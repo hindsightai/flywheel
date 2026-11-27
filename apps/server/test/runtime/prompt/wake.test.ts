@@ -91,8 +91,14 @@ describe("a deliverable a person sent back", () => {
 describe("the page to a lead", () => {
   it("a page to a lead lists the stopped tasks of its team", () => {
     const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "awaiting_reply", stoppedForMinutes: 40 }, { taskIdentifier: "ACME-9", cause: "unproductive_streak" }] } }).prompt;
-    expect(prompt).toContain("## Why you run\nThe server woke you as the lead of your team. Nobody moves the tasks in the list below.");
+    expect(prompt).toContain("## Why you run\nThe server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.");
     expect(prompt).toContain('## What looks stuck\n- "ACME-7": awaiting_reply, stopped 40 min\n- "ACME-9": unproductive_streak');
+  });
+
+  it("a page that an agent caused states that the agent blocked its task", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wake: { at: "2026-11-26T10:00:00.000Z", by: "Wren" }, wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "agent_blocked", agent: "Wren", detail: "I need the login." }], agents: [] } }).prompt;
+    expect(sectionNamed(prompt, "## Why you run").split("\n").slice(1, 3)).toEqual(["An agent of your team blocked its task. You are the lead of the team.", '- Asked by "Wren" at 2026-11-26T10:00:00.000Z.']);
+    expect(prompt).toContain('## What looks stuck\n- "ACME-7": agent_blocked\n  Wren blocked it and wrote:');
   });
 
   it("a page with no task says so", () => {

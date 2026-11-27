@@ -106,6 +106,7 @@ export const FACTS: RegExp[] = [
   line(`- ${M}(?: \\(The server holds the act ${ACT}\\.\\)| \\(act ${ACT}\\))?(?: \\(The person said this \\d+ times\\.\\))?(?: Check: ${M}(?: \\(Rule key for record_review: ${V}\\.\\))?)?`),
   // wake.ts
   fixed("Your last run moved this task forward, then stopped with nothing scheduled."),
+  fixed("An agent of your team blocked its task. You are the lead of the team."),
   line(`A task you filed (?:is done|was cancelled): ${V} ${V}\\.`),
   line(`- Asked by (?:${V}|the server) at ${V}\\.`),
   line(`- (?:Approved|Refused): the call of ${V}\\.(?: The call (?:ran|failed)\\.)?`),

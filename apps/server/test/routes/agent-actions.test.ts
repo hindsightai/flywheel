@@ -90,6 +90,8 @@ describe("agent action routes", () => {
     const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.reason === "supervision");
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({ status: "pending", taskId: null, payload: { stalls: [expect.objectContaining({ cause: "agent_blocked", detail: "The draft must go back to Draft" })] } });
+    // The task stopped at this moment, so the page gives no count of minutes.
+    expect((wakes[0]!.payload as { stalls: object[] }).stalls[0]).not.toHaveProperty("stoppedForMinutes");
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
   });
 

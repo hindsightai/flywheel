@@ -100,8 +100,8 @@ export const kinds: Record<string, PromptInput> = {
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: "2026-11-20" } }),
   "no-task-lead": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "blocked", assignee: "Wren", blockedReasonCode: "agent_blocked", blockedReasonParams: { detail: "I need the login." } }] } }),
   "no-task-member": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [] } }),
-  "supervision": with_({ wakeReason: "supervision", wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "blocked", stoppedForMinutes: 40, agent: "Wren", detail: "I need the login." }], agents: [{ agent: "Pax", cause: "agent_error" }] } }),
-  "supervision-of-a-team": with_({ wakeReason: "supervision", wakePayload: { stalls: [] } }),
+  "supervision": with_({ wakeReason: "supervision", wake: { at: "2026-11-26T10:00:00.000Z", by: "Wren" }, wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "agent_blocked", agent: "Wren", detail: "I need the login." }], agents: [] } }),
+  "supervision-of-a-team": with_({ wakeReason: "supervision", wake: { at: "2026-11-26T10:00:00.000Z", by: null }, wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "awaiting_reply", stoppedForMinutes: 40 }], agents: [{ agent: "Pax", cause: "agent_error" }] } }),
   "person-sent-it-back": with_({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }),
   "person-asked-for-a-change": with_({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }),
   "choice-wake": with_({ wakePayload: { workProductChoice: { title: "Vector database pricing", workProductId: "wp-1", stage: "Brief", identifier: "ACME-6", options: [{ name: "Draft" }, { name: "Dropped" }] } } }),
@@ -121,7 +121,7 @@ export const kinds: Record<string, PromptInput> = {
   "answered-suggested-tasks": with_({ wakeReason: "question_answered", answers: [{ kind: "suggested_tasks", status: "accepted", title: "Next tasks", payload: { tasks: [{ clientKey: "t1", title: "Check the links" }, { clientKey: "t2", title: "Add a table" }] }, result: { selectedClientKeys: ["t2"] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "look-back-stopped-by-the-server": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "stopped", endNote: "The function was removed.", endedBy: { kind: "system" }, notes: [{ kind: "sent_back", note: "Add the source." }] } } }),
   "no-task-member-with-open-tasks": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
-  "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
+  "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wake: { at: "2026-11-26T10:00:00.000Z", by: null }, wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
   "stage-task-moved-on-with-a-resolution": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage: "Review", taskStage: taskStageOf("Draft"), resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
   "task-with-a-plan-of-no-text": with_({ plan: { ...stageTaskRun.plan!, body: "", byLead: true, acceptedAt: null } }),
   "slots-with-no-tool": with_({ connections: [], emptySlots: [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the person pastes." }, { label: "The site", kind: "website", fallback: "" }] }),
@@ -166,11 +166,14 @@ export const kinds: Record<string, PromptInput> = {
   "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },
 };
 
-/** The sentence of each wake reason, as the wake section prints it for the stageTaskRun task. 1 stored file holds all of them. */
+/**
+ * The sentence of each wake reason, as the wake section prints it for the stageTaskRun task. 1 stored file holds all of
+ * them. The server asked for each wake, so `supervision` gives the sentence of the job.
+ */
 export const wakeSentences = (): string =>
   WakeReason.options
     .map((reason) => {
-      const prompt = buildRunPrompt(with_({ wakeReason: reason, wakePayload: {} })).prompt;
+      const prompt = buildRunPrompt(with_({ wakeReason: reason, wake: { at: "2026-11-26T10:00:00.000Z", by: null }, wakePayload: {} })).prompt;
       const at = prompt.indexOf("## Why you run\n") + "## Why you run\n".length;
       return `${reason}: ${prompt.slice(at, prompt.indexOf("\n", at))}`;
     })

@@ -6,6 +6,9 @@ import type { PromptInput } from "./types";
 /** A continuation after a run that moved the work: the agent stopped with nothing scheduled and asked nobody anything. */
 const CARRY_ON_FACT = "Your last run moved this task forward, then stopped with nothing scheduled.";
 
+/** A page to a lead that an agent caused: the agent blocked its task. The job causes each other page. */
+const BLOCKED_FOR_THE_LEAD_FACT = "An agent of your team blocked its task. You are the lead of the team.";
+
 /** The fact of each wake reason. A sentence holds no order and no value. The line after it says who asked and when. */
 export const WAKE_FACTS: Record<WakeReason, string> = {
   assigned: "This task was assigned to you.",
@@ -25,7 +28,7 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   retry: "Your previous run failed. This run is a retry.",
   recovery: "A restart interrupted your previous run.",
   question_answered: "The person answered your request.",
-  supervision: "The server woke you as the lead of your team. Nobody moves the tasks in the list below.",
+  supervision: "The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
   look_back: "This deliverable is done. It was sent back or failed a review first.",
@@ -63,7 +66,8 @@ export function wakeSection(input: PromptInput): string[] {
   const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
   const filedWords = filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
-  lines.push("", "## Why you run", filedWords ?? carryOn ?? WAKE_FACTS[input.wakeReason]);
+  const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
+  lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
   if (input.wakeReason === "supervision") {

@@ -30,6 +30,6 @@ describe("the runtime faults of the team", () => {
 describe("the page of a lead", () => {
   it("states why the server woke the lead, and gives no order", () => {
     const { prompt } = buildRunPrompt({ ...base, wakeReason: "supervision", wakePayload: { stalls: [] } });
-    expect(sectionNamed(prompt, "## Why you run").split("\n")[1]).toBe("The server woke you as the lead of your team. Nobody moves the tasks in the list below.");
+    expect(sectionNamed(prompt, "## Why you run").split("\n")[1]).toBe("The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.");
   });
 });
