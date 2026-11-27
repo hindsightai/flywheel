@@ -673,8 +673,8 @@ describe("the catalog lines the person's rules replaced", () => {
 describe("choosing-search-terms-from-evidence", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "choosing-search-terms-from-evidence")!;
 
-  it("is version 4 and has a section for the brand split and one for the competitors' pages", () => {
-    expect(skill().frontmatter.version).toBe("4");
+  it("is version 5 and has a section for the brand split and one for the competitors' pages", () => {
+    expect(skill().frontmatter.version).toBe("5");
     const body = skill().files[0]!.body;
     expect(body).toContain("## Split the brand from the rest");
     expect(body).toContain("## Read what the competitors win");
@@ -700,8 +700,8 @@ describe("choosing-search-terms-from-evidence", () => {
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Do the research first", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Name the content type", "Score each topic", "Write the strategy", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);

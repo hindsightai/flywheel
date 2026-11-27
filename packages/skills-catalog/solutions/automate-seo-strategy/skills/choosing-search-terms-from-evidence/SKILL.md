@@ -1,7 +1,7 @@
 ---
 name: choosing-search-terms-from-evidence
 description: "Open this when you must find what people search for. Read here how to rank the terms by evidence, and how to report the terms that the evidence does not support."
-version: 4
+version: 5
 tags: [solution, search, research]
 ---
 
@@ -57,3 +57,7 @@ Put the terms the evidence does not support at the bottom, under their own headi
 ## Hand it over
 
 The list leaves with every term ranked, every figure sourced and dated, and the rejected terms named with the reason. Say which terms you want to look at again after the next pages are published.
+
+Write the list as the next revision of the document `ranked-terms`. Write the whole list each time. The Editor plans the next pages from the last revision.
+
+Call `upsert_document` with `ownerKind` "pipeline" and the key `ranked-terms`. Give the `pipelineId` of your prompt as `ownerId`.

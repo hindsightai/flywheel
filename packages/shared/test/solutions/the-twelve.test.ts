@@ -775,6 +775,11 @@ describe("the SEO entry", () => {
     expect(findSolution("automate-seo-strategy")!.plan!.processes.map((process) => process.ownerRole)).toEqual(["editor", "researcher", "editor"]);
   });
 
+  it("the routine of the term ranking says where the list goes", () => {
+    const routine = findSolution("automate-seo-strategy")!.routines.find((candidate) => candidate.key === "term-ranking")!;
+    expect(routine.instruction).toContain("as the next revision of the document ranked-terms");
+  });
+
   /** The skill of the last stage holds what the Editor does with no tool for the site. */
   it("the charter of the Editor holds no method of the last stage", () => {
     const charter = findSolution("automate-seo-strategy")!.roles.find((role) => role.lead)!.charter;

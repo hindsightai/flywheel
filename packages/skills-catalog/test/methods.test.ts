@@ -131,6 +131,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["drafting-a-search-page", "Never show a competitor ahead of ours."],
   ["reviewing-a-search-page", "Send back a page that does not sound like the examples in the style guide."],
   ["publishing-a-search-page", "Do not ask the person which tool they use."],
+  ["choosing-search-terms-from-evidence", "Write the list as the next revision of the document `ranked-terms`."],
+  ["content-strategy", "The next pages come from the calendar and from the last revision of the document `ranked-terms`."],
 ];
 
 const everySkill = () => [...shippedSkills(), ...allSolutionSkills()];

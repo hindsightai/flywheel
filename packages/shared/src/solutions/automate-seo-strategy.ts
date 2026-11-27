@@ -266,7 +266,7 @@ const definition: SolutionInput = {
       name: "Term ranking",
       cron: "0 6 * * 1,4",
       ownerRole: "researcher",
-      instruction: "Write the ranked list of search terms. Each term carries the evidence that people search it and what already ranks for it. Say which terms the evidence does not support.",
+      instruction: "Write the ranked list of search terms as the next revision of the document ranked-terms. Each term carries the evidence that people search it and what already ranks for it. Say which terms the evidence does not support.",
     },
     {
       key: "search-console-reading",
