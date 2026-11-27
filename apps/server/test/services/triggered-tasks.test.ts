@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Task } from "@hindsight-os/shared";
 import { describe, expect, it, vi } from "vitest";
@@ -61,5 +64,24 @@ describe("a task that the server starts", () => {
     const links = { goalId: "goal-1", resultOfWorkProductId: "wp-1", resultOffsetHours: 48, reflectsOnWorkProductId: "wp-2", noteSourceId: "note-1" };
     await openTriggeredTask(tx, deps, input({ links }));
     expect((createWithin.mock.calls[0] as unknown as unknown[])[4]).toMatchObject(links);
+  });
+});
+
+/** Each file that signs a task as the server, with its reason. A new file needs a reason here. */
+const SIGNS_AS_THE_SERVER: Record<string, string> = {
+  "services/solutions.ts": "The setup tasks. The entry wrote the title and the description, and nobody is assigned.",
+  "services/triggered-tasks.ts": "Each task that the server starts for an agent.",
+};
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../src");
+const sources = () => (readdirSync(SRC, { recursive: true, encoding: "utf8" }) as string[]).filter((file) => file.endsWith(".ts")).map((file) => ({ file, text: readFileSync(join(SRC, file), "utf8") }));
+
+describe("who writes the text of a task that the server starts", () => {
+  it("only the listed files sign a task as the server", () => {
+    expect(sources().filter(({ text }) => text.includes("createdBy: SYSTEM_ACTOR")).map(({ file }) => file).sort()).toEqual(Object.keys(SIGNS_AS_THE_SERVER).sort());
+  });
+
+  it("only the task service calls openTriggeredTask", () => {
+    expect(sources().filter(({ text }) => text.includes("openTriggeredTask(")).map(({ file }) => file).sort()).toEqual(["services/tasks.ts", "services/triggered-tasks.ts"]);
   });
 });
