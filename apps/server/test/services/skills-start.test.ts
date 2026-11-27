@@ -334,9 +334,25 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     expect(opened.map((task) => task.assigneeId)).toEqual([await leadOf(teamId)]);
     expect(opened[0]!.description).toContain(`The person changed the skill ${SLUG}.`);
     expect(opened[0]!.description).toContain(`The rule: ${RULE}`);
-    expect(opened[0]!.description).toContain(`The old line: ${SHIPPED_LINE}`);
+    expect(opened[0]!.description).toContain(`The line that is gone: ${SHIPPED_LINE}`);
     await start();
     expect(await checks()).toHaveLength(1);
+  });
+
+  it("marks an active amendment of a dropped rule removed, and opens no task when the shipped text loses its line", async () => {
+    const { functionId } = await aTeam("Dropped rule");
+    const own = await ofOrganization();
+    const key = await aRule(functionId, RULE);
+    const amendment = await anAmendment(functionId, own.id, RULE, REPLACEMENT, key);
+    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, key, person(), null));
+    // An earlier server dropped a rule and left its amendment active.
+    await ctx.db.update(skillAmendments).set({ status: "active" }).where(eq(skillAmendments.id, amendment));
+    shipNext(SLUG, (body) => body.replace(SHIPPED_LINE, NEXT_LINE));
+
+    await start();
+
+    expect(await amendmentsOf(own.id)).toEqual([{ id: amendment, status: "removed", businessFunctionId: functionId }]);
+    expect(await checks()).toEqual([]);
   });
 
   it("keeps 1 amendment when the organization's skill already has the amendment of the same rule on the same line", async () => {

@@ -67,7 +67,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
-import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, removeOfRulesNotActive, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
@@ -1397,7 +1397,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /**
-     * The start of the server, for every organization. First the built-in rows. Then each catalog copy that nobody
+     * The start of the server, for every organization. First the built-in rows. Then each active amendment of a rule
+     * that is not active becomes removed. Then each catalog copy that nobody
      * changed takes the shipped version, for the organization and for each team: the same function as "Update all
      * unedited". Then each team's unchanged copy of a built-in slug goes. The update runs first, so an amendment of
      * such a copy moves to the text that the team reads from now on. The log gets 1 line for each row written and
@@ -1410,6 +1411,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         try {
           const { written } = await service.ensureBuiltIn(companyId);
           for (const slug of written) log.info("the start wrote a built-in skill that the organization did not have", { companyId, slug });
+          // Before the update, so a new shipped text opens no task for a rule that is dropped.
+          const removed = await removeOfRulesNotActive(db, companyId);
+          if (removed > 0) log.info("the start removed the skill amendments of rules that are not active", { companyId, amendments: removed });
           const { updated, failed } = await service.updateUnedited(companyId, null);
           for (const skill of updated) log.info("a skill took the shipped version", { companyId, teamId: skill.teamId, skillId: skill.id, slug: skill.slug, declaredVersion: skill.declaredVersion });
           for (const { skill, reason } of failed) log.warn("a skill could not take the shipped version", { companyId, skillId: skill.id, slug: skill.slug, reason });

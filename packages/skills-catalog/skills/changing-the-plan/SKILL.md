@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
-description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
-version: 1
+description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
+version: 2
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -38,3 +38,23 @@ Change the routines that do the work of the plan. Give the numbers as the reason
 - When a routine works and the plan needs more of its work, change its schedule with `update_routine`.
 - When a routine fails, change its instructions with `update_routine`, or set `enabled` to false.
 - When 2 routines do the same work, delete 1 routine with `delete_routine`.
+
+## A rule's line is gone from a skill
+
+A rule of the person can change 1 line of a skill. Later the skill gets a new text, and that line is gone. The server then gives the lead of the team a task. The task gives the rule, the skill, the line that is gone, and what the rule put there.
+
+This event is expected. Rules and skills change over time. Nothing is broken, and the rule still prints in the prompt of each agent.
+
+1. Read the rule. Read the current text of the skill with `get_skill`.
+2. Find the part of the current text that does the work of the line that is gone.
+3. Decide whether the rule still applies to that part.
+
+Then do 1 of these:
+
+- The current text already does what the rule asks. Change nothing.
+- The rule still applies, and the current text does not do what the rule asks. Write what the rule asks into the text that the skill has now. Change only the lines that the rule is about. Use `write_skill` for a skill of your team. For a skill of the organization, ask the person to make the change.
+- The rule no longer applies, because the work that it was about changed. Then ask the person to remove the rule. Give the rule and your reason.
+
+Do not put the old line back word for word. The new text has a reason, and the old line can conflict with it.
+
+Say in the task which of the 3 you did, and why.

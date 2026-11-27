@@ -1,10 +1,11 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { ReflectResult, RetainItem } from "@hindsight-os/hindsight-client";
-import { agents, newId, ruleHits, rules, tasks, teams } from "@hindsight-os/db";
+import { agents, newId, ruleHits, rules, skillAmendments, skills, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findCompanyById } from "../../src/repos/companies";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { createAmendmentWithin } from "../../src/services/skill-amendments";
 import { createTeamBanks } from "../../src/services/team-banks";
 
 // A test waits up to 5 s for work that runs after the commit. The test timeout must be longer than that wait.
@@ -134,6 +135,18 @@ describe("a person's note", () => {
     const fresh = rows.find((row) => row.supersedesRuleKey === key)!;
     expect(fresh).toMatchObject({ text: "Praise a competitor only for a fact the viewer can check.", status: "active", replacesRuleId: null, retiredAt: null });
     expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "replaces", ruleKey: key }]);
+  });
+
+  it("that changes a rule removes each change that the old rule made to a skill", async () => {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    const key = (await personRules())[0]!.id;
+    const [skill] = await ctx.db.select({ id: skills.id }).from(skills).where(eq(skills.companyId, companyId)).limit(1);
+    const amendmentId = await createAmendmentWithin(ctx.db, { companyId, skillId: skill!.id, ruleKey: key, quote: "A line of the skill.", replacement: "The line as the rule wants it." });
+    answerFor("You may praise", { rule: "Praise a competitor only for a fact the viewer can check.", replaces: [key] });
+    await outcomesOf(await comment(task.id, "You may praise a competitor when the fact is true."));
+    expect((await ctx.db.select({ status: skillAmendments.status }).from(skillAmendments).where(eq(skillAmendments.id, amendmentId)))[0]?.status).toBe("removed");
   });
 
   it("that another call holds does nothing on a second fromNote", async () => {

@@ -20,7 +20,7 @@ import { withOffers } from "./rule-holds";
 import type { ReviewService } from "./reviews";
 import { REPLACED_BY_NOTE, type RuleService } from "./rules";
 import type { RuleSweep } from "./rule-sweep";
-import { removeForRule, restoreForRule } from "./skill-amendments";
+import { restoreForRule } from "./skill-amendments";
 import { speakerOf } from "./speaker";
 import { PERSON_OUTRANKS } from "./bank-template";
 import { createTeamBanks } from "./team-banks";
@@ -452,15 +452,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
     }
   }
 
-  /** Plan Part D: a person removed the rule, so each active skill amendment of the rule becomes `removed`. This never throws. */
-  async function removeSkillAmendments(companyId: string, key: string): Promise<void> {
-    try {
-      await removeForRule(db, companyId, key);
-    } catch (err) {
-      log.warn("the skill amendments of a removed rule were not marked removed", { companyId, ruleKey: key, error: errorOf(err) });
-    }
-  }
-
   /**
    * Plan Part D: a person restored the rule. Each `removed` skill amendment of the rule becomes `active` again when its
    * quote is still in the skill's current SKILL.md. This never throws.
@@ -780,7 +771,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, removeSkillAmendments, restoreSkillAmendments, learned, repeatRate };
+  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

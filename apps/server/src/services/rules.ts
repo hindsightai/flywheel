@@ -11,6 +11,7 @@ import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
+import { removeForRule } from "./skill-amendments";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import { setPermission } from "./tool-permissions";
 
@@ -38,8 +39,6 @@ export interface PersonRuleHooks {
   retainCurrent(companyId: string, key: string, personId: string): Promise<void>;
   /** The bank deletes each `rule:<key>:v<n>` document up to the version of the dropped row. A rule that is active again keeps them. */
   forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void>;
-  /** Every skill amendment of the rule is marked `removed`. */
-  removeSkillAmendments(companyId: string, key: string): Promise<void>;
   /** Every `removed` skill amendment of the rule whose quote is still in the skill is marked `active` again. */
   restoreSkillAmendments(companyId: string, key: string): Promise<void>;
   /** Plan Part D, Task D2: the sweep checks the rule again, and the caller does not wait for it. The old amendments stay live until the new reflect answers. */
@@ -272,6 +271,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       createdByKind: actor.kind,
       createdById: actor.id,
     });
+    // A dropped rule changes no skill. Every drop goes through here, so the amendments go in the same transaction.
+    if (values.status === "dropped") await removeForRule(tx, companyId, await repo.keyOfRule(tx, companyId, row));
     return toRule(tx, companyId, row);
   }
 
@@ -536,8 +537,8 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * After the commit of a drop: the directive goes, every retained version goes, and the skill amendments of the rule
-   * are marked removed. When the chain replaced an older rule, the older rule comes back, as a restore does.
+   * After the commit of a drop: the directive goes, and every retained version goes. When the chain replaced an older
+   * rule, the older rule comes back, as a restore does.
    */
   async function afterPersonDrop(companyId: string, rule: Rule, actor: Actor): Promise<void> {
     const hooks = deps.personRules?.current;
@@ -548,7 +549,6 @@ export function createRuleService(deps: RuleServiceDeps) {
     const version = (await historyWithin(db, companyId, rule.id).catch(() => [])).findIndex((row) => row.id === rule.id) + 1;
     await hooks.syncDirective(companyId, key);
     if (version > 0) await hooks.forgetRule(companyId, key, version);
-    await hooks.removeSkillAmendments(companyId, key);
     if (!rule.supersedesRuleKey) return;
     try {
       const older = (await historyWithin(db, companyId, rule.supersedesRuleKey)).at(-1);

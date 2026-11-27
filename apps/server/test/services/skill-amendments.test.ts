@@ -140,20 +140,28 @@ describe("withAmendments", () => {
 
 describe("the task to check a stale amendment", () => {
   const lines = [{ rule: RULE, quote: OLD_LINE, replacement: NEW_LINE }];
-  it("names the cause: the catalog, the source, an agent's edit or the person's edit", () => {
+  it("states the cause: the catalog, the source, an agent's edit or the person's edit", () => {
     const catalog = staleCheckDescription({ slug: "hook-craft", cause: { kind: "catalog" }, organizationWide: false, lines });
     expect(catalog).toContain("The catalog has a new version of the skill hook-craft.");
-    expect(catalog).toContain("write_skill");
     const source = staleCheckDescription({ slug: "hook-craft", cause: { kind: "source", name: "Team playbooks" }, organizationWide: false, lines });
     expect(source).toContain("The source Team playbooks has a new version of the skill hook-craft.");
     expect(source).not.toContain("catalog");
     expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "agent", name: "Writer" }, organizationWide: false, lines })).toContain("The agent Writer changed the skill hook-craft.");
     expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "person" }, organizationWide: false, lines })).toContain("The person changed the skill hook-craft.");
   });
-  it("tells the lead to ask the person when the skill belongs to the organization", () => {
+  it("states the rule, the skill and the line that is gone, and gives no order", () => {
+    const text = staleCheckDescription({ slug: "hook-craft", cause: { kind: "catalog" }, organizationWide: false, lines });
+    expect(text.split("\n\n")).toEqual([
+      "The catalog has a new version of the skill hook-craft. A rule of the person changed 1 line of the skill. The skill does not have that line now, so the rule changes nothing in the skill.",
+      "The skill belongs to your team.",
+      `The rule: ${RULE}\nThe line that is gone: ${OLD_LINE}\nThe line that the rule put in its place: ${NEW_LINE}`,
+    ]);
+    expect(text).not.toMatch(/\b(Read|Check|Ask|Change|Use|Call|Put|Write)\b|write_skill|get_skill|must|should/);
+  });
+  it("says that the skill belongs to the organization", () => {
     const text = staleCheckDescription({ slug: "post-craft", cause: { kind: "catalog" }, organizationWide: true, lines });
-    expect(text).not.toContain("write_skill");
-    expect(text).toContain("Ask the person");
+    expect(text).toContain("The skill belongs to the organization.");
+    expect(text).not.toContain("your team");
   });
 });
 
@@ -262,11 +270,45 @@ describe("a skill amendment", () => {
     expect(await checkTasks()).toHaveLength(0);
   });
 
-  it("changes nothing when the rule is no longer active", async () => {
+  it("becomes removed in the transaction that drops the rule, with no call after the commit", async () => {
     const key = await aPersonRule();
-    await anAmendment(key);
-    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, key, person(), "A later note of the person replaced this rule."));
+    const id = await anAmendment(key);
+    const inside = await ctx.db.transaction(async (tx) => {
+      await ctx.services.rules.dropWithin(tx, companyId, key, person(), "A later note of the person replaced this rule.");
+      return (await tx.select({ status: skillAmendments.status }).from(skillAmendments).where(eq(skillAmendments.id, id)))[0]?.status;
+    });
+    expect(inside).toBe("removed");
     expect(await promptOf(writer.id)).toContain(OLD_LINE);
+  });
+
+  it("stays active when the transaction that drops the rule rolls back", async () => {
+    const key = await aPersonRule();
+    const id = await anAmendment(key);
+    await expect(
+      ctx.db.transaction(async (tx) => {
+        await ctx.services.rules.dropWithin(tx, companyId, key, person(), null);
+        throw new Error("the caller fails after the drop");
+      }),
+    ).rejects.toThrow("the caller fails after the drop");
+    expect(await statusOf(id)).toBe("active");
+    expect(await promptOf(writer.id)).toContain(amended(RULE));
+  });
+
+  it("of an older rule becomes removed when a restore of the later rule drops the older rule again", async () => {
+    const older = await aPersonRule();
+    const id = await anAmendment(older);
+    const later = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Praise a competitor only for a true fact.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote("Praise a competitor only for a true fact.")], supersedesRuleKey: older }, person());
+    const dropped = await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, later.id, person(), null));
+    expect(await statusOf(id)).toBe("active");
+    expect((await ctx.request("POST", `${rulesBase()}/${dropped.id}/restore`)).status).toBe(200);
+    expect(await statusOf(id)).toBe("removed");
+  });
+
+  it("becomes removed when the person stops a hold of the rule", async () => {
+    const held = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Ask before a work product goes out.", reason: null, act: "send_out_deliverable", setting: null, effect: "hold", tool: null, source: "person", status: "active" }, person());
+    const id = await anAmendment(held.id);
+    await ctx.services.rules.stopHolding(companyId, held.id, person());
+    expect(await statusOf(id)).toBe("removed");
   });
 });
 

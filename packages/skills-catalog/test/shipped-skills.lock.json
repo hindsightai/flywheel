@@ -16,8 +16,8 @@
     "sha256": "445cc960c1167a50788092ffabde96aead08cdef80ed84a1f45c8b684be9ff7d"
   },
   "changing-the-plan": {
-    "version": "1",
-    "sha256": "bee3b79204a2986e52c2c304946917a6702eba5b2a5a73a8ce2617a7d63ac149"
+    "version": "2",
+    "sha256": "37231e67f245ea2a3dacc5c7adafdb2195de064fad17efae184f5b64e83e9178"
   },
   "checking-a-search-page-before-it-goes-out": {
     "version": "2",

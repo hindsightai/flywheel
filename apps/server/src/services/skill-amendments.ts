@@ -258,7 +258,10 @@ export async function markWithin(tx: Executor, ids: readonly string[], status: "
 /** What changed the line that a rule had changed. */
 export type StaleCause = { kind: "catalog" } | { kind: "source"; name: string | null } | { kind: "agent"; name: string | null } | { kind: "person" };
 
-/** What the task to check stale amendments says. It names the cause. */
+/**
+ * What the task to check stale amendments says. It states facts only: the cause, who has the skill, and for each
+ * amendment the rule, the line that is gone and the line that the rule put in its place. The lead decides what to do.
+ */
 export function staleCheckDescription(input: { slug: string; cause: StaleCause; organizationWide: boolean; lines: { rule: string | null; quote: string; replacement: string }[] }): string {
   const { cause, slug } = input;
   const first =
@@ -269,17 +272,14 @@ export function staleCheckDescription(input: { slug: string; cause: StaleCause; 
         : cause.kind === "agent"
           ? `The agent ${cause.name ?? "of the team"} changed the skill ${slug}.`
           : `The person changed the skill ${slug}.`;
-  const next = input.organizationWide
-    ? "Read the new version of the skill. Check it against each rule below. The skill belongs to the organization, so you cannot change it. Ask the person to change each line that conflicts with a rule."
-    : "Read the new version with get_skill. Check it against each rule below. When a line conflicts with a rule, change the skill with write_skill.";
   return [
-    `${first} A person rule changed a line of the skill. The new version does not have that line, so the rule no longer changes the skill.`,
-    next,
-    ...input.lines.map((line) => [`The rule: ${line.rule ?? "The rule is gone."}`, `The old line: ${line.quote}`, `The change the rule made: ${line.replacement}`].join("\n")),
+    `${first} A rule of the person changed 1 line of the skill. The skill does not have that line now, so the rule changes nothing in the skill.`,
+    input.organizationWide ? "The skill belongs to the organization." : "The skill belongs to your team.",
+    ...input.lines.map((line) => [`The rule: ${line.rule ?? "The rule is gone."}`, `The line that is gone: ${line.quote}`, `The line that the rule put in its place: ${line.replacement}`].join("\n")),
   ].join("\n\n");
 }
 
-/** A person removed the rule: each active amendment of the rule becomes `removed`. Answers how many changed. */
+/** The rule is dropped: each active amendment of the rule becomes `removed`. Answers how many changed. */
 export async function removeForRule(exec: Executor, companyId: string, ruleKey: string): Promise<number> {
   const changed = await exec
     .update(skillAmendments)
@@ -287,6 +287,19 @@ export async function removeForRule(exec: Executor, companyId: string, ruleKey: 
     .where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.ruleKey, ruleKey), eq(skillAmendments.status, "active")))
     .returning({ id: skillAmendments.id });
   return changed.length;
+}
+
+/**
+ * Each active amendment whose rule is not active becomes `removed`. An earlier server dropped a rule and left its
+ * amendments active. The start of the server calls this. Answers how many changed.
+ */
+export async function removeOfRulesNotActive(exec: Executor, companyId: string): Promise<number> {
+  const keys = await exec.selectDistinct({ ruleKey: skillAmendments.ruleKey }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.status, "active")));
+  let changed = 0;
+  for (const { ruleKey } of keys) {
+    if ((await findCurrentOfKey(exec, companyId, ruleKey))?.row.status !== "active") changed += await removeForRule(exec, companyId, ruleKey);
+  }
+  return changed;
 }
 
 /**
