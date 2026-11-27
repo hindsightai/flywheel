@@ -118,14 +118,17 @@ export interface TaskServiceDeps {
   holds?: TaskHoldSeam | undefined;
   /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
   setup?: TaskSetupSeam | undefined;
-  /** Work products carry the stage. A done task can move its work product. The work product service is built later, so app.ts fills this in. */
-  workProducts?: TaskWorkProductSeam | undefined;
+  /** A done task can move its work product. The stage moves are built later, so app.ts fills this in. */
+  moves: TaskStageMoveSeam;
   /** PRD 4.6: opens "Plan the schedule" when a declined goal had scheduled work. The outcome loop is built later. */
   plan?: PlanHook | undefined;
 }
 
-/** What the task service asks of the work product service. Spec 2026-11-03, rules 4, 5 and 7. */
-export interface TaskWorkProductSeam {
+/**
+ * The 3 stage moves that the task service starts. A done task moves its work product on. A change request sends the
+ * work product back. A person's done asks an agent for the task of the next stage.
+ */
+export interface TaskStageMoveSeam {
   afterTaskDoneWithin: StageMoves["afterTaskDoneWithin"];
   sendBackWithin: StageMoves["sendBackWithin"];
   askForNextTaskOfTaskWithin: StageMoves["askForNextTaskOfTaskWithin"];
@@ -428,8 +431,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * that went out after a send-back starts a look-back.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
-    if (!closed.workProductId || !deps.workProducts) return;
-    const moved = await deps.workProducts.afterTaskDoneWithin(tx, closed, actor);
+    if (!closed.workProductId) return;
+    const moved = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
     if (moved) {
       if (moved.workProduct.sentOutAt) await wakeForLookBack(tx, companyId, closed, moved.workProduct, actor);
       return;
@@ -725,8 +728,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string): Promise<{ agentId: string; taskId: string; identifier: string } | null> {
     const current = await load(tx, companyId, taskId);
-    if (!current.workProductId || isClosed(current.status) || !deps.workProducts) return null;
-    const moved = await deps.workProducts.sendBackWithin(tx, { companyId, workProductId: current.workProductId, reworkerAgentId: reworker, by: actor, note, taskId });
+    if (!current.workProductId || isClosed(current.status)) return null;
+    const moved = await deps.moves.sendBackWithin(tx, { companyId, workProductId: current.workProductId, reworkerAgentId: reworker, by: actor, note, taskId });
     const opened = moved?.openedTask;
     if (!opened || opened.assignee?.kind !== "agent") return null;
     const by: Actor = actor ? { kind: actor.kind, id: actor.id } : SYSTEM_ACTOR;
@@ -1263,12 +1266,12 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
         // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
-        if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
+        if (patch.status === "done" && asked.status !== "done") {
           const noNext = await nextTaskRefusal(tx, asked);
           if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
           // A person gets no dialog. The task stays open, and the server asks its agent for the task of the next stage.
           if (noNext) {
-            askedOwner = await deps.workProducts.askForNextTaskOfTaskWithin(tx, asked, actor);
+            askedOwner = await deps.moves.askForNextTaskOfTaskWithin(tx, asked, actor);
             patch = { ...patch, status: asked.status };
           }
         }

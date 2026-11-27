@@ -226,7 +226,7 @@ import { createConnectionReachService } from "./services/connection-reach";
 import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam, type TaskWorkProductSeam } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam, type TaskStageMoveSeam } from "./services/tasks";
 import { createStageMoves } from "./services/stage-moves";
 import { createWorkProductService } from "./services/work-products";
 import { createToolConnectionsService } from "./services/tool-connections";
@@ -452,8 +452,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
-  // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
-  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, sendBackWithin: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
+  // The stage moves need the task create path, so they are built after the tasks and fill this seam in.
+  const stageMovesRef: TaskStageMoveSeam = { afterTaskDoneWithin: notBuiltYet, sendBackWithin: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
   // PRD 4.6 and plan 2026-11-24, Task C4: a goal with scheduled work that ends runs the function's routine "Plan the
   // schedule" soon. The routine service needs the task service, so it is built after the tasks. The hook waits for it.
   const routinesRef: { current: Pick<RoutineService, "runSoonWithin"> | null } = { current: null };
@@ -470,7 +470,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
   // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
   const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef, library });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef, library });
   const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks });
   Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
@@ -492,7 +492,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Work products carry the stage. A given stage task goes through the task create path.
   const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, memory });
-  Object.assign(workProductsRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
+  Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
