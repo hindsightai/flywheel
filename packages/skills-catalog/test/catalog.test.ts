@@ -147,7 +147,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("14");
+    expect(String(skill.frontmatter.version)).toBe("15");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");

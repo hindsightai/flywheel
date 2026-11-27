@@ -792,7 +792,7 @@ describe("work products and their tasks", () => {
     ]);
     expect(read.sideEffect).toBe("read");
     expect(write.sideEffect).toBe("write");
-    expect(write.description).toContain("Read the deliverable first");
+    expect(write.description).not.toContain("Read the deliverable first");
     expect(() => z.object(write.input).parse({ body: "Text" })).toThrow();
   });
 
@@ -825,7 +825,7 @@ describe("work products and their tasks", () => {
     const description = tool("update_task").description;
     expect(description).toContain("Done on the last open task of a work product's stage moves the work product to its next stage.");
     expect(description).toContain("A rule may hold that done for the person first.");
-    expect(description).toContain("Do not block the task for it.");
+    expect(description).not.toContain("Do not block");
     expect(description).not.toContain("and stop");
   });
 

@@ -92,8 +92,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "14",
-    "sha256": "f5eeab86663dd765bf6ca73938867be1a84003c014db82c24f4e93f63d05dcec"
+    "version": "15",
+    "sha256": "fad483f11cea995bddeaa1401e37344f185468b81a70b9b7bca3623e24b42687"
   },
   "testing-two-values-of-a-choice": {
     "version": "6",

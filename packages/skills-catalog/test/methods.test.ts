@@ -65,6 +65,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "file 1 task for the result first"],
   ["handing-work-to-another-agent", "do not move the work product forward"],
   ["handing-work-to-another-agent", "Give a project a target date only when"],
+  ["starting-and-ending-a-task", "`use_skill`"],
+  ["starting-and-ending-a-task", "When a rule holds your done for the person"],
+  ["starting-and-ending-a-task", "what the reader now has"],
 ];
 
 describe("the methods that left the prompt", () => {

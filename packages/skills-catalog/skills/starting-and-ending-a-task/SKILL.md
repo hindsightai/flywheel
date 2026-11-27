@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 14
+version: 15
 tags: [doctrine]
 builtIn: true
 ---
@@ -17,6 +17,7 @@ builtIn: true
 5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
 7. The section "Your business function" lists the documents of your team. For the other documents of the team, call `list_documents` with `ownerKind` "pipeline". Give the `pipelineId` of that section as `ownerId`.
+8. When you follow 1 of your skills for the task, call `use_skill` with its slug. A task of a stage with a skill needs no call.
 
 ## The steps of the task
 
@@ -73,9 +74,12 @@ When the work must not go on, call `stop_work_product` with the reason. Only the
 
 When you are neither of them, write on your task why the work must not go on. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
+When a rule holds your done for the person, the task waits in review. Do not block the task. The server wakes you when the person decides.
+
 ## Before your run ends
 
 - When a next step is left and nothing blocks it, do it in this run. Or book the next run with `schedule_wake`.
+- When the task is finished, mark it done with `update_task`. Give `resolution`: 1 sentence on what you did and what the reader now has.
 - When the task cannot go on, call `block_task` with one sentence that someone can act on.
 - Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
 - Post one comment per step. Do not restate a comment you just posted.
