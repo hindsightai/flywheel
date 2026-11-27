@@ -471,6 +471,49 @@ describe("a stale amendment", () => {
     const opened = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, "Check the skill post-craft against the person's rules")));
     expect(opened.map((task) => task.assigneeId).sort()).toEqual([lead.id, lead2.id].sort());
   });
+
+  describe("of a built-in skill, which no agent holds", () => {
+    const builtIn = (version: string, line: string): CatalogSkill => ({ ...entryAt(version, line, "post-craft"), frontmatter: { ...entryAt(version, line, "post-craft").frontmatter, builtIn: true } });
+    const opened = () => ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, "Check the skill post-craft against the person's rules")));
+    /** A second team with a lead and a function. No rule of the tests is for that function. */
+    async function aSecondTeam(): Promise<{ teamId: string; leadId: string }> {
+      const lead2 = (await hireAgent(ctx, companyId, { name: "Lead two", title: "Lead" })) as { id: string };
+      const team2 = (await createTeam(ctx, companyId, { name: "Search", slug: "search", agentIds: [lead2.id] })).id;
+      await ctx.db.update(teams).set({ leadAgentId: lead2.id }).where(eq(teams.id, team2));
+      await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team2, name: "Pages", slug: "pages" });
+      return { teamId: team2, leadId: lead2.id };
+    }
+    /** The organization's row of the built-in skill, with an amendment of a rule of the function. */
+    async function anAmendedBuiltIn(): Promise<{ rowId: string; id: string }> {
+      shippedForAll = builtIn("1", OLD_LINE);
+      await ctx.services.skills.ensureBuiltIn(companyId);
+      const row = (await ctx.services.skills.list(companyId, null)).find((skill) => skill.slug === "post-craft" && skill.teamId === null)!;
+      const id = await createAmendmentWithin(ctx.db, { companyId, skillId: row.id, ruleKey: await aPersonRule(), businessFunctionId: functionId, quote: OLD_LINE, replacement: NEW_LINE });
+      return { rowId: row.id, id };
+    }
+
+    it("opens one task for the lead of the team of the rule's function, and no task for the lead of another team", async () => {
+      const second = await aSecondTeam();
+      const { rowId, id } = await anAmendedBuiltIn();
+      shippedForAll = builtIn("2", "Compare the work with the best in the field.");
+      await ctx.services.skills.installUpdate(companyId, rowId, person());
+      expect(await statusOf(id)).toBe("stale");
+      const tasksNow = await opened();
+      expect(tasksNow.map((task) => task.assigneeId)).toEqual([lead.id]);
+      expect(tasksNow[0]!.businessFunctionId).toBe(functionId);
+      expect(tasksNow[0]!.description).toContain(OLD_LINE);
+      expect(tasksNow.map((task) => task.assigneeId)).not.toContain(second.leadId);
+    });
+
+    it("stays active, with no task, when the team of the rule's function reads its own copy of the skill", async () => {
+      const { rowId, id } = await anAmendedBuiltIn();
+      await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, builtIn("1", OLD_LINE), [], null));
+      shippedForAll = builtIn("2", "Compare the work with the best in the field.");
+      await ctx.services.skills.installUpdate(companyId, rowId, person());
+      expect(await statusOf(id)).toBe("active");
+      expect(await opened()).toEqual([]);
+    });
+  });
 });
 
 describe("the markers", () => {

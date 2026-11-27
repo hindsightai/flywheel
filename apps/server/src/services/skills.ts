@@ -428,15 +428,15 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (plan.gone.length === 0) return;
     const [skill] = await tx.select().from(skills).where(eq(skills.id, skillId)).limit(1);
     if (!skill) return;
-    const leads = await leadsOfSkill(tx, companyId, skill);
+    const leads = await leadsOfSkill(tx, companyId, skill, plan.gone);
     if (leads.length === 0) {
       log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId });
       return;
     }
     try {
       await tx.transaction(async (inner) => {
-        await markWithin(inner, plan.gone.map((row) => row.id), "stale");
-        await openStaleChecksWithin(inner, companyId, skill, plan.gone, leads, await causeOf(inner, skill, summary, actor));
+        await markWithin(inner, plan.gone.filter((row) => leads.some((lead) => lead.gone.includes(row))).map((row) => row.id), "stale");
+        await openStaleChecksWithin(inner, companyId, skill, leads, await causeOf(inner, skill, summary, actor));
       });
     } catch (err) {
       log.warn("the task to check a stale skill amendment did not open", { companyId, skillId, error: err instanceof Error ? err.message : String(err) });
@@ -470,8 +470,29 @@ export function createSkillService(deps: SkillServiceDeps) {
     return { kind: "person" };
   }
 
-  /** The lead of the skill's team. For an organization skill, the lead of each team that has an agent with the skill. */
-  async function leadsOfSkill(exec: Executor, companyId: string, skill: SkillRow): Promise<{ agentId: string; teamId: string }[]> {
+  /** A lead that checks a skill, and the amendments with no line that the lead checks. */
+  type StaleCheck = { agentId: string; teamId: string; gone: AmendmentRow[] };
+
+  /**
+   * The lead of the skill's team. For an organization skill, the lead of each team that has an agent with the skill.
+   * Each of them checks every amendment given.
+   *
+   * No agent holds a built-in skill. Its leads are the leads of the teams that read the organization's row. A team
+   * with its own copy of the slug does not read that row. Each lead checks the amendments of an organization rule
+   * and of a rule of a function of its team.
+   */
+  async function leadsOfSkill(exec: Executor, companyId: string, skill: SkillRow, gone: AmendmentRow[]): Promise<StaleCheck[]> {
+    const out = new Map<string, StaleCheck>();
+    if (isBuiltIn(skill)) {
+      const scoped = [...new Set(gone.map((row) => row.businessFunctionId).filter((id): id is string => id !== null))];
+      const fns = scoped.length === 0 ? [] : await exec.select({ id: businessFunctions.id, teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), inArray(businessFunctions.id, scoped)));
+      for (const team of await exec.select({ agentId: teams.leadAgentId, teamId: teams.id }).from(teams).where(eq(teams.companyId, companyId)).orderBy(asc(teams.id))) {
+        const ofTeam = gone.filter((row) => row.businessFunctionId === null || fns.some((fn) => fn.id === row.businessFunctionId && fn.teamId === team.teamId));
+        if (!team.agentId || ofTeam.length === 0) continue;
+        if ((await skillsOfEveryAgent(exec, companyId, team.teamId, catalog, log)).some((row) => row.id === skill.id)) out.set(team.agentId, { agentId: team.agentId, teamId: team.teamId, gone: ofTeam });
+      }
+      return [...out.values()];
+    }
     const rows = skill.teamId
       ? await exec.select({ agentId: teams.leadAgentId, teamId: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, skill.teamId)))
       : await exec
@@ -480,21 +501,21 @@ export function createSkillService(deps: SkillServiceDeps) {
           .innerJoin(agents, eq(agents.id, agentSkills.agentId))
           .innerJoin(teams, eq(teams.id, agents.teamId))
           .where(and(eq(agentSkills.skillId, skill.id), eq(teams.companyId, companyId)));
-    const out = new Map<string, { agentId: string; teamId: string }>();
-    for (const row of rows) if (row.agentId) out.set(row.agentId, { agentId: row.agentId, teamId: row.teamId });
+    for (const row of rows) if (row.agentId) out.set(row.agentId, { agentId: row.agentId, teamId: row.teamId, gone });
     return [...out.values()];
   }
 
-  async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, stale: AmendmentRow[], leads: { agentId: string; teamId: string }[], cause: StaleCause): Promise<void> {
-    const ruled = await Promise.all(stale.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
-    const description = staleCheckDescription({
-      slug: skill.slug,
-      cause,
-      organizationWide: skill.teamId === null,
-      lines: ruled.map(({ row, rule }) => ({ rule: rule?.text ?? null, quote: row.quote, replacement: row.replacement })),
-    });
-    const functionIds = new Set(ruled.map(({ rule }) => rule?.businessFunctionId).filter((id): id is string => !!id));
+  /** One task for each lead. The task lists the amendments that the lead checks. */
+  async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, leads: StaleCheck[], cause: StaleCause): Promise<void> {
     for (const lead of leads) {
+      const ruled = await Promise.all(lead.gone.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
+      const description = staleCheckDescription({
+        slug: skill.slug,
+        cause,
+        organizationWide: skill.teamId === null,
+        lines: ruled.map(({ row, rule }) => ({ rule: rule?.text ?? null, quote: row.quote, replacement: row.replacement })),
+      });
+      const functionIds = new Set(ruled.map(({ rule }) => rule?.businessFunctionId).filter((id): id is string => !!id));
       // The task goes to the function of a rule when that function is in the lead's team.
       const [fn] = functionIds.size > 0 ? await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, lead.teamId), inArray(businessFunctions.id, [...functionIds]))).limit(1) : [];
       await deps.tasks.createWithin(

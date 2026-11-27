@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, companies, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
+import { agentSkills, companies, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks, teams } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
@@ -149,16 +149,21 @@ describe("the start keeps each change of a skill", () => {
       expect(read).not.toContain(SHIPPED_LINE);
     });
 
-    it("replaces a line, the server starts with a version that has no such line, and the agent reads the shipped text", async () => {
-      const { agent, functionId } = await aTeam("Line gone");
+    it("replaces a line, the server starts with a version that has no such line, the agent reads the shipped text, and the lead gets a task", async () => {
+      const { agent, functionId, teamId } = await aTeam("Line gone");
       const id = await amended(functionId, (await ofOrganization()).id);
       shipNext(SLUG, (body) => withLine(body.replace(SHIPPED_LINE, "The next shipped version says this in other words."), NEXT_LINE));
       await start();
       const read = await reads(agent);
       expect(read).toContain("The next shipped version says this in other words.");
       expect(read).not.toContain(REPLACEMENT);
-      // The amendment is kept as a row. It has no line to replace.
-      expect(await ctx.db.select({ id: skillAmendments.id }).from(skillAmendments).where(eq(skillAmendments.id, id))).toHaveLength(1);
+      // The amendment is kept as a row. It has no line to replace, so the lead of the team checks the new text.
+      expect(await ctx.db.select({ status: skillAmendments.status }).from(skillAmendments).where(eq(skillAmendments.id, id))).toEqual([{ status: "stale" }]);
+      const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, teamId));
+      const checks = await ctx.db.select({ assigneeId: tasks.assigneeId, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, `Check the skill ${SLUG} against the person's rules`)));
+      expect(checks.map((task) => task.assigneeId)).toEqual([team!.leadAgentId]);
+      expect(checks[0]!.description).toContain(`The catalog has a new version of the skill ${SLUG}.`);
+      expect(checks[0]!.description).toContain(SHIPPED_LINE);
     });
   });
 
