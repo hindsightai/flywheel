@@ -1,8 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
+import { agentSkills, companies, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { builtInOf } from "../../src/repos/skill-scope";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
+import { createSkillService } from "../../src/services/skills";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
@@ -336,5 +338,40 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     ]);
     expect(lines.at(-1)!.meta).toMatchObject({ companyId, skillId: updated.id, declaredVersion: String(Number(updated.declaredVersion) + 1) });
     expect(await logOfStart()).toEqual([]);
+  });
+});
+
+describe("an agent never runs with no method", () => {
+  it("a new organization is not made when its built-in skills cannot be written", async () => {
+    shipped = shipped.map((entry) => (entry.slug === SLUG ? { ...entry, files: [{ path: "SKILL.md", body: "A file with no frontmatter." }] } : entry));
+    const refused = await ctx.request("POST", "/api/v1/companies", { name: "Second", slug: "second" });
+    expect(refused.status).toBe(400);
+    expect(await ctx.db.select({ id: companies.id }).from(companies).where(eq(companies.slug, "second"))).toEqual([]);
+    shipped = shippedSkills();
+    const made = await ctx.request("POST", "/api/v1/companies", { name: "Second", slug: "second" });
+    expect(made.status, await made.clone().text()).toBe(201);
+    const organizationId = ((await made.json()) as { id: string }).id;
+    expect((await ctx.services.skills.list(organizationId, null)).map((skill) => skill.slug)).toEqual(builtInOf(() => shipped).map((entry) => entry.slug));
+  });
+
+  it("the start throws a sentence for the log when the shipped skills cannot be read", () => {
+    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tasks: { createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
+      throw new Error("ENOENT: no such file or directory, scandir 'skills'");
+    } });
+    expect(() => unreadable.readCatalogAtStart()).toThrow("The server cannot read the shipped skills, so no agent would have a method: ENOENT: no such file or directory, scandir 'skills'");
+    shipped = shippedSkills();
+    expect(ctx.services.skills.readCatalogAtStart()).toBe(shipped.length);
+  });
+
+  it("the read of an agent's skills logs an error for a built-in skill with no row", async () => {
+    const { teamId, agent } = await aTeam("A row is gone");
+    await ctx.db.delete(skills).where(eq(skills.id, (await ofOrganization()).id));
+    const error = vi.spyOn(silentLog, "error").mockImplementation(() => {});
+    try {
+      expect((await ctx.services.skills.forAgent(companyId, agent)).map((skill) => skill.slug)).not.toContain(SLUG);
+      expect(error.mock.calls).toEqual([["a built-in skill has no row that is on, so the agent reads no such skill", { companyId, teamId, slug: SLUG }]]);
+    } finally {
+      error.mockRestore();
+    }
   });
 });

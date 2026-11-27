@@ -189,7 +189,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       .innerJoin(skills, eq(skills.id, pipelineStages.skillId))
       .where(and(eq(pipelineStages.companyId, companyId), or(eq(pipelines.businessFunctionId, fn.id), ...(fn.pipelineId ? [eq(pipelines.id, fn.pipelineId)] : [])), readable, ...(roleKey ? [inArray(pipelineStages.ownerAgentId, agentIds.length > 0 ? agentIds : [""])] : [])));
     // Each agent in the scope also reads the skills that every agent of the function's team reads.
-    const every = agentIds.length === 0 ? [] : await skillsOfEveryAgent(db, companyId, fn.teamId, deps.skillCatalog);
+    const every = agentIds.length === 0 ? [] : await skillsOfEveryAgent(db, companyId, fn.teamId, deps.skillCatalog, deps.log);
     return [...new Set([...held, ...ofStages, ...every].map((row) => row.id))];
   }
 

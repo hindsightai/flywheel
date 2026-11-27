@@ -187,7 +187,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, c.note.companyId)))
       .orderBy(asc(skills.slug), asc(skills.id));
     // The agent also reads the skills that every agent reads. A note can be about one of them.
-    const every = await skillsOfEveryAgent(db, c.note.companyId, await skillTeamOfAgent(db, c.note.companyId, agentId), deps.skillCatalog);
+    const every = await skillsOfEveryAgent(db, c.note.companyId, await skillTeamOfAgent(db, c.note.companyId, agentId), deps.skillCatalog, log);
     for (const skill of every) if (!rows.some((row) => row.id === skill.id)) rows.push({ id: skill.id, slug: skill.slug, name: skill.name, description: skill.description });
     rows.sort((a, b) => a.slug.localeCompare(b.slug) || a.id.localeCompare(b.id));
     if (rows.length === 0) return null;

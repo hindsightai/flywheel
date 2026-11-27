@@ -354,7 +354,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
       .from(agentSkills)
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, maker.id), eq(skills.companyId, companyId), eq(skills.enabled, true)));
-    const every = await skillsOfEveryAgent(exec, companyId, maker.teamId ?? null, deps.skillCatalog);
+    const every = await skillsOfEveryAgent(exec, companyId, maker.teamId ?? null, deps.skillCatalog, log);
     const readsNow = [...new Set([...given, ...every].map((row) => row.slug))].sort();
     const now = readsNow.length === 0 ? `${maker.name} reads no skill now.` : `The skills ${maker.name} reads now: ${readsNow.join(", ")}.`;
     return `${what}. ${maker.name} made it. ${ofRun} ${now}`;

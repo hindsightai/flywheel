@@ -508,21 +508,23 @@ export function createSkillService(deps: SkillServiceDeps) {
     }
   }
 
-  async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean; teamId?: string | null } = {}): Promise<string> {
+  /** Install or update from a catalog entry, on the caller's transaction: a new version on an existing row, or a new row. */
+  async function installEntryWithin(tx: Executor, companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean; teamId?: string | null } = {}): Promise<string> {
     const meta = checkFiles(entry.files);
     const teamId = options.teamId ?? null;
-    const [existing] = await db.select().from(skills).where(and(eq(skills.companyId, companyId), inTeam(teamId), eq(skills.slug, entry.slug))).limit(1);
+    const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), inTeam(teamId), eq(skills.slug, entry.slug))).limit(1);
     if (existing && existing.origin === "authored") throw new ConflictError(`You already have a skill called ${entry.slug} that you wrote yourself`, { field: "slug" });
-    return db.transaction(async (tx) => {
-      if (existing && options.onlyIfUnedited && (await editedNow(tx, existing.id))) throw new EditedMeanwhile();
-      const skillId = existing?.id ?? newId();
-      if (!existing) {
-        await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
-      }
-      await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
-      return skillId;
-    });
+    if (existing && options.onlyIfUnedited && (await editedNow(tx, existing.id))) throw new EditedMeanwhile();
+    const skillId = existing?.id ?? newId();
+    if (!existing) {
+      await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+    }
+    await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
+    return skillId;
   }
+
+  const installEntry = (companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean; teamId?: string | null } = {}): Promise<string> =>
+    db.transaction((tx) => installEntryWithin(tx, companyId, entry, origin, sourceId, actor, options));
 
   /**
    * One catalog entry copied into a team and given to the agents named, on the caller's transaction.
@@ -726,7 +728,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const [ofStage] = run?.stageSkillId ? await db.select().from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
       if (ofStage) given.push({ skill: ofStage });
       // The skills that every agent reads, beside the skills that this agent holds.
-      const every = await skillsOfEveryAgent(db, companyId, teamId, catalog, (row) => log.warn("the frontmatter of a skill does not parse, so the run reads no flag of it", { skillId: row.id, slug: row.slug }));
+      const every = await skillsOfEveryAgent(db, companyId, teamId, catalog, log);
       for (const skill of every) given.push({ skill });
       if (given.length === 0) return [];
       const everyById = new Map(every.map((skill) => [skill.id, skill]));
@@ -801,7 +803,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     async listForTeamOfAgent(companyId: string, agentId: string): Promise<TeamSkillList> {
       const teamId = await requireTeamOfAgent(companyId, agentId);
       const own = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId)));
-      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog)).filter((skill) => skill.teamId === null);
+      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => skill.teamId === null);
       return { items: await assemble(companyId, [...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
     },
 
@@ -811,7 +813,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      */
     async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId: string | null = null): Promise<TeamSkillRead> {
       const teamId = await requireTeamOfAgent(companyId, agentId);
-      const row = (await teamRow(db, companyId, teamId, slug)) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog)).find((skill) => skill.slug === slug) ?? null;
+      const row = (await teamRow(db, companyId, teamId, slug)) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
       if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
       // Part D: the current version has the amended lines. An earlier version is as it was written.
@@ -1084,7 +1086,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         await walk(root, 0);
       }
       // The skills that every agent reads. A skill that the agent also holds stays in `items`.
-      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog)).filter((skill) => !givenIds.has(skill.id));
+      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => !givenIds.has(skill.id));
       const everyIds = new Set(every.map((skill) => skill.id));
       const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id) && !everyIds.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
       const assembledRequired = await assemble(companyId, required, userId);
@@ -1244,6 +1246,26 @@ export function createSkillService(deps: SkillServiceDeps) {
     /** The slugs of the built-in skills, in the order of the catalog. The import of a bundle reads them. */
     builtInSlugs(): string[] {
       return builtInOf(catalog).map((entry) => entry.slug);
+    },
+
+    /**
+     * The start of the server reads the shipped skills once. Answers how many there are. With no catalog, a new
+     * organization gets no built-in skill and no copy takes a shipped version, so the server does not start.
+     */
+    readCatalogAtStart(): number {
+      try {
+        return catalog().length;
+      } catch (err) {
+        throw new Error(`The server cannot read the shipped skills, so no agent would have a method: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+
+    /**
+     * The built-in skills of a new organization, on the transaction that makes it. So no organization exists without
+     * them, and a failure here makes no organization.
+     */
+    async writeBuiltInWithin(tx: Executor, companyId: string): Promise<void> {
+      for (const entry of builtInOf(catalog)) await installEntryWithin(tx, companyId, entry, "catalog", null, null);
     },
 
     /**

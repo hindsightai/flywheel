@@ -519,14 +519,14 @@ export function createExecutor(deps: ExecutorDeps) {
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
     const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
     const routineId = routineOfTask?.id ?? null;
-    // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
-    // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
+    // The skills of the run: the methods of the agent, read before the task. A run with no skill has no method, so
+    // a failure to read them fails the run before the harness starts. `execute` records the sentence and plans the
+    // retry, as for each fault before the harness.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
         ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId, stageSkillId }).catch((err) => {
-            log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-            return [];
+            throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],
       deps.connections

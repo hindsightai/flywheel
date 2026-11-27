@@ -76,7 +76,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, p.agentId), eq(skills.companyId, p.companyId), eq(skills.enabled, true), readableBy(teamId)));
     // The skills that the agent holds, and the skills that every agent reads. On a slug, the team's skill wins.
-    const every = await skillsOfEveryAgent(db, p.companyId, teamId, deps.skillCatalog);
+    const every = await skillsOfEveryAgent(db, p.companyId, teamId, deps.skillCatalog, log);
     const held = [...bySlugFor([...rows, ...every]).values()].sort((a, b) => a.slug.localeCompare(b.slug));
     const found = held.find((row) => row.slug === slug.trim());
     const skill = found ? { id: found.id, slug: found.slug } : null;

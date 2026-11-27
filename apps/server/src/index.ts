@@ -84,6 +84,13 @@ export async function main() {
     pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
   };
   const services = createServices({ config, deps });
+  // Every agent reads its methods from the shipped skills, and a new organization gets them when it is made.
+  try {
+    log.info("the shipped skills are read", { skills: services.skills.readCatalogAtStart() });
+  } catch (err) {
+    log.error("the shipped skills cannot be read; refusing to start", { error: describeError(err) });
+    process.exit(1);
+  }
   const app = createApp({ config, deps, services });
   // Every enabled plugin's worker comes up at boot, not in `createServices`: the harness decides when.
   void services.plugins.startEnabled().catch((err) => log.error("could not start plugins", { error: describeError(err) }));

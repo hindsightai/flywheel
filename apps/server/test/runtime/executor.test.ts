@@ -268,6 +268,20 @@ describe("result contract", () => {
     const reason = (await task(t.id)).blockedReason;
     expect(reason).toMatchObject({ code: "adapter_failed", params: { agent: "Writer", detail: "spawn codex ENOENT", retryAt: parked.retryAt, attempt: 1, max: 3 } });
   });
+  it("a run whose skills cannot be read does not start: it fails with a sentence that says so, and it is parked for a retry", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    const read = vi.spyOn(ctx.services.skills, "forAgent").mockRejectedValue(new Error("the connection to the database closed"));
+    try {
+      await run();
+    } finally {
+      read.mockRestore();
+    }
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    const parked = await latestRun(t.id);
+    const sentence = "The skills of Writer could not be read, so the run did not start: the connection to the database closed";
+    expect(parked).toMatchObject({ status: "scheduled_retry", failureCode: "adapter_failed", failureMessage: sentence, attempt: 1, costCents: null });
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "adapter_failed", params: { agent: "Writer", detail: sentence, retryAt: parked.retryAt, attempt: 1, max: 3 } });
+  });
   it("a run that failed after it had started working is not retried: the task says run_incomplete and asks the operator", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     // The fake logs a line before it fails, so `producedOutput` is set and planRetry refuses to retry it.

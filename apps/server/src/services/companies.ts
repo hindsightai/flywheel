@@ -36,8 +36,8 @@ export interface CompanyServiceDeps {
     /** Part 5: after the commit, the new revision goes to memory with its reason. */
     rememberOrganizationMissionChange?(companyId: string): Promise<void>;
   };
-  /** Runs after an organization is created and its transaction is closed. The built-in skills are written here. */
-  afterCreate: { current: ((companyId: string) => Promise<void>) | null };
+  /** Every organization gets the built-in skills, in the same transaction that makes it. Every agent reads them. */
+  skills: { writeBuiltInWithin(tx: Executor, companyId: string): Promise<void> };
 }
 
 /** The reason on a revision of the organization's mission that the person wrote in the settings. */
@@ -130,11 +130,10 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         // The mission text becomes revision 1. With no text, a short template gives a team lead a place to start.
         const body = input.mission.trim().length > 0 ? input.mission : ORGANIZATION_MISSION_TEMPLATE;
         await deps.documents.createWithin(tx, id, { ownerKind: "company", ownerId: id, key: ORGANIZATION_MISSION_DOCUMENT.key, title: ORGANIZATION_MISSION_DOCUMENT.title, body, summary: "Started with the organization." }, { kind: "user", id: user.id });
+        await deps.skills.writeBuiltInWithin(tx, id);
         return inserted;
       });
       log.info("company created", { companyId: row.id, slug: row.slug });
-      // A failure here does not undo the organization. The next start of the server writes the rows.
-      await deps.afterCreate.current?.(row.id).catch((err) => log.error("could not write the built-in skills", { companyId: row.id, error: err instanceof Error ? err.message : String(err) }));
       return repo.toCompany(row);
     },
 

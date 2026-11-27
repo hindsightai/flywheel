@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { agents, skillFiles, skills, type Executor } from "@hindsight-os/db";
 import { parseSkillMarkdown, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import type { Logger } from "../log";
 
 /**
  * The skills an agent reads, in one place. The run prompt and the agent's own tools use the same scope and the same
@@ -49,15 +50,18 @@ export type EveryAgentSkill = SkillRow & { builtIn: boolean; always: boolean };
  *
  * The second set: each organization skill whose own file says `always: true`. The files are read in 1 query.
  *
- * `unreadable` gets each organization skill whose file does not parse. Such a skill has no flag.
+ * The log gets an error for each built-in skill with no row that is on: the agent then has no such method, and the
+ * start of the server writes the row again. It gets a warning for each organization skill whose file does not parse.
+ * Such a skill has no flag.
  */
-export async function skillsOfEveryAgent(exec: Executor, companyId: string, teamId: string | null, catalog: SkillCatalog, unreadable: (row: SkillRow) => void = () => {}): Promise<EveryAgentSkill[]> {
+export async function skillsOfEveryAgent(exec: Executor, companyId: string, teamId: string | null, catalog: SkillCatalog, log: Pick<Logger, "warn" | "error">): Promise<EveryAgentSkill[]> {
   const all = await exec.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
   const bySlug = bySlugFor(all);
   const out = new Map<string, EveryAgentSkill>();
   for (const entry of builtInOf(catalog)) {
     const row = bySlug.get(entry.slug);
     if (row) out.set(row.slug, { ...row, builtIn: true, always: entry.frontmatter.always === true });
+    else log.error("a built-in skill has no row that is on, so the agent reads no such skill", { companyId, teamId, slug: entry.slug });
   }
   const own = all.filter((row) => row.teamId === null && !out.has(row.slug));
   const files = own.length === 0 ? [] : await exec.select({ skillId: skills.id, body: skillFiles.body }).from(skills).innerJoin(skillFiles, and(eq(skillFiles.versionId, skills.currentVersionId), eq(skillFiles.path, "SKILL.md"))).where(inArray(skills.id, own.map((row) => row.id)));
@@ -67,7 +71,7 @@ export async function skillsOfEveryAgent(exec: Executor, companyId: string, team
     try {
       always = parseSkillMarkdown(file.body).frontmatter.always === true;
     } catch {
-      unreadable(row);
+      log.warn("the frontmatter of a skill does not parse, so no agent reads a flag of it", { skillId: row.id, slug: row.slug });
     }
     // The team's copy of the slug is the one that the team reads, as for a built-in skill.
     if (always) out.set(row.slug, { ...bySlug.get(row.slug)!, builtIn: false, always: true });
