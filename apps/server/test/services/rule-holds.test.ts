@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
 import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
-import { aConnection, aWorkProduct, aWrittenTask, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
+import { aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import * as rulesRepo from "../../src/repos/rules";
 import type { ToolPermissionRow } from "../../src/repos/tool-permissions";
@@ -884,6 +884,84 @@ describe("an agent marking a deliverable task done", () => {
       expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
       expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
     });
+  });
+});
+
+/**
+ * A page is a written type: its deliverable is a document, and it has no file. Draft, Review and Published each have
+ * an owner. The done of the Review task sends the page out, so a rule holds that done.
+ */
+describe("an approval covers the version that the person saw", () => {
+  type Hired = { id: string; apiKey: { token: string } };
+  const requestsOfCompany = () => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
+  const accept = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
+
+  async function aPageInReview() {
+    const hire = async (name: string) => (await hireAgent(ctx, companyId, { role: "designer", name })) as Hired;
+    const [writer, reviewer, publisher] = [await hire("Writer"), await hire("Reviewer"), await hire("Publisher")];
+    const pages = (await createTeam(ctx, companyId, { name: "Pages", slug: "pages-team", agentIds: [writer.id, reviewer.id, publisher.id] })).id;
+    const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: pages, name: "Pages", slug: "pages", traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true }, deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+    const typeId = made.deliverableTypes[0]!.id;
+    await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: reviewer.id }, { key: "published", name: "Published", ownerAgentId: publisher.id }]);
+    await writeHold(made.id, null, "Hold every page for my approval before it goes out.");
+    const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId: made.id, typeId, title: "Vector database pricing" });
+    const detail = () => ctx.services.workProducts.get(companyId, workProduct.id);
+    const openTaskOf = async (agent: Hired) => (await detail()).tasks.items.find((item) => item.status === "todo" && item.assignee?.id === agent.id)!;
+    /** The agent works its task in 1 run: the acts, then the task of the next stage, then the done. */
+    const work = async (agent: Hired, taskId: string, nextStageKey: string, before: (key: Record<string, string>) => Promise<void> = async () => {}) => {
+      const run = await startRun(ctx, companyId, agent.id, taskId);
+      const key = boundAgent(agent.apiKey.token, run.id);
+      await before(key);
+      await writeNextTask(ctx, key, workProduct.id, nextStageKey);
+      const res = await done(taskId, key, { resolution: "Done." });
+      await finishRun(ctx, run.id);
+      return res;
+    };
+    const version = (body: string) => async (key: Record<string, string>) => {
+      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { workProductId: workProduct.id, body, note: body }, key)).status).toBe(200);
+    };
+    expect((await work(writer, draft!.id, "review", version("Version 1"))).status).toBe(200);
+    return { workProduct, writer, reviewer, publisher, functionId: made.id, detail, openTaskOf, work, version };
+  }
+
+  it("holds the done of a version that was written after the approval of an earlier version", async () => {
+    const { workProduct, writer, reviewer, publisher, detail, openTaskOf, work, version } = await aPageInReview();
+    const first = await work(reviewer, (await openTaskOf(reviewer)).id, "published");
+    expect(first.status).toBe(409);
+    expect((await accept(String((await first.json()).error.details.requestId))).status).toBe(200);
+    expect((await detail()).stage?.key).toBe("published");
+
+    // The owner of Published sends the page back. The Writer writes version 2.
+    const publish = await openTaskOf(publisher);
+    const run = await startRun(ctx, companyId, publisher.id, publish.id);
+    const back = await ctx.request("POST", `/api/v1/agents/me/work-products/${workProduct.id}/move`, { stageKey: "draft", note: "The table is old.", task: { title: "Draft the page again", description: "Replace the table." } }, boundAgent(publisher.apiKey.token, run.id));
+    expect(back.status, await back.clone().text()).toBe(200);
+    await finishRun(ctx, run.id);
+    expect((await work(writer, (await openTaskOf(writer)).id, "review", version("Version 2"))).status).toBe(200);
+
+    const review = await openTaskOf(reviewer);
+    const second = await work(reviewer, review.id, "published");
+    expect(second.status).toBe(409);
+    expect((await second.json()).error.code).toBe("held");
+    const versionTwo = (await detail()).deliverable!.revisions.find((revision) => revision.number === 2)!;
+    const pending = (await requestsOfCompany()).filter((row) => row.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ taskId: review.id, kind: "approve", payload: { revisionId: versionTwo.id, effect: { kind: "send_out", taskId: review.id } } });
+    expect((await detail()).stage?.key).toBe("review");
+  });
+
+  it("asks once for 1 version: a second task of the stage passes after the approval", async () => {
+    const { workProduct, reviewer, functionId, detail, openTaskOf, work } = await aPageInReview();
+    const held = await work(reviewer, (await openTaskOf(reviewer)).id, "published");
+    expect(held.status).toBe(409);
+    // A person files 1 more step of the stage while the request waits. The yes then moves nothing.
+    const step = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Check the links", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: reviewer.id } })).json()) as Task;
+    expect((await accept(String((await held.json()).error.details.requestId))).status).toBe(200);
+    expect((await detail()).stage?.key).toBe("review");
+
+    expect((await done(step.id, asAgent(reviewer.apiKey.token), { resolution: "Each link works." })).status).toBe(200);
+    expect((await requestsOfCompany()).filter((row) => row.kind === "approve")).toHaveLength(1);
+    expect((await detail()).stage?.key).toBe("published");
   });
 });
 

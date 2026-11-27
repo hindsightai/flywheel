@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
-import { artifacts, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import { interactionHoldsTask, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { artifacts, documentRevisions, documents, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type InteractionRow = typeof taskInteractions.$inferSelect;
@@ -474,10 +474,11 @@ export async function findOpenHireRequest(db: Executor, companyId: string, agent
 
 /**
  * True when the person approved the send-out of this work product, on any of its tasks, and nobody handed over a
- * file after that approval. On 2026-11-19 the person approved Short 1 on "Review the final" at 17:31. The
- * "Sign off the final" task of the same stage then asked for the same approval at 17:31, with the same file.
+ * file or wrote a version after that approval. On 2026-11-19 the person approved Short 1 on "Review the final" at
+ * 17:31. The "Sign off the final" task of the same stage then asked for the same approval at 17:31, with the same
+ * file. A written work product has no file, so the time of its newest version counts too.
  */
-export async function approvedSinceLastFile(db: Executor, companyId: string, workProductId: string): Promise<boolean> {
+export async function approvedSinceLastChange(db: Executor, companyId: string, workProductId: string): Promise<boolean> {
   const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
   const [approved] = await db
     .select({ at: sql<string | null>`max(${taskInteractions.resolvedAt})` })
@@ -488,7 +489,13 @@ export async function approvedSinceLastFile(db: Executor, companyId: string, wor
     .select({ at: sql<string | null>`max(${artifacts.createdAt})` })
     .from(artifacts)
     .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork))));
-  return !file?.at || new Date(file.at).getTime() <= new Date(approved.at).getTime();
+  const [version] = await db
+    .select({ at: sql<string | null>`max(${documentRevisions.createdAt})` })
+    .from(documentRevisions)
+    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)));
+  const approvedAt = new Date(approved.at).getTime();
+  return [file?.at, version?.at].every((at) => !at || new Date(at).getTime() <= approvedAt);
 }
 
 /**
