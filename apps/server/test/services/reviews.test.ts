@@ -3,6 +3,7 @@ import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { agentSkills, documentRevisions, documents, newId, ruleHits, ruleTasks, runEvents, skills, taskComments, tasks } from "@hindsight-os/db";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -155,6 +156,9 @@ describe("a check that fails twice", () => {
     const task = opened[0]!;
     expect(task).toMatchObject({ assigneeKind: "agent", assigneeId: analyst.id, businessFunctionId: functionId, status: "todo" });
     expect(task.description).toContain("The price has no source.");
+    expectFactLines(task.description, "learning-from-results");
+    expect(task.description).toContain("- Failures since the rule last changed:");
+    expect(task.description).not.toMatch(/write_skill|update_routine|let the fault through/);
     expect(task.description).toContain("The user count has no source.");
     expect(task.description).toContain("Mem0 battlecard, version 1");
     expect(task.description).toContain("Mem0 battlecard, version 2");

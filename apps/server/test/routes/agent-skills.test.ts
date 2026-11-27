@@ -171,7 +171,10 @@ describe("the skill tools of an agent on no team", () => {
     const res = await ctx.request("GET", "/api/v1/agents/me/skills", undefined, asAgent(agent.apiKey.token));
     expect(res.status, await res.clone().text()).toBe(200);
     const body = (await res.json()) as { items: Array<{ slug: string; teamId: string | null; builtIn: boolean }> };
-    expect(body.items.map((skill) => skill.slug)).toEqual((await ctx.services.skills.forAgent(companyId, agent.id)).map((skill) => skill.slug).sort());
+    // The list has each built-in skill. The prompt leaves out the testing skill, because no function of this agent tests.
+    const inPrompt = (await ctx.services.skills.forAgent(companyId, agent.id)).map((skill) => skill.slug);
+    expect(inPrompt).not.toContain("testing-two-values-of-a-choice");
+    expect(body.items.map((skill) => skill.slug)).toEqual([...inPrompt, "testing-two-values-of-a-choice"].sort());
     expect(body.items.length).toBeGreaterThan(0);
     expect(body.items.every((skill) => skill.builtIn && skill.teamId === null)).toBe(true);
   });

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { agentSkills, documentRevisions, lessonChecks, lessonInputs, lessonSets, lessons, newId, reviewChecks, ruleHits, ruleTasks, runEvents, runs, skills, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { DomainError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -18,6 +18,7 @@ import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
 import { keyOf, type LessonTarget } from "./lessons";
 import type { LessonInputSeam } from "./skill-loop";
+import type { TaskService } from "./tasks";
 
 /**
  * Part 5: an agent other than the one that filed the deliverable reviews it. The filer is the agent that created
@@ -289,7 +290,7 @@ export interface ReviewServiceDeps {
   log: Logger;
   /** Plan Part F, Task F2: a check that fails twice opens a task for the team lead, and a later failure comments on it. */
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
+    openTriggered: TaskService["openTriggered"];
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
   /** What the shipped catalog holds. It says which skills are built in. */
@@ -435,19 +436,19 @@ export function createReviewService(deps: ReviewServiceDeps) {
         log.warn("a check failed twice, and the team has no lead to change the method", { companyId, ruleKey: key });
         return;
       }
-      const description = [
-        "The check of a rule of the person failed twice after the rule last changed. The method of the team let the fault through.",
-        `The rule: ${rule.text}\nThe check: ${rule.checkQuestion}`,
-        ["The failures:", ...failures.map((failure, index) => `${index + 1}. ${failure.line}`)].join("\n"),
-        "Find the skill step or the routine that let the fault through. Change it with write_skill or update_routine. Say in your resolution which line you changed.",
-      ].join("\n\n");
-      const task = await deps.tasks.createWithin(
-        tx,
+      const task = await deps.tasks.openTriggered(tx, {
         companyId,
-        { title: changeTheMethodTitle(rule.checkQuestion), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId },
-        null,
-        { createdBy: SYSTEM_ACTOR },
-      );
+        businessFunctionId: functionId,
+        agentId: lead,
+        title: changeTheMethodTitle(rule.checkQuestion),
+        start: { wake: "assigned" },
+        facts: [
+          ["Rule of the person", rule.text],
+          ["Check of the rule", rule.checkQuestion],
+          ["Failures since the rule last changed", failures.map((failure) => failure.line)],
+        ],
+        skill: "learning-from-results",
+      });
       await tx
         .insert(ruleTasks)
         .values({ id: newId(), companyId, ruleKey: key, teamId: fn.teamId, kind: "method", taskId: task.id })
