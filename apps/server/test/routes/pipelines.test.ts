@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { businessFunctions, newId, pipelines, skills, tasks, workProducts } from "@hindsight-os/db";
 import type { Pipeline, PipelineHealth, Task } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -232,6 +232,58 @@ describe("the skill of a stage", () => {
     await newerIs(support.id);
     expect((await patchSkill(made.pipeline.id, stageId, selling)).status).toBe(200);
     expect((await patchSkill(made.pipeline.id, stageId, answering)).status).toBe(400);
+  });
+
+  it("saves the description of a stage, and changes no other value of the stage", async () => {
+    const { pipeline: made, stage } = await aTeamPipeline();
+    const description = "The page written against the outline and the style guide.";
+    const res = await ctx.request("PATCH", `${base()}/pipelines/${made.id}/stages/${stage("working").id}`, { description });
+    expect(res.status).toBe(200);
+    const after = (await json<Pipeline>("GET", `/pipelines/${made.id}`)).stages.find((entry) => entry.key === "working");
+    expect(after).toEqual({ ...stage("working"), description });
+  });
+
+  it("saves a description of 2,000 characters and refuses one of 2,001", async () => {
+    const { pipeline: made, stage } = await aTeamPipeline();
+    const patch = (description: string) => ctx.request("PATCH", `${base()}/pipelines/${made.id}/stages/${stage("working").id}`, { description });
+    expect((await patch("a".repeat(2000))).status).toBe(200);
+    const res = await patch("a".repeat(2001));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { details: { fields: Array<{ path: string }> } } }).error.details.fields.map((field) => field.path)).toEqual(["description"]);
+    expect((await json<Pipeline>("GET", `/pipelines/${made.id}`)).stages.find((entry) => entry.key === "working")?.description).toHaveLength(2000);
+  });
+
+  it("refuses the organization's copy of a built-in skill with 409, and the stage keeps its skill", async () => {
+    const { pipeline: made, stage, teamId } = await aTeamPipeline();
+    const had = await aSkill("answering", teamId);
+    expect((await patchSkill(made.id, stage("triage").id, had)).status).toBe(200);
+    const [builtIn] = await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, "memory-protocol")));
+    const res = await patchSkill(made.id, stage("triage").id, builtIn!.id);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string; details: { field: string } } }).error).toMatchObject({ code: "built_in_skill", details: { field: "skillId" } });
+    expect(skillOf(await json<Pipeline>("GET", `/pipelines/${made.id}`), "triage")).toBe(had);
+  });
+
+  it("refuses a skill of the team that is off with 400, and the stage keeps its skill", async () => {
+    const { pipeline: made, stage, teamId } = await aTeamPipeline();
+    const had = await aSkill("answering", teamId);
+    expect((await patchSkill(made.id, stage("triage").id, had)).status).toBe(200);
+    const off = await aSkill("escalating", teamId);
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, off));
+    const res = await patchSkill(made.id, stage("triage").id, off);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { details: { field: string } } }).error.details).toMatchObject({ field: "skillId" });
+    expect(skillOf(await json<Pipeline>("GET", `/pipelines/${made.id}`), "triage")).toBe(had);
+  });
+
+  it("saves the name, the description, the owner and the skill of a stage in 1 request", async () => {
+    const { pipeline: made, stage, teamId } = await aTeamPipeline();
+    const owner = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as { id: string };
+    const skillId = await aSkill("answering", teamId);
+    const values = { name: "Draft", description: "The page written against the outline.", ownerAgentId: owner.id, skillId };
+    const res = await ctx.request("PATCH", `${base()}/pipelines/${made.id}/stages/${stage("working").id}`, values);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Pipeline).stages.find((entry) => entry.key === "working")).toEqual({ ...stage("working"), ...values, ownerAgentName: "Writer" });
   });
 
   it("refuses a skill of another organization", async () => {
