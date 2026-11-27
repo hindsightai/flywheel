@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { businessFunctions, newId, pipelineStages, pipelines, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
-import { aConnection, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { businessFunctions, newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { aConnection, aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { functionOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, type TestContext } from "../support/harness";
 import { toolLessonsFor } from "../../src/services/run-reads";
 import { runSkillsDir } from "../../src/runtime/workdir";
@@ -219,25 +220,52 @@ describe("the skills of a routine's task", () => {
   });
 });
 
-/** The run of a stage task reads the skill of its stage, from the stage, at each run. */
+/**
+ * The proof of the stage's skill, from the stage to the prompt. A person sets the skill of a stage with the route. The
+ * run of a task of that stage lists the skill, gets its file, and names it in "Your stage". A run of another task
+ * does not get it. The run reads the skill from the stage each time, so an open task gets the skill of today.
+ */
 describe("the skill of the stage of a task", () => {
-  it("passes the skill of the task's stage to forAgent, and lists that skill", async () => {
-    const made = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: drafting-a\ndescription: Open this when you draft.\n---\n\n# Drafting\n\nThe method.\n" }], teamId });
+  const operator = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const aTeamSkill = async (functionTeamId: string, slug: string) => {
+    const made = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when you do ${slug}.\n---\n\n# ${slug}\n\nThe method.\n` }], teamId: functionTeamId });
     expect(made.status, await made.clone().text()).toBeLessThan(300);
-    const skillId = ((await made.json()) as { id: string }).id;
-    const [pipelineId, stageId] = [newId(), newId()];
-    await ctx.db.insert(pipelines).values({ id: pipelineId, companyId, key: "pages", name: "Pages" });
-    await ctx.db.insert(pipelineStages).values({ id: stageId, companyId, pipelineId, key: "draft", name: "Draft", position: 0, skillId });
-    const inStage = await createTask(ctx, companyId, { title: "Draft the page", assignee: { kind: "agent", id: agentId }, status: "todo" });
-    await ctx.db.update(tasks).set({ workProductStageId: stageId }).where(eq(tasks.id, inStage.id));
+    return ((await made.json()) as { id: string }).id;
+  };
+
+  it("reaches the run of a task of that stage, with its file, and follows a change of the stage", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch", variables: {}, harness: { kind: "fake", model: null } }, operator());
+    const lead = made.agentIds[0]!;
+    const type = (await functionOfTask(ctx.db, companyId, (await ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId)).limit(1))[0]!.id))!.deliverables[0]!;
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: type.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
+    const stageId = workProduct.stageId!;
+    const setSkill = async (skillId: string) => {
+      const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${made.pipelineId}/stages/${stageId}`, { skillId });
+      expect(res.status, await res.clone().text()).toBe(200);
+    };
+    await setSkill(await aTeamSkill(made.teamId, "watching-a-source"));
+    const inStage = await createTask(ctx, companyId, { title: "Watch Mem0", workProductId: workProduct.id, assignee: { kind: "agent", id: lead }, status: "todo" });
     const spy = vi.spyOn(ctx.services.skills, "forAgent");
     try {
-      expect(await promptOfTask(inStage.id)).toContain("- drafting-a: Open this when you draft.");
-      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ stageKey: "draft", stageSkillId: skillId }));
+      const prompt = await promptOfTask(inStage.id);
+      const listed = /^- watching-a-source: Open this when you do watching-a-source\. Read (\S+) before you do that work\.$/m.exec(prompt);
+      expect(listed, "the skill is 1 line of the skills section").not.toBeNull();
+      expect(prompt).toContain("## Your stage");
+      expect(prompt).toContain(`- Skill of this stage: watching-a-source. File: ${listed![1]}`);
+      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: expect.any(String) }));
+
       // A task with no stage gets no stage skill.
-      const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
-      expect(await promptOfTask(plain.id)).not.toContain("drafting-a");
-      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ stageSkillId: null }));
+      const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: lead }, status: "todo" });
+      expect(await promptOfTask(plain.id)).not.toContain("watching-a-source");
+      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: null }));
+
+      // The person changes the skill of the stage. The open task gets the new skill on its next run.
+      await setSkill(await aTeamSkill(made.teamId, "reading-a-changelog"));
+      const comment = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${inStage.id}/comments`, { body: "Go on." });
+      expect(comment.status, await comment.clone().text()).toBeLessThan(300);
+      const next = await promptOfTask(inStage.id);
+      expect(next).toContain("- Skill of this stage: reading-a-changelog.");
+      expect(next).not.toContain("watching-a-source");
     } finally {
       spy.mockRestore();
     }
