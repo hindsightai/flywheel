@@ -47,9 +47,9 @@ export type EveryAgentSkill = SkillRow & { builtIn: boolean; always: boolean };
  *
  * The second set: each organization skill whose own file says `always: true`. The files are read in 1 query.
  *
- * The log gets an error for each built-in skill with no row that is on: the agent then has no such method, and the
- * start of the server writes the row again. It gets a warning for each organization skill whose file does not parse.
- * Such a skill has no flag.
+ * The log gets an error for each built-in skill with no row that is on. The agent then has no such method. The next
+ * start of the server writes the row again. The log gets a warning for each organization skill whose file does not
+ * parse. Such a skill has no flag.
  */
 export async function skillsOfEveryAgent(exec: Executor, companyId: string, teamId: string | null, catalog: SkillCatalog, log: Pick<Logger, "warn" | "error">): Promise<EveryAgentSkill[]> {
   const all = await exec.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));

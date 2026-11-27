@@ -594,7 +594,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     return teamOfAgent(db, companyId, agentId);
   }
 
-  /** Part C1: the team that an agent's write changes. An agent on no team has no team, so it writes no skill. */
+  /** The team that an agent's write changes. An agent on no team writes no skill. */
   async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
     const teamId = await teamOfKnownAgent(companyId, agentId);
     if (!teamId) throw new ConflictError("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. A person can change the skill of the organization.", { agentId });
@@ -676,7 +676,7 @@ export function createSkillService(deps: SkillServiceDeps) {
    *
    * A changed copy stays: an agent or a person wrote a version after the install, or the team wrote the skill itself.
    * An unchanged copy that a stage, a routine or a task points at stays too. The lessons, the lesson inputs and the
-   * amendments of a deleted copy go with it, and the log line gives their counts. `ensureBuiltIn` runs first, so the
+   * amendments of a deleted copy go with it. The log line gives their counts. `ensureBuiltIn` runs first, so the
    * organization's row is there and is on.
    */
   async function removeUnchangedTeamCopies(companyId: string): Promise<void> {
@@ -1260,7 +1260,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /**
      * The start of the server reads the shipped skills once. Answers how many there are. With no catalog, a new
-     * organization gets no built-in skill and no copy takes a shipped version, so the server does not start.
+     * organization gets no built-in skill, and no copy takes a shipped version. So the server does not start.
      */
     readCatalogAtStart(): number {
       try {
@@ -1312,10 +1312,10 @@ export function createSkillService(deps: SkillServiceDeps) {
     /**
      * The start of the server, for every organization. First the built-in rows. Then each team's unchanged copy of a
      * built-in slug goes. Then each catalog copy that nobody changed takes the shipped version, for the organization
-     * and for each team: the same function as "Update all unedited". The log gets 1 line for each row written, each
-     * copy turned on, each copy deleted, each copy updated and each changed copy of a built-in slug, because a
-     * changed copy keeps its text and does not get what a new version adds. 1 organization that fails does not stop
-     * the others.
+     * and for each team: the same function as "Update all unedited". The log gets 1 line for each row written and
+     * for each copy turned on, deleted or updated. It gets 1 line for each changed copy of a built-in slug too. That
+     * copy keeps its text, so it does not get what a new version adds. 1 organization that fails does not stop the
+     * others.
      */
     async bringUpToShippedAll(): Promise<void> {
       for (const companyId of await listCompanyIds(db)) {
