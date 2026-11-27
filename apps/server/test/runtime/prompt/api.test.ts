@@ -29,6 +29,10 @@ describe("the API of a run on the HTTP harness", () => {
     for (const row of rows) expect(row).toMatch(/^- [A-Z][^:.]*: (GET|POST|PUT|PATCH) \/api\/v1\/\S+( {2}\{.*\})?$/);
   });
 
+  it("the status row gives done only, because the server refuses in_review from an agent on this route", () => {
+    expect(section().split("\n")).toContain('- The status of this task: PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {"status": "done"}');
+  });
+
   it("says how a request is signed, as a fact", () => {
     expect(section().split("\n")[1]).toBe("This run has no tool server. Each request to the Hindsight OS HTTP API carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`. The base URL is $HOS_API_URL.");
   });

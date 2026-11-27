@@ -4,7 +4,7 @@ import type { PromptInput } from "./types";
 /** 1 route of the agent API: what it reads or writes, the method with the path, and the body when it has one. */
 const ROUTES: ReadonlyArray<readonly [what: string, route: string, body?: string]> = [
   ["A comment on this task", "POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments", '{"body": "..."}'],
-  ["The status of this task", "PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID", '{"status": "in_review" | "done"}'],
+  ["The status of this task", "PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID", '{"status": "done"}'],
   ["A document of this task", "POST /api/v1/companies/$HOS_COMPANY_ID/documents", '{"ownerKind":"task","ownerId":"$HOS_TASK_ID","title":"...","body":"..."}'],
   ["Your tasks", "GET /api/v1/agents/me/inbox"],
   ["A new task", "POST /api/v1/agents/me/tasks", '{"title": "...", "description": "...", "assigneeAgentId": "...", "parentTaskId": "...", "blockedByTaskIds": ["..."], "businessFunctionId": "...", "moves": "<key of the measure>", "workProductId": "...", "stageKey": "<key of the next stage>"}'],
