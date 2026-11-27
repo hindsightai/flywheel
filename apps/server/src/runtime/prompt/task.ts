@@ -19,7 +19,7 @@ function resultSummary(summary: string | null): string {
 
 function renderResults(lines: string[], heading: string, results: TaskResults | null | undefined, noun: string): void {
   if (!results || results.shown.length === 0) return;
-  lines.push("", heading, "Each task is done. Read a document only when you need its full text.");
+  lines.push("", heading, "Each task is done.");
   const shown = results.shown.slice(0, RESULTS_MAX_TASKS);
   for (const r of shown) {
     lines.push(`- ${r.identifier}: ${JSON.stringify(r.title)}`, `  Summary: ${resultSummary(r.summary)}`);
@@ -38,7 +38,8 @@ export function taskSection(input: PromptInput): string[] {
   const lines: string[] = [];
   const t = input.task;
   if (!t) return lines;
-  lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
+  lines.push("", "## Your task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
+  if (t.writtenBy) lines.push(`- Written by ${t.writtenBy.by ? JSON.stringify(t.writtenBy.by) : "the server"} at ${t.writtenBy.at}.`);
   if (t.description.trim()) lines.push("", "Description:", fence(t.description));
   return lines;
 }

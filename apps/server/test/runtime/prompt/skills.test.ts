@@ -8,7 +8,7 @@ describe("skills in the prompt", () => {
     expect(prompt).toContain("These skills are part of your instructions.");
     expect(prompt).toContain("### Skill: asking-for-and-doing-a-review");
     expect(prompt).toContain("Read the description first.");
-    expect(prompt.indexOf("### Skill: asking-for-and-doing-a-review")).toBeLessThan(prompt.indexOf("## Task"));
+    expect(prompt.indexOf("### Skill: asking-for-and-doing-a-review")).toBeLessThan(prompt.indexOf("## Your task"));
     expect(metrics.skills).toBe(1);
     // Plan Part F, Task F2: the run records the skills of its prompt, so a failed check names them.
     expect(metrics.skillSlugs).toEqual(["asking-for-and-doing-a-review"]);

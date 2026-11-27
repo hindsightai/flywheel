@@ -18,7 +18,7 @@ describe("a resumed session", () => {
     expect(metrics.leftOut).toBe(5);
     // The wake's own comment and the task still go: they are why the run exists.
     expect(prompt).toContain("Shorter please");
-    expect(prompt).toContain("## Task");
+    expect(prompt).toContain("## Your task");
   });
   it("sends a changed skill, a changed document, a new memory and a new comment again", () => {
     const { prompt, held } = buildRunPrompt({

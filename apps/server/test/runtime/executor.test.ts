@@ -81,6 +81,7 @@ describe("result contract", () => {
     expect(call.env.HOS_WAKE_REASON).toBe("commented");
     expect(call.prompt).not.toContain("Your last run moved this task forward, then stopped with nothing scheduled.");
     expect(call.prompt).toMatch(new RegExp(`## Why you run\\nSomeone commented on your task\\.\\n- Asked by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
+    expect(call.prompt).toMatch(new RegExp(`## Your task\\n[^]*- Written by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
   });
 
   /**
@@ -779,7 +780,7 @@ describe("rules in the run prompt", () => {
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
     expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.\n");
     expect(rulesOf(prompt)!.sort()).toEqual([...expected].sort());
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Task\n"));
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Your task\n"));
     for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);
   });
 

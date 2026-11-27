@@ -67,6 +67,8 @@ export interface PromptInput {
     priority: number;
     parent: { identifier: string; title: string } | null;
     children: { identifier: string; title: string; status: TaskStatus }[];
+    /** Who wrote the task and when. `by` is null for a task that the server wrote. */
+    writtenBy?: { by: string | null; at: string } | undefined;
     /** Spec 2026-11-03: the work product this task is one step of. Its type, fields, stages and what done does ride with it. */
     workProduct?: TaskWorkProduct | null | undefined;
     /** UX fixes, Task 10: what each finished child task produced. */

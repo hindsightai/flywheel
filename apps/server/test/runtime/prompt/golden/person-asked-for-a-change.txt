@@ -133,11 +133,12 @@ These lessons came from reviews of your work, from what people said about it and
 - The reader dislikes jargon.
 ```
 
-## Task
+## Your task
 - Identifier: ACME-7
 - Title: "Write the page"
 - Status: in_progress
 - Priority: high
+- Written by "Ada" at 2026-11-26T09:00:00.000Z.
 
 Description:
 ```
@@ -176,7 +177,7 @@ ACME-1: "Launch"
 - ACME-8 (done): "Check the prices"
 
 ## What the finished subtasks produced
-Each task is done. Read a document only when you need its full text.
+Each task is done.
 - ACME-8: "Check the prices"
   Summary: "3 prices checked."
   Documents: "Prices" (key: prices, id: doc-9)
@@ -249,4 +250,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":8658,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":8661,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

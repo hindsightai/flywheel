@@ -1,7 +1,18 @@
 import { buildRunPrompt, RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "../../../src/runtime/prompt";
-import { base } from "./base";
+import { base, sectionNamed } from "./base";
 
 describe("the task in the prompt", () => {
+  it("has the heading Your task, and says who wrote the task and when", () => {
+    const section = (by: string | null) => sectionNamed(buildRunPrompt({ ...base, task: { ...base.task, writtenBy: { by, at: "2026-11-26T09:00:00.000Z" } } }).prompt, "## Your task");
+    expect(section("Ada")).toContain('- Written by "Ada" at 2026-11-26T09:00:00.000Z.');
+    expect(section(null)).toContain("- Written by the server at 2026-11-26T09:00:00.000Z.");
+  });
+
+  it("says that each finished task is done, and gives no order on what to read", () => {
+    const { prompt } = buildRunPrompt({ ...base, task: { ...base.task, childResults: { shown: [{ identifier: "ACME-8", title: "Draft", summary: "Done.", documents: [] }], total: 1 } } });
+    expect(sectionNamed(prompt, "## What the finished subtasks produced").split("\n")[1]).toBe("Each task is done.");
+  });
+
   /**
    * UX fixes, Task 10 (friction item 7b): 172 of 943 calls read a document on another task, and 155 read another task.
    * The prompt now carries what each finished

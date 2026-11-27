@@ -31,6 +31,7 @@ const stageTaskRun: PromptInput = {
     description: "Work from version 2, the outline.",
     status: "in_progress",
     priority: 2,
+    writtenBy: { by: "Ada", at: "2026-11-26T09:00:00.000Z" },
     parent: { identifier: "ACME-1", title: "Launch" },
     children: [{ identifier: "ACME-8", title: "Check the prices", status: "done" }],
     workProduct,

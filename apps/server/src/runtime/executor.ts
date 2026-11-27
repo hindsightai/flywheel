@@ -626,6 +626,7 @@ export function createExecutor(deps: ExecutorDeps) {
             description: task.description,
             status: task.status,
             priority: task.priority,
+            writtenBy: { by: task.createdByKind && task.createdById && task.createdByKind !== "system" ? await label(task.createdByKind, task.createdById) : null, at: task.createdAt.toISOString() },
             parent: parent ? { identifier: parent.identifier, title: parent.title } : null,
             children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
             workProduct,
