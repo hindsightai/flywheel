@@ -69,6 +69,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "The last stage has no next stage."],
   ["handing-work-to-another-agent", "A person can ask to move the work product."],
   ["handing-work-to-another-agent", "`task` of `create_work_product`"],
+  ["asking-the-person-to-answer-or-approve", "Do not ask the person to approve, upload or publish it again."],
+  ["asking-the-person-to-answer-or-approve", "the server asks the person itself"],
   ["asking-for-and-doing-a-review", "Write the task of that stage in `task`"],
   ["asking-for-and-doing-a-review", "The send-back closes your task."],
   ["starting-and-ending-a-task", "`use_skill`"],

@@ -845,10 +845,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Part E: the work product entered the stage of a task that an agent wrote for it. The task starts, on the caller's
    * transaction. The mark is cleared and the status set before the wake, because admission drops a wake of a task that waits.
    *
-   * A task in `backlog` goes to `todo`. A task in another open status keeps it. Each note becomes a comment by the
-   * system, with no wake of its own. The one wake goes to the assignee, with reason `assigned`.
+   * A task in `backlog` goes to `todo`. A task in another open status keeps it. The one wake goes to the assignee,
+   * with reason `assigned`.
    */
-  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; notes: string[] }, actor: RequestActor | null): Promise<Task> {
+  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string }, actor: RequestActor | null): Promise<Task> {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     const after: Actor = { kind: "agent", id: start.assigneeAgentId };
@@ -859,7 +859,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
     const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
-    for (const body of start.notes) await addCommentInTx(tx, companyId, taskId, { body }, null, { silent: true });
     await deps.wakes.enqueue(tx, { companyId, agentId: start.assigneeAgentId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "stage_entry" } });
     return repo.toTask(updated);
   }

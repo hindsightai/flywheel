@@ -7,6 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../support/harne
 import * as rulesRepo from "../../src/repos/rules";
 import type { ToolPermissionRow } from "../../src/repos/tool-permissions";
 import { listOverdueRuleRequests } from "../../src/repos/interactions";
+import { workProductOfTask } from "../../src/repos/function-of-task";
 import { RULE_CHANGED, RULE_REMOVED } from "../../src/services/rules";
 import { NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf, recordDecisionWithin } from "../../src/services/rule-holds";
 
@@ -1358,7 +1359,7 @@ describe("a video with an Upload stage", () => {
   });
 
   /** 2026-11-19: the person approved Short 1 on "Review the final", then again on "Sign off the final" with the same file. */
-  it("asks once for one file, says the approval in the Upload task, and asks again for a new file", async () => {
+  it("asks once for one file, and the Upload task gets no comment: the prompt gives the approved version", async () => {
     const { functionId, typeId, uploader } = await theUploadChannel();
     await writeHold(functionId);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
@@ -1379,11 +1380,8 @@ describe("a video with an Upload stage", () => {
     expect(inUpload.stage?.key).toBe("upload");
     const upload = inUpload.tasks.items.find((item) => item.status === "todo" && item.assignee?.id === uploader.id)!;
     expect(upload.id).toBe(written.id);
-    const said = (await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, upload.id))).map((comment) => comment.body).join("\n");
-    expect(said).toContain("The person approved this work on");
-    expect(said).toContain("Do not ask the person to approve, upload or publish it again.");
-    // Creating the work approved nothing, so the first task does not say so.
-    expect((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()).description).not.toContain("The person approved");
+    expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, upload.id))).toHaveLength(0);
+    expect((await workProductOfTask(ctx.db, companyId, upload.id))!.approved).toEqual({ version: 1, on: new Date().toISOString().slice(0, 10) });
   });
 
   it("asks again when a new file was handed over after the approval", async () => {
@@ -1418,6 +1416,22 @@ describe("a video with an Upload stage", () => {
     expect(held.status).toBe(409);
     expect((await held.json()).error.code).toBe("held");
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).map((row) => [row.kind, row.status])).toEqual([["approve", "pending"]]);
+  });
+
+  it("the person's yes fails with the sentence when the task of the next stage was cancelled while the done waited", async () => {
+    const { functionId, typeId } = await theUploadChannel();
+    await writeHold(functionId);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    await aNamedFile(workProduct.id);
+    const written = await aWrittenTask(ctx, companyId, workProduct.id, "upload");
+    const held = await (await done(task!.id, await aPublisher())).json();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status: "cancelled" })).status).toBe(200);
+
+    const yes = await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
+    expect(yes.status, await yes.clone().text()).toBe(200);
+    expect(await yes.json()).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `Upload has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "upload".` } });
+    expect(((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()) as Task).status).toBe("in_review");
+    expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.key).not.toBe("upload");
   });
 
   it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {

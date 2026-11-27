@@ -22,7 +22,7 @@ import { isBuiltInSlug, type SkillCatalog } from "../repos/skill-scope";
  * A function's stages and the moves between them.
  *
  * The rows keep the name pipeline. A work product holds its stage, and the work products service moves it along
- * an edge and opens a task for the stage's owner. This service edits the stages and the edges, and counts the open
+ * an edge and starts the task of the stage's owner. This service edits the stages and the edges, and counts the open
  * work products in each.
  */
 

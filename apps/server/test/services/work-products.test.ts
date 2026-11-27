@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskActivity, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, TaskPatch, type PipelineStageCreate } from "@hindsight-os/shared";
-import { aWrittenTask as aTaskWrittenFor, FIRST_TASK, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { aWrittenNextTask, aWrittenTask as aTaskWrittenFor, FIRST_TASK, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { WorkProductOutcome } from "../../src/services/work-products";
@@ -10,7 +10,7 @@ import { listWorkProductActivity } from "../../src/repos/work-products";
 import { isSettled, measureValues, valueOn } from "../../src/services/measure-value";
 
 /**
- * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage opens the owner's task. The last
+ * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage starts the owner's task. The last
  * done task moves it along the one forward transition. A send-back needs no transition. The terminal stage puts it
  * out. The hold reads `wouldSendOut`.
  */
@@ -100,12 +100,19 @@ const tasksOf = (workProductId: string) => ctx.db.select().from(tasksTable).wher
 /** The activity in the order a person sees it. A select with no order gives the rows in any order. */
 const activityOf = (workProductId: string) => listWorkProductActivity(ctx.db, workProductId);
 
-/** The task is done, as the task service will mark it, then rule 4 runs. */
-async function done(taskId: string): Promise<WorkProductOutcome | null> {
+/** The task is done, as the task service will mark it, then rule 4 runs. Nobody wrote the task of the next stage. */
+async function doneWithNoNextTask(taskId: string): Promise<WorkProductOutcome | null> {
   return ctx.db.transaction(async (tx) => {
     const [row] = await tx.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, taskId)).returning();
     return ctx.services.workProducts.afterTaskDoneWithin(tx, row!, by());
   });
+}
+
+/** The same done, after the task of the next stage is written, as the agent that finishes a stage writes it. */
+async function done(taskId: string): Promise<WorkProductOutcome | null> {
+  const [row] = await ctx.db.select({ workProductId: tasksTable.workProductId }).from(tasksTable).where(eq(tasksTable.id, taskId));
+  if (row?.workProductId) await aWrittenNextTask(ctx, companyId, row.workProductId);
+  return doneWithNoNextTask(taskId);
 }
 
 /** Part E: the task an agent wrote for a later stage. It waits in backlog with the mark, and nobody is woken. */
@@ -130,7 +137,7 @@ const wouldSendOut = (taskId: string) =>
     return ctx.services.workProducts.wouldSendOut(tx, row!);
   });
 
-describe("rule 3: entering a stage opens a task", () => {
+describe("rule 3: entering a stage starts its task", () => {
   it("puts a new work product in the first stage and opens the stage owner's task", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -235,23 +242,21 @@ describe("rule 3: entering a stage opens a task", () => {
     expect(await ctx.db.select().from(runs).where(eq(runs.taskId, written.id))).toHaveLength(1);
   });
 
-  it("on entry with a note, adds the note to the written task", async () => {
+  it("on entry, adds no comment to the written task: the note of the move stays in the history", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
     const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     await moveTo(workProduct.id, "review", "Check the numbers in section 2.");
-    expect((await commentsOf(written.id)).map((comment) => [comment.authorKind, comment.body])).toContainEqual([null, "Check the numbers in section 2."]);
+    expect(await commentsOf(written.id)).toHaveLength(0);
+    expect((await activityOf(workProduct.id)).filter((row) => row.kind === "moved").map((row) => row.note)).toEqual(["Check the numbers in section 2."]);
   });
 
-  it("on an approved entry, adds the approval sentence to the written task", async () => {
+  it("refuses the entry to a stage with an owner and no task, and the work product stays", async () => {
     const stages = await articleStages();
-    const { workProduct } = await anArticle();
-    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
-    // A person moves the work forward, so the person approves it.
-    await moveTo(workProduct.id, "review");
-    const bodies = (await commentsOf(written.id)).map((comment) => comment.body);
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatch(/^The person approved this work on \d{4}-\d{2}-\d{2}, when it moved to this stage\./);
+    const { workProduct, openedTask } = await anArticle();
+    await expect(doneWithNoNextTask(openedTask!.id)).rejects.toMatchObject({ status: 409, message: `Review has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "review".`, details: { code: "next_task_not_written", workProductId: workProduct.id, stageKey: "review", stageName: "Review" } });
+    expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.id).toBe(stages.get("draft"));
+    expect(await tasksOf(workProduct.id)).toHaveLength(1);
   });
 
   it("a review inside the stage does not start a written task", async () => {
@@ -323,7 +328,7 @@ describe("rule 4: a done task can move the work product", () => {
     const { workProduct, openedTask } = await anArticle();
     const moved = await done(openedTask!.id);
     expect(moved!.workProduct.stageId).toBe(stages.get("review"));
-    expect(moved!.openedTask).toMatchObject({ title: "Agent memory (Review)", assignee: { kind: "agent", id: editor.id } });
+    expect(moved!.openedTask).toMatchObject({ title: "Do review", assignee: { kind: "agent", id: editor.id } });
     const moves = (await activityOf(workProduct.id)).filter((row) => row.kind === "moved");
     expect(moves).toEqual([expect.objectContaining({ fromStageId: stages.get("draft"), toStageId: stages.get("review"), taskId: openedTask!.id })]);
   });
@@ -562,7 +567,7 @@ describe("rule 5: a send-back moves it back", () => {
     // The prompt prints the description of the stage from the stage. The task does not hold a copy.
     expect(second.openedTask!.description).toBe(FIRST_TASK.description);
     const reviewTask = (await done(second.openedTask!.id))!.openedTask!;
-    expect(reviewTask.title).toBe("Vector stores (Review)");
+    expect(reviewTask.title).toBe("Do review");
 
     const back = await moveTo(second.workProduct.id, "draft", "Name the source of the numbers.");
     expect(back.workProduct.stageId).toBe(stages.get("draft"));

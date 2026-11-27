@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
-version: 9
+version: 10
 tags: [doctrine]
 builtIn: true
 ---
@@ -13,6 +13,8 @@ builtIn: true
 Read the thread of the task. When the thread has the answer, do not ask.
 
 Read the document "What the person told the team" of your business function. The section "Your business function" of your prompt lists the documents. When the document has the answer, do not ask.
+
+The section "The work product" of your prompt gives the version that the person approved. When that version is the current version, do the stage. Do not ask the person to approve, upload or publish it again. When a rule still holds an act, the server asks the person itself.
 
 ## What to ask
 
