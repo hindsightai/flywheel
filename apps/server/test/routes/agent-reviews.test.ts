@@ -66,6 +66,8 @@ const base = () => `/api/v1/companies/${companyId}`;
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
 const detailOf = (id: string) => json<WorkProductDetail>("GET", `/work-products/${id}`);
 const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+/** The task that a reviewer writes for the stage it sends the work back to. */
+const REWORK = { title: "Draft the card again", description: "Read the note of the send-back." };
 const move = (id: string, body: Record<string, unknown>, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/move`, body, key);
 const recordReview = (id: string, checks: unknown[], key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/review`, { checks }, key);
 const done = (taskId: string, key: Record<string, string>) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", resolution: "Checked each claim." }, key);
@@ -152,7 +154,7 @@ describe("a review answers each check", () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
-    const res = await move(card.id, { stageKey: "drafted" }, key);
+    const res = await move(card.id, { stageKey: "drafted", task: REWORK }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
     const failed = await retained(`review:${review.id}:r1:fail`);
@@ -168,7 +170,7 @@ describe("a review answers each check", () => {
     const ruleKey = await aCheck("review");
     const { card, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, rework.id);
     // A done of the stage task and a move forward both need a new version.
@@ -190,7 +192,7 @@ describe("a review answers each check", () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, rework.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
@@ -223,7 +225,7 @@ describe("a review answers each check", () => {
 
     const key = await keyOn(analyst, review.id);
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", note: "Cite the pricing page.", task: REWORK }, key)).status).toBe(200);
     const reviewDone = await done(review.id, key);
     expect(reviewDone.status, await reviewDone.clone().text()).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
@@ -238,7 +240,7 @@ describe("a review answers each check", () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "cancelled" })).status).toBe(200);
     const back = await ctx.request("POST", `${base()}/work-products/${card.id}/move`, { stageKey: "review" });
@@ -253,7 +255,7 @@ describe("a review answers each check", () => {
   it("a send-back with a check that has no answer gives 422, and the work product stays", async () => {
     await aCheck("review");
     const { card, key } = await aCardInReview();
-    const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key);
+    const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page.", task: REWORK }, key);
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain(QUESTION);
     expect((await detailOf(card.id)).stage?.key).toBe("review");
@@ -263,7 +265,7 @@ describe("a review answers each check", () => {
     const ruleKey = await aCheck("review");
     const { card, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: true }], key)).status).toBe(200);
-    const res = await move(card.id, { stageKey: "drafted" }, key);
+    const res = await move(card.id, { stageKey: "drafted", task: REWORK }, key);
     expect(res.status).toBe(422);
     expect((await detailOf(card.id)).stage?.key).toBe("review");
   });

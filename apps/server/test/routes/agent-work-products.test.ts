@@ -153,17 +153,26 @@ describe("create_work_product", () => {
 });
 
 describe("move_work_product", () => {
-  it("sends a work product back to an earlier stage, with the note in the new task", async () => {
+  it("sends a work product back to an earlier stage, with the task it gives and the note in the history", async () => {
     const { card, review } = await aCardInReview();
     const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
-    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "Drafted", note: "Cite the pricing page.", stageId: null }, key);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "Drafted", note: "Cite the pricing page.", stageId: null, task: { title: "Draft the Mem0 card again", description: "1. Cite the pricing page." } }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     const moved = (await res.json()) as WorkProductDetail;
     expect(moved.stage?.key).toBe("drafted");
     expect(moved.activity[0]).toMatchObject({ kind: "sent_back", fromStage: { name: "Review" }, toStage: { name: "Drafted" }, note: "Cite the pricing page.", actor: expect.objectContaining({ kind: "agent", id: analyst.id }) });
     const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
     expect(rework).toHaveLength(1);
-    expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).description).toBe("Cite the pricing page.");
+    expect(await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).toMatchObject({ title: "Draft the Mem0 card again", description: "1. Cite the pricing page." });
+  });
+
+  it("refuses a send-back by an agent with no task, and the work product stays", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Cite the pricing page." }, key);
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("Give task for Drafted: a title and a description.");
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("review");
   });
 
   it("sends a work product back to the owner of the stage it is in, after a review inside that stage", async () => {
@@ -182,14 +191,14 @@ describe("move_work_product", () => {
 
     // The Analyst finds defects and sends it back to Drafted, the stage it is in.
     const analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
-    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Fix the 4 defects in my comment." }, analystKey);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Fix the 4 defects in my comment.", task: { title: "Fix the draft", description: "1. Fix each defect in my comment." } }, analystKey);
     expect(res.status, await res.clone().text()).toBe(200);
     const moved = (await res.json()) as WorkProductDetail;
     expect(moved.stage?.key).toBe("drafted");
     expect(moved.activity[0]).toMatchObject({ kind: "sent_back", fromStage: { name: "Drafted" }, toStage: { name: "Drafted" }, note: "Fix the 4 defects in my comment." });
     const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
     expect(rework).toHaveLength(1);
-    expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).description).toBe("Fix the 4 defects in my comment.");
+    expect(await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).toMatchObject({ title: "Fix the draft", description: "1. Fix each defect in my comment." });
 
     // The review is done, and the work product waits for the Writer's fix rather than moving on.
     expect((await ctx.request("PATCH", `${base()}/tasks/${review.id}`, { status: "done", resolution: "Sent back." })).status).toBe(200);

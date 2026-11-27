@@ -65,6 +65,8 @@ const base = () => `/api/v1/companies/${companyId}`;
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
 const detailOf = (id: string) => json<WorkProductDetail>("GET", `/work-products/${id}`);
 const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+/** The task that a reviewer writes for the stage it sends the work back to. */
+const REWORK = { title: "Draft the card again", description: "Read the note of the send-back." };
 const move = (id: string, body: Record<string, unknown>, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/work-products/${id}/move`, body, key);
 const reviews = () => ctx.hindsight.retained(bankId).filter((item) => item.documentId?.startsWith("review:"));
 const settle = () => new Promise((r) => setTimeout(r, 50));
@@ -119,7 +121,7 @@ describe("a failed review", () => {
     const key = await keyOn(analyst, review.id);
     for (const body of ["Version one.", "Version two."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "A version." }, key)).status).toBe(200);
 
-    const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key);
+    const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page.", task: REWORK }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     const failed = await reviewEndingWith(":fail");
     expect(failed?.documentId).toBe(`review:${review.id}:r1:fail`);
@@ -137,7 +139,7 @@ describe("a failed review", () => {
     const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
     const key = await keyOn(analyst, review.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const failed = await reviewEndingWith(":r1:fail");
     expect(failed?.content).toBe("Analyst (agent) wrote:\nSent back Mem0 battlecard, version 1.");
   });
@@ -153,7 +155,7 @@ describe("a failed review", () => {
     expect((await ctx.request("PATCH", `${base()}/tasks/${drafting.id}`, { status: "done", resolution: "Drafted." })).status).toBe(200);
 
     const analystKey = await keyOn(analyst, review.id);
-    const res = await move(card.id, { stageKey: "drafted", note: "Fix the 4 defects in my comment." }, analystKey);
+    const res = await move(card.id, { stageKey: "drafted", note: "Fix the 4 defects in my comment.", task: REWORK }, analystKey);
     expect(res.status, await res.clone().text()).toBe(200);
     const first = await reviewEndingWith(":r1:fail");
     expect(first?.documentId).toBe(`review:${review.id}:r1:fail`);
@@ -180,7 +182,7 @@ describe("a failed review", () => {
     const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
     const key = await keyOn(analyst, review.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line." }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line.", task: REWORK }, key)).status).toBe(200);
     const failed = await reviewEndingWith(":r1:fail");
     expect(failed?.tags).toEqual(expect.arrayContaining([`team:${teamId}`, `skill:${skillId}`, "authority:agent", `from-agent:${analyst.id}`, `to-agent:${writer.id}`, `work-product:${card.id}`, "kind:review"]));
     // The scopes stay as they were. A new tag starts no consolidation scope.
@@ -199,7 +201,7 @@ describe("a failed review", () => {
     const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
     const key = await keyOn(analyst, review.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line." }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line.", task: REWORK }, key)).status).toBe(200);
     const failed = await reviewEndingWith(":r1:fail");
     expect(failed?.tags).toEqual(expect.arrayContaining([`agent:${writer.id}`, "authority:agent"]));
     const rows = await findingInputs(companyId);
@@ -225,7 +227,7 @@ describe("a failed review", () => {
     const before = retains();
     try {
       ctx.hindsight.setUnreachable("down");
-      const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key);
+      const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page.", task: REWORK }, key);
       expect(res.status, await res.clone().text()).toBe(200);
       const documentId = `review:${review.id}:r1:fail`;
       const deadline = Date.now() + 2000;

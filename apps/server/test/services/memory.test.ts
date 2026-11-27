@@ -559,7 +559,7 @@ describe("events of a deliverable", () => {
       await aWrittenTask(ctx, companyId, workProduct.id, "review");
       expect((await ctx.request("PATCH", `${base()}/tasks/${draft!.id}`, { status: "done" }, await asWriter(draft!.id))).status).toBe(200);
       const review = await openIn("review");
-      await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: reviewer.id }, note: "The pricing is two years old.", taskId: review.id }));
+      await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: reviewer.id }, note: "The pricing is two years old.", taskId: review.id, task: { title: "Draft the brief again", description: "Use the pricing of this year." } }));
       await ctx.db.update(tasksTable).set({ status: "cancelled" }).where(eq(tasksTable.id, review.id));
       const rework = await openIn("draft");
       await aWrittenTask(ctx, companyId, workProduct.id, "review");

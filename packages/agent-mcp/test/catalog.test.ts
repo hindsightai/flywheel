@@ -756,7 +756,7 @@ describe("work products and their tasks", () => {
     expect(move.description).not.toContain("Send it back first");
     expect(move.description).toContain("When a stage has 1 next stage, done on its last open task moves the work product.");
     // Part E: a move forward carries the task of the stage it enters.
-    expect(move.description).toContain("Give task with a move forward: the title and the description of the task of that stage.");
+    expect(move.description).toContain("Give task with each move: the title and the description of the task of that stage.");
     calls.length = 0;
     await move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "script", task: { title: "Write the script", description: "Use Part 2 only." } } }]);
