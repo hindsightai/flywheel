@@ -170,6 +170,12 @@ export async function commitmentsOfFunctions(db: Executor, functionIds: string[]
 }
 
 /** One row per function, so a second promise replaces the first rather than sitting beside it. */
+/** The rate that the function promised: `count` in `periodMinutes`, and the zone of its days. Null when its commitment is of another kind, or it has none. */
+export async function rateOfFunction(db: Executor, functionId: string): Promise<{ count: number; periodMinutes: number; timezone: string } | null> {
+  const [row] = await db.select().from(commitments).where(and(eq(commitments.businessFunctionId, functionId), eq(commitments.kind, "rate")));
+  return row?.count && row.periodMinutes ? { count: row.count, periodMinutes: row.periodMinutes, timezone: row.timezone ?? "UTC" } : null;
+}
+
 export async function upsertCommitment(db: Executor, row: typeof commitments.$inferInsert): Promise<CommitmentRow> {
   const [inserted] = await db
     .insert(commitments)

@@ -1,13 +1,14 @@
-import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { deliverableTypes, goals, newId, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
-import { commitmentsOfFunctions, findFunction, type BusinessFunctionRow, type DeliverableTypeRow } from "../repos/business-functions";
+import { commitmentsOfFunctions, findFunction, rateOfFunction, type BusinessFunctionRow, type DeliverableTypeRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
+import { dayIn } from "./business-functions";
 import { identityFieldOf } from "./deliverable-fields";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
@@ -127,7 +128,46 @@ export interface CheckedItem {
 export type ScheduleWorkProducts = Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
 
 /** What an item gives for the checks of its work product. A checked item and an item of a held ask both have it. */
-type ItemOfWork = Pick<CheckedItem, "deliverableType" | "fields" | "description">;
+type ItemOfWork = Pick<CheckedItem, "deliverableType" | "fields" | "description" | "startsAt">;
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** A period in words: whole days, else whole hours, else minutes. */
+const periodWords = (minutes: number) => (minutes % 1440 === 0 ? plural(minutes / 1440, "day") : minutes % 60 === 0 ? plural(minutes / 60, "hour") : plural(minutes, "minute"));
+
+/**
+ * The first added start that breaks the rate, or null. A rate is `count` work products in `periodMinutes`, and the
+ * period has no first day. So each span of `periodMinutes` that begins at a start can hold `count` starts. The added
+ * starts are checked in their order, each against the existing starts and the added starts before it. The sentence
+ * gives the first and the last day of the full span, in the zone.
+ */
+export function rateRefusal(existing: readonly Date[], added: readonly Date[], rate: { count: number; periodMinutes: number }, zone: string): { index: number; sentence: string } | null {
+  const period = rate.periodMinutes * 60_000;
+  const starts = existing.map((start) => start.getTime());
+  for (const [index, start] of added.entries()) {
+    const at = start.getTime();
+    starts.push(at);
+    // A span that holds this start begins at a start that is at most 1 period before it.
+    const full = starts.filter((begin) => begin <= at && at < begin + period).sort((a, b) => a - b).find((begin) => starts.filter((other) => begin <= other && other < begin + period).length > rate.count);
+    if (full === undefined) continue;
+    const lastDay = new Date(full + Math.max(period - DAY_MS, 0));
+    return { index, sentence: `The commitment is ${plural(rate.count, "work product")} in ${periodWords(rate.periodMinutes)}. ${dayIn(zone, new Date(full))} to ${dayIn(zone, lastDay)} already has ${rate.count}.` };
+  }
+  return null;
+}
+
+/** A 400 when an item with a type puts more work products into 1 period than the rate of the function has. A task with a work product and a start counts until it is cancelled. */
+async function requireInsideRate(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ItemOfWork[]): Promise<void> {
+  const typed = items.flatMap((item, n) => (item.deliverableType === null ? [] : [{ n, start: new Date(item.startsAt) }]));
+  const rate = typed.length > 0 ? await rateOfFunction(db, fn.id) : null;
+  if (!rate) return;
+  const existing = await db
+    .select({ startsAt: tasks.startsAt })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), isNotNull(tasks.workProductId), isNotNull(tasks.startsAt), ne(tasks.status, "cancelled")));
+  const refusal = rateRefusal(existing.map((row) => row.startsAt!), typed.map((item) => item.start), rate, rate.timezone);
+  if (refusal) throw new ValidationError(refusal.sentence, { field: `items.${typed[refusal.index]!.n}.startsAt` });
+}
 
 /** The types of the function that the items give, by key. */
 async function typesOfItems(db: Executor, fn: Pick<BusinessFunctionRow, "id">, items: readonly ItemOfWork[]): Promise<Map<string, DeliverableTypeRow>> {
@@ -146,7 +186,8 @@ async function identityOf(db: Executor, companyId: string, type: DeliverableType
 /**
  * The 400s of the work product that each item with a type creates. The type is of the function. The item has a
  * description, and its fields are those of the type. No open work product of the type has the identity of the item,
- * and no earlier item of the list has it. A person's yes to a held list runs these checks again.
+ * and no earlier item of the list has it. The items stay inside the rate of the commitment. A person's yes to a held
+ * list runs these checks again.
  */
 export async function checkWorkProductsOfItems(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ItemOfWork[], workProducts: ScheduleWorkProducts): Promise<void> {
   const types = await typesOfItems(db, fn, items);
@@ -175,6 +216,7 @@ export async function checkWorkProductsOfItems(db: Executor, companyId: string, 
     const earlier = seen.findIndex((other, m) => m < n && other.type === type.key && other.value === identity.value);
     if (earlier >= 0) throw new ValidationError(SAME_IDENTITY(earlier + 1, n + 1, identity.field, identity.value), { field });
   }
+  await requireInsideRate(db, companyId, fn, items);
 }
 
 /** A 400 when an item has the identity of an item that waits for a person's yes. A yes to both would create the same work product 2 times. */

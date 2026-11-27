@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, commitments, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
 import { FIRST_TASK, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -328,6 +328,47 @@ describe("an item with a type creates its work product", () => {
     await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey: "published", by: person(), note: null }));
     const [check] = await ctx.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, task.workProductId!));
     expect(check).toMatchObject({ status: "scheduled", goalId: goal.id });
+  });
+});
+
+/** The commitment of the function: a rate of 3 in 7 days and no cap, unless `over` says so. */
+const aCommitment = (over: Partial<typeof commitments.$inferInsert> = {}) => ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "rate", count: 3, periodMinutes: 7 * 24 * 60, ...over });
+
+describe("the rate of the commitment", () => {
+  const days = (from: number, count: number) => Array.from({ length: count }, (_, n) => item({ title: `Long page ${from + n}`, startsAt: at(from + n) }));
+
+  it("refuses the fourth item in 7 days, and gives the span that is full", async () => {
+    await aCommitment();
+    expect((await schedule(days(2, 3))).status).toBe(201);
+    const res = await schedule(days(5, 1));
+    expect(res.status).toBe(400);
+    const refusal = await refusalOf(res);
+    expect(refusal.details.field).toBe("items.0.startsAt");
+    expect(refusal.message).toBe(`The commitment is 3 work products in 7 days. ${inDays(2)} to ${inDays(8)} already has 3.`);
+    expect(await ctx.db.select().from(workProducts)).toHaveLength(3);
+  });
+
+  it("accepts the fourth item 7 days after the first", async () => {
+    await aCommitment();
+    expect((await schedule(days(2, 3))).status).toBe(201);
+    expect((await schedule(days(9, 1))).status).toBe(201);
+  });
+
+  it("accepts 9 items in 9 days when the function has no commitment", async () => {
+    expect((await schedule(days(2, 9))).status).toBe(201);
+  });
+
+  it("does not count a cancelled item, and does not count an item with no type", async () => {
+    await aCommitment();
+    const made = ((await (await schedule(days(2, 3))).json()) as ScheduleResult).items;
+    expect((await changeScheduled(made[0]!.id, { cancel: true })).status).toBe(200);
+    expect((await schedule([item({ deliverableType: null, startsAt: at(5), title: "Read the numbers" })])).status).toBe(201);
+    expect((await schedule(days(5, 1))).status).toBe(201);
+  });
+
+  it("checks the rate only for a commitment of the kind rate", async () => {
+    await aCommitment({ kind: "response_window", count: null, periodMinutes: null, withinMinutes: 60 });
+    expect((await schedule(days(2, 5))).status).toBe(201);
   });
 });
 
