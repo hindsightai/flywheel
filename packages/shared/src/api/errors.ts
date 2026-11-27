@@ -104,6 +104,10 @@ export const ApiErrorCode = z.enum([
   "held_call_pending",
   /** 409, Part E: a yes to a runtime fix, after a person changed the agent's setting since the card opened. */
   "setting_changed",
+  /** 409: a delete, a rename or a turn-off of a built-in skill. Every agent reads it. */
+  "built_in_skill",
+  /** 409: a delete or a turn-off of a skill that a stage uses. The sentence gives each stage. */
+  "skill_of_a_stage",
 ]);
 
 export const ApiError = z
