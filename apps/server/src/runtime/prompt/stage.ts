@@ -1,12 +1,18 @@
 import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
+/** The stages in order on 1 line, each with the name of its owner. */
+export const stagesInOrder = (stages: ReadonlyArray<{ name: string; owner: string | null }>): string => stages.map((one) => (one.owner ? `${oneLine(one.name)} (${oneLine(one.owner)})` : oneLine(one.name))).join(" → ");
+
 /**
  * The stage of a task: its key, its owner, its description, its skill and the stages in order. A person or the lead
  * writes each of these on the stage. The section prints them as they are stored. A task with no stage has no section.
  *
  * The skill is the one that the run marks as the stage's skill. 2 skills can have 1 slug, so the slug does not find it.
  * A stage's skill that the run does not hold is off. The section says so, and the agent can tell its lead.
+ *
+ * The business function section prints the stages of the function. The type of a work product can have its own
+ * stages. This section prints its list only when the function section does not print the same list.
  */
 export function stageSection(input: PromptInput): string[] {
   const wp = input.task?.workProduct;
@@ -18,6 +24,7 @@ export function stageSection(input: PromptInput): string[] {
   if (skill) lines.push(`- Skill of this stage: ${skill.slug}.${skill.path ? ` File: ${skill.path}` : ""}`);
   else if (stage.skill) lines.push(`- Skill of this stage: ${stage.skill}. It is turned off, so this run does not have it.`);
   if (wp.stage && wp.stage !== stage.name) lines.push(`- The work product is in ${JSON.stringify(oneLine(wp.stage))} now.`);
-  if (wp.stages.length > 0) lines.push(`- The stages: ${wp.stages.map((one) => (one.owner ? `${oneLine(one.name)} (${oneLine(one.owner)})` : oneLine(one.name))).join(" → ")}`);
+  const list = stagesInOrder(wp.stages);
+  if (wp.stages.length > 0 && list !== stagesInOrder(input.businessFunction?.stages ?? [])) lines.push(`- The stages: ${list}`);
   return lines;
 }

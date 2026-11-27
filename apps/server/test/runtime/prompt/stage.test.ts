@@ -57,6 +57,18 @@ describe("the stage of a task in the prompt", () => {
     expect(lines).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". No owner.', "- The stages: Outline (Editor) → Draft (Writer) → Out"]);
   });
 
+  it("leaves the stages out when the business function section of the same prompt prints the same stages", () => {
+    const fn = (stages: Array<{ name: string; owner: string | null }>) => ({ name: "Pages", functionId: "01a1-fn", pipelineId: "01a1-pipeline", stages });
+    const sectionWith = (stages: Array<{ name: string; owner: string | null }>) => stageSection({ ...base, skills: [], businessFunction: fn(stages), task: { ...base.task, workProduct: workProduct() } });
+    const list = "- The stages: Outline (Editor) → Draft (Writer) → Out";
+    expect(sectionWith(workProduct().stages)).not.toContain(list);
+    expect(sectionWith(workProduct().stages)).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". Owner: Writer.', "- Description: The page is written against the outline.", "- Skill of this stage: drafting-a-page. It is turned off, so this run does not have it."]);
+    // The type of the work product can have its own stages. Then the 2 lists differ, and the section keeps its list.
+    expect(sectionWith([{ name: "Open", owner: "Writer" }, { name: "Done", owner: null }])).toContain(list);
+    // A function with no stages prints no list, so the section keeps its list.
+    expect(sectionWith([])).toContain(list);
+  });
+
   it("says where the work product is now, when it left the stage of the task", () => {
     expect(stageOf(workProduct({ stage: "Outline" }), [])).toContain('- The work product is in "Outline" now.');
   });

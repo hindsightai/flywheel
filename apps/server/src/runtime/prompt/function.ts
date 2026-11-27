@@ -1,5 +1,5 @@
 import { initiativeLine, planIsShown } from "./mission-and-plan";
-import { oneLine } from "./safe-text";
+import { stagesInOrder } from "./stage";
 import type { PromptInput } from "./types";
 
 /** The business function section. It prints only on a run with a task. */
@@ -20,7 +20,7 @@ export function functionSection(input: PromptInput): string[] {
     // cards for review and was refused: it had no claim to assign, and nothing told it that a move hands work on.
     const stages = fn.stages ?? [];
     if (stages.length > 0) {
-      lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${oneLine(stage.name)} (${oneLine(stage.owner)})` : oneLine(stage.name))).join(" → ")}`);
+      lines.push(`- Stages: ${stagesInOrder(stages)}`);
       // Spec 2026-11-03: a work product moves through the stages. A task is one step of it.
       lines.push("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.");
       lines.push("- A new work product starts in the first stage. The owner of that stage gets its task.");
