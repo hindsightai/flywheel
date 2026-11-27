@@ -82,6 +82,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["hiring-an-agent", "for a person who is not technical"],
   ["learning-from-results", "Give half the new work each value."],
   ["learning-from-results", "Leave everything else the same."],
+  ["learning-from-results", "`list_skills`"],
+  ["learning-from-results", "`get_skill`"],
+  ["learning-from-results", "`record_reflection`"],
 ];
 
 describe("the methods that left the prompt", () => {

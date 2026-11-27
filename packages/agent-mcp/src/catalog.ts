@@ -712,7 +712,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "recall",
     title: "Search the team's memory",
     description:
-      "Search what your team already knows. Give query: a question in plain words. Each memory comes with its date and its tags. Give tags to narrow the search: a memory must carry every tag you give. Use tags of your team: fn:<function slug>, routine:<routine id>, kind:<kind>, the tag of a piece of work as <field>:<value>, or a tag of the outcome: goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>. A tag outside your team is refused. The answer holds up to 2,000 tokens, most relevant first. Search before you change a skill, a routine or the plan, so the team keeps what it learned.",
+      "Search what your team already knows. Give query: a question in plain words. Each memory comes with its date and its tags. Give tags to narrow the search: a memory must carry every tag you give. Your team's tags are fn:<function slug>, routine:<routine id>, kind:<kind>, and a piece of work as <field>:<value>. The tags of the outcome are goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> and pace:<status>. A tag outside your team is refused. The answer holds up to 2,000 tokens, most relevant first.",
     input: { query: z.string().min(1).max(2000), tags: z.array(z.string().min(1).max(200)).max(20).default([]) },
     claims: [],
     sideEffect: "read",
@@ -743,7 +743,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reflection",
     title: "Record a reflection",
     description:
-      "Record the items of your reflection task. Use it only on a reflection task. Give at most three items. An item is one of these two: a tool lesson, with tool (the tool as the trace names it), mistake (what went wrong with the tool) and fix (what to do in its place); or text (one thing to do differently the next time you do this kind of work). Put correctness first. Write an item only when the trace or the person's words support it. A task records its items once. Then close the task with update_task.",
+      "Record the items of your reflection task. The server takes the call only on a reflection task, and 1 time per task. Give items: at most 3. An item is a tool lesson or a text. A tool lesson has tool, mistake and fix. The value of tool is the tool as the trace gives it. The value of mistake is what went wrong with the tool. The value of fix is what to do in its place. A text is 1 thing to do differently the next time you do this kind of work.",
     input: {
       taskId: Id.optional(),
       items: z
@@ -1010,7 +1010,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_skills",
     title: "List the team's skills",
     description:
-      "The skills of your team: each skill's slug, its description, its current version, the reason for its last change, and the agents that have it. Read it before you write a skill. Change the skill that holds the method before you add a new skill.",
+      "The skills of your team: each skill's slug, its description, its current version, the reason for its last change, and the agents that have it.",
     input: {},
     claims: [],
     sideEffect: "read",
@@ -1019,7 +1019,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({
     name: "get_skill",
     title: "Read a skill",
-    description: "Read the files of one skill of your team. Give slug. Give version to read an earlier version. Leave version out to read the current version. Read the current version before you write a new one.",
+    description: "Read the files of one skill of your team. Give slug. Give version to read an earlier version. Leave version out to read the current version.",
     input: { slug: z.string().min(1).max(100), version: z.number().int().positive().optional() },
     claims: [],
     sideEffect: "read",
