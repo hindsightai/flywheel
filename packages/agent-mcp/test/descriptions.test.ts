@@ -2,10 +2,6 @@ import { z } from "zod";
 import { CATALOG } from "../src/catalog";
 import { orderIn, sentencesOf, tokensOf } from "./description-check";
 
-/** The tools whose description still holds an order. A change that takes the orders out of a tool takes the tool out of this list. */
-const NOT_YET: readonly string[] = [
-];
-
 type Tool = (typeof CATALOG)[number];
 const ordersOf = (tool: Tool): string[] => {
   const tokens = tokensOf(z.object(tool.input));
@@ -16,14 +12,8 @@ const ordersOf = (tool: Tool): string[] => {
 };
 
 describe("a tool description says what the call does", () => {
-  it("holds no order, outside the list of tools that are not done yet", () => {
-    expect(CATALOG.filter((tool) => !NOT_YET.includes(tool.name)).flatMap(ordersOf)).toEqual([]);
-  });
-
-  it("has a list that only gets shorter: each tool of the list is a tool, and still holds an order", () => {
-    const names = new Set(CATALOG.map((tool) => tool.name));
-    expect(NOT_YET.filter((name) => !names.has(name))).toEqual([]);
-    expect(CATALOG.filter((tool) => NOT_YET.includes(tool.name) && ordersOf(tool).length === 0).map((tool) => tool.name)).toEqual([]);
+  it("holds no order", () => {
+    expect(CATALOG.flatMap(ordersOf)).toEqual([]);
   });
 
   it("holds no order in the text of an argument", () => {
