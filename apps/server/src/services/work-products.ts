@@ -169,6 +169,9 @@ const approvedByPerson = (at: Date) => `The person approved this work on ${at.to
  */
 const entryNotes = (note: string | null, approvedAt: Date | null): string[] => [note?.trim() ?? "", approvedAt ? approvedByPerson(approvedAt) : ""].filter((part) => part !== "");
 
+/** The task of a stage that a person sends the work back to. Its text is the person's note. */
+const changeTask = (workProduct: repo.WorkProductRow, note: string): WrittenStageTask => ({ title: `Change: ${workProduct.title}`.slice(0, TITLE_MAX), description: note });
+
 /** What the server says when a stage with an owner has no task: the stage, and the 2 values that `create_task` needs. */
 const noTaskYet = (workProduct: repo.WorkProductRow, stage: repo.StageRow) => `${stage.name} has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey ${JSON.stringify(stage.key)}.`;
 
@@ -312,7 +315,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     if (!note || !own || !owner || input.by.id === owner) {
       throw new ConflictError(`That work product is already in ${stage.name}. To send it back to the owner of ${stage.name}, move it to ${stage.name} from your own open task of it, with a note that says what must change.`, { workProductId: workProduct.id, stage: stage.name });
     }
-    const writtenTask = await writtenTaskOfMove(tx, workProduct, stage, input);
+    const writtenTask = await writtenTaskOfMove(tx, workProduct, stage, input, true);
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: "sent_back", fromStageId: stage.id, toStageId: stage.id, actor: actorOf(input.by), taskId: own.id, note });
     const openedTask = await openStageTask(tx, workProduct, stage, input.by, note, own.id, false, false, writtenTask);
     await finishSender(tx, input, own.id, stage, note);
@@ -340,10 +343,10 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    * 2026-11-25 the Producer moved Short 8 to Script with `move_work_product`. The Editor's task got only the stage
    * line, and the Producer posted the steps as a comment.
    *
-   * The move needs the text when the stage has an owner, and it has no open or written task.
-   * A person's move needs none.
+   * The move needs the text when the stage has an owner, and it has no written task. A person's move forward gives
+   * none. A person's move back gives a note, and the note is the task.
    */
-  async function writtenTaskOfMove(tx: Executor, workProduct: repo.WorkProductRow, to: repo.StageRow, input: WorkProductMoveInput): Promise<WrittenStageTask | null> {
+  async function writtenTaskOfMove(tx: Executor, workProduct: repo.WorkProductRow, to: repo.StageRow, input: WorkProductMoveInput, backward: boolean): Promise<WrittenStageTask | null> {
     const given = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
     if (!to.ownerAgentId) return null;
     // The task that sends the work back inside its stage is the sender's own. It is no task of the owner.
@@ -354,8 +357,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       return null;
     }
     if (given && given.title && given.description) return given;
-    if (input.by?.kind !== "agent") return null;
-    throw new ValidationError(`Give task for ${to.name}: a title and a description.`, { field: "task", stage: to.name });
+    if (input.by?.kind === "agent") throw new ValidationError(`Give task for ${to.name}: a title and a description.`, { field: "task", stage: to.name });
+    if (!backward) return null;
+    const note = input.note?.trim() ?? "";
+    if (!note) throw new ValidationError("Say what must change.", { field: "note" });
+    return changeTask(workProduct, note);
   }
 
   /**
@@ -738,7 +744,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /**
      * Rule 5: a move. A move to a later stage needs a transition. A move to an earlier stage needs none, and is a
-     * send-back: an agent gives the task of that stage, and the note stays in the history.
+     * send-back: an agent gives the task of that stage, and the note stays in the history. A person's note is the task.
      */
     async moveWithin(tx: Executor, input: WorkProductMoveInput): Promise<WorkProductOutcome> {
       const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
@@ -759,7 +765,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (from && !backward && !forwardOf(graph, from.id).some((stage) => stage.id === to.id)) {
         throw new ValidationError(`${from.name} cannot go straight to ${to.name}`, { field: "toStageId", from: from.name, to: to.name });
       }
-      const writtenTask = await writtenTaskOfMove(tx, workProduct, to, input);
+      const writtenTask = await writtenTaskOfMove(tx, workProduct, to, input, backward);
       // A person gives no task with a move forward. When the stage has an owner and no task, the server asks an agent of the current stage for it.
       if (!backward && from && !writtenTask && input.by && input.by.kind !== "agent" && to.ownerAgentId) {
         const taskOfStage = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).some((task) => task.workProductStageId === to.id);
@@ -849,8 +855,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /**
      * Rule 5 for a person's change request: the work product goes back to the latest earlier stage the reworker
-     * owns, else to the stage just before. The stages after it run again, review among them. Null when the work
-     * product is out, has no stage, or is in its first stage: then nothing moves.
+     * owns, else to the stage just before. The stages after it run again, review among them. The person's note is
+     * the task of that stage. Null when the work product is out, has no stage, or is in its first stage: then
+     * nothing moves.
      */
     async sendBackWithin(tx: Executor, input: { companyId: string; workProductId: string; reworkerAgentId: string | null; by: RequestActor | null; note: string; taskId: string | null }): Promise<WorkProductOutcome | null> {
       const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
@@ -862,8 +869,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const earlier = at < 0 ? [] : graph.stages.slice(0, at);
       const to = [...earlier].reverse().find((stage) => input.reworkerAgentId !== null && stage.ownerAgentId === input.reworkerAgentId) ?? earlier.at(-1);
       if (!to) return null;
-      const note = input.note.trim() ? input.note.trim() : null;
-      return moveTo(tx, workProduct, type, graph, to, true, input.by, note, input.taskId);
+      const note = input.note.trim();
+      return moveTo(tx, workProduct, type, graph, to, true, input.by, note, input.taskId, to.ownerAgentId ? changeTask(workProduct, note) : null);
     },
 
     /**

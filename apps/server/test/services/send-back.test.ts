@@ -102,7 +102,7 @@ describe("a person sends a held card back", () => {
     expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("draft"), sentOutAt: null });
     expect((await taskOf(reviewTaskId)).status).toBe("cancelled");
     const rework = await openTaskIn(workProductId, "draft");
-    expect(rework).toMatchObject({ assigneeKind: "agent", assigneeId: writer.id, description: "Put the verdict first.", status: "todo" });
+    expect(rework).toMatchObject({ assigneeKind: "agent", assigneeId: writer.id, title: "Change: Mem0", description: "Put the verdict first.", status: "todo", createdByKind: "user", createdById: ctx.operator.id });
 
     const wakes = (await wakesOn(rework!.id)).filter((w) => w.agentId === writer.id);
     expect(wakes.length).toBeGreaterThan(0);

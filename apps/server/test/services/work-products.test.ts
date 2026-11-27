@@ -182,13 +182,34 @@ describe("rule 3: entering a stage opens a task", () => {
     expect(await tasksOf(workProduct.id)).toHaveLength(0);
   });
 
-  it("opens no second task for a stage that already has an open one", async () => {
+  it("a person's move back makes the note a new task, also when the stage has an open task", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask: first } = await anArticle();
+    await moveOn(workProduct.id, "review");
+    const back = await moveTo(workProduct.id, "draft", "Name the source.");
+    expect(back.openedTask).toMatchObject({ title: "Change: Agent memory", description: "Name the source.", assignee: { kind: "agent", id: writer.id } });
+    expect(back.openedTask!.id).not.toBe(first!.id);
+    expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("draft"))).toHaveLength(2);
+  });
+
+  it("refuses a person's move back with no note, and the work stays", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
     await moveOn(workProduct.id, "review");
-    const back = await moveTo(workProduct.id, "draft", "Name the source.");
-    expect(back.openedTask).toBeNull();
-    expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("draft"))).toHaveLength(1);
+    await expect(moveTo(workProduct.id, "draft")).rejects.toMatchObject({ status: 400, message: "Say what must change." });
+    expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.id).toBe(stages.get("review"));
+  });
+
+  it("the task of a person's change request has the skill of the stage that the work goes back to", async () => {
+    const stages = await articleStages();
+    const skillId = newId();
+    await ctx.db.insert(skillsTable).values({ id: skillId, companyId, slug: "drafting", name: "Drafting" });
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
+    const { workProduct } = await anArticle();
+    const review = (await moveOn(workProduct.id, "review")).openedTask!;
+    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.sendBackWithin(tx, { companyId, workProductId: workProduct.id, reworkerAgentId: writer.id, by: by(), note: "Cut the second section.", taskId: review.id }));
+    expect(back!.openedTask).toMatchObject({ title: "Change: Agent memory", description: "Cut the second section." });
+    expect(await skillOfTask(ctx.db, companyId, back!.openedTask!.id)).toEqual({ id: skillId, ofStage: true });
   });
 
   /** Part E: the Writer wrote the task of Review before its done. Entry to Review starts that task. */
@@ -545,7 +566,7 @@ describe("rule 5: a send-back moves it back", () => {
 
     const back = await moveTo(second.workProduct.id, "draft", "Name the source of the numbers.");
     expect(back.workProduct.stageId).toBe(stages.get("draft"));
-    expect(back.openedTask).toMatchObject({ title: "Vector stores (Draft)", description: "Name the source of the numbers.", assignee: { kind: "agent", id: writer.id } });
+    expect(back.openedTask).toMatchObject({ title: "Change: Vector stores", description: "Name the source of the numbers.", assignee: { kind: "agent", id: writer.id } });
     const sentBack = (await activityOf(second.workProduct.id)).filter((row) => row.kind === "sent_back");
     expect(sentBack).toEqual([expect.objectContaining({ fromStageId: stages.get("review"), toStageId: stages.get("draft"), note: "Name the source of the numbers." })]);
   });
