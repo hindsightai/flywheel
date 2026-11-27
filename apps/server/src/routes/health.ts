@@ -16,6 +16,14 @@ export interface HealthDeps {
   runtimeProblem?: (companyId: string) => Promise<"cannot_save_files" | null>;
 }
 
+/**
+ * The probe of the memory service. In fake mode the server calls no memory service, so the probe calls none and
+ * answers that memory works.
+ */
+export function hindsightPing(config: Pick<Config, "hindsightMode" | "hindsightUrl">, probe: (url: string, options: { timeoutMs: number }) => Promise<ProbeResult>): Ping {
+  return config.hindsightMode === "fake" ? async () => ({ ok: true, latencyMs: 0 }) : () => probe(config.hindsightUrl, { timeoutMs: 2000 });
+}
+
 /** A rejecting probe must degrade the report, never fail the whole health request. */
 async function settle(ping: Ping): Promise<ProbeResult> {
   try {

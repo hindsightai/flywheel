@@ -10,6 +10,7 @@ import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
+import { hindsightPing } from "./routes/health";
 import { ensureDefaultRulesOfEveryOrganization } from "./services/guardrail-rules";
 import { defaultSlots } from "./slots/defaults";
 import { loadSlots, SlotLoadError } from "./slots/loader";
@@ -82,7 +83,7 @@ export async function main() {
     provides: loadedSlots.provides,
     registry,
     pingPostgres: () => db.ping(),
-    pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
+    pingHindsight: hindsightPing(config, hindsightHealth),
   };
   const services = createServices({ config, deps });
   // Every agent reads its methods from the shipped skills, and a new organization gets them when it is made.
