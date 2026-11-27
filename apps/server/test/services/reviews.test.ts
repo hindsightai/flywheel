@@ -2,7 +2,7 @@ import { and, eq, like } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { agentSkills, documentRevisions, documents, newId, ruleHits, ruleTasks, runEvents, skills, taskComments, tasks } from "@hindsight-os/db";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
+import { aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -103,6 +103,7 @@ async function aCardInReview(title: string, competitor: string): Promise<{ card:
   expect(made.status, await made.clone().text()).toBe(201);
   const card = (await made.json()) as WorkProductDetail;
   const watching = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo")!;
+  await aWrittenTask(ctx, companyId, card.id, "drafted");
   expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
   return { card, review: await draft(card.id, "The first draft.") };
 }

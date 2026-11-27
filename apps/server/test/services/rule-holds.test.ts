@@ -1423,6 +1423,7 @@ describe("a video with an Upload stage", () => {
   it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {
     const { functionId, typeId, uploader } = await theUploadChannel();
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    await aWrittenTask(ctx, companyId, workProduct.id, "upload");
     // MYORGA-818: the last stage takes a version that names its file.
     const refused = await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", resolution: "Built." });
     expect(refused.status).toBe(409);

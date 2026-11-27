@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskActivity, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, TaskPatch, type PipelineStageCreate } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { aWrittenTask as aTaskWrittenFor, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { WorkProductOutcome } from "../../src/services/work-products";
@@ -89,6 +89,12 @@ const anArticle = (title = "Agent memory") =>
 
 const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
 
+/** A person moves the work product forward. The task of the stage is written first, as the agent of the stage before writes it. */
+const moveOn = async (workProductId: string, toStageKey: string) => {
+  await aTaskWrittenFor(ctx, companyId, workProductId, toStageKey);
+  return moveTo(workProductId, toStageKey);
+};
+
 const tasksOf = (workProductId: string) => ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProductId));
 /** The activity in the order a person sees it. A select with no order gives the rows in any order. */
 const activityOf = (workProductId: string) => listWorkProductActivity(ctx.db, workProductId);
@@ -147,7 +153,7 @@ describe("rule 3: entering a stage opens a task", () => {
     expect(task?.skillId).toBeNull();
     expect(await skillOfTask(ctx.db, companyId, task!.id)).toEqual({ id: skillId, ofStage: true });
     // The next stage has no skill, so its task has none.
-    await moveTo(workProduct.id, "review");
+    await moveOn(workProduct.id, "review");
     const review = (await tasksOf(workProduct.id)).find((row) => row.workProductStageId === stages.get("review"));
     expect(await skillOfTask(ctx.db, companyId, review!.id)).toBeNull();
   });
@@ -167,7 +173,7 @@ describe("rule 3: entering a stage opens a task", () => {
   it("opens no second task for a stage that already has an open one", async () => {
     await articleStages();
     const { workProduct } = await anArticle();
-    await moveTo(workProduct.id, "review");
+    await moveOn(workProduct.id, "review");
     const back = await moveTo(workProduct.id, "draft", "Name the source.");
     expect(back.openedTask).toBeNull();
     expect((await tasksOf(workProduct.id)).filter((task) => task.title.endsWith("(Draft)"))).toHaveLength(1);
@@ -230,7 +236,7 @@ describe("rule 3: entering a stage opens a task", () => {
       ],
     );
     const { workProduct } = await anArticle();
-    const reviewTask = (await moveTo(workProduct.id, "review")).openedTask!;
+    const reviewTask = (await moveOn(workProduct.id, "review")).openedTask!;
     await ctx.db.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, reviewTask.id));
     // The Writer reviews the work in Review, from its own task there. The Editor wrote the task of Published.
     const own = await ctx.db.transaction((tx) =>
@@ -333,7 +339,7 @@ describe("rule 4: a done task can move the work product", () => {
     const { workProduct, openedTask } = await anArticle();
     expect(await done(openedTask!.id)).toBeNull();
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
-    const moved = await moveTo(workProduct.id, "answer");
+    const moved = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "answer", by: { kind: "agent", id: writer.id }, note: null, taskId: openedTask!.id, task: { title: "Answer the question", description: "The question needs no fix." } }));
     expect(moved.workProduct.stageId).toBe(stages.get("answer"));
   });
 });
@@ -431,6 +437,78 @@ describe("a done waits for the task of the next stage", () => {
   });
 });
 
+describe("a person asks for a move, and the next stage has no task", () => {
+  const stageOf = async (workProductId: string) => (await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProductId)))[0]!.stageId;
+
+  it("a move forward by a person does not move the work: the owner's task gets 1 comment and 1 wake", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, openedTask!.id));
+    await expect(ctx.services.workProducts.move(companyId, workProduct.id, { stageKey: "review" }, by())).rejects.toMatchObject({
+      status: 409,
+      code: "next_task_asked",
+      message: `Review has no task yet. Writer was asked to write it on ${openedTask!.identifier}. The work moves when Writer marks that task done.`,
+    });
+    expect(await stageOf(workProduct.id)).toBe(stages.get("draft"));
+    expect((await commentsOf(openedTask!.id)).map((comment) => [comment.authorKind, comment.body])).toEqual([[null, `${ctx.operator.displayName} asked to move this work to Review. Review has no task yet.`]]);
+    const wakes = (await wakesOf(openedTask!.id)).filter((wake) => wake.reason === "commented");
+    expect(wakes.map((wake) => [wake.agentId, wake.requestedByKind, wake.requestedById])).toEqual([[writer.id, "user", ctx.operator.id]]);
+    expect((await tasksOf(workProduct.id)).filter((row) => row.workProductStageId === stages.get("review"))).toHaveLength(0);
+  });
+
+  it("a done by a person on the last open task of the stage does the same, and the task stays open", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by())).rejects.toMatchObject({
+      status: 409,
+      code: "next_task_asked",
+      message: `Review has no task yet. Writer was asked to write it on ${openedTask!.identifier}. The work moves when Writer marks that task done.`,
+    });
+    expect((await tasksOf(workProduct.id)).find((row) => row.id === openedTask!.id)!.status).toBe("todo");
+    expect(await commentsOf(openedTask!.id)).toHaveLength(1);
+    expect(await stageOf(workProduct.id)).toBe(stages.get("draft"));
+  });
+
+  it("a done by a person lands the rest of the patch", async () => {
+    await articleStages();
+    const { openedTask } = await anArticle();
+    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done", priority: 2 }), by())).rejects.toMatchObject({ code: "next_task_asked" });
+    const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, openedTask!.id));
+    expect(row).toMatchObject({ status: "todo", priority: 2 });
+  });
+
+  it("a move forward by a person passes when the task is written", async () => {
+    const stages = await articleStages();
+    const { workProduct } = await anArticle();
+    const written = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const moved = await moveTo(workProduct.id, "review");
+    expect(moved.openedTask?.id).toBe(written.id);
+  });
+
+  it("a done by a person passes when the task is written", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    await ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by());
+    expect(await stageOf(workProduct.id)).toBe(stages.get("review"));
+  });
+
+  it("refuses a move forward by a person when the current stage has no open task", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.transaction((tx) => ctx.services.tasks.cancelWithin(tx, companyId, openedTask!.id, by()));
+    await expect(ctx.services.workProducts.move(companyId, workProduct.id, { stageKey: "review" }, by())).rejects.toMatchObject({ status: 409, code: "next_task_not_written", message: "Draft has no open task, and Review has no task. Reopen the last task of Draft, or stop the work product." });
+    expect(await stageOf(workProduct.id)).toBe(stages.get("draft"));
+  });
+
+  it("refuses a done by a person with the sentence for a next stage with no owner", async () => {
+    await stagesFor(articleTypeId, "no-owner-person", [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "check", name: "Fact check" }, { key: "published", name: "Published", isTerminal: true }], [["draft", "check"], ["check", "published"]]);
+    const { openedTask } = await anArticle();
+    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by())).rejects.toMatchObject({ code: "next_task_not_written", message: "Fact check has no owner. Ask the lead of the team to give it an owner." });
+    expect(await commentsOf(openedTask!.id)).toHaveLength(0);
+  });
+});
+
 describe("rule 5: a send-back moves it back", () => {
   it("moves to an earlier stage with no transition and opens the owner's task with the note", async () => {
     // No edge from Review back to Draft here.
@@ -484,7 +562,7 @@ describe("rule 5: a send-back moves it back", () => {
   it("a move back from Review to Draft cancels the task written for Published", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
-    await moveTo(workProduct.id, "review");
+    await moveOn(workProduct.id, "review");
     const written = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
     await moveTo(workProduct.id, "draft", "Name the source.");
     const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
@@ -497,7 +575,7 @@ describe("rule 5: a send-back moves it back", () => {
     const { workProduct } = await anArticle();
     const written = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
     // Published is the next stage of Review, so the move to Review keeps the task.
-    await moveTo(workProduct.id, "review");
+    await moveOn(workProduct.id, "review");
     const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
     expect(row).toMatchObject({ status: "backlog", waitsForStage: true });
   });
@@ -505,7 +583,7 @@ describe("rule 5: a send-back moves it back", () => {
   it("a move out cancels every written task", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
-    await moveTo(workProduct.id, "review");
+    await moveOn(workProduct.id, "review");
     const forDraft = await aWrittenTask(workProduct.id, stages.get("draft")!, writer.id);
     const forPublished = await aWrittenTask(workProduct.id, stages.get("published")!, editor.id);
     const out = await moveTo(workProduct.id, "published");

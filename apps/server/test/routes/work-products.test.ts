@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { artifacts, facts, measures, newId, taskInteractions, tasks as tasksTable } from "@hindsight-os/db";
 import type { TaskDetail, TaskList, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -142,6 +142,7 @@ describe("GET /work-products", () => {
     const first = (await anArticle("First")).workProduct;
     const second = (await anArticle("Second")).workProduct;
     const ticket = (await aWorkProduct(ctx, companyId, { functionId, typeId: ticketTypeId, title: "A ticket" })).workProduct;
+    await aWrittenTask(ctx, companyId, second.id, "review");
     const moved = await ctx.request("POST", `${base()}/work-products/${second.id}/move`, { stageKey: "review" });
     expect(moved.status).toBe(200);
     expect((await ctx.request("POST", `${base()}/work-products/${second.id}/move`, { stageKey: "published" })).status).toBe(200);
@@ -168,6 +169,7 @@ describe("GET /work-products", () => {
 describe("GET /work-products/{id}", () => {
   it("answers the stages, the tasks with the stage each served, what happened, artifacts and facts", async () => {
     const { workProduct, task: draft } = await anArticle();
+    await aWrittenTask(ctx, companyId, workProduct.id, "review", { title: "Review the draft of Agent memory", description: "Check each number." });
     await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
     await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "The draft", body: "Words", taskId: draft!.id });
     await aReading({ workProductId: workProduct.id, value: 7, readAt: new Date("2026-11-02T08:00:00Z") });
@@ -186,7 +188,7 @@ describe("GET /work-products/{id}", () => {
     expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
     expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([
       ["Agent memory (Draft)", stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
-      ["Agent memory (Review)", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
+      ["Review the draft of Agent memory", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
     ]);
     expect(detail.activity.map((entry) => [entry.kind, entry.fromStage?.name ?? null, entry.toStage?.name ?? null])).toEqual([
       ["moved", "Draft", "Review"],
@@ -267,11 +269,22 @@ describe("POST /work-products/{id}/move", () => {
 
   it("moves along a transition, by key or by id, and sends back with a note", async () => {
     const { workProduct } = await anArticle();
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
     const forward = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageId: stages.get("review") });
     expect(((await forward.json()) as WorkProductDetail).stage?.key).toBe("review");
     const back = (await (await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "draft", note: "Name the source." })).json()) as WorkProductDetail;
     expect(back.stage?.key).toBe("draft");
     expect(back.activity[0]).toMatchObject({ kind: "sent_back", note: "Name the source.", fromStage: { name: "Review" }, toStage: { name: "Draft" } });
+  });
+
+  it("asks the owner of the stage when the next stage has no task, and commits the comment before the refusal", async () => {
+    const { workProduct, task } = await anArticle();
+    const res = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "next_task_asked", message: `Review has no task yet. Writer was asked to write it on ${task!.identifier}. The work moves when Writer marks that task done.` });
+    expect((await read<WorkProductDetail>(`/work-products/${workProduct.id}`)).stage?.key).toBe("draft");
+    const thread = await read<{ items: Array<{ type: string; comment?: { body: string } }> }>(`/tasks/${task!.id}/thread`);
+    expect(thread.items.filter((item) => item.type === "comment").map((item) => item.comment!.body)).toEqual([`${ctx.operator.displayName} asked to move this work to Review. Review has no task yet.`]);
   });
 
   it("refuses a move with no transition with 400 and the reason", async () => {
@@ -286,6 +299,7 @@ describe("POST /work-products/{id}/move", () => {
     const same = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "draft" });
     expect(same.status).toBe(409);
     expect(await message(same)).toBe("That work product is already in Draft");
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
     await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });
     await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "published" });
     const finished = await ctx.request("POST", `${base()}/work-products/${workProduct.id}/move`, { stageKey: "review" });

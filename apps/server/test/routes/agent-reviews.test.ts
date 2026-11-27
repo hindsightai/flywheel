@@ -3,7 +3,7 @@ import { agentWakeupRequests, decisions, lessonChecks, lessonInputs, lessons, ru
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { shippedSkills } from "@hindsight-os/skills-catalog";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
+import { aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService } from "../../src/services/decide";
 import { createReviewService } from "../../src/services/reviews";
@@ -102,6 +102,7 @@ async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task;
   expect(made.status, await made.clone().text()).toBe(201);
   const card = (await made.json()) as WorkProductDetail;
   const watching = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo")!;
+  await aWrittenTask(ctx, companyId, card.id, "drafted");
   expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
   const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
   const writerKey = await keyOn(writer, drafting.id);
@@ -209,6 +210,7 @@ describe("a review answers each check", () => {
     const routine = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
     const card = (await (await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: "Mem0 battlecard", fields: { competitor: "Mem0" } }, await keyOn(watcher, routine.id))).json()) as WorkProductDetail;
     const watching = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo")!;
+    await aWrittenTask(ctx, companyId, card.id, "drafted");
     expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
     const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, drafting.id);

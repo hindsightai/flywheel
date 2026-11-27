@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -105,6 +105,7 @@ async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task 
   for (let step = 0; step < 2; step++) {
     const now = (await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail;
     const open = now.tasks.items.find((task) => task.status === "todo")!;
+    await aWrittenNextTask(ctx, companyId, card.id);
     expect((await ctx.request("PATCH", `${base()}/tasks/${open.id}`, { status: "done", resolution: "Done." })).status).toBe(200);
   }
   const detail = (await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail;
@@ -169,6 +170,7 @@ describe("move_work_product", () => {
     const { key: watcherKey } = await watcherOnItsRoutine();
     const card = (await (await createCard(watcherKey)).json()) as WorkProductDetail;
     const first = card.tasks.items.find((task) => task.status === "todo")!;
+    await aWrittenNextTask(ctx, companyId, card.id);
     expect((await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done", resolution: "Done." })).status).toBe(200);
     // In Drafted, the Writer files a review of its draft for the Analyst, in the same stage, and finishes its own task.
     const drafting = ((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
@@ -402,7 +404,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const held = new Promise<void>((resolve) => (holding = resolve));
     // The done of the Watched task: it locks the card and moves it to Drafted in its own transaction.
     const done = ctx.db.transaction(async (tx) => {
-      await ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.id, toStageKey: "drafted", by: { kind: "user", id: ctx.operator.id }, note: null, taskId: null });
+      await ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.id, toStageKey: "drafted", by: { kind: "agent", id: watcher.id }, note: null, taskId: null, task: { title: "Draft the Mem0 card", description: "1. Read the fact sheet." } });
       holding();
       await released;
     });

@@ -1,6 +1,6 @@
 import { costEvents, newId } from "@hindsight-os/db";
 import type { Overview, WaitingQueue } from "@hindsight-os/shared";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { aWorkProduct, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -215,7 +215,10 @@ describe("GET .../overview", () => {
     const stopAt = async (competitor: string) => {
       const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: `${competitor} battlecard`, fields: { competitor, "what-changed": "The first card." } });
       let card = { id: "" };
-      for (const toStageKey of ["drafted", "review"]) card = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey, by: actor }))).openedTask!;
+      for (const toStageKey of ["drafted", "review"]) {
+        await aWrittenNextTask(ctx, companyId, workProduct.id);
+        card = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey, by: actor }))).openedTask!;
+      }
       const refused = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, run.id));
       return ((await refused.json()) as { error: { details: { requestId: string } } }).error.details.requestId;
     };

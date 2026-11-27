@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 18
+version: 19
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -46,6 +46,8 @@ The server refuses the done of your task while the task of the next stage is not
 The last stage has no next stage. Mark its task done with no new task.
 
 When the refusal says that the next stage has no owner, you cannot write its task. Say so in a comment on your task. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
+
+A person can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
 
 In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
 

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { lessonInputs, pipelineStages } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
 /**
@@ -105,6 +105,7 @@ async function aCard(): Promise<{ card: WorkProductDetail; key: Record<string, s
 /** Done on the open task of the stage moves the card on to the next stage. */
 async function finishTheStage(cardId: string): Promise<void> {
   const open = (await detailOf(cardId)).tasks.items.find((task) => task.status === "todo")!;
+  await aWrittenNextTask(ctx, companyId, cardId);
   expect((await ctx.request("PATCH", `${base()}/tasks/${open.id}`, { status: "done", resolution: "Done." })).status).toBe(200);
 }
 

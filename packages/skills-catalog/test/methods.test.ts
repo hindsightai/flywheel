@@ -68,6 +68,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "The server refuses the done of your task while the task of the next stage is not written."],
   ["handing-work-to-another-agent", "Write the task. Then make the same call again."],
   ["handing-work-to-another-agent", "The last stage has no next stage."],
+  ["handing-work-to-another-agent", "A person can ask to move the work product."],
   ["starting-and-ending-a-task", "`use_skill`"],
   ["starting-and-ending-a-task", "When a rule holds your done for the person"],
   ["starting-and-ending-a-task", "what the reader now has"],

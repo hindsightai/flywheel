@@ -112,6 +112,21 @@ export async function aWrittenTask(ctx: TestContext, companyId: string, workProd
   );
 }
 
+/**
+ * The task of the 1 next stage of a work product, written before a done or a move forward. It writes nothing when
+ * the stage has no 1 next stage, when that stage has no owner, or when its task is written.
+ */
+export async function aWrittenNextTask(ctx: TestContext, companyId: string, workProductId: string, text?: { title: string; description: string }) {
+  const detail = await ctx.services.workProducts.get(companyId, workProductId);
+  const at = detail.stages.findIndex((stage) => stage.id === detail.stage?.id);
+  const targets = new Set(detail.transitions.filter((edge) => edge.fromStageId === detail.stage?.id).map((edge) => edge.toStageId));
+  const forward = detail.stages.filter((stage, index) => index > at && targets.has(stage.id));
+  const next = forward.length === 1 ? forward[0]! : null;
+  if (!next?.ownerAgentId) return null;
+  if (detail.tasks.items.some((task) => task.stageId === next.id && task.status === "backlog")) return null;
+  return aWrittenTask(ctx, companyId, workProductId, next.key, text);
+}
+
 /** An agent writes the task of the next stage through its own door, as `create_task` with `stageKey` does. */
 export async function writeNextTask(ctx: TestContext, key: Record<string, string>, workProductId: string, stageKey: string, text: { title: string; description: string } = { title: `Do ${stageKey}`, description: "Read the work product first." }): Promise<Task> {
   const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { ...text, workProductId, stageKey }, key);

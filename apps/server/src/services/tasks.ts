@@ -130,6 +130,7 @@ export interface TaskWorkProductSeam {
   sendBackWithin: WorkProductService["sendBackWithin"];
   fileRefusal: WorkProductService["fileRefusal"];
   nextTaskRefusal: WorkProductService["nextTaskRefusal"];
+  askForNextTaskOfTaskWithin: WorkProductService["askForNextTaskOfTaskWithin"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -1232,6 +1233,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       let sentOut = false;
       let review: { task: repo.TaskRow; round: number } | null = null;
       let held: TaskHold | null = null;
+      let askedOwner: string | null = null;
       let ended = false;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
@@ -1263,9 +1265,14 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
         // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
-        if (actor.kind === "agent" && patch.status === "done" && asked.status !== "done" && deps.workProducts) {
+        if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
           const noNext = await deps.workProducts.nextTaskRefusal(tx, asked);
-          if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
+          if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
+          // A person gets no dialog. The task stays open, and the server asks its agent for the task of the next stage.
+          if (noNext) {
+            askedOwner = await deps.workProducts.askForNextTaskOfTaskWithin(tx, asked, actor);
+            patch = { ...patch, status: asked.status };
+          }
         }
         // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
         const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
@@ -1427,6 +1434,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
       }
+      // The comment and the wake are committed, and so is the rest of the patch. The refusal comes after.
+      if (askedOwner) throw new ConflictError(askedOwner, { code: "next_task_asked", taskId: id });
       retainDeclined(companyId, declined);
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       return repo.toTask(row);
