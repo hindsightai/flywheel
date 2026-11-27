@@ -11,15 +11,15 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Producer hires them after the plan is accepted. The rules decide whether a person accepts it.
  */
 /**
- * The eight skills every role gets. Seven are in the general catalog and teach a method.
+ * The 1 skill that every role gets.
  *
- * `working-on-the-youtube-channel` is the eighth, and it ships with this solution rather than in the general
+ * `working-on-the-youtube-channel` ships with this solution rather than in the general
  * catalog: it names the trade, and every company gets the general catalog. It carries what the channel
  * registry records, what a channel decides about its own style, how a video is packaged, and the stages
  * one video moves through. The catalog already has a `answering-a-chat-message`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
  */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "asking-for-and-doing-a-review", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "metrics-and-ledger", "working-on-the-youtube-channel"] as const;
+const SHARED_SKILLS = ["working-on-the-youtube-channel"] as const;
 
 /**
  * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.

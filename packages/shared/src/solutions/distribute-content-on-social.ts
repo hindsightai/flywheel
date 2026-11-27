@@ -14,14 +14,11 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * overrides and the override wins. So the channels, the handles, the published work and the voice are not in
  * this file.
  */
-/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message"] as const;
-
-/** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
+/** The 1 skill that every role gets. It is in the general catalog. */
+const SHARED_SKILLS = ["answering-a-chat-message"] as const;
 
 /** The lead signs in to each channel and posts from it, as the Publisher of "Run social media" does. */
-const POSTING_SKILLS = ["asking-the-person-to-connect-a-tool", "working-in-a-browser"] as const;
+const POSTING_SKILLS = ["working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["distribution-lead", "writer"] as const;
 
@@ -228,11 +225,8 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["distribution-lead"] },
     { slug: "keeping-team-pages", roles: ["distribution-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["distribution-lead"] })),
     // The lead signs in to each channel and posts in the browser this product runs.
     ...POSTING_SKILLS.map((slug) => ({ slug, roles: ["distribution-lead"] })),
-    // The lead signs off every version, so it needs the review method.
-    { slug: "asking-for-and-doing-a-review", roles: ["distribution-lead"] },
     // The Writer writes each version with it. The lead scores each version with it.
     { slug: "writing-a-channel-post-from-a-published-piece", roles: ["distribution-lead", "writer"] },
   ],

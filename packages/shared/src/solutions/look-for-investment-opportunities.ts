@@ -10,11 +10,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the sectors, the cheque size and the rules are not in this file.
  */
-/** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "screening-an-opportunity-and-writing-the-memo"] as const;
-
-/** The four more the Principal gets, which makes eight. The Principal decides and asks the person. */
-const PRINCIPAL_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
+/** The 1 skill that every role gets. It ships with this solution. */
+const SHARED_SKILLS = ["screening-an-opportunity-and-writing-the-memo"] as const;
 
 /** Both the Scout and the Analyst read pages in the browser this product runs. */
 const READER_SKILLS = ["working-in-a-browser"] as const;
@@ -255,7 +252,6 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["principal"] },
     { slug: "keeping-team-pages", roles: ["principal"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...PRINCIPAL_SKILLS.map((slug) => ({ slug, roles: ["principal"] })),
     ...READER_SKILLS.map((slug) => ({ slug, roles: [...READERS] })),
   ],
   /**

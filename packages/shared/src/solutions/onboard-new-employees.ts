@@ -10,13 +10,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the equipment, the accounts and the first week plan are not in this file.
  */
-/** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "asking-the-person-to-answer-or-approve"] as const;
-
-/** The four more the Lead gets, which makes nine. The Lead owns the checklist and the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "answering-a-chat-message"] as const;
-
-const EVERY_ROLE = ["lead", "coordinator"] as const;
+/** The 1 skill that only the Lead gets. */
+const LEAD_SKILLS = ["answering-a-chat-message"] as const;
 
 /** Denied to every role: the tools that hire, branch or message outside the work this function does. */
 const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
@@ -203,7 +198,6 @@ const definition: SolutionInput = {
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["lead"] },
     { slug: "keeping-team-pages", roles: ["lead"] },
-    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
   ],
   /**

@@ -9,11 +9,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So who we sell to, what we sell and the words of the first message are not in this file.
  */
-/** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "answering-a-chat-message"] as const;
-
-/** The four more the Representative gets, which makes nine. It writes to people and reads the numbers. */
-const REPRESENTATIVE_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
+/** The 1 skill that both roles get. It is in the general catalog. */
+const SHARED_SKILLS = ["answering-a-chat-message"] as const;
 
 /** The Researcher opens a company page in the browser this product runs. */
 const RESEARCHER_SKILLS = ["working-in-a-browser"] as const;
@@ -209,7 +206,6 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["representative"] },
     { slug: "keeping-team-pages", roles: ["representative"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...REPRESENTATIVE_SKILLS.map((slug) => ({ slug, roles: ["representative"] })),
     ...RESEARCHER_SKILLS.map((slug) => ({ slug, roles: ["researcher"] })),
   ],
   routines: [

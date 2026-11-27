@@ -13,13 +13,6 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the organization adds its own
  * overrides and the override wins. So the buyers, the topics, the site and the house style are not in this file.
  */
-/** The four skills every role gets. All four are in the general catalog. The entry ships one skill of its own, writing-an-article. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results"] as const;
-
-/** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
-
-const EVERY_ROLE = ["content-lead", "writer", "video-producer"] as const;
 
 /** Denied to every role: the tools that hire, branch or message outside the work this function does. */
 const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
@@ -248,12 +241,8 @@ const definition: SolutionInput = {
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["content-lead"] },
     { slug: "keeping-team-pages", roles: ["content-lead"] },
-    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["content-lead"] })),
     // The lead reads Google Analytics in the browser this product runs, and records the reading there.
     { slug: "working-in-a-browser", roles: ["content-lead"] },
-    // The lead signs off every piece, so it needs the review method.
-    { slug: "asking-for-and-doing-a-review", roles: ["content-lead"] },
     // The lead plans the hook, the stories and the calls to action in the outline and scores the article with it.
     // The Staff writer writes the article with it.
     { slug: "writing-an-article", roles: ["content-lead", "writer"] },

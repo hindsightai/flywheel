@@ -10,11 +10,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the product, the help desk and the refund rules are not in this file.
  */
-/** The five skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message", "asking-the-person-to-connect-a-tool"] as const;
-
-/** The three only the Lead gets. The Lead is the only role that gives work out and reads the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger"] as const;
+/** The 1 skill that every role gets. It is in the general catalog. */
+const SHARED_SKILLS = ["answering-a-chat-message"] as const;
 
 const EVERY_ROLE = ["lead", "responder", "triager"] as const;
 
@@ -221,9 +218,6 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["lead"] },
     { slug: "keeping-team-pages", roles: ["lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
-    // Both roles that have to stop and ask: the Lead raises a refund, a Responder raises a question.
-    { slug: "asking-the-person-to-answer-or-approve", roles: ["lead", "responder"] },
   ],
   routines: [
     {

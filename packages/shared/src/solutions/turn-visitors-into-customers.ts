@@ -13,14 +13,11 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the pages, the traffic and the signup flow are not in this file.
  */
-/** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "running-a-test-on-a-page"] as const;
+/** The 1 skill that every role gets. It ships with this solution. */
+const SHARED_SKILLS = ["running-a-test-on-a-page"] as const;
 
-/** The two only the Analyst gets. The Analyst is the only role that gives work out and asks the person. */
-const ANALYST_SKILLS = ["handing-work-to-another-agent", "asking-the-person-to-answer-or-approve"] as const;
-
-/** The two the Builder gets. It signs in to the tools that serve the arms. */
-const BUILDER_SKILLS = ["asking-the-person-to-connect-a-tool", "working-in-a-browser"] as const;
+/** The 1 skill that the Builder gets. It signs in to the tools that serve the arms. */
+const BUILDER_SKILLS = ["working-in-a-browser"] as const;
 
 const EVERY_ROLE = ["analyst", "builder", "checker"] as const;
 
@@ -236,11 +233,7 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["analyst"] },
     { slug: "keeping-team-pages", roles: ["analyst"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...ANALYST_SKILLS.map((slug) => ({ slug, roles: ["analyst"] })),
     ...BUILDER_SKILLS.map((slug) => ({ slug, roles: ["builder"] })),
-    // The Analyst reads the result and the Checker reads the test, so both need the review and numbers methods.
-    { slug: "asking-for-and-doing-a-review", roles: ["analyst", "checker"] },
-    { slug: "metrics-and-ledger", roles: ["analyst", "checker"] },
   ],
   routines: [
     {

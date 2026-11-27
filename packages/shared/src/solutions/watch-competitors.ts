@@ -9,11 +9,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the competitors, our prices and the deals we lost are not in this file.
  */
-/** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "writing-and-checking-a-battlecard"] as const;
-
-/** The four more the Analyst gets, which makes eight. The Analyst decides the order and signs off. */
-const ANALYST_SKILLS = ["handing-work-to-another-agent", "asking-for-and-doing-a-review", "metrics-and-ledger", "asking-the-person-to-answer-or-approve"] as const;
+/** The 1 skill that every role gets. It ships with this solution. */
+const SHARED_SKILLS = ["writing-and-checking-a-battlecard"] as const;
 
 /** The Watcher reads a competitor's pages in the browser this product runs. */
 const WATCHER_SKILLS = ["working-in-a-browser"] as const;
@@ -209,7 +206,6 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["analyst"] },
     { slug: "keeping-team-pages", roles: ["analyst"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...ANALYST_SKILLS.map((slug) => ({ slug, roles: ["analyst"] })),
     ...WATCHER_SKILLS.map((slug) => ({ slug, roles: ["watcher"] })),
   ],
   /**

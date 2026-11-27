@@ -12,18 +12,14 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * are not in this file.
  */
 /**
- * The five skills both roles get. Every one is in the general catalog and teaches a method.
+ * The 1 skill that only the Collector gets. The CRM watcher reads one system and files work.
  *
  * This solution declares no trade skill. A collections playbook would name a domain, which `CLAUDE.md`
  * forbids in a general skill, so it would have to ship under this solution's own root. Nothing in P4.3 says
  * what it should teach. `CLAUDE.md` also says a skill teaches a method and never supplies the answer.
  */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool"] as const;
+const COLLECTOR_SKILLS = ["working-in-a-browser"] as const;
 
-/** The four more the Collector gets, which makes nine. The CRM watcher reads one system and files work. */
-const COLLECTOR_SKILLS = ["asking-the-person-to-answer-or-approve", "asking-for-and-doing-a-review", "metrics-and-ledger", "working-in-a-browser"] as const;
-
-const EVERY_ROLE = ["collector", "crm-watcher"] as const;
 const COLLECTOR = ["collector"] as const;
 
 /** Denied to every role: the tools that hire, branch or message outside the work this function does. */
@@ -217,7 +213,6 @@ const definition: SolutionInput = {
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["collector"] },
     { slug: "keeping-team-pages", roles: ["collector"] },
-    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...COLLECTOR_SKILLS.map((slug) => ({ slug, roles: [...COLLECTOR] })),
   ],
   /**

@@ -61,12 +61,12 @@ describe("order to cash", () => {
     expect(byKey.get("crm-watcher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1, lead: false });
   });
 
-  /** Ten skills, every one in the general catalog. This solution ships no trade skill of its own. */
-  it("gives fifteen skills to the Collector and five to the CRM watcher", () => {
+  /** Every skill is in the general catalog. This solution ships no trade skill of its own. Every agent also reads the built-in skills. */
+  it("gives seven skills to the Collector and none to the CRM watcher", () => {
     const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    expect(ORDER_TO_CASH.skills).toHaveLength(15);
-    expect(skillsOf("collector")).toEqual(["writing-the-first-plan", "changing-the-plan", "keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "keeping-team-pages", "starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool", "asking-the-person-to-answer-or-approve", "asking-for-and-doing-a-review", "metrics-and-ledger", "working-in-a-browser"]);
-    expect(skillsOf("crm-watcher")).toEqual(["starting-and-ending-a-task", "handing-work-to-another-agent", "memory-protocol", "learning-from-results", "asking-the-person-to-connect-a-tool"]);
+    expect(ORDER_TO_CASH.skills).toHaveLength(7);
+    expect(skillsOf("collector")).toEqual(["writing-the-first-plan", "changing-the-plan", "keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "keeping-team-pages", "working-in-a-browser"]);
+    expect(skillsOf("crm-watcher")).toEqual([]);
   });
 
   /**

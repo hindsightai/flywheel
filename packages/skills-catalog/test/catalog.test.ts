@@ -492,12 +492,10 @@ describe("the shipped skills", () => {
     });
   });
 
-  /** Part E3: every team gets the loop, through the general skills each entry gives to every role. */
-  it("give learning-from-results to every role of every entry", () => {
-    for (const solution of Object.values(SOLUTIONS)) {
-      const declared = solution.skills.find((skill) => skill.slug === "learning-from-results");
-      expect(declared?.roles.length, solution.key).toBe(solution.roles.length);
-    }
+  /** Every agent gets each built-in skill from the organization. An entry that lists one makes a copy that hides it. */
+  it("no entry gives a built-in skill to a role", () => {
+    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
+    for (const solution of Object.values(SOLUTIONS)) expect(solution.skills.filter((skill) => builtIn.has(skill.slug)).map((skill) => skill.slug), solution.key).toEqual([]);
   });
 
   /** Part E5: the memory-protocol skill says how an agent writes to memory and reads it, and where the brief puts it. */
@@ -1044,21 +1042,13 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /**
-   * Task 4.6 gave the YouTube entry its thirteenth skill, testing-two-values-of-a-choice. Part E3 gave every entry
-   * learning-from-results. The SEO entry got writing-a-search-page. Every lead got keeping-hypotheses and
-   * planning-the-schedule-of-a-goal and reviewing-the-strategy, so an entry declares eighteen at most. The schema allows forty.
-   */
-  // Plan Task M8 gives keeping-team-pages to every lead, so the largest entry declares nineteen.
-  it("goes to at least one role, and the twelve each declare between four and nineteen", () => {
+  /** The largest entry declares thirteen: its 6 lead skills and 7 skills of its trade. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between seven and thirteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(19);
+      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(7);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(13);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
-      // Every role holds the operating principles. It is what the rest of the skills assume.
-      const everybody = solution.skills.find((skill) => skill.slug === "starting-and-ending-a-task");
-      expect(everybody?.roles.length, solution.key).toBe(solution.roles.length);
     }
   });
 });

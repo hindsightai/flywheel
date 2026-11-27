@@ -12,20 +12,14 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 
 /** General skills only. A team from nothing has no trade yet, so no domain skill is given. */
 const LEAD_SKILLS = [
-  "starting-and-ending-a-task",
   "writing-the-first-plan",
   "changing-the-plan",
   "keeping-hypotheses",
   "planning-the-schedule-of-a-goal",
   "reviewing-the-strategy",
   "keeping-team-pages",
-  "memory-protocol",
-  "learning-from-results",
-  "handing-work-to-another-agent",
   "hiring-an-agent",
-  "metrics-and-ledger",
   "testing-two-values-of-a-choice",
-  "asking-the-person-to-answer-or-approve",
 ] as const;
 
 /** The harness tools that branch, message or schedule outside the work. The lead still delegates with "Agent". */

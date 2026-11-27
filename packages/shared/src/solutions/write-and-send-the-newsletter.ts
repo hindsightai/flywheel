@@ -9,11 +9,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the subject, the list and the sending tool are not in this file.
  */
-/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "answering-a-chat-message"] as const;
-
-/** The three only the Editor gets. The Editor is the only role that gives work out and sends the issue. */
-const EDITOR_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger", "asking-the-person-to-connect-a-tool"] as const;
+/** The 1 skill that every role gets. It is in the general catalog. */
+const SHARED_SKILLS = ["answering-a-chat-message"] as const;
 
 const EVERY_ROLE = ["editor", "writer", "reviewer"] as const;
 
@@ -214,9 +211,6 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["editor"] },
     { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
-    // The Editor signs off and the Reviewer reads, so both need the review method.
-    { slug: "asking-for-and-doing-a-review", roles: ["editor", "reviewer"] },
     // The Editor plans the main idea and the call to action with it. The Writer writes the issue with it. The
     // Reviewer scores the issue with it.
     { slug: "writing-a-newsletter-issue", roles: ["editor", "writer", "reviewer"] },

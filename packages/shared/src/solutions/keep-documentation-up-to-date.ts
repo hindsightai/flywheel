@@ -9,16 +9,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the product, the documentation site and the repository are not in this file.
  */
-/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "asking-for-and-doing-a-review"] as const;
-
-/** The four more the Lead gets, which makes eight. The Lead decides what gets rewritten and reads the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger", "asking-the-person-to-answer-or-approve", "writing-down-a-suggestion"] as const;
-
-/** The Watcher reads the repository and the release notes. */
-const WATCHER_SKILLS = ["asking-the-person-to-connect-a-tool"] as const;
-
-const EVERY_ROLE = ["lead", "watcher", "writer", "reviewer"] as const;
+/** The 1 skill that only the Lead gets. The Lead decides what gets rewritten. */
+const LEAD_SKILLS = ["writing-down-a-suggestion"] as const;
 
 /** Denied to every role: the tools that hire, branch or message outside the work this function does. */
 const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
@@ -230,9 +222,7 @@ const definition: SolutionInput = {
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["lead"] },
     { slug: "keeping-team-pages", roles: ["lead"] },
-    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
-    ...WATCHER_SKILLS.map((slug) => ({ slug, roles: ["watcher"] })),
   ],
   routines: [
     {

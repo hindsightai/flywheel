@@ -12,13 +12,6 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the organization adds its own
  * overrides and the override wins. So the buyers, the questions and the site are not in this file.
  */
-/** The four skills every role gets. All four are in the general catalog. The entry ships one skill of its own, writing-a-page-that-ai-tools-quote. */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results"] as const;
-
-/** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
-const LEAD_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
-
-const EVERY_ROLE = ["ai-lead", "researcher", "writer"] as const;
 
 /** Denied to every role: the tools that hire, branch or message outside the work this function does. */
 const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
@@ -226,12 +219,8 @@ const definition: SolutionInput = {
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["ai-lead"] },
     { slug: "keeping-team-pages", roles: ["ai-lead"] },
-    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["ai-lead"] })),
     // Both roles that ask a question in an AI tool, in the browser this product runs.
     { slug: "working-in-a-browser", roles: ["ai-lead", "researcher"] },
-    // The lead signs off every page, so it needs the review method.
-    { slug: "asking-for-and-doing-a-review", roles: ["ai-lead"] },
     // The Researcher writes the notes on the cited sources with it. The Writer writes the page with it. The lead
     // scores the page with it.
     { slug: "writing-a-page-that-ai-tools-quote", roles: ["ai-lead", "researcher", "writer"] },

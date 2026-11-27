@@ -10,13 +10,10 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the subject, the site and the house style are not in this file.
  */
 /**
- * The four skills every role gets. Three are in the general catalog; `choosing-search-terms-from-evidence` ships with this
- * solution, because it teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
+ * The 1 skill that every role gets. `choosing-search-terms-from-evidence` ships with this solution, because it
+ * teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
  */
-const SHARED_SKILLS = ["starting-and-ending-a-task", "memory-protocol", "learning-from-results", "choosing-search-terms-from-evidence"] as const;
-
-/** The two only the Editor gets. The Editor is the only role that gives work out and reads the numbers. */
-const EDITOR_SKILLS = ["handing-work-to-another-agent", "metrics-and-ledger"] as const;
+const SHARED_SKILLS = ["choosing-search-terms-from-evidence"] as const;
 
 const EVERY_ROLE = ["editor", "researcher", "writer", "reviewer"] as const;
 
@@ -278,11 +275,8 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["editor"] },
     { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
-    ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
     // Both roles that read a page in the browser this product runs.
     { slug: "working-in-a-browser", roles: ["editor", "researcher"] },
-    // The Editor signs off and the Reviewer reads, so both need the review method.
-    { slug: "asking-for-and-doing-a-review", roles: ["editor", "reviewer"] },
     // The Editor sets the page kind on each article and runs the test.
     { slug: "testing-two-values-of-a-choice", roles: ["editor"] },
     // The Writer meets the page rules while writing. The Reviewer checks them.
