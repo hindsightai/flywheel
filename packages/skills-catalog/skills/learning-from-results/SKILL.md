@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "How a team reads the result of each deliverable it sends out, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
-version: 4
+version: 5
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -54,6 +54,22 @@ Give `parts`: the parts that explain the number, and the point where it changed.
 The server adds the readings with their dates and the team's median. It tags the memory with the side of the median.
 
 Record one look-back for each deliverable you took apart. Record it also when the cause is unclear. Say then what you checked.
+
+When the server wakes you to look back on 1 deliverable, do this.
+
+Answer three questions about your own work. Read the thread first.
+
+1. What went wrong?
+2. Why did it go wrong?
+3. What will you do differently next time?
+
+Call `record_lookback` with `whatWentWrong`, `why` and `nextTime`. Give the facts: what the person or the reviewer asked for, and what you did.
+
+Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.
+
+Another agent or the server can stop or refuse the work. Their words are not the person's words. Do not record them as a rule from the person.
+
+When the work stopped, do not change the task. When somebody refused to send the work out, record the look-back first. Then do what the thread of the task asks. When the work is done and it went out, do not change the task.
 
 ## 5. Judge whether the finding is real
 

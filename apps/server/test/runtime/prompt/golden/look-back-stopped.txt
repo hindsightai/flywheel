@@ -113,13 +113,6 @@ The person gave this reason:
 ```
 Not needed.
 ```
-Answer three questions about your own work. Read the thread first.
-1. What went wrong?
-2. Why did it go wrong?
-3. What will you do differently next time?
-Call record_lookback with whatWentWrong, why and nextTime. Give the facts: what the person or the reviewer asked for, and what you did.
-Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.
-Do not change the task. The work stopped.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
@@ -256,4 +249,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9168,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":8727,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

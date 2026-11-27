@@ -34,6 +34,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["changing-the-plan", "## A rule's line is gone from a skill"],
   ["changing-the-plan", "Write what the rule asks into the text that the skill has now."],
   ["changing-the-plan", "ask the person to remove the rule"],
+  ["learning-from-results", "`whatWentWrong`"],
+  ["learning-from-results", "What will you do differently next time?"],
+  ["learning-from-results", "Do not record them as a rule from the person."],
 ];
 
 describe("the methods that left the prompt", () => {
