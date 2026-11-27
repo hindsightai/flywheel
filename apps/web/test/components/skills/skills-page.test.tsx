@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { api, company, ids } from "@test/fixtures";
-import { mockFetch, type MockRoute } from "@test/mock-fetch";
+import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { SkillsPage } from "../../../src/components/skills/skills-page";
 import { detail, entry, skill, skillId } from "../../../src/components/skills/test-fixtures";
@@ -84,6 +85,16 @@ describe("SkillsPage", () => {
     await userEvent.click(within(card).getByLabelText("Off"));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ enabled: false });
+  });
+
+  it("shows the refusal of the server when a stage uses the skill, and leaves the skill on", async () => {
+    const refusal = 'The stage "Draft" uses this skill. Give the stage another skill, or none. Then turn it off.';
+    mockFetch([{ method: "PATCH" as const, path: `${base}/skills/${skillId}`, status: 409, body: apiError("skill_of_a_stage", refusal) }, ...routes()]);
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const card = await screen.findByTestId(`skill-${skillId}`);
+    await userEvent.click(within(card).getByLabelText("Off"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal, undefined));
+    expect(within(await screen.findByTestId(`skill-${skillId}`)).getByLabelText("Off")).toBeChecked();
   });
 
   it("stars from the card", async () => {

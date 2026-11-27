@@ -101,9 +101,9 @@ function Stages({ pipeline, teamId }: { pipeline: Pipeline; teamId: string | nul
   const company = useCompany();
   const t = useTranslations("pipelines");
   const agents = useAgents(company.id);
-  // The server refuses any other skill. The organization's skills come first, then the team's, each by name.
+  // The server refuses any other skill, and a skill that is off. The organization's skills come first, then the team's, each by name.
   const skills = (useSkills(company.id).data?.items ?? [])
-    .filter((skill) => skill.teamId === null || skill.teamId === teamId)
+    .filter((skill) => skill.enabled && (skill.teamId === null || skill.teamId === teamId))
     .sort((a, b) => Number(a.teamId !== null) - Number(b.teamId !== null) || a.name.localeCompare(b.name));
   const add = useAddStage(company.id);
   const patch = usePatchStage(company.id);
