@@ -253,12 +253,13 @@ describe("the skill of the stage of a task", () => {
       expect(listed, "the skill is 1 line of the skills section").not.toBeNull();
       expect(prompt).toContain("## Your stage");
       expect(prompt).toContain(`- Skill of this stage: watching-a-source. File: ${listed![1]}`);
-      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: first }));
+      expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: first }));
 
       // A task with no stage gets no stage skill.
+      spy.mockClear();
       const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: lead }, status: "todo" });
       expect(await promptOfTask(plain.id)).not.toContain("watching-a-source");
-      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: null }));
+      expect(spy.mock.calls.map((call) => call[2]?.stageSkillId)).toContain(null);
 
       // The person changes the skill of the stage. The open task gets the new skill on its next run.
       const second = await aTeamSkill(made.teamId, "reading-a-changelog");

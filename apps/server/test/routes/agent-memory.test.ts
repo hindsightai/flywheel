@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { agentSkills, agentWakeupRequests, lessonInputs, newId, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { agentSkills, agentWakeupRequests, lessonInputs, newId, pipelineStages, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -58,15 +58,15 @@ afterAll(() => ctx.close());
 
 /** A task of the agent. `reflection` opens it as the reflection task of C3, on the work product. */
 const aTask = (assignee: Agent, over: { reflection?: boolean; skillId?: string; onWork?: boolean } = {}) =>
-  ctx.db.transaction(
-    async (tx) =>
-      (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: over.reflection ? "Look back" : "A task", assignee: { kind: "agent", id: assignee.id }, status: "in_progress", businessFunctionId: functionId }), null, {
-        silentAssign: true,
-        ...(over.reflection ? { openedWith: "reflection" as const, reflectsOnWorkProductId: workProductId } : {}),
-        ...(over.skillId ? { skillId: over.skillId } : {}),
-        ...(over.onWork ? { workProduct: { id: workProductId, stageId: stages.get("draft")! } } : {}),
-      })) as Task,
-  );
+  ctx.db.transaction(async (tx) => {
+    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: over.reflection ? "Look back" : "A task", assignee: { kind: "agent", id: assignee.id }, status: "in_progress", businessFunctionId: functionId }), null, {
+      silentAssign: true,
+      ...(over.reflection ? { openedWith: "reflection" as const, reflectsOnWorkProductId: workProductId } : {}),
+      ...(over.onWork ? { workProduct: { id: workProductId, stageId: stages.get("draft")! } } : {}),
+    });
+    if (over.skillId) await tx.update(tasks).set({ skillId: over.skillId }).where(eq(tasks.id, task.id));
+    return task as Task;
+  });
 const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 const useSkill = (taskId: string, skill: string, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/skill`, { skill }, key);
 const reflect = (taskId: string, items: unknown[], key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/reflection`, { items }, key);
@@ -103,6 +103,18 @@ describe("use_skill", () => {
     await ctx.db.insert(agentSkills).values({ agentId: holder, skillId: made.id });
     return made.id;
   };
+
+  it("gives 400 on a task whose stage has another skill, and takes the skill of the stage with no write", async () => {
+    await ctx.db.insert(agentSkills).values({ agentId: writer.id, skillId: skillB });
+    await ctx.db.update(pipelineStages).set({ skillId: skillA }).where(eq(pipelineStages.id, stages.get("draft")!));
+    const task = await aTask(writer, { onWork: true });
+    const key = await keyOn(writer, task.id);
+    const refused = await useSkill(task.id, "doing-b", key);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("doing-a");
+    expect((await useSkill(task.id, "doing-a", key)).status).toBe(200);
+    expect(await skillOf(task.id)).toBeNull();
+  });
 
   it("gives 400 for a skill of another team, even when the agent holds it", async () => {
     const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;

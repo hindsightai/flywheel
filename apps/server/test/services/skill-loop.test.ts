@@ -118,10 +118,10 @@ const aTask = (
       null,
       {
         silentAssign: true,
-        skillId,
         ...(over.system ? { createdBy: SYSTEM_ACTOR } : {}),
       },
     );
+    await tx.update(tasks).set({ skillId }).where(eq(tasks.id, task.id));
     return task as Task;
   });
 async function input(

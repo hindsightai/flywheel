@@ -219,14 +219,14 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         businessFunctionId: workProduct.businessFunctionId,
       },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.skillId ? { skillId: stage.skillId } : {}) },
+      { workProduct: { id: workProduct.id, stageId: stage.id } },
     );
     return task;
   }
 
   /**
-   * Part E: the work product entered the stage of a task an agent wrote for it. The task gets the stage's skill,
-   * the note of the move and the approval sentence as comments, and one wake.
+   * Part E: the work product entered the stage of a task an agent wrote for it. The task gets the note of
+   * the move and the approval sentence as comments, and one wake.
    *
    * The task goes to the stage's current owner when its assignee is no longer active. The task does not record whether
    * the writer named the assignee, so an active assignee keeps the task, even when the stage has a new owner.
@@ -237,7 +237,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const assignee = row?.assigneeKind === "agent" && row.assigneeId ? await findAgent(tx, workProduct.companyId, row.assigneeId) : null;
     const assigneeAgentId = assignee?.status === "active" ? assignee.id : owner;
     const notes = [note?.trim() ?? "", approved ? approvedByPerson(now()) : ""].filter((part) => part !== "");
-    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, skillId: stage.skillId ?? null, notes }, by);
+    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, notes }, by);
   }
 
   /**

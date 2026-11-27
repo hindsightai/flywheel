@@ -5,6 +5,7 @@ import { lessonLine, ownLessonsFit } from "../runtime/prompt";
 import { ownLessonsOf } from "./run-reads";
 import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
+import { skillOfTaskColumn } from "../repos/function-of-task";
 
 /**
  * Spec §3 and plan Task B1: the lessons of a skill or of an agent, with their versions and their sources.
@@ -332,7 +333,7 @@ export function createLessonService(deps: LessonServiceDeps) {
         if (next) spans.push({ from: set.activatedAt, to: next.activatedAt });
         else if (set.status === "active") spans.push({ from: set.activatedAt, to: null });
       }
-      const ofTarget = "skillId" in target ? sql`t.skill_id = ${target.skillId}` : sql`r.agent_id = ${target.agentId}`;
+      const ofTarget = "skillId" in target ? sql`${skillOfTaskColumn} = ${target.skillId}` : sql`r.agent_id = ${target.agentId}`;
       const inSpan = spans.map((span) =>
         span.to ? sql`(r.started_at >= ${span.from.toISOString()}::timestamptz and r.started_at < ${span.to.toISOString()}::timestamptz)` : sql`r.started_at >= ${span.from.toISOString()}::timestamptz`,
       );
@@ -340,8 +341,8 @@ export function createLessonService(deps: LessonServiceDeps) {
         ? await db.execute<{ id: string; title: string; started_at: string; total: number }>(
             sql`select wp.id, wp.title, max(r.started_at) as started_at, (count(*) over ())::int as total
                 from hindsight_os.runs r
-                join hindsight_os.tasks t on t.id = r.task_id
-                join hindsight_os.work_products wp on wp.id = t.work_product_id
+                join hindsight_os.tasks on tasks.id = r.task_id
+                join hindsight_os.work_products wp on wp.id = tasks.work_product_id
                 where r.company_id = ${companyId} and r.started_at is not null and ${ofTarget} and (${sql.join(inSpan, sql` or `)})
                 group by wp.id, wp.title
                 order by max(r.started_at) desc, wp.id

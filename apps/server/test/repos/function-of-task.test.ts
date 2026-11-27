@@ -3,7 +3,7 @@ import { agents, businessFunctions, newId, pipelineStages, rules, skills, tasks,
 import { TaskCreate } from "@hindsight-os/shared";
 import { aWorkProduct, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, teamOfAgentRow, workProductOfTask } from "../../src/repos/function-of-task";
+import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, teamOfAgentRow, workProductOfTask } from "../../src/repos/function-of-task";
 import { listActiveRules } from "../../src/repos/rules";
 
 let ctx: TestContext;
@@ -131,6 +131,37 @@ describe("the work product a task is a step of", () => {
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
+  });
+
+  it("the skill of a task is the skill of its stage now, else the skill in the task's own row", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: found!.deliverables[0]!.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
+    const aSkill = async (slug: string) => {
+      const id = newId();
+      await ctx.db.insert(skills).values({ id, companyId, teamId: made.teamId, slug, name: slug, description: "Open this for the test." });
+      return id;
+    };
+    const [first, second, own] = [await aSkill("skill-one"), await aSkill("skill-two"), await aSkill("skill-three")];
+    const stageSkill = (skillId: string | null) => ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, workProduct.stageId!));
+    await stageSkill(null);
+    const onStage = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Check the Mem0 pricing", workProductId: workProduct.id }), operator);
+    expect(await skillOfTask(ctx.db, companyId, onStage.id)).toBeNull();
+    await stageSkill(first);
+    expect(await skillOfTask(ctx.db, companyId, onStage.id)).toEqual({ id: first, ofStage: true });
+    await stageSkill(second);
+    expect(await skillOfTask(ctx.db, companyId, onStage.id)).toEqual({ id: second, ofStage: true });
+    // The skill of the stage comes before a skill in the row of the task.
+    await ctx.db.update(tasks).set({ skillId: own }).where(eq(tasks.id, onStage.id));
+    expect(await skillOfTask(ctx.db, companyId, onStage.id)).toEqual({ id: second, ofStage: true });
+    await stageSkill(null);
+    expect(await skillOfTask(ctx.db, companyId, onStage.id)).toEqual({ id: own, ofStage: false });
+
+    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
+    expect(await skillOfTask(ctx.db, companyId, plain.id)).toBeNull();
+    await ctx.db.update(tasks).set({ skillId: own }).where(eq(tasks.id, plain.id));
+    expect(await skillOfTask(ctx.db, companyId, plain.id)).toEqual({ id: own, ofStage: false });
   });
 
   /** Part E: the prompt asks for the next stage's task only when the server accepts it. The move says what the server reads. */

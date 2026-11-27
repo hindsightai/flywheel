@@ -3,6 +3,7 @@ import { agents, companies, lessonInputs, lessonSets, skills, taskComments, task
 import { InteractionCreate, LESSON_AUTHORITY_ORDER, type LessonAuthority } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findCompanyById, settingsOf } from "../repos/companies";
+import { skillOfTaskColumn } from "../repos/function-of-task";
 import { findInteraction } from "../repos/interactions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { DecideService } from "./decide";
@@ -404,19 +405,19 @@ export function createSkillLoop(deps: SkillLoopDeps) {
    * trial reads the first 5 whose task of the target opened after a time.
    */
   async function tally(companyId: string, target: LessonTarget, window: { before: Date } | { after: Date }): Promise<{ failures: number; count: number }> {
-    const taskOfTarget = "skillId" in target ? sql`t.skill_id = ${target.skillId}` : sql`t.assignee_kind = 'agent' and t.assignee_id = ${target.agentId}`;
+    const taskOfTarget = "skillId" in target ? sql`${skillOfTaskColumn} = ${target.skillId}` : sql`tasks.assignee_kind = 'agent' and tasks.assignee_id = ${target.agentId}`;
     const settled = sql`coalesce(wp.sent_out_at, wp.closed_at)`;
     const rows = await db.execute<{ failed: boolean }>(
       "before" in window
         ? sql`select exists (select 1 from hindsight_os.work_product_activity a where a.work_product_id = wp.id and a.kind = 'sent_back' and a.actor_kind = 'agent') as failed
             from hindsight_os.work_products wp
             where wp.company_id = ${companyId} and ${settled} is not null and ${settled} < ${window.before.toISOString()}::timestamptz
-              and exists (select 1 from hindsight_os.tasks t where t.work_product_id = wp.id and ${taskOfTarget})
+              and exists (select 1 from hindsight_os.tasks where tasks.work_product_id = wp.id and ${taskOfTarget})
             order by ${settled} desc limit ${BASELINE_WORK_PRODUCTS}`
         : sql`select exists (select 1 from hindsight_os.work_product_activity a where a.work_product_id = wp.id and a.kind = 'sent_back' and a.actor_kind = 'agent') as failed
             from hindsight_os.work_products wp
             where wp.company_id = ${companyId} and ${settled} is not null
-              and exists (select 1 from hindsight_os.tasks t where t.work_product_id = wp.id and ${taskOfTarget} and t.created_at > ${window.after.toISOString()}::timestamptz)
+              and exists (select 1 from hindsight_os.tasks where tasks.work_product_id = wp.id and ${taskOfTarget} and tasks.created_at > ${window.after.toISOString()}::timestamptz)
             order by ${settled} asc limit ${TRIAL_WORK_PRODUCTS}`,
     );
     return { failures: rows.filter((row) => row.failed).length, count: rows.length };
@@ -444,7 +445,7 @@ export function createSkillLoop(deps: SkillLoopDeps) {
         if (row) return row.id;
       }
     }
-    const where = "skillId" in target ? eq(tasks.skillId, target.skillId) : and(eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, target.agentId));
+    const where = "skillId" in target ? eq(skillOfTaskColumn, target.skillId) : and(eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, target.agentId));
     const [row] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), where)).orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(1);
     return row?.id ?? null;
   }

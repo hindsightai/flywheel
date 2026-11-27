@@ -35,7 +35,7 @@ import type { Logger } from "../log";
 import { decideAccessRequest, lockPendingByTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
-import { solutionOfTask } from "../repos/function-of-task";
+import { skillOfTaskColumn, solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
@@ -353,7 +353,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * close does not wait. The library reads the task after the close commits, outside its transaction, and logs its own errors.
    */
   function addResearch(companyId: string, closed: repo.TaskRow): void {
-    if (deps.library && closed.skillId) void deps.library.addResearchOf(companyId, closed.id);
+    if (deps.library) void deps.library.addResearchOf(companyId, closed.id);
   }
 
   /**
@@ -628,7 +628,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // it is about the agent that reworks it.
       const reworker = review.reworkerId ?? (task.createdByKind === "agent" ? task.createdById : null);
       const upstream = workProduct?.stageId
-        ? (await db.select({ skillId: taskRows.skillId }).from(taskRows).where(and(eq(taskRows.companyId, companyId), eq(taskRows.workProductId, workProduct.id), eq(taskRows.workProductStageId, workProduct.stageId), ne(taskRows.id, task.id))).orderBy(desc(taskRows.createdAt), desc(taskRows.id)).limit(1))[0]
+        ? (await db.select({ skillId: skillOfTaskColumn }).from(taskRows).where(and(eq(taskRows.companyId, companyId), eq(taskRows.workProductId, workProduct.id), eq(taskRows.workProductStageId, workProduct.stageId), ne(taskRows.id, task.id))).orderBy(desc(taskRows.createdAt), desc(taskRows.id)).limit(1))[0]
         : undefined;
       const target: LessonTarget | null = upstream?.skillId ? { skillId: upstream.skillId } : reworker ? { agentId: reworker } : null;
       const inputTags = fn && target ? lessonInputTags({ teamId: fn.teamId, targets: [target], authority: "agent", workProductId: workProduct?.id, fromAgentId: reviewer.kind === "agent" ? reviewer.id : null, toAgentId: reworker }) : [];
@@ -845,14 +845,14 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task in `backlog` goes to `todo`. A task in another open status keeps it. Each note becomes a comment by the
    * system, with no wake of its own. The one wake goes to the assignee, with reason `assigned`.
    */
-  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; skillId: string | null; notes: string[] }, actor: RequestActor | null): Promise<Task> {
+  async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string; notes: string[] }, actor: RequestActor | null): Promise<Task> {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     const after: Actor = { kind: "agent", id: start.assigneeAgentId };
     const assign = !sameActor(before, after);
     if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
     const status = current.status === "backlog" ? "todo" : current.status;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, skillId: start.skillId, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
+    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
     const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
@@ -1084,7 +1084,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; skillId?: string | null; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -1138,8 +1138,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.resultOffsetHours !== undefined ? { resultOffsetHours: extra.resultOffsetHours } : {}),
       ...(extra.openedWith ? { openedWith: extra.openedWith } : {}),
       ...(extra.fromPerson ? { fromPerson: true } : {}),
-      // Spec §6.7: the skill this task uses. A stage's task gets the stage's skill.
-      ...(extra.skillId ? { skillId: extra.skillId } : {}),
       // Plan Task C1: the note of the person that asked for this setup change.
       ...(extra.noteSourceId ? { noteSourceId: extra.noteSourceId } : {}),
       // Plan Task C3: the work product a reflection looks back on. The task does not work on it.

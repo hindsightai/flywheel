@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
-import { businessFunctions, goalPaces, goals, hypotheses, lessonInputs, measures, facts, newId, skills } from "@hindsight-os/db";
+import { businessFunctions, goalPaces, goals, hypotheses, lessonInputs, measures, facts, newId, skills, tasks } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -347,9 +347,11 @@ describe("a hypothesis result is evidence for the skills it names", () => {
     return id;
   };
   const aTaskOn = (goalId: string, skillId: string) =>
-    ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "A task", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, goalId, skillId }),
-    );
+    ctx.db.transaction(async (tx) => {
+      const task = await ctx.services.tasks.createWithin(tx, companyId, { title: "A task", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, goalId });
+      await tx.update(tasks).set({ skillId }).where(eq(tasks.id, task.id));
+      return task;
+    });
   const evidence = () => ctx.db.select().from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.kind, "evidence")));
   async function inputs(n: number) {
     const deadline = Date.now() + 5000;

@@ -8,7 +8,7 @@ import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
-import { leadOfFunction, teamOfFunctionId } from "../repos/function-of-task";
+import { leadOfFunction, skillOfTaskColumn, teamOfFunctionId } from "../repos/function-of-task";
 import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
@@ -243,7 +243,7 @@ export interface LessonToCheck {
  */
 export async function lessonsToCheck(exec: Executor, companyId: string, revisionId: string): Promise<LessonToCheck[]> {
   const [made] = await exec
-    .select({ skillId: taskRows.skillId })
+    .select({ skillId: skillOfTaskColumn })
     .from(documentRevisions)
     .innerJoin(runs, eq(runs.id, documentRevisions.runId))
     .innerJoin(taskRows, eq(taskRows.id, runs.taskId))

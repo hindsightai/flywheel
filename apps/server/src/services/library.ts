@@ -3,7 +3,7 @@ import { assets, documentRevisions, documents, libraryDocuments, newId, skillFil
 import { parseSkillMarkdown } from "@hindsight-os/skills-catalog";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { teamOfTaskRow } from "../repos/function-of-task";
+import { skillOfTask, teamOfTaskRow } from "../repos/function-of-task";
 import { libraryMayCopy } from "./trust";
 
 /**
@@ -199,7 +199,8 @@ export function createLibraryService(deps: LibraryDeps) {
   async function addResearchOf(companyId: string, taskId: string): Promise<number> {
     try {
       const task = await doneTask(companyId, taskId);
-      if (!task?.skillId || !(await isResearchSkill(companyId, task.skillId))) return 0;
+      const skill = task ? await skillOfTask(db, companyId, task.id) : null;
+      if (!task || !skill || !(await isResearchSkill(companyId, skill.id))) return 0;
       const agent = task.assigneeKind === "agent" && task.assigneeId ? await findAgent(db, companyId, task.assigneeId) : null;
       const teamId = await teamOfTaskRow(db, companyId, task, agent);
       if (!teamId) {

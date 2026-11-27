@@ -11,13 +11,13 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { stageOfRun, functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
 import { lessonsForReviewer } from "../services/reviews";
 import { libraryListFor, ownLessonsOf, teamInstructionsOf, toolLessonsFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
-import { keyOfRule, listActiveRules } from "../repos/rules";
+import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -512,9 +512,10 @@ export function createExecutor(deps: ExecutorDeps) {
     const kind = agent.harness?.kind ?? "process";
     // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
     // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
-    // 1 read gives the key of the task's stage, for the rules, and its skill, for the skills of the run.
-    const stage = task?.workProductStageId ? await stageOfRun(db, run.companyId, task.workProductStageId) : null;
-    const runScope = { stageKey: stage?.key ?? null, roleKey: agent.solutionRoleKey ?? null };
+    const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
+    // The skill of the task. The run loads it as the stage's skill only when the stage gives it.
+    const skillOfRun = task ? await skillOfTask(db, run.companyId, task.id) : null;
+    const stageSkillId = skillOfRun?.ofStage ? skillOfRun.id : null;
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
     const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
     const routineId = routineOfTask?.id ?? null;
@@ -523,7 +524,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId, stageSkillId: stage?.skillId ?? null }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId, stageSkillId }).catch((err) => {
             log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
             return [];
           })
@@ -541,7 +542,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // Plan Part A, Task A4: a harness that reads files gets each skill as a file of this run. The `finally` of
     // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
     // A stage has a skill, and this run does not hold it: the skill is off. The stage section of the prompt says so too.
-    if (stage?.skillId && !givenSkills.some((skill) => skill.ofStage)) log.warn("the run of a stage task did not get the skill of its stage", { runId: run.id, taskId: task?.id, stageKey: stage.key, skillId: stage.skillId });
+    if (stageSkillId && !givenSkills.some((skill) => skill.ofStage)) log.warn("the run of a stage task did not get the skill of its stage", { runId: run.id, taskId: task?.id, stageKey: runScope.stageKey, skillId: stageSkillId });
     let skills: (PromptSkill & { path?: string })[] = givenSkills;
     let skillsDir: string | null = null;
     if (givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {
@@ -565,7 +566,7 @@ export function createExecutor(deps: ExecutorDeps) {
       quietly("the agent's lessons", [] as string[], () => ownLessonsOf(db, run.companyId, agent.id)),
       quietly("the team's instructions", [] as string[], () => (runTeamId ? teamInstructionsOf(db, run.companyId, runTeamId) : Promise.resolve([]))),
       quietly("the tool lessons", [] as Awaited<ReturnType<typeof toolLessonsFor>>, () => toolLessonsFor(db, run.companyId, connections ?? [])),
-      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, task) : Promise.resolve([]))),
+      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, { title: task.title, skillId: skillOfRun?.id ?? null }) : Promise.resolve([]))),
       quietly("the lessons to check", [] as Awaited<ReturnType<typeof lessonsForReviewer>>, () => (task ? lessonsForReviewer(db, run.companyId, task, agent.id) : Promise.resolve([]))),
     ]);
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.

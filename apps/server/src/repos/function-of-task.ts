@@ -125,10 +125,28 @@ export interface TaskStage {
   skill: string | null;
 }
 
-/** The key and the skill of a stage, as a run reads them. Null for no such stage. */
-export async function stageOfRun(db: Executor, companyId: string, stageId: string): Promise<{ key: string; skillId: string | null } | null> {
-  const [row] = await db.select({ key: pipelineStages.key, skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
-  return row ?? null;
+const skillOfStageOfTask = sql<string | null>`(select ps.skill_id from hindsight_os.pipeline_stages ps where ps.id = "tasks"."work_product_stage_id")`;
+
+/**
+ * The skill of a task, as a column. It is the skill that the stage of the task has now. A task with no stage, or with
+ * a stage that has no skill, has the skill in `tasks.skill_id`: its agent gave that one with use_skill.
+ *
+ * Every reader of the skill of a task reads this column or `skillOfTask`. A change of a stage's skill reaches all of
+ * them at the next read. A stage task from before this rule has a copy of its stage's skill in `tasks.skill_id`. No
+ * reader sees the copy while the stage has a skill, so those rows need no migration.
+ *
+ * The query that reads the column must call the table `tasks`, with no other alias.
+ */
+export const skillOfTaskColumn = sql<string | null>`coalesce(${skillOfStageOfTask}, "tasks"."skill_id")`;
+
+/** The skill of a task, and whether the stage of the task gives it. Null for a task with no skill. */
+export async function skillOfTask(db: Executor, companyId: string, taskId: string): Promise<{ id: string; ofStage: boolean } | null> {
+  const [row] = await db
+    .select({ id: skillOfTaskColumn, ofStage: sql<boolean>`${skillOfStageOfTask} is not null` })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)))
+    .limit(1);
+  return row?.id ? { id: row.id, ofStage: row.ofStage } : null;
 }
 
 export interface WorkProductOfTask {

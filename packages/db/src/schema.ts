@@ -612,7 +612,7 @@ export const tasks = hos.table(
     openedWith: wakeReason("opened_with"),
     /** Task C2: true when the person wrote this task, so its words are the person's. A task the server writes for the person is false. */
     fromPerson: boolean("from_person").notNull().default(false),
-    /** The skill this task uses. The stage's skill is copied here when the stage opens the task. Null: no skill. */
+    /** The skill that the agent gave to this task with use_skill. The skill of the task's stage comes before it: read `skillOfTask`. */
     skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "set null" }),
     /**
      * Plan Task C1: the note of the person that opened this task, by its source id, such as `comment:<id>`. The

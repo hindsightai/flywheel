@@ -19,7 +19,7 @@ import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
-import { leadOfFunction, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
+import { leadOfFunction, skillOfTaskColumn, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createBriefs, type BriefInput } from "./brief";
@@ -474,7 +474,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       .selectDistinct({ id: skills.id, teamId: skills.teamId })
       .from(tasks)
       .innerJoin(goals, eq(goals.id, tasks.goalId))
-      .innerJoin(skills, eq(skills.id, tasks.skillId))
+      .innerJoin(skills, eq(skills.id, skillOfTaskColumn))
       .where(and(eq(tasks.companyId, companyId), eq(goals.hypothesisId, hypothesisId)));
     return rows.map((row) => ({ skillId: row.id, teamId: row.teamId ?? hypothesisTeamId })).sort((a, b) => a.skillId.localeCompare(b.skillId));
   }

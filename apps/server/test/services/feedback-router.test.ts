@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { agentSkills, decisions, lessonInputs, newId, ruleHits, taskComments, taskInteractions, tasks, teams, agentWakeupRequests, workProductActivity } from "@hindsight-os/db";
+import { agentSkills, decisions, lessonInputs, newId, pipelineStages, ruleHits, taskComments, taskInteractions, tasks, teams, agentWakeupRequests, workProductActivity } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
@@ -66,7 +66,8 @@ const router = () => ctx.services.feedbackRouter;
 const answer = (decision: "d1" | "d2" | "d4", choice: string, confidence = 0.95) => ctx.services.decide.fake.set(decision, { type: "choice", choice, confidence } satisfies ModelAnswer);
 const aTask = (over: { skillId?: string; assignee?: string } = {}) =>
   ctx.db.transaction(async (tx) => {
-    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: over.assignee ?? writer.id }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true, ...(over.skillId ? { skillId: over.skillId } : {}) });
+    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: over.assignee ?? writer.id }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true });
+    if (over.skillId) await tx.update(tasks).set({ skillId: over.skillId }).where(eq(tasks.id, task.id));
     return task as Task;
   });
 /** A comment of the person, written to the table, so no trigger routes it before the test does. */
@@ -343,7 +344,11 @@ describe("plan Task C2: an override reaches both skills", () => {
     answer("d1", "lesson");
     const { workProduct } = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id } }));
     const make = (stageKey: string, assignee: string, skillId: string) =>
-      ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: stageKey, assignee: { kind: "agent", id: assignee }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true, skillId, workProduct: { id: workProduct.id, stageId: stages.get(stageKey)! } }));
+      ctx.db.transaction(async (tx) => {
+        const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: stageKey, assignee: { kind: "agent", id: assignee }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true, workProduct: { id: workProduct.id, stageId: stages.get(stageKey)! } });
+        await tx.update(tasks).set({ skillId }).where(eq(tasks.id, task.id));
+        return task;
+      });
     const rework = await make("draft", writer.id, skillA);
     const review = await make("review", reviewer.id, skillB);
     await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: workProduct.id, kind: "sent_back", fromStageId: stages.get("review")!, toStageId: stages.get("draft")!, actorKind: "agent", actorId: reviewer.id, taskId: review.id, note: "Fix it." });
@@ -353,5 +358,50 @@ describe("plan Task C2: an override reaches both skills", () => {
     expect(rows.map((row) => row.skillId).sort()).toEqual([skillA, skillB].sort());
     expect(rows.every((row) => row.authority === "person")).toBe(true);
     expect(retained(`note:${sourceId}`)?.tags).toEqual(expect.arrayContaining([`skill:${skillA}`, `skill:${skillB}`, "authority:person", `work-product:${workProduct.id}`]));
+  });
+});
+
+describe("a note on a stage task goes to the skill of the stage", () => {
+  const operator = () => ({ kind: "user", id: ctx.operator.id }) as const;
+  const stageSkill = (skillId: string | null) => ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
+  /** A work product in Draft, and the task that its entry opened for the owner of Draft. */
+  async function aStageTask(): Promise<{ workProductId: string; taskId: string }> {
+    const { workProduct } = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: operator() }));
+    const [task] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProduct.id)));
+    return { workProductId: workProduct.id, taskId: task!.id };
+  }
+  async function skillsOfNote(taskId: string, body: string): Promise<(string | null)[]> {
+    answer("d1", "lesson");
+    const sourceId = await comment(taskId, body);
+    await router().route({ companyId, sourceId });
+    return (await inputsOf(sourceId)).map((row) => row.skillId);
+  }
+
+  it("the note becomes an input of the skill of the stage", async () => {
+    await stageSkill(skillA);
+    const { taskId } = await aStageTask();
+    expect(await skillsOfNote(taskId, "Note twenty.")).toEqual([skillA]);
+  });
+
+  it("after the person changes the skill of the stage, the note becomes an input of the new skill", async () => {
+    await stageSkill(skillA);
+    const { taskId } = await aStageTask();
+    await stageSkill(skillB);
+    expect(await skillsOfNote(taskId, "Note twenty-one.")).toEqual([skillB]);
+  });
+
+  it("the same holds for a task that a person makes on the work product", async () => {
+    await stageSkill(skillA);
+    const { workProductId } = await aStageTask();
+    const made = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "A second task", assignee: { kind: "agent", id: writer.id }, workProductId }), operator());
+    expect(await skillsOfNote(made.id, "Note twenty-two.")).toEqual([skillA]);
+    await stageSkill(skillB);
+    expect(await skillsOfNote(made.id, "Note twenty-three.")).toEqual([skillB]);
+  });
+
+  it("a stage with no skill leaves the skill that the agent gave to the task", async () => {
+    const { taskId } = await aStageTask();
+    await ctx.db.update(tasks).set({ skillId: skillB }).where(eq(tasks.id, taskId));
+    expect(await skillsOfNote(taskId, "Note twenty-four.")).toEqual([skillB]);
   });
 });

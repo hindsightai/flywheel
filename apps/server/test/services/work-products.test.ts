@@ -4,6 +4,7 @@ import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { WorkProductOutcome } from "../../src/services/work-products";
+import { skillOfTask } from "../../src/repos/function-of-task";
 import { listWorkProductActivity } from "../../src/repos/work-products";
 import { isSettled, measureValues, valueOn } from "../../src/services/measure-value";
 
@@ -135,18 +136,19 @@ describe("rule 3: entering a stage opens a task", () => {
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
   });
 
-  it("copies the stage's skill to the task it opens", async () => {
+  it("the task that a stage opens has the skill of the stage, with no copy in its own row", async () => {
     const stages = await articleStages();
     const skillId = newId();
     await ctx.db.insert(skillsTable).values({ id: skillId, companyId, slug: "drafting", name: "Drafting" });
     await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
     const { workProduct } = await anArticle();
     const [task] = await tasksOf(workProduct.id);
-    expect(task?.skillId).toBe(skillId);
-    // The next stage names no skill, so its task names none.
+    expect(task?.skillId).toBeNull();
+    expect(await skillOfTask(ctx.db, companyId, task!.id)).toEqual({ id: skillId, ofStage: true });
+    // The next stage has no skill, so its task has none.
     await moveTo(workProduct.id, "review");
     const review = (await tasksOf(workProduct.id)).find((row) => row.workProductStageId === stages.get("review"));
-    expect(review?.skillId).toBeNull();
+    expect(await skillOfTask(ctx.db, companyId, review!.id)).toBeNull();
   });
 
   it("opens no task in a stage with no owner", async () => {
@@ -183,7 +185,8 @@ describe("rule 3: entering a stage opens a task", () => {
     expect(moved!.workProduct.stageId).toBe(stages.get("review"));
     expect(moved!.openedTask?.id).toBe(written.id);
     const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
-    expect(row).toMatchObject({ status: "todo", waitsForStage: false, skillId, description: "1. Read the draft.", assigneeId: editor.id });
+    expect(row).toMatchObject({ status: "todo", waitsForStage: false, skillId: null, description: "1. Read the draft.", assigneeId: editor.id });
+    expect(await skillOfTask(ctx.db, companyId, written.id)).toEqual({ id: skillId, ofStage: true });
     expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("review")).map((task) => task.id)).toEqual([written.id]);
     expect((await wakesOf(written.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[editor.id, "assigned"]]);
     // The mark is clear before the wake, so admission admits the wake and a run starts.

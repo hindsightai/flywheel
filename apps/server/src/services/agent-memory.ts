@@ -5,7 +5,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
-import { teamOfTaskRow } from "../repos/function-of-task";
+import { skillOfTask, skillOfTaskColumn, teamOfTaskRow } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
@@ -80,18 +80,19 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
       const list = held.length === 0 ? "You have no skill." : `Your skills: ${held.map((row) => row.slug).join(", ")}.`;
       throw new ValidationError(`You do not have the skill ${slug}. ${list}`, { field: "skill" });
     }
-    if (task.skillId && task.skillId !== skill.id) {
-      const [current] = await db.select({ slug: skills.slug }).from(skills).where(and(eq(skills.companyId, p.companyId), eq(skills.id, task.skillId))).limit(1);
+    const has = await skillOfTask(db, p.companyId, task.id);
+    if (has && has.id !== skill.id) {
+      const [current] = await db.select({ slug: skills.slug }).from(skills).where(and(eq(skills.companyId, p.companyId), eq(skills.id, has.id))).limit(1);
       throw new ValidationError(`This task uses the skill ${current?.slug ?? "of its stage"}. A task keeps the skill it has.`, { field: "skill" });
     }
-    if (task.skillId !== skill.id) await db.update(tasks).set({ skillId: skill.id }).where(and(eq(tasks.companyId, p.companyId), eq(tasks.id, task.id)));
+    if (!has) await db.update(tasks).set({ skillId: skill.id }).where(and(eq(tasks.companyId, p.companyId), eq(tasks.id, task.id)));
     return { taskId: task.id, skill };
   }
 
   /** The tasks of the agent on the work product a reflection looks back on. */
   async function tasksOnWork(companyId: string, workProductId: string, agentId: string) {
     return db
-      .select({ id: tasks.id, skillId: tasks.skillId })
+      .select({ id: tasks.id, skillId: skillOfTaskColumn })
       .from(tasks)
       .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId)))
       .orderBy(desc(tasks.createdAt), desc(tasks.id));

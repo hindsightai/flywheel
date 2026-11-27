@@ -3,7 +3,7 @@ import { agentSkills, deliverableTypes, lessonInputs, lessons, newId, skills, ta
 import { InteractionCreate, SYSTEM_ACTOR, type LessonAuthority } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findInteraction } from "../repos/interactions";
-import { leadOfFunction } from "../repos/function-of-task";
+import { leadOfFunction, skillOfTask } from "../repos/function-of-task";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import type { DecideService } from "./decide";
 import type { InteractionService } from "./interactions";
@@ -66,13 +66,16 @@ interface NoteContext {
 const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/** One target of a lesson input: a skill, or an agent's own lessons. */
-const targetOf = (task: Pick<TaskRow, "skillId" | "assigneeKind" | "assigneeId">): LessonTarget | null =>
-  task.skillId ? { skillId: task.skillId } : task.assigneeKind === "agent" && task.assigneeId ? { agentId: task.assigneeId } : null;
 const sameTarget = (a: LessonTarget, b: LessonTarget) => ("skillId" in a && "skillId" in b ? a.skillId === b.skillId : "agentId" in a && "agentId" in b ? a.agentId === b.agentId : false);
 
 export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   const { db, log } = deps;
+
+  /** One target of a lesson input: the skill of the task, or the own lessons of its agent. */
+  async function targetOf(task: Pick<TaskRow, "id" | "companyId" | "assigneeKind" | "assigneeId">): Promise<LessonTarget | null> {
+    const skill = await skillOfTask(db, task.companyId, task.id);
+    return skill ? { skillId: skill.id } : task.assigneeKind === "agent" && task.assigneeId ? { agentId: task.assigneeId } : null;
+  }
 
   async function contextOf(note: ReadNote): Promise<NoteContext | null> {
     const task = await findTask(db, note.companyId, note.taskId);
@@ -167,7 +170,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       .where(and(eq(tasks.companyId, task.companyId), eq(tasks.workProductId, task.workProductId), eq(tasks.workProductStageId, last.toStageId), ne(tasks.id, last.taskId)))
       .orderBy(desc(tasks.createdAt), desc(tasks.id))
       .limit(1);
-    const found = [upstream ? targetOf(upstream) : null, reviewer ? targetOf(reviewer) : null].filter((t): t is LessonTarget => t !== null);
+    const found = [upstream ? await targetOf(upstream) : null, reviewer ? await targetOf(reviewer) : null].filter((t): t is LessonTarget => t !== null);
     const unique = found.filter((t, i) => found.findIndex((o) => sameTarget(o, t)) === i);
     return unique.length > 0 ? unique : null;
   }
@@ -216,9 +219,10 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     const { note, task } = c;
     const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
     const override = await overrideTargets(task);
+    const own = override ? null : await skillOfTask(db, note.companyId, task.id);
     let targets: LessonTarget[];
     if (override) targets = override;
-    else if (task.skillId) targets = [{ skillId: task.skillId }];
+    else if (own) targets = [{ skillId: own.id }];
     else if (agentId) {
       const skillId = await skillOf(c, agentId);
       targets = [skillId ? { skillId } : { agentId }];
