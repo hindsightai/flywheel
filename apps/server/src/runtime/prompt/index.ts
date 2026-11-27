@@ -1,4 +1,5 @@
 import { answersSection } from "./answers";
+import { apiSection } from "./api";
 import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructionsSection } from "./capped-sections";
 import { charterLines, systemPrompt } from "./charter";
 import { closingLines } from "./closing";
@@ -69,6 +70,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...documentsSection(input, held),
     ...toolsSection(input),
     ...howToWorkSection(input),
+    ...apiSection(input),
     ...charterLines(input),
     ...closingLines(),
   ].join("\n");

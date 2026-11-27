@@ -206,13 +206,22 @@ For a tool that is not here, call request_access. Say what goes unmeasured witho
 Then say what the team does until the tool is connected.
 
 ## How to work
-Act through the Hindsight OS HTTP API. Every request carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`; the base URL is $HOS_API_URL.
-- POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments  {"body": "..."}  to report progress.
-- PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {"status": "in_review" | "done"}  when ready or finished.
-- POST /api/v1/companies/$HOS_COMPANY_ID/documents  {"ownerKind":"task","ownerId":"$HOS_TASK_ID","title":"...","body":"..."}  to write a document.
-- GET /api/v1/agents/me/inbox for your other tasks.
-- POST /api/v1/agents/me/connection-suggestions  {"businessFunctionId": "...", "slotKey" or "kind": "...", "why": "...", "cost": "..."}  when a tool would make the work better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it.
 Never write that a person approved, accepted or decided something. You only know what they wrote themselves.
+
+## The API of this run
+This run has no tool server. Each request to the Hindsight OS HTTP API carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`. The base URL is $HOS_API_URL.
+- A comment on this task: POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments  {"body": "..."}
+- The status of this task: PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {"status": "in_review" | "done"}
+- A document of this task: POST /api/v1/companies/$HOS_COMPANY_ID/documents  {"ownerKind":"task","ownerId":"$HOS_TASK_ID","title":"...","body":"..."}
+- Your tasks: GET /api/v1/agents/me/inbox
+- A new task: POST /api/v1/agents/me/tasks  {"title": "...", "description": "...", "assigneeAgentId": "...", "parentTaskId": "...", "blockedByTaskIds": ["..."], "businessFunctionId": "...", "moves": "<key of the measure>", "workProductId": "...", "stageKey": "<key of the next stage>"}
+- The plan of a function: POST /api/v1/agents/me/plan  {"businessFunctionId": "...", "body": "...", "reason": "..."}
+- A request to accept the plan: POST /api/v1/agents/me/plan/approval  {"businessFunctionId": "..."}
+- The mission of the organization or your charter: POST /api/v1/agents/me/documents  {"ownerKind": "company", "key": "mission", "title": "The organization's mission", "body": "...", "summary": "..."} or {"ownerKind": "agent", "key": "charter", "title": "Charter", "body": "...", "summary": "..."}
+- The deliverable of a work product: GET /api/v1/agents/me/deliverable?workProductId=...&revision=<n>
+- A new version of the deliverable: PUT /api/v1/agents/me/deliverable  {"workProductId": "...", "body": "...", "note": "..."}
+- A look-back: POST /api/v1/agents/me/lookbacks  {"taskId": "$HOS_TASK_ID", "whatWentWrong": "...", "why": "...", "nextTime": "..."}
+- A suggestion to connect a tool: POST /api/v1/agents/me/connection-suggestions  {"businessFunctionId": "...", "slotKey" or "kind": "...", "why": "...", "cost": "..."}
 
 Your charter is yours. When you learn a better way to do your part, change it and give the reason.
 To change it, POST /api/v1/agents/me/documents with ownerKind "agent", ownerId agent-1, key "charter" and title "Charter". Send the whole new body. Put the reason in the summary.
@@ -235,4 +244,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":8376,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":9463,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

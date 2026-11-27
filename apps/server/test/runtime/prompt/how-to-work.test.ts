@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { base } from "./base";
+import { base, sectionNamed } from "./base";
 
 describe("How to work, in the prompt", () => {
   /**
@@ -21,8 +21,11 @@ describe("How to work, in the prompt", () => {
     expect(prompt).toContain("Your working notes are not this");
   });
 
-  it("tells a process/http agent to use the HTTP API instead of tools", () => {
-    expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
+  it("gives a run on the HTTP harness no tool list, and its routes in the API section", () => {
+    const { prompt } = buildRunPrompt({ ...base, tools: "http" });
+    expect(sectionNamed(prompt, "## How to work")).not.toContain("/api/v1/");
+    expect(sectionNamed(prompt, "## How to work")).not.toContain("hos_");
+    expect(sectionNamed(prompt, "## The API of this run")).toContain("POST /api/v1/companies/");
   });
 });
 
@@ -60,12 +63,12 @@ describe("what the run can do", () => {
   });
 });
 
-/** Part 1, Task 6: an agent on HTTP has no tool list, so the prompt names the route of suggest_connection. */
+/** An agent on HTTP has no tool list, so the API section gives the route of suggest_connection. The skill holds the method. */
 describe("suggest_connection on HTTP", () => {
-  it("names the route, and says the suggestion holds nothing", () => {
+  it("gives the route as a row, with no method", () => {
     const prompt = buildRunPrompt({ ...base, tools: "http" as const }).prompt;
-    expect(prompt).toContain("POST /api/v1/agents/me/connection-suggestions");
-    expect(prompt).toContain("It never blocks your work. Do not wait for it.");
+    expect(sectionNamed(prompt, "## The API of this run")).toContain("- A suggestion to connect a tool: POST /api/v1/agents/me/connection-suggestions");
+    expect(prompt).not.toContain("It never blocks your work. Do not wait for it.");
   });
 });
 

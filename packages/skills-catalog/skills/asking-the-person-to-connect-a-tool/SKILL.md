@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the person to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
-version: 3
+version: 4
 tags: [doctrine, access]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -19,6 +19,12 @@ Do not ask the person for a password or a key. Do not look for a password or a k
 ## While you wait
 
 The person answers your request on Waiting on you. The server wakes you when the person connects the tool. In your task comment, write which tool you wait for. Do the parts of the task that do not need the tool.
+
+## A tool that would make the work better
+
+When a tool that is not connected would make the work better, call `suggest_connection`. Say what you could not do without the tool, and what that cost.
+
+The suggestion does not block your work. Do not wait for the answer.
 
 ## When a tool call fails because an account is not connected
 

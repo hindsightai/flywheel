@@ -1,0 +1,39 @@
+import { buildRunPrompt } from "../../../src/runtime/prompt";
+import { base, sectionNamed } from "./base";
+
+const ROUTES = [
+  "POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments",
+  "PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID",
+  "POST /api/v1/companies/$HOS_COMPANY_ID/documents",
+  "GET /api/v1/agents/me/inbox",
+  "POST /api/v1/agents/me/tasks",
+  "POST /api/v1/agents/me/plan",
+  "POST /api/v1/agents/me/plan/approval",
+  "POST /api/v1/agents/me/documents",
+  "GET /api/v1/agents/me/deliverable",
+  "PUT /api/v1/agents/me/deliverable",
+  "POST /api/v1/agents/me/lookbacks",
+  "POST /api/v1/agents/me/connection-suggestions",
+];
+
+describe("the API of a run on the HTTP harness", () => {
+  const section = () => sectionNamed(buildRunPrompt({ ...base, tools: "http" }).prompt, "## The API of this run");
+
+  it("gives each of the 12 routes", () => {
+    for (const route of ROUTES) expect(section(), route).toContain(route);
+  });
+
+  it("gives each route as 1 row: what it reads or writes, the method, the path and the body", () => {
+    const rows = section().split("\n").filter((line) => line.startsWith("- "));
+    expect(rows).toHaveLength(ROUTES.length);
+    for (const row of rows) expect(row).toMatch(/^- [A-Z][^:.]*: (GET|POST|PUT|PATCH) \/api\/v1\/\S+( {2}\{.*\})?$/);
+  });
+
+  it("says how a request is signed, as a fact", () => {
+    expect(section().split("\n")[1]).toBe("This run has no tool server. Each request to the Hindsight OS HTTP API carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`. The base URL is $HOS_API_URL.");
+  });
+
+  it("is absent for a harness with the tool server", () => {
+    expect(buildRunPrompt({ ...base, tools: "mcp" }).prompt).not.toContain("## The API of this run");
+  });
+});
