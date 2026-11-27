@@ -328,6 +328,44 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
     expect((await ctx.services.skills.forAgent(companyId, agent)).find((skill) => skill.slug === SLUG)?.body).toContain("Our team asks on the first day.");
   });
+  it("write_skill records that the first version of the team's copy is the organization's text, also after a person changed that text", async () => {
+    const { teamId, agent } = await aTeam("History");
+    const own = (await ctx.services.skills.list(companyId, null)).find((skill) => skill.teamId === null && skill.slug === SLUG)!;
+    const detail = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nThe person wrote this line.\n` } : file)), summary: "The person asked for it" }, actor());
+    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
+    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
+    const written = await ctx.services.skills.get(companyId, copy!.id, null);
+    expect(written.versions.map((version) => [version.versionNumber, version.summary])).toEqual([[2, "The person said so"], [1, "Copied from the organization's skill"]]);
+    expect((await ctx.services.skills.filesAt(companyId, copy!.id, 1))[0]!.body).toContain("The person wrote this line.");
+    expect(written).toMatchObject({ origin: "catalog", edited: true });
+  });
+
+  it("write_skill answers with a conflict when another agent makes the team's copy at the same time", async () => {
+    const { teamId, agent } = await aTeam("Two writers");
+    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
+    let commitTheFirst = () => {};
+    const gate = new Promise<void>((resolve) => (commitTheFirst = resolve));
+    // The first writer has made the row of the team and has not committed.
+    const first = ctx.db.transaction(async (tx) => {
+      await tx.insert(skills).values({ id: newId(), companyId, teamId, slug: SLUG, name: SLUG, description: "The copy of the first writer.", origin: "catalog", originRef: SLUG });
+      await gate;
+    });
+    const second = ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    const refused = expect(second).rejects.toMatchObject({ status: 409, message: `Another write made the skill ${SLUG} of this team at the same time. Read the skill again. Then write the change on that text.` });
+    // The second writer waits on the row of the first. Then the first commits.
+    for (;;) {
+      const waiting = await ctx.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+      if (waiting[0]!.n > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    commitTheFirst();
+    await first;
+    await refused;
+  });
 });
 
 describe("plan Task B2: the lessons of a skill in an agent's prompt", () => {

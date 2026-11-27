@@ -45,7 +45,7 @@ const r = {
       400: errorResponse("No reason, a file check failed, or the slug is not the name in SKILL.md"),
       401: errorResponse("No agent key"),
       404: errorResponse("One of the agents is not in the organization"),
-      409: errorResponse("An agent named is of another team, a rule of the organization refuses the skill, or the agent is on no team"),
+      409: errorResponse("An agent named is of another team, a rule of the organization refuses the skill, the agent is on no team, or another write made the skill of the team at the same time"),
     },
   }),
 };

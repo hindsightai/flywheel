@@ -217,6 +217,30 @@ describe("a rule can hold a skill change", () => {
     expect((await ctx.services.skills.list(companyId, null, { teamId })).map((skill) => skill.slug)).toEqual(["writing-a-hook"]);
   });
 
+  it("with the rule, write_skill on a built-in skill with no copy of the team makes a request that says the skill changes, with the earlier text", async () => {
+    const SLUG = "metrics-and-ledger";
+    await holdSkillChanges();
+    const read = await ctx.services.skills.readForAgent(companyId, writer.id, SLUG);
+    const earlier = read.files.find((file) => file.path === "SKILL.md")!.body;
+    const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team reads the number twice.\n` } : file));
+    const res = await write(writer, { slug: SLUG, files, reason: "Two readings were wrong last week." });
+    expect(res.status, await res.clone().text()).toBe(202);
+    const body = (await res.json()) as { skill: { id: string; teamId: string | null }; request: { id: string; payload: { title: string; detail: string; subject: { previousBody: string | null; body: string } } } };
+    expect(body.request.payload.title).toBe(`Writer wants to change the skill ${SLUG}`);
+    expect(body.request.payload.detail.startsWith("The change: Two readings were wrong last week.")).toBe(true);
+    expect(body.request.payload.subject.previousBody).toBe(earlier);
+    expect(body.request.payload.subject.body).toContain("Our team reads the number twice.");
+    // Until the yes, the skill of the slug is the organization's.
+    expect(body.skill).toMatchObject({ id: read.id, teamId: null });
+
+    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${body.request.id}/accept`, {});
+    expect(accepted.status, await accepted.clone().text()).toBe(200);
+    const [copy] = await ctx.services.skills.list(companyId, null, { teamId }).then((rows) => rows.filter((row) => row.slug === SLUG));
+    expect(copy).toMatchObject({ origin: "catalog", currentVersion: 2, edited: true });
+    expect(await promptOf(writer.id, SLUG)).toContain("Our team reads the number twice.");
+    expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
+  });
+
   it("a rule of another team's function does not hold the change", async () => {
     const otherFunction = await createBusinessFunction(ctx, companyId, { teamId: otherTeamId, name: "Search", slug: "search" });
     await holdSkillChanges(otherFunction.id);

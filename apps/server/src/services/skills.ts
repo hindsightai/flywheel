@@ -169,6 +169,12 @@ function checkSummary(summary: string | undefined): void {
   }
 }
 
+/**
+ * The summary of version 1 of a team's copy that an agent's write made from the organization's built-in skill. It is
+ * not in `UPSTREAM_SUMMARIES`: the text can hold a person's change, so the copy never counts as an unchanged install.
+ */
+export const COPIED_FROM_THE_ORGANIZATION = "Copied from the organization's skill";
+
 /** Thrown inside an update's transaction when a person or an agent edited the skill after the caller looked. */
 class EditedMeanwhile extends Error {}
 
@@ -589,6 +595,17 @@ export function createSkillService(deps: SkillServiceDeps) {
     return row ?? null;
   }
 
+  /**
+   * The skill that an agent's write of a slug changes: the skill of the agent's team. With no skill of the team, the
+   * organization's built-in skill of the slug, and the write makes the team's copy from it. Null: the write adds a skill.
+   */
+  async function baseOfAgentWrite(exec: Executor, companyId: string, teamId: string, slug: string): Promise<SkillRow | null> {
+    const ofTeam = await teamRow(exec, companyId, teamId, slug);
+    if (ofTeam || !isBuiltInSlug(catalog, slug)) return ofTeam;
+    const [ofOrganization] = await exec.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, slug))).limit(1);
+    return ofOrganization ?? null;
+  }
+
   /** The agents that get the skill must be agents of its team. */
   async function requireAgentsOfTeam(exec: Executor, companyId: string, teamId: string, slug: string, agentIds: readonly string[]): Promise<void> {
     if (agentIds.length === 0) return;
@@ -608,17 +625,23 @@ export function createSkillService(deps: SkillServiceDeps) {
     const meta = checkFiles(write.files);
     if (meta.slug !== write.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
     const author: RequestActor = { kind: "agent", id: write.agentId };
-    const existing = await teamRow(tx, companyId, write.teamId, write.slug);
-    const skillId = existing?.id ?? newId();
-    if (!existing) {
+    const base = await baseOfAgentWrite(tx, companyId, write.teamId, write.slug);
+    const skillId = base?.teamId ? base.id : newId();
+    if (!base?.teamId) {
       // The first change of a team to a built-in skill starts from the organization's copy. The team's copy is a
-      // catalog copy with that text as its version 1, so the page shows it as changed and "Update" can take the
-      // shipped version. The team's copy then wins for that team.
-      const [own] = isBuiltInSlug(catalog, meta.slug) ? await tx.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, meta.slug))).limit(1) : [];
-      await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: own ? "catalog" : "authored", originRef: own ? meta.slug : null, tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
-      if (own) {
-        const base = await filesOf(own.currentVersionId);
-        await writeVersion(tx, companyId, skillId, base, checkFiles(base), "Installed from catalog", null);
+      // catalog copy with that text as its version 1, so "Update" can take the shipped version. The summary of
+      // version 1 is no summary of an install, because a person can have changed the organization's text. So the
+      // copy counts as changed from its first version. The team's copy then wins for that team.
+      try {
+        await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: base ? "catalog" : "authored", originRef: base ? meta.slug : null, tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
+      } catch (err) {
+        // 2 writes that make the first skill of the slug in 1 team. The second one wrote on a text that is not the team's now.
+        if (isUniqueViolation(err)) throw new ConflictError(`Another write made the skill ${meta.slug} of this team at the same time. Read the skill again. Then write the change on that text.`, { field: "slug" });
+        throw err;
+      }
+      if (base) {
+        const text = await filesOf(base.currentVersionId);
+        await writeVersion(tx, companyId, skillId, text, checkFiles(text), COPIED_FROM_THE_ORGANIZATION, null);
       }
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
@@ -811,13 +834,14 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
       if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
-      // Each team owns its skills. A slug is free for the team when the team has no skill of that slug.
-      const existing = await teamRow(db, companyId, teamId, input.slug);
+      // Each team owns its skills. A slug is free for the team when the team has no skill of that slug. A write of a
+      // built-in slug changes the skill that the team reads, so its base is the organization's skill.
+      const base = await baseOfAgentWrite(db, companyId, teamId, input.slug);
       // A new skill goes to the agent that wrote it, unless the agent gives who gets it. A built-in skill gets no
       // holder, because every agent reads it.
-      const agentIds = input.agentIds ? [...new Set(input.agentIds)] : existing || isBuiltInSlug(catalog, input.slug) ? null : [author.agentId];
+      const agentIds = input.agentIds ? [...new Set(input.agentIds)] : base ? null : [author.agentId];
       if (agentIds && agentIds.length > 0) {
-        const verdict = evaluate(await policyOf(companyId), { slug: input.slug, origin: existing?.origin ?? "authored" });
+        const verdict = evaluate(await policyOf(companyId), { slug: input.slug, origin: base?.origin ?? "authored" });
         if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "agentIds" });
         await requireAgentsOfTeam(db, companyId, teamId, input.slug, agentIds);
       }
@@ -834,10 +858,10 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (!hold || !deps.requests) return { written: await applyAgentWriteWithin(tx, companyId, write), request: null, ruleText: null };
         const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, author.agentId)).limit(1);
         const who = agent?.name ?? "An agent";
-        const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
-        const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
+        const title = (base ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
+        const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
         // The agent's edit starts from the amended SKILL.md, so the diff starts from it too.
-        const previousBody = existing ? filesAsText(await amendedFilesOf(companyId, existing.id, await filesOf(existing.currentVersionId), author.agentId, stageKey)) : null;
+        const previousBody = base ? filesAsText(await amendedFilesOf(companyId, base.id, await filesOf(base.currentVersionId), author.agentId, stageKey)) : null;
         const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
         const open = waiting;
         let request: TaskInteraction;
@@ -859,7 +883,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
       log.info("a rule held an agent's skill change", { companyId, agentId: author.agentId, teamId, slug: input.slug, requestId: outcome.request!.id });
       const message = `The change to ${input.slug} waits for a person. The rule says: ${outcome.ruleText} The person reads your reason and the change on the request. You are woken when they decide. Go on with your other work.`;
-      return { held: true, result: { skill: existing ? await service.get(companyId, existing.id, null) : null, request: outcome.request, message } };
+      return { held: true, result: { skill: base ? await service.get(companyId, base.id, null) : null, request: outcome.request, message } };
     },
 
     /** Part C2: the yes to a held skill change writes it, on the deciding transaction. */
