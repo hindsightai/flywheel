@@ -204,6 +204,22 @@ describe("the lead writes the plan first", () => {
     expect(planTask!.description).toContain("Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
   });
 
+  /**
+   * Spec sections 7.1 and 8: make do, and suggest, never ask. A browser walk saw the lead ask the person which
+   * system they publish with. With no tool of a kind, the home is "handed over" and the lead suggests the tool.
+   */
+  it("tells the lead to hand the work over, and to suggest the tool, when no tool of a delivery's kind is connected", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const text = planTask!.description;
+    expect(text).toContain("When the organization connects no tool of a kind, do not ask the person which tool they use.");
+    expect(text).toContain('Name that home "handed over".');
+    expect(text).toContain("The team hands over each finished piece with hand_over, as a document the person can paste or publish.");
+    expect(text).toContain("Raise suggest_connection for that kind.");
+    expect(text).not.toMatch(/(?<!do not )ask the person (which|where)/i);
+  });
+
   it("says nothing about handing over when the entry names no delivery", async () => {
     const { planTask } = await aTeamFromNothing();
     expect(planTask.description).not.toContain("handed over");

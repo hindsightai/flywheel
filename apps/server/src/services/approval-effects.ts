@@ -183,6 +183,11 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "turn_on_shell_network":
             await turnOnShellNetwork(inner, companyId, effect, by);
             break;
+          default: {
+            // A request that an older version stored can carry an act that the server no longer has. Its yes fails, and says so.
+            const removed: never = effect;
+            throw new Error(`The server no longer does this act: ${String((removed as { kind?: unknown }).kind)}.`);
+          }
         }
       });
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });

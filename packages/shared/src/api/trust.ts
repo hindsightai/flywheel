@@ -68,7 +68,8 @@ export type AgentTrustPatch = z.infer<typeof AgentTrustPatch>;
  * inbox asks once. The field is `state`, never `disposition`: standing rule 3 forbids that word, and this component is
  * reachable in `/openapi.json` on `TaskComment` and `Document`, so it is not an internal name.
  *
- * `external` is text from outside the product, such as a comment on GitHub. The reader sees it, with a sentence that says it is data.
+ * `external` is text from outside the product. The reader sees it, with a sentence that says it is data. Nothing writes
+ * it since 2026-11-26, when the server's GitHub code went. A comment from before that day can hold it.
  */
 export const SourceTrust = z
   .object({ state: z.enum(["quarantined", "promoted", "external"]), sourceAgentId: Id, sourceRunId: Id.nullable(), promotedBy: Actor.nullable(), promotedAt: z.iso.datetime().nullable(), keptHidden: z.boolean().optional() })

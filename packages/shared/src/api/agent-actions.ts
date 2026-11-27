@@ -103,6 +103,11 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /companies/{id}/cases/{id}/transition": "moveCase",
   "POST /companies/{id}/cases/{id}/blockers": "blockCase",
   "POST /companies/{id}/cases/{id}/resolve": "resolveCase",
+  // The server's GitHub code went on 2026-11-26, with these 4 routes. The keys stay, so old audit rows still read as a sentence.
+  "POST /agents/me/pull-requests": "openPullRequest",
+  "POST /agents/me/pull-requests/{id}/merge": "mergePullRequest",
+  "POST /agents/me/pull-requests/{id}/close": "closePullRequest",
+  "POST /agents/me/repository": "chooseRepository",
   "POST /companies/{id}/facts": "recordFact",
 } as const satisfies Record<string, string>);
 

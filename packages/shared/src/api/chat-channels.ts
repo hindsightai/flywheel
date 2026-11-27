@@ -178,7 +178,7 @@ export const ChatEndpoint = z
     providerAccountLabel: z.string().nullable(),
     botExternalId: z.string().nullable(),
     botDisplayName: z.string().nullable(),
-    /** Null for a provider that issues no such thing. */
+    /** Every provider gives it at install. Null is a broken row. */
     botTokenSecretKey: SecretKey.nullable(),
     /**
      * The vault key naming whatever this provider's inbound requests are checked against, and null when the

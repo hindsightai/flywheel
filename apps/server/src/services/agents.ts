@@ -189,16 +189,16 @@ export function createAgentService(deps: AgentServiceDeps) {
   const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
 
   /** 400 on a kind the registry does not know, so an agent never lands on a harness nothing can run. */
-  function validateHarness(harness: AgentHarness, codingKinds: readonly string[] = CODING_HARNESS_KINDS): AgentHarness {
+  function validateHarness(harness: AgentHarness): AgentHarness {
     if (!deps.registry.get(harness.kind)) {
       throw new ValidationError("Request validation failed", { fields: [{ path: "harness.kind", message: `Unknown harness "${harness.kind}"` }] });
     }
     if (harness.config.codeAccess === true) {
       // Only a kind that passes the coding contract may claim it. The fake harness is a test harness and is not one.
-      if (!codingKinds.includes(harness.kind)) {
+      if (!(CODING_HARNESS_KINDS as readonly string[]).includes(harness.kind)) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "harness.config.codeAccess", message: `Harness "${harness.kind}" cannot change code` }] });
       }
-      // The code lives in a clone the run makes. A fixed directory would let the agent change any folder on the machine.
+      // The run's own task directory holds the agent. A fixed directory would let the agent change any folder on the machine.
       if (typeof harness.config.cwd === "string" && harness.config.cwd !== "") {
         throw new ValidationError("Request validation failed", { fields: [{ path: "harness.config.cwd", message: "An agent with codeAccess names no directory" }] });
       }
@@ -276,7 +276,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * Task 3.16: an agent's hire waits only when a rule holds it. Then it lands `pending_approval`, records who
    * asked, and takes no wakes and appears in no org chart until the person says yes. Every other hire is `active`.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string; businessFunctionId?: string }, actor: Actor, options: { waits?: boolean; codingKinds?: readonly string[]; nameTeamId?: string | null } = {}): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string; businessFunctionId?: string }, actor: Actor, options: { waits?: boolean; nameTeamId?: string | null } = {}): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
@@ -319,7 +319,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     const seam = deps.hireHolds?.current ?? null;
     const ownHold = actor.kind === "agent" && options.waits === undefined && seam ? await seam.ruleFor(tx, companyId, { agentId: actor.id, taskId: null }) : null;
     const waits = actor.kind === "agent" && (options.waits ?? ownHold !== null);
-    const requested = input.harness ? validateHarness(input.harness, options.codingKinds) : await deps.defaultHarness();
+    const requested = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
     // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
     // stray key, and a stray key is indistinguishable from an agent having configured something.
     const supported = (deps.registry.get(requested.kind)?.getConfigSchema() ?? []).map((field) => field.key);

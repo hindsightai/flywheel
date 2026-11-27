@@ -25,7 +25,7 @@ export interface RuleHoldServiceDeps {
   db: Database;
   log: Logger;
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
-  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "refreshApprovalWithin" | "approveIfStillPending">;
+  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
   /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
   workProducts: Pick<WorkProductService, "wouldSendOut" | "nextStageOf">;
   /** Task A5: a tool set to Allow lets go the calls that wait for it. The rule service reads each one again. */

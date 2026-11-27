@@ -14,7 +14,6 @@ import type {
   TaskDetail,
   TaskList,
   TaskListQuery,
-  TaskOrigin,
   TaskPatch,
   TaskRelation,
   ActorKind,
@@ -721,8 +720,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * its owner with the note. The held task is cancelled: the new task carries the rework.
    *
    * Answers the task that carries the rework and its agent. Null when nothing moved or no task opened. Then the
-   * caller reworks the held task, as for a task with no work product. A change asked on a preview answers null, so the
-   * engineer changes the same pull request.
+   * caller reworks the held task, as for a task with no work product.
    */
   async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string): Promise<{ agentId: string; taskId: string; identifier: string } | null> {
     const current = await load(tx, companyId, taskId);
@@ -792,12 +790,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
     retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
-  }
-
-  /** The look-back after the server sent a work product out. With no closed task, the newest task of the work product stands in. */
-  async function lookBackWithin(tx: Executor, companyId: string, closed: repo.TaskRow | null, workProduct: workProductRepo.WorkProductRow, by: RequestActor): Promise<void> {
-    const newest = closed ?? [...(await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-    if (newest) await wakeForLookBack(tx, companyId, newest, workProduct, by);
   }
 
   /**
@@ -1449,7 +1441,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     reassignWithin,
     reworkWithin,
     sendBackWithin,
-    lookBackWithin,
     lookBackOnEndWithin,
     reworkerOf,
 

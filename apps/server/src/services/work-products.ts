@@ -34,7 +34,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
+  tasks: Pick<TaskService, "createWithin" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackOnEndWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   now?: () => Date;
@@ -323,7 +323,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    * finishes a stage does with `create_task`. On 2026-11-25 the Producer moved Short 8 to Script with
    * `move_work_product`. The Editor's task got only the stage line, and the Producer posted the steps as a comment.
    *
-   * The move needs the text when the stage has an owner, the server does not advance it, and it has no open or written task.
+   * The move needs the text when the stage has an owner, and it has no open or written task.
    * A person's move needs none.
    */
   async function writtenTaskOfMove(tx: Executor, workProduct: repo.WorkProductRow, to: repo.StageRow, input: WorkProductMoveInput): Promise<WrittenStageTask | null> {
@@ -748,7 +748,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      *
      * It locks the work product row, as `afterDone` does. Without the lock, a done can move the work product into that
      * stage between this check and the insert. The task would then wait in the current stage, and nothing would start it.
-     * The server accepts only the one next stage, with an owner, that the server does not advance. One written task
+     * The server accepts only the one next stage, with an owner. One written task
      * for each stage is enough.
      */
     async nextStageFor(tx: Executor, companyId: string, workProductId: string, stageKey: string): Promise<{ workProduct: repo.WorkProductRow; stage: repo.StageRow; ownerAgentId: string }> {

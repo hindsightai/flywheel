@@ -690,7 +690,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (outcome.skillWritten && effect?.kind === "write_skill") void deps.memory.retainSkillChange(companyId, { teamId: effect.teamId, slug: effect.slug });
     }
     // Spec §6.3: the person approved a work product, so each agent that worked on it reflects. A request that holds
-    // another act, such as a merge or a skill change, is no approval of the work. A failure is logged.
+    // another act, such as a skill change, is no approval of the work. A failure is logged.
     const approvedEffect = (found.payload as unknown as ApprovePayload).effect;
     if (decided && next === "approved" && by.kind === "user" && deps.reflections && (!approvedEffect || approvedEffect.kind === "send_out")) {
       const workProductId = (await findTask(db, companyId, found.taskId))?.workProductId ?? null;
@@ -741,8 +741,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
     /**
      * A rule change left nothing that holds this request, so the system approves it. It takes the path of a person's
-     * yes, so each act runs once, and a merge or a tool call runs outside the lock. The system approves the commit and
-     * the head the request names. The note says that a rule change released it. No decision counts on a rule.
+     * yes, so each act runs once, and a tool call runs outside the lock. The note says that a rule change released it. No decision counts on a rule.
      * `rejected` refuses a held tool call that a tool setting now blocks, with the note as the reason.
      */
     async releaseByRule(companyId: string, id: string, note: string, next: "approved" | "rejected" = "approved"): Promise<TaskInteraction | null> {

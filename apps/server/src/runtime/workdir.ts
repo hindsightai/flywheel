@@ -25,7 +25,7 @@ export const COMPANY_SCOPE_SEGMENT = "_company";
 /** The shared directory's own segment. A task id is a uuid, so neither can ever collide with it. */
 export const SHARED_SEGMENT = "_shared";
 
-/** The instance's own home. The workspaces and the repository mirrors both live under it. */
+/** The instance's own home. The workspaces live under it. */
 export function instanceRoot(instanceDir: string | undefined): string {
   // No instance directory means a server somebody started by hand, or a test. Still never the process's own cwd:
   // the default instance's home is predictable, outside every checkout, and obviously ours.

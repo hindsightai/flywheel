@@ -819,7 +819,7 @@ export type SolutionBegin = z.infer<typeof SolutionBegin>;
 export const SolutionDelivery = z
   .object({
     key: Slug,
-    /** The kinds of home this delivery accepts. A person may pick a repository for a home that lists `code`. */
+    /** The kinds of home this delivery accepts. */
     kinds: z.array(ConnectorKindKey).min(1).max(5),
     /** The home in the words of the job: `Where sellers read`. */
     label: z.string().min(1).max(120),

@@ -198,8 +198,6 @@ interface ConversationSeed {
   text: string;
   /** Where to answer this one conversation, when the provider says so per conversation. Teams alone does. */
   providerUrl: string | null;
-  /** The provider's own title, when it has a better one than the words. */
-  title?: string;
 }
 
 interface InboundMessage extends ConversationSeed {
@@ -427,26 +425,16 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     return connection.id;
   }
 
-  /** The credential, named on the connection it opens. Called once the provider has actually handed one over. */
   /**
-   * The credential, named on the connection it opens. Idempotent, so an install that is retried binds once.
-   *
-   * `configPath` is an argument, because each provider says where its credential goes. The credential belongs on
-   * the channel's own tool connection, where every credential in this product lives. It is never a column.
-   */
-  /**
-   * The value behind this channel's bot-token key, or null.
-   *
-   * `botTokenSecretKey` is nullable, so "no key named" and "no value behind the key" are the same answer here:
-   * nothing this channel can speak with. Every caller already refuses
-   * on a falsy result, so collapsing the two is what keeps that refusal in one place instead of adding a second
-   * shape of nothing for each of them to check.
+   * The value behind this channel's bot-token key, or null. Every provider gives the key at install, so a null key is
+   * a broken row. Each caller refuses on null, so "no key" and "no value behind the key" are 1 answer.
    */
   async function credentialOf(endpoint: EndpointRow): Promise<string | null> {
     if (!endpoint.botTokenSecretKey) return null;
     return (await deps.secrets.readValue(endpoint.companyId, endpoint.botTokenSecretKey)) ?? null;
   }
 
+  /** The credential, on the channel's own tool connection. An install that is tried again binds 1 time. No credential is a column. */
   async function bindCredential(input: { companyId: string; connectionId: string; key: string; configPath: string; label: string }): Promise<void> {
     const bound = await deps.secrets.bindings(input.companyId, { targetType: "tool_connection", targetId: input.connectionId });
     if (bound.some((binding) => binding.configPath === input.configPath)) return;
@@ -795,7 +783,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       {
         // The provider's own title when it has one, and otherwise the words — with the provider's name as the
         // last resort for a message that carried none.
-        title: message.title ?? titleFor(message.text, `A message from ${CONNECTION_SHAPE[endpoint.provider as NativeChatProvider]?.applicationName ?? "a channel"}`),
+        title: titleFor(message.text, `A message from ${CONNECTION_SHAPE[endpoint.provider as NativeChatProvider]?.applicationName ?? "a channel"}`),
         description: message.text,
         status: "todo",
         priority: 0,

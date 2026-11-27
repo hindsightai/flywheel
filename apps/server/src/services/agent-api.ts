@@ -588,7 +588,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         /*
          * Part E: the task of the next stage, written by the agent that finishes this stage. It waits in backlog with no
          * wake. The check and the insert share one transaction, and `nextStageFor` locks the work product in it.
-         * The stage's skill and repository go onto the task when the work product enters the stage.
+         * The stage's skill goes onto the task when the work product enters the stage.
          */
         const written = await db.transaction(async (tx) => {
           const next = await deps.workProducts.nextStageFor(tx, p.companyId, workProductId, stageKey);

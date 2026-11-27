@@ -57,7 +57,7 @@ describe("the shipped skills", () => {
   });
 
   it("name no removed tool or input in any shipped skill", () => {
-    for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body, skill.slug).not.toMatch(/move_task|forStage|deliverableTypeId/);
+    for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body, skill.slug).not.toMatch(/move_task|forStage|deliverableTypeId|open_pull_request|get_pull_request|merge_pull_request|close_pull_request|choose_repository/);
   });
 
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */

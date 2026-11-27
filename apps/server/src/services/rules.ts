@@ -428,7 +428,8 @@ export function createRuleService(deps: RuleServiceDeps) {
           else out.refuse.push({ id: row.id, reason: now.reason ?? TOOL_SETTING_BLOCKS });
         }
         continue;
-      } else if (now.kind === "tool_setting") {
+      }
+      if (now.kind === "tool_setting") {
         if (keepAsking) continue;
         // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
         const { allowTool: _allowTool, ...call } = payload.call ?? { allowTool: undefined };

@@ -425,7 +425,7 @@ describe("answering the offer", () => {
   }
 
   it("holds a sample once the person changes the rule to the offer, and the next video does not wait", async () => {
-    const { functionId, typeId, rule } = await earnedTheOffer();
+    const { typeId, rule } = await earnedTheOffer();
     const changed = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { text: "Hold one short video in five for my approval before it goes out.", setting: { sampleOneIn: 5 } });
     expect(changed.status, await changed.clone().text()).toBe(200);
     expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN, offers: [{ kind: "stop" }] });
@@ -858,7 +858,6 @@ describe("an agent marking a deliverable task done", () => {
         requests: {
           requestApprovalWithin: real.requestApprovalWithin,
           reopenWithin: real.reopenWithin,
-          refreshApprovalWithin: real.refreshApprovalWithin,
           approveIfStillPending: async (...args) => {
             await real.requestChange(companyId, requestId, { note: "Cut the first ten seconds." }, person());
             return real.approveIfStillPending(...args);

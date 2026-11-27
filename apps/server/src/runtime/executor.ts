@@ -228,7 +228,6 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_AGENT_ID: agent.id,
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
         HOS_AGENT_CLAIMS: claims.join(","),
-        // The tool server offers the pull request tools only to an agent that can change code.
         HOS_RUN_ID: runId,
         ...(run.taskId ? { HOS_TASK_ID: run.taskId } : {}),
         HOS_WAKE_REASON: run.invocationSource,
@@ -263,7 +262,6 @@ export function createExecutor(deps: ExecutorDeps) {
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
-      // A session with no stored directory ran somewhere else, so it does not resume in a clone. Off a clone it still resumes.
       const resumable = session && session.harness === harness.kind ? session : null;
       const record = resumable ? await lastSessionRecordOf(db, agent.id, resumable.sessionId) : null;
       // A big session costs its whole size again on every turn. Past the limit the run starts a new session, and the
@@ -689,11 +687,10 @@ export function createExecutor(deps: ExecutorDeps) {
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
-    // The server woke the agent to ask the person. A run that ends with no ask left the task with nobody to move it.
     const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
-      const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : typeof result.result.cwd === "string" ? result.result.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
+      const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
       await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd });
     }
     // The stored session goes when a fresh run was asked for and produced none, and when a failed run tried to resume one and
