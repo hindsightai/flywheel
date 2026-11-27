@@ -188,9 +188,11 @@ export function createPortabilityService(deps: PortabilityDeps) {
     const skillSlugById = new Map<string, string>();
     const skills: Bundle["skills"] = [];
     if (include.skills) {
+      const builtInSlugs = new Set(deps.skills.builtInSlugs());
       for (const skill of await deps.skills.list(companyId, null)) {
-        // Every organization has the built-in skills. A copy that nobody changed is the shipped text, so it stays out.
-        if (skill.builtIn && !skill.edited) continue;
+        // Every organization has the built-in skills. Only the organization's own copy that somebody changed travels.
+        // A team's copy stays out: the import would write it as a version of the organization's row.
+        if (builtInSlugs.has(skill.slug) && !(skill.builtIn && skill.edited)) continue;
         const detail = await deps.skills.get(companyId, skill.id, null);
         skills.push({ slug: skill.slug, enabled: skill.enabled, files: detail.files.map((f) => ({ path: f.path, body: f.body })) });
         skillSlugById.set(skill.id, skill.slug);
@@ -418,9 +420,11 @@ export function createPortabilityService(deps: PortabilityDeps) {
     const createdAgents = new Set(agentPlans.filter((p) => p.action === "create").map((p) => p.ref));
     for (const a of bundle.agents) if (a.reportsToSlug && !createdAgents.has(a.reportsToSlug) && createdAgents.has(a.slug)) warnings.push(`${a.slug} reported to ${a.reportsToSlug}, who is not coming; it will report to nobody.`);
     const projectPlans = include.projects ? bundle.projects.map((p) => planFor(p.key, taken.projects, 6, "lettered")) : [];
-    // A built-in slug is never a second skill. The bundle's files become a new version of the row that is here.
+    // A built-in slug is never a second skill, and every organization has its row. With `rename` the bundle's files
+    // become a new version of that row. With `skip` the row stays as it is.
     const builtInSlugs = new Set(deps.skills.builtInSlugs());
-    const skillPlans = include.skills ? bundle.skills.map((s): ImportPlan => (builtInSlugs.has(s.slug) ? { ref: s.slug, action: "create", plannedRef: s.slug, reason: `${s.slug} is built in; written as a new version` } : planFor(s.slug, taken.skills))) : [];
+    const builtInPlan = (slug: string): ImportPlan => (strategy === "skip" ? { ref: slug, action: "skip", plannedRef: slug, reason: `${slug} is built in and already here` } : { ref: slug, action: "create", plannedRef: slug, reason: `${slug} is built in; written as a new version` });
+    const skillPlans = include.skills ? bundle.skills.map((s) => (builtInSlugs.has(s.slug) ? builtInPlan(s.slug) : planFor(s.slug, taken.skills))) : [];
     const routinePlans = include.routines ? bundle.routines.map((r) => planFor(r.name, taken.routines, 120)) : [];
     const pipelinePlans = include.pipelines ? bundle.pipelines.map((p) => planFor(p.key, taken.pipelines)) : [];
     const labelPlans = include.labels ? bundle.labels.map((l) => (taken.labels.has(l.name.toLowerCase()) ? { ref: l.name, action: "skip" as const, plannedRef: l.name, reason: "already here; reused" } : (taken.labels.add(l.name.toLowerCase()), { ref: l.name, action: "create" as const, plannedRef: l.name, reason: null }))) : [];

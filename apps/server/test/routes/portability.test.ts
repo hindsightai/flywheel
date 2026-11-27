@@ -277,5 +277,33 @@ describe("import", () => {
       expect(copy).toMatchObject({ currentVersion: 2, edited: true, enabled: true });
       expect((await ctx.services.skills.get(target, copy.id, null)).files[0]!.body).toContain("Our own line.");
     });
+
+    it("leaves out a team's copy of a built-in slug, so the import does not change the organization's row", async () => {
+      const actor = { kind: "user" as const, id: ctx.operator.id };
+      const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "A team" } }, actor);
+      const body = "---\nname: memory-protocol\ndescription: Open this when the team uses the memory.\n---\n\n# Ours\n\nThe method of the team.\n";
+      const copies = (await ctx.services.skills.list(companyId, null, { teamId: made.teamId })).filter((skill) => skill.slug === "memory-protocol");
+      if (copies.length === 0) await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor, { teamId: made.teamId });
+      const slugs = new Set((await builtIn(companyId)).map((skill) => skill.slug));
+      const from = await exportOf(companyId);
+      expect(from.skills.map((skill) => skill.slug).filter((slug) => slugs.has(slug))).toEqual([]);
+      const target = await importInto(from);
+      expect((await builtIn(target)).find((skill) => skill.slug === "memory-protocol")).toMatchObject({ currentVersion: 1, edited: false });
+    });
+
+    it("with the skip strategy, leaves the built-in row that is there as it is, and reports it as skipped", async () => {
+      const own = (await builtIn(companyId)).find((skill) => skill.slug === "memory-protocol")!;
+      const detail = await ctx.services.skills.get(companyId, own.id, null);
+      const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur own line.\n` } : file));
+      await ctx.services.skills.write(companyId, own.id, { files, summary: "Ours" }, { kind: "user", id: ctx.operator.id });
+      const request = { source: { type: "inline", bundle: await exportOf(companyId) }, target: { mode: "new_company", name: "Acme Two", slug: "acme-two" }, collisionStrategy: "skip" };
+      const preview: ImportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, request)).json();
+      expect(preview.skills.find((plan) => plan.ref === "memory-protocol")).toMatchObject({ action: "skip", reason: "memory-protocol is built in and already here" });
+      const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, request);
+      expect(applied.status, await applied.clone().text()).toBe(201);
+      const result = (await applied.json()) as ImportResult;
+      expect(result.skills.find((skill) => skill.ref === "memory-protocol")).toMatchObject({ action: "skipped", id: null });
+      expect((await builtIn(result.company.id)).find((skill) => skill.slug === "memory-protocol")).toMatchObject({ currentVersion: 1, edited: false });
+    });
   });
 });
