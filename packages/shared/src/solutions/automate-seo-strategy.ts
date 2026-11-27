@@ -39,7 +39,7 @@ const definition: SolutionInput = {
     label: "Article",
     fields: [
       { name: "title", kind: "text", required: true },
-      { name: "search-term", kind: "text", required: true },
+      { name: "search-term", kind: "text", required: true, identity: true },
       { name: "url", kind: "text", required: false },
       { name: "word-count", kind: "number", required: false },
       { name: "published-on", kind: "date", required: false },
@@ -52,7 +52,6 @@ const definition: SolutionInput = {
   behavesLike: "artifact",
   tests: true,
   steps: [
-    { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["brief"] },
     { key: "brief", name: "Brief", ownerRole: "researcher", description: "The top results read, the gap, and the length and sections our page needs.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
@@ -425,6 +424,12 @@ const definition: SolutionInput = {
       title: "Link map",
       writtenByRoles: ["editor"],
       template: ["# Link map", "", "The Editor fills this in during the first week.", "", "## Pillar pages", "", "## Comparison pages", "", "## Alternatives pages", "", "## Which pages link where", ""].join("\n"),
+    },
+    {
+      key: "ranked-terms",
+      title: "Ranked terms",
+      writtenByRoles: ["researcher"],
+      template: ["# Ranked terms", "", "The Researcher writes this list in each run of the routine \"Term ranking\".", "", "## Terms the evidence supports", "", "## Terms the evidence does not support", ""].join("\n"),
     },
   ],
   memory: {

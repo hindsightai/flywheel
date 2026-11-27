@@ -747,6 +747,23 @@ describe("the SEO entry", () => {
     expect(seo.identity.name).toBe("Grow organic web traffic");
     expect(seo.identity.functionName).toBe("SEO content");
   });
+
+  it("an article has 5 stages, from the brief to published", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(seo.steps.map((step) => step.key)).toEqual(["brief", "outline", "draft", "review", "published"]);
+    expect(seo.steps.map((step) => step.next)).toEqual([["outline"], ["draft"], ["review"], ["published"], []]);
+  });
+
+  it("the search term is the identity of an article", () => {
+    const article = findSolution("automate-seo-strategy")!.tracks!;
+    expect(article.key).toBe("article");
+    expect(article.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["search-term"]);
+  });
+
+  it("the Researcher writes the document of the ranked terms", () => {
+    const doc = findSolution("automate-seo-strategy")!.documents.find((candidate) => candidate.key === "ranked-terms");
+    expect(doc).toMatchObject({ writtenByRoles: ["researcher"], writtenByTeamLead: false });
+  });
 });
 
 describe("the AI optimization entry", () => {
@@ -904,9 +921,8 @@ describe("the level of each slot", () => {
     expect(seo.plan!.strategy).toBe("content-strategy");
     expect(seo.produces.find((type) => type.key === "article")?.needsDocument).toBe("content-strategy");
     const steps = seo.steps.map((step) => step.key);
-    expect(steps.slice(0, 3)).toEqual(["term-picked", "brief", "outline"]);
+    expect(steps.slice(0, 2)).toEqual(["brief", "outline"]);
     expect(seo.steps.find((step) => step.key === "brief")).toMatchObject({ name: "Brief", ownerRole: "researcher", next: ["outline"] });
-    expect(seo.steps.find((step) => step.key === "term-picked")?.next).toEqual(["brief"]);
     const holders = (slug: string) => seo.skills.find((skill) => skill.slug === slug)?.roles;
     expect(holders("content-strategy")).toEqual(["editor", "researcher"]);
     expect(holders("writing-a-comparison-page")).toEqual(["editor", "writer", "reviewer"]);

@@ -920,7 +920,7 @@ describe("the rules a pick writes", () => {
  * guardrail now. A tool that deletes asks first by its permission.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 11, measures: 4, rules: 13, holds: 1, stages: 6, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 8, skills: 11, measures: 4, rules: 13, holds: 1, stages: 5, types: 1 }],
   ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 7, measures: 2, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 7, measures: 2, rules: 12, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 5, skills: 8, measures: 1, rules: 13, holds: 1, stages: 5, types: 1 }],
@@ -1092,7 +1092,7 @@ describe("the stages of each type", () => {
     const [article] = (await typesOfFunction(made)).filter((type) => type.key === "article");
     expect(article?.pipelineId).toBe(made.pipelineId);
     const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, article!.pipelineId!));
-    expect(stages).toHaveLength(6);
+    expect(stages).toHaveLength(5);
     // The function keeps pointing at the same pipeline.
     const [row] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(row?.pipelineId).toBe(made.pipelineId);
