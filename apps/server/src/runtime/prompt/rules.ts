@@ -1,11 +1,14 @@
+import { SERVER_HELD_ACTS } from "@hindsight-os/shared";
 import type { PromptInput, PromptRule } from "./types";
 
 /**
- * The line of one rule. A person rule gives how many times the person said it, when that is more than once, and its
+ * The line of one rule, with its act. A person rule gives how many times the person said it, when that is more than once, and its
  * check. Task A5: an allow rule gets no mark, because the tool's permission lets a call run.
  */
 function ruleLine(rule: PromptRule, text: string): string {
-  const line = text;
+  // The server holds only some acts. The agents check a rule with any other act, so the line makes no claim for it.
+  const act = !rule.act || rule.effect !== "hold" ? "" : SERVER_HELD_ACTS.includes(rule.act) ? ` (The server holds the act ${rule.act}.)` : ` (act ${rule.act})`;
+  const line = `${text}${act}`;
   if (rule.source !== "person") return line;
   const times = rule.timesSaid && rule.timesSaid > 1 ? ` (The person said this ${rule.timesSaid} times.)` : "";
   const check = rule.checkQuestion ? oneLineRule(rule.checkQuestion) : "";

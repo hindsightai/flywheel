@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { base, hold } from "./base";
+import { base, hold, sectionNamed } from "./base";
 
 describe("rules in the prompt", () => {
   const rules = [hold("Hold every battlecard for my approval before it goes out."), hold("Never name a customer.")];
@@ -16,6 +16,20 @@ describe("rules in the prompt", () => {
     const { prompt } = buildRunPrompt({ ...base, rules });
     expect(prompt).toContain("your instructions are this document's top-level headings, the Rules section, the organization's mission, the Plan section and the How to work section.");
     expect(prompt).toContain("The Plan is the team's own text. Follow it unless a rule says otherwise.");
+  });
+
+  it("says that the server holds an act that it holds, and gives any other act with no claim", () => {
+    const rules = [
+      { text: "Ask me before an agent hires another agent.", effect: "hold" as const, tool: null, act: "hire_agent" as const },
+      { text: "Ask me before you spend money.", effect: "hold" as const, tool: null, act: "spend" as const },
+      { text: "Use British spelling.", effect: "hold" as const, tool: null, act: null },
+    ];
+    const { prompt } = buildRunPrompt({ ...base, rules });
+    expect(sectionNamed(prompt, "## Rules").trimEnd().split("\n").slice(2)).toEqual([
+      "- Ask me before an agent hires another agent. (The server holds the act hire_agent.)",
+      "- Ask me before you spend money. (act spend)",
+      "- Use British spelling.",
+    ]);
   });
 
   it("keeps a rule on one line, so a newline or a heading mark cannot open a section", () => {

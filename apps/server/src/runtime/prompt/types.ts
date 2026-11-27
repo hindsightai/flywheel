@@ -1,4 +1,4 @@
-import type { AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, PacingSettings, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { ActKind, AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, PacingSettings, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
@@ -244,6 +244,8 @@ export interface PromptRule {
   text: string;
   effect: RuleEffect;
   tool: RuleTool | null;
+  /** The act of the rule. Null for a rule that is in the prompt only. */
+  act?: ActKind | null | undefined;
   /** Plan Part E, Task E1: who made the rule. Only a person rule shows its count and its check. */
   source?: RuleSource | undefined;
   /** How many notes of the person said the rule. */
