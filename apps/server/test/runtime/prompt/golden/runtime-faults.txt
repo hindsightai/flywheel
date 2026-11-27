@@ -108,7 +108,7 @@ This task was assigned to you.
 - Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## Runtime faults on your team
-The server recorded these faults in your teammates' own runtime. The server handles each one. Do not ask the person for another setup, and do not route the work around it. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.
+The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.
 - Wren on ACME-7: the fix is the setting "Command" set to claude.
 ```
 spawn ENOENT
@@ -218,4 +218,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":5215,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":5137,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

@@ -54,6 +54,10 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "`hand_over`"],
   ["handing-work-to-another-agent", "`attach_file`"],
   ["asking-for-and-doing-a-review", "give the agent its next task"],
+  ["getting-stopped-work-moving-again", "`get_task_context`"],
+  ["getting-stopped-work-moving-again", "`reassign_task`"],
+  ["getting-stopped-work-moving-again", "A comment does not wake the lead."],
+  ["getting-stopped-work-moving-again", "Do not ask the person for a different setup."],
 ];
 
 describe("the methods that left the prompt", () => {

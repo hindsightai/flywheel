@@ -108,7 +108,7 @@ This is your scheduled check-in.
 - Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## Your team's open work
-These are your team's open tasks. Work any task assigned to you. When a blocked task waits on work you own, do that work. A comment does not wake the lead: block your own task with block_task to reach it.
+- You are a member of this team.
 - ACME-9 "Fix the link": todo, Wren
 
 ## How this company works
@@ -168,4 +168,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":3491,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":3319,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

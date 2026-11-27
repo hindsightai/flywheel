@@ -25,8 +25,7 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   retry: "Your previous run failed. This run is a retry.",
   recovery: "A restart interrupted your previous run.",
   question_answered: "The person answered your request.",
-  supervision:
-    "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.",
+  supervision: "The server woke you as the lead of your team. Nobody moves the tasks in the list below.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
   look_back: "This deliverable is done. It was sent back or failed a review first.",

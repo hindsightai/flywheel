@@ -13,7 +13,7 @@ describe("why the run started", () => {
     expect(sectionNamed(prompt, "## Why you run")).toContain("- Asked by the server at 2026-11-26T10:00:00.000Z.");
   });
 
-  it.each(Object.entries(WAKE_FACTS).filter(([reason]) => reason !== "supervision"))("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
+  it.each(Object.entries(WAKE_FACTS))("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
     expect(sentence).not.toMatch(/\b(look at|finish|continue|review the|make it|plan the|look back|follow|read|call|do not|decide|operator|company)\b/i);
   });
 });
@@ -91,7 +91,7 @@ describe("a deliverable a person sent back", () => {
 describe("the page to a lead", () => {
   it("a page to a lead lists the stopped tasks of its team", () => {
     const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "awaiting_reply", stoppedForMinutes: 40 }, { taskIdentifier: "ACME-9", cause: "unproductive_streak" }] } }).prompt;
-    expect(prompt).toContain("## Why you run\nYou lead this team.");
+    expect(prompt).toContain("## Why you run\nThe server woke you as the lead of your team. Nobody moves the tasks in the list below.");
     expect(prompt).toContain('## What looks stuck\n- "ACME-7": awaiting_reply, stopped 40 min\n- "ACME-9": unproductive_streak');
   });
 

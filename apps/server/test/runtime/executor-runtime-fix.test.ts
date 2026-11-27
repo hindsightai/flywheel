@@ -82,7 +82,7 @@ describe("a runtime fault with a known fix", () => {
     expect(leadPrompt).toContain("## Runtime faults on your team");
     expect(leadPrompt).toContain(`Blog Writer on`);
     expect(leadPrompt).toContain(`the fix is the setting "Let this agent's shell reach the network" set to on.`);
-    expect(leadPrompt).toContain("Do not ask the person for another setup");
+    expect(leadPrompt).toContain("The server handles each one.");
 
     // The person turns it on. The setting is saved and the task runs again.
     const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${cards[0]!.id}/accept`, {});

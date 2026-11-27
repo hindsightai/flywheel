@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -24,7 +24,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -84,7 +84,7 @@ describe("the shipped skills", () => {
 
   /** Part E, Task E3b: a lead read a teammate's raw runtime error and asked the person for another setup. */
   it("teach a lead to read a teammate's runtime fault and leave the fix to the server", () => {
-    const body = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!.files[0]!.body;
+    const body = shippedSkills().find((candidate) => candidate.slug === "getting-stopped-work-moving-again")!.files[0]!.body;
     expect(body).toContain("## When the system blocks a teammate");
     expect(body).toContain("Do not ask the person for a different setup.");
     expect(body).toContain("The server brings the fix to the person on one card");
@@ -93,7 +93,7 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("13");
+    expect(String(skill.frontmatter.version)).toBe("14");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Give each input document by its key, and the task that holds it by its identifier.");

@@ -1282,7 +1282,7 @@ describe("a run with no task", () => {
     const prompt = ctx.fakeAdapter.calls.find((call) => call.prompt.includes("Someone woke you by hand."))!.prompt;
     expect(prompt).toMatch(/Someone woke you by hand\.\n- Asked by the server at \d{4}-\d{2}-\d{2}T/);
     expect(prompt).toContain("## Your team's open work");
-    expect(prompt).toContain("You lead this team. Get each open task moving.");
+    expect(prompt).toContain("- You lead this team.");
     expect(prompt).toContain(`${review.identifier} "Review the draft": blocked, Reviewer, blocked (agent_blocked)`);
     expect(prompt).toContain("Open the Editor's fix task with my list");
   });
