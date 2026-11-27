@@ -110,8 +110,8 @@ export const WorkProductListQuery = z.object({
 });
 export type WorkProductListQuery = z.infer<typeof WorkProductListQuery>;
 
-/** One stage of the type, in order, with its owner. */
-export const WorkProductStage = WorkProductStageRef.extend({ ownerAgentId: Id.nullable(), ownerAgentName: z.string().nullable() }).meta({ id: "WorkProductStage" });
+/** One stage of the type, in order, with its owner, its description and the slug of its skill. Null: the stage has no skill. */
+export const WorkProductStage = WorkProductStageRef.extend({ ownerAgentId: Id.nullable(), ownerAgentName: z.string().nullable(), description: z.string(), skillSlug: z.string().nullable() }).meta({ id: "WorkProductStage" });
 export type WorkProductStage = z.infer<typeof WorkProductStage>;
 
 const NamedActor = z.object({ kind: ActorKind, id: Id, name: z.string().nullable() });

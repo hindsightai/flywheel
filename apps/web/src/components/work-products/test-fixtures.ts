@@ -43,7 +43,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
 export const inStage = (key: "triage" | "working" | "done") => stageRef(key);
 
 export const workStages = (): WorkProductStage[] =>
-  pipeline().stages.map((stage) => ({ id: stage.id, key: stage.key, name: stage.name, position: stage.position, isTerminal: stage.isTerminal, ownerAgentId: stage.ownerAgentId, ownerAgentName: stage.ownerAgentName }));
+  pipeline().stages.map((stage) => ({ id: stage.id, key: stage.key, name: stage.name, position: stage.position, isTerminal: stage.isTerminal, ownerAgentId: stage.ownerAgentId, ownerAgentName: stage.ownerAgentName, description: stage.description, skillSlug: null }));
 
 export const workTask = (overrides: Partial<WorkProductTask> = {}): WorkProductTask => ({
   id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01",

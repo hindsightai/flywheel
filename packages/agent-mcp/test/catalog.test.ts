@@ -940,7 +940,7 @@ describe("work products and their tasks", () => {
     expect(read.workProduct).toBeNull();
   });
 
-  it("reads the task's work product: its stage now, its stages with owners, and the stage the task served", async () => {
+  it("reads the task's work product: its stage now, its stages with owners, and the stage of the task as the prompt shows it", async () => {
     const detail = {
       id: "wp1",
       title: "Mem0",
@@ -948,9 +948,9 @@ describe("work products and their tasks", () => {
       fields: { competitor: "Mem0" },
       stage: { id: "s2", key: "review", name: "Review", position: 1, isTerminal: false },
       stages: [
-        { id: "s1", key: "draft", name: "Draft", position: 0, isTerminal: false, ownerAgentId: "a1", ownerAgentName: "Writer" },
-        { id: "s2", key: "review", name: "Review", position: 1, isTerminal: false, ownerAgentId: "a2", ownerAgentName: "Editor" },
-        { id: "s3", key: "published", name: "Published", position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
+        { id: "s1", key: "draft", name: "Draft", description: "The draft has every section.", skillSlug: "writing-a-draft", position: 0, isTerminal: false, ownerAgentId: "a1", ownerAgentName: "Writer" },
+        { id: "s2", key: "review", name: "Review", description: "", skillSlug: null, position: 1, isTerminal: false, ownerAgentId: "a2", ownerAgentName: "Editor" },
+        { id: "s3", key: "published", name: "Published", description: "", skillSlug: null, position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
       ],
       tasks: { done: 1, total: 2, open: 1, items: [] },
     };
@@ -963,10 +963,11 @@ describe("work products and their tasks", () => {
       title: "Mem0",
       stage: { key: "review", name: "Review" },
       stages: [{ key: "draft", name: "Draft", owner: { id: "a1", name: "Writer" } }, { key: "review", name: "Review", owner: { id: "a2", name: "Editor" } }, { key: "published", name: "Published", owner: null }],
-      servedStage: { key: "draft", name: "Draft" },
+      taskStage: { key: "draft", name: "Draft", owner: "Writer", description: "The draft has every section.", skill: "writing-a-draft" },
       tasks: { done: 1, total: 2, open: 1 },
     });
-    expect(context.description).toContain("the stage this task served");
+    expect(read.workProduct).not.toHaveProperty("servedStage");
+    expect(context.description).toContain("the stage of this task: its key, name, owner, description and skill");
   });
 });
 

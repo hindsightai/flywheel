@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { holdsTaskSql } from "./interactions";
-import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
+import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
 import { type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
@@ -407,12 +407,13 @@ export async function previewsOfWorkProducts(db: Executor, companyId: string, id
   return previews;
 }
 
-/** The stages of a pipeline, first stage first, with the owner's name. */
+/** The stages of a pipeline, first stage first, each with the name of its owner and the slug of its skill. */
 export async function stagesWithOwners(db: Executor, pipelineId: string) {
   return db
-    .select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal, ownerAgentId: pipelineStages.ownerAgentId, ownerAgentName: agents.name })
+    .select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal, ownerAgentId: pipelineStages.ownerAgentId, ownerAgentName: agents.name, description: pipelineStages.description, skillSlug: skills.slug })
     .from(pipelineStages)
     .leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId))
+    .leftJoin(skills, eq(skills.id, pipelineStages.skillId))
     .where(eq(pipelineStages.pipelineId, pipelineId))
     .orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
 }

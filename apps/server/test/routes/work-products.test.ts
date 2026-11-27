@@ -174,9 +174,9 @@ describe("GET /work-products/{id}", () => {
 
     const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
     expect(detail.stages).toEqual([
-      { id: stages.get("draft"), key: "draft", name: "Draft", position: 0, isTerminal: false, ownerAgentId: writer.id, ownerAgentName: "Writer" },
-      { id: stages.get("review"), key: "review", name: "Review", position: 1, isTerminal: false, ownerAgentId: editor.id, ownerAgentName: "Editor" },
-      { id: stages.get("published"), key: "published", name: "Published", position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
+      { id: stages.get("draft"), key: "draft", name: "Draft", description: "", skillSlug: null, position: 0, isTerminal: false, ownerAgentId: writer.id, ownerAgentName: "Writer" },
+      { id: stages.get("review"), key: "review", name: "Review", description: "", skillSlug: null, position: 1, isTerminal: false, ownerAgentId: editor.id, ownerAgentName: "Editor" },
+      { id: stages.get("published"), key: "published", name: "Published", description: "", skillSlug: null, position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
     ]);
     // The edges let the page say what a done task does: one forward edge from each stage, and Review back to Draft.
     const edge = (from: string, to: string) => ({ fromStageId: stages.get(from), toStageId: stages.get(to) });

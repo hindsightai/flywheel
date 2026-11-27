@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, tasks, workProductActivity } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, tasks, workProductActivity } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -225,6 +225,21 @@ describe("the agent's reads and edits of a work product", () => {
     expect(list.items.map((item) => item.id)).toEqual([card.id]);
     const one = await ctx.request("GET", `/api/v1/agents/me/work-products/${card.id}`, undefined, key);
     expect(((await one.json()) as WorkProductDetail).stages).toHaveLength(4);
+  });
+
+  it("reads the description and the skill of each stage", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const skillId = newId();
+    await ctx.db.insert(skills).values({ id: skillId, companyId, slug: "watching-a-source", name: "Watching a source", description: "Open this when you watch a source." });
+    await ctx.db.update(pipelineStages).set({ description: "Each change has its source.", skillId }).where(eq(pipelineStages.id, card.stage!.id));
+    const one = (await (await ctx.request("GET", `/api/v1/agents/me/work-products/${card.id}`, undefined, key)).json()) as WorkProductDetail;
+    expect(one.stages.map((stage) => [stage.key, stage.description, stage.skillSlug])).toEqual([
+      ["watched", "Each change has its source.", "watching-a-source"],
+      ["drafted", "", null],
+      ["review", "", null],
+      ["published", "", null],
+    ]);
   });
 
   it("merges new field values over the ones it holds, and refuses a new identity value", async () => {

@@ -69,16 +69,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   } }),
   define({ name: "get_task", title: "Get task", description: "A task with its parent, subtasks, relations, and checkout.", input: { taskId: Id }, claims: ["discovery:tasks:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/tasks/${a.taskId}`)) }),
   /**
-   * Spec 2026-11-03: a task is one step of its work product. The context names the work product, its stage now, its
-   * stages with their owners, and the stage the task served, so the agent reads no other record.
+   * Spec 2026-11-03: a task is one step of its work product. The context gives the work product, its stage now, its
+   * stages with their owners, and the stage of the task. The stage of the task has the 5 facts that the prompt shows
+   * under "Your stage": key, name, owner, description and skill.
    */
-  define({ name: "get_task_context", title: "Task context", description: "The bound task in one read: its status and resolution, its thread and documents, and its work product. The work product part names its type, its fields, its stage now, its stages with their owners, and the stage this task served.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
+  define({ name: "get_task_context", title: "Task context", description: "The bound task in one read: its status and resolution, its thread and documents, and its work product. The work product part names its type, its fields, its stage now, its stages with their owners, and the stage of this task: its key, name, owner, description and skill.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
     const id = taskId(env, a.taskId);
     const [task, thread, documents] = await Promise.all([api("GET", company(env, `/tasks/${id}`)), api("GET", company(env, `/tasks/${id}/thread`)), api("GET", company(env, `/documents?ownerKind=task&ownerId=${id}`))]);
     const linked = (task as { workProductId?: string | null; workProductStageId?: string | null } | null) ?? {};
     if (!linked.workProductId) return { task, workProduct: null, thread, documents };
-    const detail = (await api("GET", `/api/v1/agents/me/work-products/${linked.workProductId}`)) as { id: string; title: string; type: unknown; fields: unknown; stage: unknown; stages: Array<{ id: string; key: string; name: string; ownerAgentId: string | null; ownerAgentName: string | null }>; tasks: { done: number; total: number; open: number } };
-    const served = detail.stages.find((stage) => stage.id === linked.workProductStageId);
+    const detail = (await api("GET", `/api/v1/agents/me/work-products/${linked.workProductId}`)) as { id: string; title: string; type: unknown; fields: unknown; stage: unknown; stages: Array<{ id: string; key: string; name: string; ownerAgentId: string | null; ownerAgentName: string | null; description: string; skillSlug: string | null }>; tasks: { done: number; total: number; open: number } };
+    const ofTask = detail.stages.find((stage) => stage.id === linked.workProductStageId);
     return {
       task,
       workProduct: {
@@ -88,7 +89,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         fields: detail.fields,
         stage: detail.stage,
         stages: detail.stages.map((stage) => ({ key: stage.key, name: stage.name, owner: stage.ownerAgentId ? { id: stage.ownerAgentId, name: stage.ownerAgentName } : null })),
-        servedStage: served ? { key: served.key, name: served.name } : null,
+        taskStage: ofTask ? { key: ofTask.key, name: ofTask.name, owner: ofTask.ownerAgentName, description: ofTask.description, skill: ofTask.skillSlug } : null,
         tasks: { done: detail.tasks.done, total: detail.tasks.total, open: detail.tasks.open },
       },
       thread,
