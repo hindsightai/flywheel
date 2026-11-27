@@ -421,7 +421,9 @@ describe("tool catalog", () => {
       expect(describeToolCall(write.name).known).toBe(true);
     }
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof put.call>[2];
-    const items = [{ title: "Piece one", assignee: { kind: "agent", id: "a2" }, startsAt: "2026-11-21T09:00:00Z", goalId: "g1" }];
+    const items = [{ title: "Piece one", assignee: { kind: "agent", id: "a2" }, deliverableType: "article", fields: { "search-term": "agent memory" }, startsAt: "2026-11-21T09:00:00Z", goalId: "g1" }];
+    expect((z.object(put.input).parse({ businessFunctionId: "f1", items }) as { items: unknown[] }).items[0]).toMatchObject({ fields: { "search-term": "agent memory" } });
+    expect(put.description).toContain("Give fields when the item has a deliverable type: the values of the fields of the type.");
     await put.call({ businessFunctionId: "f1", items }, api, env);
     await change.call({ taskId: "t2", startsAt: "2026-11-22T09:00:00Z" }, api, env);
     await change.call({ taskId: "t3", cancel: true }, api, env);

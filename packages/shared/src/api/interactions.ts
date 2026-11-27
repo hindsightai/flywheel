@@ -123,6 +123,7 @@ const ScheduleItemAsked = z.object({
   description: z.string().max(50000),
   assignee: Actor,
   deliverableType: Slug.nullable(),
+  fields: z.record(z.string(), z.unknown()).default({}),
   startsAt: z.iso.datetime(),
   goalId: Id.nullable(),
 });

@@ -535,7 +535,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "schedule_work",
     title: "Put work on the schedule",
     description:
-      `Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most ${SCHEDULE_ITEMS_MAX}. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.`,
+      `Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most ${SCHEDULE_ITEMS_MAX}. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Give fields when the item has a deliverable type: the values of the fields of the type. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.`,
     input: {
       businessFunctionId: Id,
       items: z
@@ -545,6 +545,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
             description: z.string().max(50000).optional(),
             assignee: z.object({ kind: z.enum(["agent", "user"]), id: Id }),
             deliverableType: z.string().min(1).max(64).nullable().optional(),
+            fields: z.record(z.string(), z.unknown()).default({}),
             startsAt: z.string().min(1),
             goalId: Id.nullable().optional(),
           }),

@@ -4,15 +4,17 @@ import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type Sched
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
-import { commitmentsOfFunctions, findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { commitmentsOfFunctions, findFunction, type BusinessFunctionRow, type DeliverableTypeRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
+import { identityFieldOf } from "./deliverable-fields";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
 import { instantOf } from "./routine-schedule";
 import { offsetWords, readOffsetsOf } from "./result-maths";
 import { isOnTeam } from "./team-lead";
+import type { WorkProductService } from "./work-products";
 
 /**
  * The schedule of a function (PRD 4.4). The lead puts dated work on it with `schedule_work`. A scheduled task is open
@@ -28,6 +30,9 @@ const PASSED = "This start time has passed. Give a time after now.";
 const NOT_A_TYPE = "The function has no deliverable type with this key. Read the types with list_deliverable_types.";
 const NOT_A_GOAL = "Name a proposed or active goal of this function.";
 const NOT_AN_AGENT = "The assignee is not an agent of this organization.";
+const NO_TYPE_NO_FIELDS = "An item with no deliverable type takes no fields.";
+const OPEN_ALREADY = (label: string, identity: string, value: string, workProductId: string) => `${label} ${JSON.stringify(value)} is open already: work product ${workProductId}. An item creates no second work product with that ${identity}.`;
+const SAME_IDENTITY = (first: number, second: number, identity: string, value: string) => `Items ${first} and ${second} have the same ${identity}: ${JSON.stringify(value)}.`;
 const NOT_SCHEDULED = (status: string) => `The task is ${status}. Only a scheduled task moves on the schedule.`;
 
 /** One item of planned work, as the warning reads it. */
@@ -100,20 +105,46 @@ export interface CheckedItem {
   description: string;
   assignee: Actor;
   deliverableType: string | null;
+  fields: Record<string, unknown>;
   startsAt: string;
   goalId: string | null;
+}
+
+/** The work product checks that the schedule asks: the checks of a new work product, and the open one with an identity. */
+export type ScheduleWorkProducts = Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
+
+/**
+ * The 400s of the work product that an item with a type creates. The fields are those of the type. No open work
+ * product of the type has the identity of the item, and no earlier item of the list has it.
+ */
+async function checkWorkProductOfItem(db: Executor, companyId: string, workProducts: ScheduleWorkProducts, type: DeliverableTypeRow, items: readonly ScheduleItem[], n: number): Promise<void> {
+  const item = items[n]!;
+  const field = `items.${n}.fields`;
+  try {
+    await workProducts.checkNewWithin(db, type, type.businessFunctionId, item.fields);
+  } catch (error) {
+    if (error instanceof ValidationError) throw new ValidationError(error.message, { ...error.details, field });
+    throw error;
+  }
+  const identity = await identityFieldOf(db, companyId, type);
+  const value = identity ? item.fields[identity] : undefined;
+  if (!identity || value === undefined || value === null || value === "") return;
+  const open = await workProducts.openWithIdentity(db, companyId, type, item.fields);
+  if (open) throw new ValidationError(OPEN_ALREADY(type.label, identity, String(value), open), { field, workProductId: open });
+  const earlier = items.findIndex((other, m) => m < n && other.deliverableType === item.deliverableType && String(other.fields[identity] ?? "") === String(value));
+  if (earlier >= 0) throw new ValidationError(SAME_IDENTITY(earlier + 1, n + 1, identity, String(value)), { field });
 }
 
 /**
  * The 400s of a list of items. Each refusal names the field of its item, such as `items.1.startsAt`. A goal must be
  * proposed or active. Work for a proposed goal waits until the goal is active (PRD 4.4).
  */
-export async function checkItems(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ScheduleItem[], now: Date): Promise<CheckedItem[]> {
+export async function checkItems(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id">, items: readonly ScheduleItem[], now: Date, workProducts: ScheduleWorkProducts): Promise<CheckedItem[]> {
   const typeKeys = [...new Set(items.map((item) => item.deliverableType).filter((key): key is string => key !== null))];
   const goalIds = [...new Set(items.map((item) => item.goalId).filter((id): id is string => id !== null))];
-  const types = typeKeys.length > 0 ? await db.select({ key: deliverableTypes.key }).from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, fn.id), inArray(deliverableTypes.key, typeKeys))) : [];
+  const types = typeKeys.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, fn.id), inArray(deliverableTypes.key, typeKeys))) : [];
   const open = goalIds.length > 0 ? await db.select({ id: goals.id }).from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.id, goalIds), inArray(goals.status, ["proposed", "active"]))) : [];
-  const known = new Set(types.map((type) => type.key));
+  const known = new Map(types.map((type) => [type.key, type]));
   const openGoals = new Set(open.map((goal) => goal.id));
   const checked: CheckedItem[] = [];
   for (const [n, item] of items.entries()) {
@@ -124,7 +155,10 @@ export async function checkItems(db: Executor, companyId: string, fn: Pick<Busin
       const agent = await findAgent(db, companyId, item.assignee.id);
       if (!agent || agent.status === "retired") throw new ValidationError(NOT_AN_AGENT, { field: `items.${n}.assignee` });
     }
-    checked.push({ title: item.title, description: item.description, assignee: item.assignee, deliverableType: item.deliverableType, startsAt: item.startsAt, goalId: item.goalId });
+    const type = item.deliverableType === null ? null : known.get(item.deliverableType)!;
+    if (!type && Object.keys(item.fields).length > 0) throw new ValidationError(NO_TYPE_NO_FIELDS, { field: `items.${n}.fields` });
+    if (type) await checkWorkProductOfItem(db, companyId, workProducts, type, items, n);
+    checked.push({ title: item.title, description: item.description, assignee: item.assignee, deliverableType: item.deliverableType, fields: item.fields, startsAt: item.startsAt, goalId: item.goalId });
   }
   return checked;
 }

@@ -60,6 +60,7 @@ import { backlogWorkOfClosedGoalsWithin, checkItems, goalScheduleInWords, requir
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
+import type { WorkProductService } from "./work-products";
 import { findPageRow, teamRowSlug, toTeamPage, type TeamPageService } from "./team-pages";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
@@ -435,6 +436,8 @@ interface HeldActServiceDeps {
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
+  /** The checks of the work product that a scheduled item creates. */
+  workProducts: Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
   /** Part C5b: a new team, a new function and an install go through the person's paths. */
@@ -1014,7 +1017,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const found = await findFunction(db, companyId, input.businessFunctionId);
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
-      const items = await checkItems(db, companyId, found, input.items, new Date());
+      const items = await checkItems(db, companyId, found, input.items, new Date(), deps.workProducts);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
         if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps.tasks, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };

@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { FIRST_TASK, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";
 import { createScheduleService, endsBeforeResults } from "../../src/services/schedule";
@@ -162,6 +162,60 @@ describe("POST /agents/me/schedule", () => {
     await schedule([item({ startsAt: at(2), goalId: goal.id })]);
     const list = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}`, undefined, await on(lead))).json()) as GoalList;
     expect(list.items.find((row) => row.id === goal.id)?.warnings).toEqual(["ends-before-results"]);
+  });
+});
+
+/** The article type gets a required identity field and 3 stages: Draft of the Writer, Review of the Editor, Published. */
+const anArticleType = async () => {
+  const [type] = await ctx.db
+    .update(deliverableTypes)
+    .set({ fields: [{ name: "search-term", kind: "text", required: true, identity: true, choice: false }] })
+    .where(and(eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.key, "article")))
+    .returning();
+  const stages = await stagesForType(ctx, companyId, type!.id, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: lead.id }, { key: "published", name: "Published" }]);
+  return { typeId: type!.id, stages };
+};
+const anOpenArticle = async (typeId: string, fields: Record<string, unknown>) =>
+  (await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "An open article", fields, source: "person", by: person(), task: FIRST_TASK }))).workProduct;
+const refusalOf = async (res: Response) => ((await res.json()) as { error: { message: string; details: { field: string } } }).error;
+
+describe("the fields of an item", () => {
+  it("refuses an item whose required field is not there", async () => {
+    await anArticleType();
+    const res = await schedule([item({ fields: {} })]);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: "search-term is needed", details: { field: "items.0.fields" } });
+  });
+
+  it("refuses an item with the identity of an open work product, and gives its id", async () => {
+    const { typeId } = await anArticleType();
+    const open = await anOpenArticle(typeId, { "search-term": "vector database pricing" });
+    const res = await schedule([item({ fields: { "search-term": "vector database pricing" } })]);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: `Article "vector database pricing" is open already: work product ${open.id}. An item creates no second work product with that search-term.`, details: { field: "items.0.fields" } });
+  });
+
+  it("refuses 2 items of 1 list with the same identity", async () => {
+    await anArticleType();
+    const same = item({ fields: { "search-term": "agent memory" } });
+    const res = await schedule([same, { ...same, title: "Agent memory, again", startsAt: at(9) }]);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: 'Items 1 and 2 have the same search-term: "agent memory".', details: { field: "items.1.fields" } });
+  });
+
+  it("refuses fields on an item with no type", async () => {
+    const res = await schedule([item({ deliverableType: null, fields: { "search-term": "x" } })]);
+    expect(res.status).toBe(400);
+    expect(await refusalOf(res)).toMatchObject({ message: "An item with no deliverable type takes no fields.", details: { field: "items.0.fields" } });
+  });
+
+  it("with a person's rule on schedule_work, the held request keeps the fields of each item", async () => {
+    await anArticleType();
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+    expect((await schedule([item({ fields: { "search-term": "agent memory" } })])).status).toBe(202);
+    const [held] = await pendingOf("schedule_work");
+    const effect = (held!.payload as { effect: { asks: Array<{ items: Array<{ fields: Record<string, unknown> }> }> } }).effect;
+    expect(effect.asks[0]!.items[0]!.fields).toEqual({ "search-term": "agent memory" });
   });
 });
 

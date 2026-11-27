@@ -1,5 +1,5 @@
 import { artifacts, newId, tasks as taskTable, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
-import { and, eq, inArray, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
 import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -13,7 +13,7 @@ import type { TaskRow } from "../repos/tasks";
 import { writtenTaskRefusal } from "../repos/function-of-task";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
-import { validateTaskFields } from "./deliverable-fields";
+import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { recountFunctionWithin } from "./facts";
 import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
@@ -659,17 +659,39 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     },
 
     /**
+     * One open work product per identity value. A second create with the same value answers the open one, so two
+     * agents that find the same subject do not make it twice. A work product that is out does not count: a new one
+     * starts the subject again.
+     */
+    async openWithIdentity(tx: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<string | null> {
+      const identity = await identityFieldOf(tx, companyId, type);
+      const value = identity ? fields[identity] : undefined;
+      if (!identity || value === undefined || value === null || value === "") return null;
+      const [row] = await tx
+        .select({ id: workProductsTable.id })
+        .from(workProductsTable)
+        .where(and(eq(workProductsTable.companyId, companyId), eq(workProductsTable.typeId, type.id), isNull(workProductsTable.sentOutAt), isNull(workProductsTable.closedAt), sql`${workProductsTable.fields}->>${identity} = ${String(value)}`))
+        .limit(1);
+      return row?.id ?? null;
+    },
+
+    /** What a new work product of the type needs: the written document of the type, and field values that the type takes. A create and the schedule use this 1 check. */
+    async checkNewWithin(tx: Executor, type: DeliverableTypeRow, functionId: string, fields: Record<string, unknown>): Promise<void> {
+      await requireDocumentWritten(tx, type.companyId, type, functionId);
+      validateTaskFields((type.fields as DeliverableField[] | null) ?? [], fields, true);
+    },
+
+    /**
      * Rule 8: a new work product. Its fields are checked against its type. It starts in the first stage of the
      * type. The owner of that stage gets the task that the creator wrote.
      */
     async createWithin(tx: Executor, input: WorkProductCreateInput): Promise<WorkProductOutcome> {
       const type = await typeOf(tx, input.companyId, input.typeId);
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
-      await requireDocumentWritten(tx, input.companyId, type, input.functionId);
+      const fields = input.fields ?? {};
+      await service.checkNewWithin(tx, type, input.functionId, fields);
       const title = input.title.trim();
       if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
-      const fields = input.fields ?? {};
-      validateTaskFields((type.fields as DeliverableField[] | null) ?? [], fields, true);
       const graph = await graphOf(tx, type);
       const first = graph?.stages[0] ?? null;
       const task = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;

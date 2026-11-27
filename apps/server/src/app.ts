@@ -806,7 +806,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
   // PRD 4.15.4: the pages of a function, and the team pages the team keeps with keep_page.
   const teamPages = createTeamPageService({ db: deps.db, log: deps.log, memory });
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
   const northStars = createNorthStarService({ db: deps.db, log: deps.log, memory });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });

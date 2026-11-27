@@ -5,6 +5,7 @@ import { Actor } from "./actors";
 import { HeldActResult } from "./held-acts";
 import { Days } from "./pacing";
 import { Task, TaskDescription, TaskTitle } from "./tasks";
+import { WorkProductFields } from "./work-products";
 
 /**
  * A team that owns an outcome: the north star, goals and their pace, the schedule, hypotheses, team tests and the
@@ -259,6 +260,8 @@ export const ScheduleItem = z
     assignee: Actor,
     /** The key of the deliverable type the work makes. Null for work that makes none. */
     deliverableType: Slug.nullable().default(null),
+    /** The values of the fields of the deliverable type. An item with no type takes none. */
+    fields: WorkProductFields.default({}),
     startsAt: z.iso.datetime(),
     /** The goal the work serves. Null for work that serves none. */
     goalId: Id.nullable().default(null),

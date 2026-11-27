@@ -19,7 +19,7 @@ const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true
 
 const WorkProductTitle = z.string().trim().min(1).max(200);
 /** The type's field values, by field name. The server checks them against the type's field list. */
-const WorkProductFields = z.record(z.string(), z.unknown());
+export const WorkProductFields = z.record(z.string(), z.unknown());
 
 export const WORK_PRODUCT_SOURCES = ["agent", "person", "routine", "external"] as const;
 export const WorkProductSource = z.enum(WORK_PRODUCT_SOURCES);

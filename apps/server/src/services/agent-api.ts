@@ -1,5 +1,5 @@
 import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -58,7 +58,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor" | "nextTaskRefusal">;
+  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor" | "nextTaskRefusal">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -274,23 +274,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       throw new ValidationError(wanted ? `This function has no type ${input.typeKey}. Its types are ${keys}.` : `Name the type. This function's types are ${keys}.`, { field: "typeKey" });
     }
     return type;
-  }
-
-  /**
-   * One open work product per identity value. A second create with the same value answers the open one, so two
-   * agents that find the same subject do not make it twice. A work product that is out does not count: a new one
-   * starts the subject again.
-   */
-  async function openWithIdentity(tx: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<string | null> {
-    const identity = await identityFieldOf(tx, companyId, type);
-    const value = identity ? fields[identity] : undefined;
-    if (!identity || value === undefined || value === null || value === "") return null;
-    const [row] = await tx
-      .select({ id: workProducts.id })
-      .from(workProducts)
-      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, type.id), isNull(workProducts.sentOutAt), isNull(workProducts.closedAt), sql`${workProducts.fields}->>${identity} = ${String(value)}`))
-      .limit(1);
-    return row?.id ?? null;
   }
 
   /**
@@ -730,7 +713,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertItsTeam(p, type.businessFunctionId);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const outcome = await db.transaction(async (tx) => {
-        const open = await openWithIdentity(tx, p.companyId, type, input.fields);
+        const open = await deps.workProducts.openWithIdentity(tx, p.companyId, type, input.fields);
         if (open) return { id: open, reused: true };
         const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, task: input.task ?? null });
         return { id: created.workProduct.id, reused: false };
