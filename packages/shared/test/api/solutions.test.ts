@@ -301,4 +301,11 @@ describe("a skill that no role holds", () => {
   it("parses, so a skill can belong to a stage only", () => {
     expect(SolutionSkill.safeParse({ slug: "drafting-a-page", roles: [] }).success).toBe(true);
   });
+
+  it("is refused in an entry when no step gives it, because no run would read it", () => {
+    const entry = base();
+    (entry.skills as unknown[]).push({ slug: "drafting-a-page", roles: [] });
+    const parsed = Solution.safeParse(entry);
+    expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([[`skills.${(entry.skills as unknown[]).length - 1}.roles`, "No role gets drafting-a-page, and no step gives it"]]);
+  });
 });

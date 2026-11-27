@@ -998,7 +998,10 @@ export const Solution = z
       for (const next of step.next) if (!stepKeys.has(next)) at(["steps", index, "next"], `No step called ${next}`);
       if (step.skill !== null && !solution.skills.some((skill) => skill.slug === step.skill)) at(["steps", index, "skill"], `No skill called ${step.skill}`);
     });
+    const stepSkills = new Set(solution.steps.map((step) => step.skill));
     solution.skills.forEach((skill, index) => {
+      // A skill with no role reaches a run only through a stage. With no step that gives it, no run would read it.
+      if (skill.roles.length === 0 && !stepSkills.has(skill.slug)) at(["skills", index, "roles"], `No role gets ${skill.slug}, and no step gives it`);
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
     });
     if (solution.tracks && solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);

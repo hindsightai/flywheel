@@ -25,7 +25,6 @@ import {
   type Measure,
   type MeasureDefine,
   measureKeyOf,
-  type PipelineStageCreate,
   type PipelineTransition,
   type Solution,
   type SetupAsk,
@@ -69,7 +68,7 @@ import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
 import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
-import type { PipelineService } from "./pipelines";
+import type { PipelineService, StageToCreate } from "./pipelines";
 import { catchUpRoutines, setupRequestOf, type SetupService } from "./setup";
 import { reach } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
@@ -520,7 +519,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   /** The stages, each owned by the agent that holds that step, and each with the team's copy of the skill of its step. */
-  function stagesOf(solution: Solution, agentOfRole: Map<string, string>, values: Record<string, string>, skillIdOf: ReadonlyMap<string, string>): Array<PipelineStageCreate & { skillId: string | null }> {
+  function stagesOf(solution: Solution, agentOfRole: Map<string, string>, values: Record<string, string>, skillIdOf: ReadonlyMap<string, string>): StageToCreate[] {
+    // The check of an entry refuses a step whose skill the entry does not list, and the install wrote each listed skill.
+    const skillOf = (step: Solution["steps"][number]): string | null => {
+      if (step.skill === null) return null;
+      const skillId = skillIdOf.get(step.skill);
+      if (!skillId) throw new Error(`The step ${step.key} gives the skill ${step.skill}, and the install did not write it`);
+      return skillId;
+    };
     return solution.steps.map((step, index) => ({
       key: step.key,
       name: fillVariables(step.name, values),
@@ -529,7 +535,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
       isTerminal: step.next.length === 0,
       slaMinutes: null,
-      skillId: step.skill === null ? null : (skillIdOf.get(step.skill) ?? null),
+      skillId: skillOf(step),
     }));
   }
 
