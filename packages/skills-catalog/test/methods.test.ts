@@ -68,6 +68,11 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "`use_skill`"],
   ["starting-and-ending-a-task", "When a rule holds your done for the person"],
   ["starting-and-ending-a-task", "what the reader now has"],
+  ["asking-the-person-to-answer-or-approve", "## What to ask"],
+  ["asking-the-person-to-answer-or-approve", "write the reason as the question for the person"],
+  ["asking-the-person-to-answer-or-approve", "to send out a deliverable"],
+  ["starting-and-ending-a-task", "from whom"],
+  ["starting-and-ending-a-task", "`blockedByTaskIds` of `block_task`"],
 ];
 
 describe("the methods that left the prompt", () => {

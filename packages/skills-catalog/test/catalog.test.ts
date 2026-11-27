@@ -147,7 +147,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("15");
+    expect(String(skill.frontmatter.version)).toBe("16");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
@@ -404,13 +404,13 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("7");
+    expect(String(asking.frontmatter.version)).toBe("8");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
     expect(body).toContain("| A yes or no on work that you already prepared | `request_approval`, with the work itself |");
     expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");
-    expect(body).not.toContain("Never ask about your workspace");
+    expect(body).toContain("Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
 

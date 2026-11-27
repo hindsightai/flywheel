@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first. Read here which tool to call and what to read before you ask."
-version: 7
+version: 8
 tags: [doctrine]
 builtIn: true
 ---
@@ -14,6 +14,14 @@ Read the thread of the task. When the thread has the answer, do not ask.
 
 Read the document "What the person told the team" of your business function. The section "Your business function" of your prompt lists the documents. When the document has the answer, do not ask.
 
+## What to ask
+
+Ask the person only about the person's own work. That is its content, its priorities, an account of the person, or a choice that the person makes in the product.
+
+Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection. Do not ask about a browser profile, a lock, a session or the browser limit. The server handles those.
+
+Ask in the words that the person uses. Write no status code and no tool name in a question.
+
 ## Which tool to call
 
 | What you need from the person | Tool |
@@ -23,6 +31,8 @@ Read the document "What the person told the team" of your business function. The
 | A yes or no on work that you already prepared | `request_approval`, with the work itself |
 
 A comment does not reach the person. Ask with 1 of these tools.
+
+With `block_task` and `needsPerson`, write the reason as the question for the person.
 
 Put all your questions into one `ask_user_questions` call.
 
@@ -37,3 +47,4 @@ The server stops some of these acts itself. When the server stops your call, the
 - Do not ask the same question in 2 places, or ask 2 people the same question.
 - Do not go ahead with what you asked about before the person answers.
 - Do not ask again for what the person answered. Read the section "What the person answered" of your prompt, and act on the answer.
+- Do not call `request_approval` to send out a deliverable. Mark the task of its last step done with `update_task`.

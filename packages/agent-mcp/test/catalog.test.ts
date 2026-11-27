@@ -4,17 +4,11 @@ import { describeToolCall } from "@hindsight-os/shared";
 import { ApiCallError } from "../src/client";
 
 describe("tool catalog", () => {
-  /** P29: one question was a paragraph about "HTTP 401" and a tool name. The tool says to use the person's words. */
-  it("tells an agent to ask in the person's words", () => {
-    expect(CATALOG.find((t) => t.name === "ask_user_questions")?.description).toContain("Ask in words the person uses. No status codes or tool names.");
-  });
-
-  /** Part E, Task E3: on 2026-11-21 an agent asked the person to restore its workspace. The person cannot do that. */
-  it("tells an agent to ask the person only about their own work, never about its own runtime", () => {
+  /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
+  it("ask_user_questions says what the call does, and leaves what to ask to the skill", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
-    expect(description).toContain("Ask the person only about their own work: content, priorities, accounts they own, or choices they can make in Hindsight OS.");
-    expect(description).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections.");
-    expect(description).toContain("Never ask about a browser profile, a lock, a session or the browser limit. The server handles those.");
+    expect(description).toContain("The task waits until the person answers, and you are woken with the answers.");
+    expect(description).not.toMatch(/Never ask|Ask in words/);
   });
 
   /** P18: an agent reads every tool description. None of them calls the person "the Boss". */
@@ -830,8 +824,8 @@ describe("work products and their tasks", () => {
   });
 
   /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
-  it("tells the agent to send out a deliverable by marking it done, not by asking for approval", () => {
-    expect(tool("request_approval").description).toContain("Do not use it to send out a deliverable. Mark the task of its last step done with update_task.");
+  it("says that a deliverable goes out by the done on the task of its last step", () => {
+    expect(tool("request_approval").description).toContain("A deliverable goes out by the done on the task of its last step.");
   });
 
   /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
@@ -840,7 +834,6 @@ describe("work products and their tasks", () => {
       const description = tool(name).description;
       expect(description, name).toContain("Waiting on you");
       expect(description, name).toContain("If they ask for a change, you are woken with their note.");
-      expect(description, name).toContain(`call ${name} again`);
     }
     expect(tool("request_review").description).toContain("Their yes marks the task done.");
   });
@@ -853,7 +846,7 @@ describe("work products and their tasks", () => {
 
   it("block_task takes needsPerson and sends it to the server, false by default", async () => {
     const block = tool("block_task");
-    expect(block.description).toContain("Set needsPerson to true only when the person must answer before you can go on.");
+    expect(block.description).toContain("Set needsPerson to true only when the work cannot go on until the person answers.");
     expect(block.description).toContain("Any other block wakes the lead of the task's business function, who clears it.");
     const { calls, api } = record();
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };

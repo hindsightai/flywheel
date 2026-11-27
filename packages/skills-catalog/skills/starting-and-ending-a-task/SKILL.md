@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 15
+version: 16
 tags: [doctrine]
 builtIn: true
 ---
@@ -36,9 +36,11 @@ When a step needs something that you do not have:
 
 1. Read your skills and the list of tools you can reach.
 2. Try the team's usual way first.
-3. When you still do not have what you need, write on your task what you need and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
+3. When you still do not have what you need, write on your task what you need, from whom, and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
 
 Then go on with the steps that you can do.
+
+When you wait on the work of another agent, find its task with `list_tasks`. Give its id in `blockedByTaskIds` of `block_task`. Your task then goes on when that task closes.
 
 The lead of your team owns the plan. A team lead changes the mission. When one of them must change, tell the lead of your team in a comment.
 
