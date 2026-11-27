@@ -166,6 +166,8 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const approve = useAcceptInteraction(company.id);
   const revise = useRequestChange(company.id);
   const parsedHold = ApprovePayload.safeParse(held?.payload);
+  // A person cannot approve a request the page cannot read.
+  const unreadable = held !== null && !parsedHold.success;
   const errorMessage = useApiErrorMessage();
   const { decided, after } = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
   const td = useTranslations("workProduct.decision");
@@ -256,7 +258,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
       </header>
 
-      {step && !parsedHold.success ? <BlockedRequest /> : null}
+      {unreadable ? <BlockedRequest /> : null}
 
       {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
       <div className={narrow ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
@@ -350,7 +352,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           key={step.id}
           title={stepTitle ?? step.title}
           approveLabel={type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
-          approveDisabled={(held !== null && !parsedHold.success) || loading || missing}
+          approveDisabled={unreadable || loading || missing}
           busy={busy}
           onApprove={() =>
             approve.mutate(

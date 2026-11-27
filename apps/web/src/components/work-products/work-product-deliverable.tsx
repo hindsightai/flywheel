@@ -126,7 +126,6 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
             {t("sendBack")}
           </Button>
         )}
-        {/* A preview names no act. The merge does the act, so this button only approves. */}
         <Button disabled={busy || !parsed.success} onClick={() => accept.mutate({ interactionId: request.id, body: { ...shown } })}>
           {act ? t("approveAnd", { act }) : t("approve")}
         </Button>

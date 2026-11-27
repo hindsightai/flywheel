@@ -176,11 +176,7 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
     case "skills":
       return <TeamSkills team={team.team} />;
     case "tools":
-      return (
-        <section className="flex flex-col gap-4">
-          <TeamTools team={team.team} functions={team.functions} />
-        </section>
-      );
+      return <TeamTools team={team.team} functions={team.functions} />;
     case "spend":
       return <TeamSpend team={team.team} members={members} />;
     case "delete":

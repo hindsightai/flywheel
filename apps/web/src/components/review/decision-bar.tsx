@@ -27,7 +27,7 @@ export function DecisionBar({
   approveLabel: string;
   /** The id of the approve button, so a skip link on the page can move the focus to it. */
   approveId?: string | undefined;
-  /** A gate holds the approval, such as a preview that still builds. Ask for a change stays open. */
+  /** A gate holds the approval, such as a request the page cannot read. Ask for a change stays open. */
   approveDisabled?: boolean | undefined;
   busy: boolean;
   onApprove: () => void;

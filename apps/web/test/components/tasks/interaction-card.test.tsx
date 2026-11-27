@@ -431,9 +431,18 @@ describe("stop asking on a held deliverable", () => {
   });
 });
 
+/** A person cannot act on a request the page cannot read. An approval with no block would approve the unknown. */
+describe("a request the page cannot read", () => {
+  it("stops Approve and says why", () => {
+    open(interaction({ kind: "approve", title: "Approve the page", payload: { title: "Approve the page", detail: "x".repeat(30_000), effect: { kind: "send_out", taskId: ids.task1 } } }));
+    expect(screen.getByText(/cannot read this request/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  });
+});
+
 /**
  * Every act the server holds names its rule on the card, and the person can stop the rule asking right there. A
- * merge stands for every kind: each one reads its act from the payload.
+ * retirement stands for every kind: each one reads its act from the payload.
  */
 describe("the rule on every held request", () => {
   const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61";

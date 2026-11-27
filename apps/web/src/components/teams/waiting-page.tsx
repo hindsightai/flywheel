@@ -93,7 +93,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
           <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
           {total > 0 ? <p className="mt-1 text-[13px] text-muted-foreground">{t("headingDetail", { approve: allApprove.length, answer: allAnswer })}</p> : null}
         </div>
-        {/* A person reads a plan or a hire, and opens the finished page of a preview, so one click for all leaves them out. */}
+        {/* A person reads a plan or a hire, so one click for all leaves them out. */}
         {canApproveAtOnce.length > 0 ? <ApproveAll companyId={company.id} requests={canApproveAtOnce} /> : null}
       </header>
 

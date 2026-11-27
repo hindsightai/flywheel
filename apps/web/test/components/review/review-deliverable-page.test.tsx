@@ -56,6 +56,15 @@ describe("ReviewDeliverablePage", () => {
     expect(player).toHaveAttribute("preload", "metadata");
   });
 
+  it("stops Approve when the request cannot be read, and says why", async () => {
+    const broken = sendOutRequest({ payload: { title: "Approve the page", detail: "x".repeat(30_000), effect: { kind: "send_out", taskId: deliverableTaskId } } });
+    mockFetch(routes({}, held(), [broken]));
+    // The page finds a request it cannot read only by its id, as the link from Waiting on you gives it.
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={broken.id} />, { company: company() });
+    expect(await screen.findByText(/cannot read this request/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Approve/ })).toBeDisabled();
+  });
+
   it("plays the task's own file when the task belongs to no work product", async () => {
     mockFetch(routes({}, held({ workProductId: null })));
     renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });

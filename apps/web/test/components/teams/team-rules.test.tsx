@@ -166,9 +166,9 @@ describe("TeamRules", () => {
   it("says the server holds an act it holds, and that the agents check every other", async () => {
     // Part C5b: the server holds no write to an outside tool by its act alone, so the agents check it.
     const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
-    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
+    const retire = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
     const plan = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae2", text: "Ask me before the team's plan is accepted.", act: "accept_plan" });
-    renderRules([fromEntry, guardrail, fromPerson, outsideWrite, merge, plan]);
+    renderRules([fromEntry, guardrail, fromPerson, outsideWrite, retire, plan]);
     expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before an agent retires another agent.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
@@ -454,8 +454,8 @@ describe("TeamRules", () => {
 
   describe("tool names on the row", () => {
     it("names a tool by its catalog title", async () => {
-      const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b33", text: "The team may merge.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" } });
-      renderRules([merge], [businessFunction()], toolRoutes);
+      const retire = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b33", text: "The team may merge.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" } });
+      renderRules([retire], [businessFunction()], toolRoutes);
       expect(await within(await rowOf("The team may merge.")).findByText("Tool: GitHub, Merge a pull request, on GitHub (team)")).toBeInTheDocument();
     });
   });
@@ -495,10 +495,10 @@ describe("TeamRules", () => {
   });
 
   describe("the rules that make the team ask", () => {
-    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b35", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
+    const retire = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b35", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
 
     it("counts the rules that make the team ask, and shows only them on request", async () => {
-      renderRules([fromEntry, merge, fromPerson]);
+      renderRules([fromEntry, retire, fromPerson]);
       const block = await screen.findByTestId("team-rules");
       expect(await within(block).findByText("2 rules make the team ask you.")).toBeInTheDocument();
       fireEvent.click(within(block).getByRole("button", { name: "Show only these" }));
@@ -509,16 +509,16 @@ describe("TeamRules", () => {
     });
 
     it("stops asking with the same confirm and the same route as a held request's card", async () => {
-      const calls = renderRules([merge], [businessFunction()], [
-        { path: ruleUrl(merge.id, "/holding"), body: { ruleId: merge.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 2, here: null, elsewhere: null, cannotUndo: ["retire_agent"] } },
-        { method: "POST", path: ruleUrl(merge.id, "/stop-holding"), status: 200, body: { ...merge, status: "dropped" } },
+      const calls = renderRules([retire], [businessFunction()], [
+        { path: ruleUrl(retire.id, "/holding"), body: { ruleId: retire.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 2, here: null, elsewhere: null, cannotUndo: ["retire_agent"] } },
+        { method: "POST", path: ruleUrl(retire.id, "/stop-holding"), status: 200, body: { ...retire, status: "dropped" } },
       ]);
       const row = await rowOf("Ask me before an agent retires another agent.");
       fireEvent.click(within(row).getByRole("button", { name: "Stop asking: Ask me before an agent retires another agent." }));
       expect(calls.some((call) => call.url.endsWith("/stop-holding"))).toBe(false);
       const ask = await within(row).findByRole("group", { name: "Stop asking for this in Example channel? 2 requests go ahead now. You cannot undo a retirement of an agent." });
       fireEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
-      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(merge.id, "/stop-holding"))).toBe(true));
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(retire.id, "/stop-holding"))).toBe(true));
       // The row writes no change of its own. The stop drops the rule.
       expect(calls.some((call) => call.method === "PATCH")).toBe(false);
     });

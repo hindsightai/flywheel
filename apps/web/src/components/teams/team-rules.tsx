@@ -589,7 +589,7 @@ function EffectFields({ idBase, draft, onChange, focusOnOpen = false }: { idBase
   );
 }
 
-/** The first letter in lower case, so a label such as "A merge of a pull request" reads inside a sentence. */
+/** The first letter in lower case, so a label such as "A retirement of an agent" reads inside a sentence. */
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** The sentence the add form writes from the act for "Ask me first". Guidance gets no sentence. */
