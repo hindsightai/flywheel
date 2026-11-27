@@ -1,4 +1,5 @@
-import type { PromptInput } from "../../../src/runtime/prompt";
+import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
+import { kinds } from "./fixtures";
 
 /**
  * The keys whose value the prompt code reads as a kind. `mark` leaves them as they are, because a mark there would
@@ -47,3 +48,9 @@ export function mark(input: PromptInput): PromptInput {
   };
   return walk(input, "") as PromptInput;
 }
+
+/** The prompt of a run with marks. A resumed session holds fingerprints of the marked values, from a first marked prompt. */
+export const marked = (input: PromptInput) => {
+  const first = mark({ ...input, held: undefined });
+  return buildRunPrompt(input.held ? { ...first, held: buildRunPrompt(mark({ ...kinds["stage-task-middle"]!, held: undefined })).held } : first);
+};

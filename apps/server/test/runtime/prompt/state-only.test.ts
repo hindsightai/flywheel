@@ -3,7 +3,7 @@ import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
 import { allowed, IMPORTED, instruction, SERVER_VALUES } from "./allowed-text";
 import { outsideFences } from "./base";
 import { kinds } from "./fixtures";
-import { mark } from "./marked";
+import { marked } from "./marked";
 
 /**
  * The prompt holds labels, fact sentences and the kept texts. A sentence that tells an agent how to do its work is in
@@ -13,12 +13,6 @@ export const runs: Array<[string, PromptInput]> = [
   ...Object.entries(kinds),
   ...WakeReason.options.map((reason): [string, PromptInput] => [`the wake reason ${reason}`, { ...kinds["stage-task-middle"]!, wakeReason: reason }]),
 ];
-
-/** The prompt of a run with marks. A resumed session holds fingerprints of the marked values, from a first marked prompt. */
-export const marked = (input: PromptInput) => {
-  const first = mark({ ...input, held: undefined });
-  return buildRunPrompt(input.held ? { ...first, held: buildRunPrompt(mark({ ...kinds["stage-task-middle"]!, held: undefined })).held } : first);
-};
 
 describe("the marks of a fixture", () => {
   /** A mark in the place of a kind or a status turns a branch off. The fact line then does not print, and nothing checks it. */

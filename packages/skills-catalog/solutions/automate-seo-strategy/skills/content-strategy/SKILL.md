@@ -1,7 +1,7 @@
 ---
 name: content-strategy
 description: "Open this when you must write the content strategy of a site. Read here how to research the site, choose the pillars, score the topics, and plan the links, the calendar and the measures."
-version: 3
+version: 4
 tags: [solution, search, strategy]
 requires: []
 ---
@@ -153,6 +153,7 @@ review. Move topics between the tiers by what the numbers show. Score new topics
 Write what changed in the strategy and why. Give the figure behind each change.
 
 The next pages come from the calendar and from the last revision of the document `ranked-terms`. Put 1 item on the
-schedule for each page. Give the item the search term as the field `search-term`. Write into the item what the
-ranked list says about the term: its searches, what ranks now, and the gap. The owner of the first stage starts
-from that text.
+schedule for each page. Give the item the search term as the field `search-term`.
+Give it the title of the page as the field `title`. The type needs both fields. Write into the item what the ranked
+list says about the term: its searches, what ranks now, and the gap. The owner of the first stage starts from that
+text.

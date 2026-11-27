@@ -133,6 +133,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["publishing-a-search-page", "Do not ask the person which tool they use."],
   ["choosing-search-terms-from-evidence", "Write the list as the next revision of the document `ranked-terms`."],
   ["content-strategy", "The next pages come from the calendar and from the last revision of the document `ranked-terms`."],
+  ["content-strategy", "Give it the title of the page as the field `title`."],
 ];
 
 const everySkill = () => [...shippedSkills(), ...allSolutionSkills()];
