@@ -10,6 +10,7 @@ import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { leadOfFunction, skillOfTaskColumn, teamOfFunctionId } from "../repos/function-of-task";
 import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
+import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
 import { waitsForStage } from "./work-products";
@@ -291,6 +292,8 @@ export interface ReviewServiceDeps {
     createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
+  /** What the shipped catalog holds. It says which skills are built in. */
+  skillCatalog: SkillCatalog;
   /** Plan Task F2: D5 answers a lesson that the reviewer left with no answer, when a backend can decide D5. */
   decide?: Pick<DecideService, "decide" | "canDecide"> | undefined;
   /** Plan Task F2: a lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
@@ -337,7 +340,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
 
   /**
    * The version an answer was about: the work product, the version number and the maker. Then the skills in the
-   * prompt of the run that wrote the version, when the run recorded them, and the skills the maker holds now.
+   * prompt of the run that wrote the version, when the run recorded them, and the skills the maker reads now.
    */
   async function versionOf(exec: Executor, companyId: string, answer: { workProductId: string; revisionId: string }): Promise<string> {
     const [workProduct, revision] = await Promise.all([findWorkProduct(exec, companyId, answer.workProductId), findRevisionById(exec, companyId, answer.revisionId)]);
@@ -346,13 +349,14 @@ export function createReviewService(deps: ReviewServiceDeps) {
     if (!maker) return `${what}.`;
     const read = revision?.runId ? await skillsOfRun(exec, companyId, revision.runId) : null;
     const ofRun = read === null ? "The run that made it recorded no skills." : read.length === 0 ? "The prompt of the run that made it had no skills." : `The skills in the prompt of the run that made it: ${read.join(", ")}.`;
-    const held = await exec
+    const given = await exec
       .select({ slug: skills.slug })
       .from(agentSkills)
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
-      .where(and(eq(agentSkills.agentId, maker.id), eq(skills.companyId, companyId), eq(skills.enabled, true)))
-      .orderBy(asc(skills.slug));
-    const now = held.length === 0 ? `${maker.name} holds no skill now.` : `The skills ${maker.name} holds now: ${held.map((row) => row.slug).join(", ")}.`;
+      .where(and(eq(agentSkills.agentId, maker.id), eq(skills.companyId, companyId), eq(skills.enabled, true)));
+    const every = await skillsOfEveryAgent(exec, companyId, maker.teamId ?? null, deps.skillCatalog);
+    const readsNow = [...new Set([...given, ...every].map((row) => row.slug))].sort();
+    const now = readsNow.length === 0 ? `${maker.name} reads no skill now.` : `The skills ${maker.name} reads now: ${readsNow.join(", ")}.`;
     return `${what}. ${maker.name} made it. ${ofRun} ${now}`;
   }
 

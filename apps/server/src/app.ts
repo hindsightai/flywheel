@@ -487,9 +487,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     harness: createHarnessDecider({ log: deps.log, harness: instanceHarness(registry), env: (companyId) => loadHarnessSecrets(secrets, companyId) }),
   });
   // Plan Part F: a review answers each check of the person's rules, and each lesson of the skill that made the work.
-  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, decide, lessonInputs: lessonInputsRef });
+  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, decide, lessonInputs: lessonInputsRef, skillCatalog });
   // Plan Task F1: an agent names the skill of its task, records its reflection and searches the library.
-  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef });
+  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions, library });
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory });
@@ -671,7 +671,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const personRuleHooksRef: { current: PersonRuleHooks | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
-  const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory });
+  const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory, skillCatalog });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
   const lessons = createLessonService({ db: deps.db });
   const teamInstructions = createTeamInstructionService({ db: deps.db, notes: personRules });
@@ -684,7 +684,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Plan Task C1: every place where the person writes a note calls this seam. The router sends the note to a rule, a
   // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory, lessonInputs: lessonInputsRef });
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory, lessonInputs: lessonInputsRef, skillCatalog });
   // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
   const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
   lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);

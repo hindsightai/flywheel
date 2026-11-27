@@ -158,8 +158,9 @@ describe("a check that fails twice", () => {
     expect(task.description).toContain("The user count has no source.");
     expect(task.description).toContain("Mem0 battlecard, version 1");
     expect(task.description).toContain("Mem0 battlecard, version 2");
-    // No run of these tests built a prompt, so the task names the skills the maker holds now.
-    expect(task.description).toContain("The skills Writer holds now: claim-sourcing.");
+    // No run of these tests built a prompt, so the task gives the skills that the maker reads now: the skill it
+    // holds and the built-in skills.
+    expect(task.description).toMatch(/The skills Writer reads now: [^.]*claim-sourcing[^.]*starting-and-ending-a-task[^.]*\./);
     const links = await ctx.db.select().from(ruleTasks).where(eq(ruleTasks.companyId, companyId));
     expect(links.map((link) => ({ ruleKey: link.ruleKey, kind: link.kind, taskId: link.taskId }))).toEqual([{ ruleKey, kind: "method", taskId: task.id }]);
     expect(await ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "method_task")))).toHaveLength(0);
@@ -179,7 +180,7 @@ describe("a check that fails twice", () => {
     await failTheCheck(card.id, second, "The user count has no source.");
     const [task] = await until(methodTasks, (rows) => rows.length > 0);
     expect(task!.description).toContain("The skills in the prompt of the run that made it: hook-craft, asking-for-and-doing-a-review.");
-    expect(task!.description).toContain("The skills Writer holds now: claim-sourcing.");
+    expect(task!.description).toMatch(/The skills Writer reads now: [^.]*claim-sourcing[^.]*starting-and-ending-a-task[^.]*\./);
   });
 
   it("a third failure while the task is open adds a comment to it and opens no second task", async () => {

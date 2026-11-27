@@ -1,8 +1,8 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq } from "drizzle-orm";
-import { agentSkills, agentWakeupRequests, lessonInputs, newId, pipelineStages, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { and, eq, isNull } from "drizzle-orm";
+import { agentSkills, agentWakeupRequests, lessonInputs, newId, pipelineStages, skills, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -73,7 +73,26 @@ const reflect = (taskId: string, items: unknown[], key: Record<string, string>) 
 const skillOf = async (taskId: string) => (await ctx.db.select({ skillId: tasks.skillId }).from(tasks).where(eq(tasks.id, taskId)))[0]!.skillId;
 const wakeCount = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId))).length;
 
+/** The organization's row of a built-in skill. */
+const builtInRow = async (slug: string) => (await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, slug))))[0]!.id;
+/** The refusal lists the skills of the writer: the skill it holds and the built-in skills. */
+const expectSkillsOfWriter = (message: string, refused: string) => {
+  const [first, list] = message.split(" Your skills: ");
+  expect(first).toBe(`You do not have the skill ${refused}.`);
+  const listed = list!.replace(/\.$/, "").split(", ");
+  expect(listed).toEqual(expect.arrayContaining(["doing-a", "starting-and-ending-a-task"]));
+  expect(listed).not.toContain(refused);
+};
+
 describe("use_skill", () => {
+  /** Every agent reads the built-in skills, so an agent can give one as the skill of its task. */
+  it("takes a built-in skill that nobody gave to the agent", async () => {
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "starting-and-ending-a-task", await keyOn(writer, task.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await skillOf(task.id)).toBe(await builtInRow("starting-and-ending-a-task"));
+  });
+
   it("stores the skill of the agent's own task", async () => {
     const task = await aTask(writer);
     const res = await useSkill(task.id, "doing-a", await keyOn(writer, task.id));
@@ -86,7 +105,7 @@ describe("use_skill", () => {
     const task = await aTask(writer);
     const res = await useSkill(task.id, "doing-b", await keyOn(writer, task.id));
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("Your skills: doing-a.");
+    expectSkillsOfWriter(((await res.json()) as { error: { message: string } }).error.message, "doing-b");
     expect(await skillOf(task.id)).toBeNull();
   });
 
@@ -122,7 +141,7 @@ describe("use_skill", () => {
     const task = await aTask(writer);
     const res = await useSkill(task.id, "doing-c", await keyOn(writer, task.id));
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("Your skills: doing-a.");
+    expectSkillsOfWriter(((await res.json()) as { error: { message: string } }).error.message, "doing-c");
     expect(await skillOf(task.id)).toBeNull();
   });
 
@@ -143,6 +162,17 @@ describe("use_skill", () => {
 });
 
 describe("record_reflection", () => {
+  /** A lesson reaches a built-in skill through the skill that the agent gave to its task. */
+  it("writes an input for a built-in skill that the agent used on the work", async () => {
+    const work = await aTask(writer, { onWork: true });
+    expect((await useSkill(work.id, "starting-and-ending-a-task", await keyOn(writer, work.id))).status).toBe(200);
+    const task = await aTask(writer, { reflection: true });
+    const res = await reflect(task.id, [{ text: "Check the first line before the rest." }], await keyOn(writer, task.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const inputs = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
+    expect(inputs.map((row) => [row.skillId, row.kind, row.text])).toEqual([[await builtInRow("starting-and-ending-a-task"), "reflection", "Check the first line before the rest."]]);
+  });
+
   it("writes a tool lesson and an input for the skill the agent used on the work, and starts no run", async () => {
     const work = await aTask(writer, { onWork: true, skillId: skillA });
     const run = await startRun(ctx, companyId, writer.id, work.id);

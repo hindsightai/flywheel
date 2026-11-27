@@ -1,10 +1,11 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq } from "drizzle-orm";
-import { agentSkills, decisions, lessonInputs, newId, pipelineStages, ruleHits, taskComments, taskInteractions, tasks, teams, agentWakeupRequests, workProductActivity } from "@hindsight-os/db";
+import { and, eq, isNull } from "drizzle-orm";
+import { agentSkills, decisions, lessonInputs, newId, pipelineStages, ruleHits, skills, taskComments, taskInteractions, tasks, teams, agentWakeupRequests, workProductActivity } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
+import { shippedSkills } from "@hindsight-os/skills-catalog";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type ModelAnswer } from "../../src/services/decide";
@@ -128,11 +129,23 @@ describe("D1 sends each note to its path", () => {
 
   it("lesson on a task with no skill: D2 names a skill of the agent", async () => {
     answer("d1", "lesson");
-    answer("d2", "S2");
+    // The options are in the order of the slug. 3 built-in slugs come before doing-a, so doing-b is the fifth.
+    answer("d2", "S5");
     const task = await aTask();
     const sourceId = await comment(task.id, "Note four.");
     await router().route({ companyId, sourceId });
     expect((await inputsOf(sourceId)).map((row) => row.skillId)).toEqual([skillB]);
+  });
+
+  /** The agent reads the built-in skills, so a note can be about one of them. */
+  it("lesson on a task with no skill: D2 can pick a built-in skill", async () => {
+    answer("d1", "lesson");
+    answer("d2", "S1");
+    const task = await aTask();
+    const sourceId = await comment(task.id, "Note six.");
+    await router().route({ companyId, sourceId });
+    const [own] = await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, "asking-for-and-doing-a-review")));
+    expect((await inputsOf(sourceId)).map((row) => row.skillId)).toEqual([own!.id]);
   });
 
   it("lesson with D2 unsure: the input goes to the agent's own lessons", async () => {
@@ -284,7 +297,7 @@ describe("the switch and the fallback", () => {
     const closed = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: "http://decide.test", decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds: { decisions: {} } });
     closed.fake.set("d1", { type: "choice", choice: "lesson", confidence: 0.99 });
     const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide: closed, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory });
+    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide: closed, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory, skillCatalog: shippedSkills });
     const task = await aTask({ skillId: skillA });
     const sources = [await comment(task.id, "Note twelve."), await comment(task.id, "Note thirteen.")];
     for (const sourceId of sources) await local.route({ companyId, sourceId });
@@ -309,7 +322,7 @@ describe("the switch and the fallback", () => {
     const harness: HarnessDecider = { ask: async () => reply };
     const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, thresholds: { decisions: {} }, harness });
     const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory });
+    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory, skillCatalog: shippedSkills });
     const task = await aTask({ skillId: skillA });
     const lesson = await comment(task.id, "Note of the harness.");
     await local.route({ companyId, sourceId: lesson });

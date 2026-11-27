@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
-import { RoutineCreate } from "@hindsight-os/shared";
+import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
 import { builtInSkills } from "@hindsight-os/skills-catalog";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
 import { createCompany } from "../support/fixtures";
@@ -290,6 +290,35 @@ describe("the skills that every agent reads", () => {
     const read = (await run(agent)).find((skill) => skill.slug === "asking-the-person-to-connect-a-tool");
     expect(read).toMatchObject({ builtIn: true });
     expect(read?.always).toBeUndefined();
+  });
+});
+
+describe("an agent and a built-in skill that its team has no copy of", () => {
+  const SLUG = "asking-the-person-to-connect-a-tool";
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const aTeam = async (name: string) => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    return { teamId: made.teamId, agent: made.agentIds[0]! };
+  };
+
+  it("list_skills and get_skill show the organization's copy", async () => {
+    const { agent } = await aTeam("Reads");
+    const listed = (await ctx.services.skills.listForTeamOfAgent(companyId, agent)).items.find((skill) => skill.slug === SLUG);
+    expect(listed).toMatchObject({ teamId: null, builtIn: true });
+    expect((await ctx.services.skills.readForAgent(companyId, agent, SLUG)).files[0]!.path).toBe("SKILL.md");
+  });
+
+  it("write_skill makes the team's copy from the organization's version, and the organization's copy keeps its text", async () => {
+    const { teamId, agent } = await aTeam("Writes");
+    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
+    const { held } = await ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    expect(held).toBe(false);
+    const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
+    expect(await ctx.services.skills.get(companyId, copy!.id, null)).toMatchObject({ origin: "catalog", currentVersion: 2, edited: true, agentCount: 0, builtIn: false });
+    expect((await ctx.services.skills.filesAt(companyId, copy!.id, 1))[0]!.body).toBe(read.files[0]!.body);
+    expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
+    expect((await ctx.services.skills.forAgent(companyId, agent)).find((skill) => skill.slug === SLUG)?.body).toContain("Our team asks on the first day.");
   });
 });
 

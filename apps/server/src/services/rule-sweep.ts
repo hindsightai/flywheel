@@ -8,6 +8,7 @@ import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companie
 import * as documentRepo from "../repos/documents";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findCurrentOfKey, type RuleRow } from "../repos/rules";
+import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { updateTask } from "../repos/tasks";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import type { MemoryService } from "./memory";
@@ -115,6 +116,8 @@ export interface RuleSweepDeps {
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
   memory: Pick<MemoryService, "refreshModelsOfFunction">;
+  /** What the shipped catalog holds. It says which skills are built in. */
+  skillCatalog: SkillCatalog;
 }
 
 /** What one sweep did. `failed` counts the reflects that gave no answer. */
@@ -167,8 +170,8 @@ export function createRuleSweep(deps: RuleSweepDeps) {
 
   /**
    * The enabled skills that the work of the function reads, in the rule's role when the rule has one. An agent that
-   * works for the function holds some. A stage of the function gives the others to each run of its tasks, and no agent
-   * holds those. The scope is the one an agent's read uses. A skill of another team is left out.
+   * works for the function holds some. A stage of the function gives others to each run of its tasks, and no agent
+   * holds those. Every agent reads the rest: the built-in skills and the organization skills that always print. The scope is the one an agent's read uses. A skill of another team is left out.
    */
   async function skillsInScope(companyId: string, fn: FunctionRow, roleKey: string | null): Promise<string[]> {
     const readable = and(eq(skills.companyId, companyId), eq(skills.enabled, true), or(eq(skills.teamId, fn.teamId), isNull(skills.teamId)));
@@ -185,7 +188,9 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       .innerJoin(pipelines, eq(pipelines.id, pipelineStages.pipelineId))
       .innerJoin(skills, eq(skills.id, pipelineStages.skillId))
       .where(and(eq(pipelineStages.companyId, companyId), or(eq(pipelines.businessFunctionId, fn.id), ...(fn.pipelineId ? [eq(pipelines.id, fn.pipelineId)] : [])), readable, ...(roleKey ? [inArray(pipelineStages.ownerAgentId, agentIds.length > 0 ? agentIds : [""])] : [])));
-    return [...new Set([...held, ...ofStages].map((row) => row.id))];
+    // Each agent in the scope also reads the skills that every agent of the function's team reads.
+    const every = agentIds.length === 0 ? [] : await skillsOfEveryAgent(db, companyId, fn.teamId, deps.skillCatalog);
+    return [...new Set([...held, ...ofStages, ...every].map((row) => row.id))];
   }
 
   /**

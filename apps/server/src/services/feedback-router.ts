@@ -3,6 +3,7 @@ import { agentSkills, deliverableTypes, lessonInputs, lessons, newId, skills, ta
 import { InteractionCreate, SYSTEM_ACTOR, type LessonAuthority } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findInteraction } from "../repos/interactions";
+import { skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { leadOfFunction, skillOfTask } from "../repos/function-of-task";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import type { DecideService } from "./decide";
@@ -49,6 +50,8 @@ export interface FeedbackRouterDeps {
   interactions: Pick<InteractionService, "askAboutNoteWithin">;
   tasks: Pick<TaskService, "createWithin">;
   wakes: Pick<WakeService, "enqueue">;
+  /** What the shipped catalog holds. It says which skills are built in. */
+  skillCatalog: SkillCatalog;
   memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
   /** Plan Part D: a note input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   lessonInputs?: LessonInputSeam | undefined;
@@ -183,6 +186,10 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, c.note.companyId)))
       .orderBy(asc(skills.slug), asc(skills.id));
+    // The agent also reads the skills that every agent reads. A note can be about one of them.
+    const every = await skillsOfEveryAgent(db, c.note.companyId, await skillTeamOfAgent(db, c.note.companyId, agentId), deps.skillCatalog);
+    for (const skill of every) if (!rows.some((row) => row.id === skill.id)) rows.push({ id: skill.id, slug: skill.slug, name: skill.name, description: skill.description });
+    rows.sort((a, b) => a.slug.localeCompare(b.slug) || a.id.localeCompare(b.id));
     if (rows.length === 0) return null;
     const options = rows.map((_, i) => `S${i + 1}`);
     const state = [stateOf(c), "", "The skills:", ...rows.map((row, i) => `${options[i]}: ${row.name}. ${row.description}`)].join("\n");

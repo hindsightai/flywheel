@@ -609,7 +609,15 @@ export function createSkillService(deps: SkillServiceDeps) {
     const existing = await teamRow(tx, companyId, write.teamId, write.slug);
     const skillId = existing?.id ?? newId();
     if (!existing) {
-      await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
+      // The first change of a team to a built-in skill starts from the organization's copy. The team's copy is a
+      // catalog copy with that text as its version 1, so the page shows it as changed and "Update" can take the
+      // shipped version. The team's copy then wins for that team.
+      const [own] = isBuiltInSlug(catalog, meta.slug) ? await tx.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, meta.slug))).limit(1) : [];
+      await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: own ? "catalog" : "authored", originRef: own ? meta.slug : null, tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
+      if (own) {
+        const base = await filesOf(own.currentVersionId);
+        await writeVersion(tx, companyId, skillId, base, checkFiles(base), "Installed from catalog", null);
+      }
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
     // Plan Part E, Task E1: the save settles the amendments that the agent's read showed, on the stage of its task.
@@ -727,16 +735,24 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     // ---- the skills an agent changes: Part C ----
 
-    /** `list_skills`: the skills of the agent's team, each with its version and the agents that have it. */
+    /**
+     * `list_skills`: the skills of the agent's team, each with its version and the agents that have it. Then each
+     * organization skill that every agent reads, when the team has no copy of its slug.
+     */
     async listForTeamOfAgent(companyId: string, agentId: string): Promise<TeamSkillList> {
       const teamId = await requireTeamOfAgent(companyId, agentId);
-      return { items: await assemble(companyId, await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId))).orderBy(asc(skills.slug)), null) };
+      const own = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId)));
+      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog)).filter((skill) => skill.teamId === null);
+      return { items: await assemble(companyId, [...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
     },
 
-    /** `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. */
+    /**
+     * `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. With
+     * no skill of the team, the organization skill of that slug that every agent reads.
+     */
     async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId: string | null = null): Promise<TeamSkillRead> {
       const teamId = await requireTeamOfAgent(companyId, agentId);
-      const row = await teamRow(db, companyId, teamId, slug);
+      const row = (await teamRow(db, companyId, teamId, slug)) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog)).find((skill) => skill.slug === slug) ?? null;
       if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
       // Part D: the current version has the amended lines. An earlier version is as it was written.
@@ -761,8 +777,9 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
       // Each team owns its skills. A slug is free for the team when the team has no skill of that slug.
       const existing = await teamRow(db, companyId, teamId, input.slug);
-      // A new skill goes to the agent that wrote it, unless the agent names who gets it.
-      const agentIds = input.agentIds ? [...new Set(input.agentIds)] : existing ? null : [author.agentId];
+      // A new skill goes to the agent that wrote it, unless the agent gives who gets it. A built-in skill gets no
+      // holder, because every agent reads it.
+      const agentIds = input.agentIds ? [...new Set(input.agentIds)] : existing || isBuiltInSlug(catalog, input.slug) ? null : [author.agentId];
       if (agentIds && agentIds.length > 0) {
         const verdict = evaluate(await policyOf(companyId), { slug: input.slug, origin: existing?.origin ?? "authored" });
         if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "agentIds" });

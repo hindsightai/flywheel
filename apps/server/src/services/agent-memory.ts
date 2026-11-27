@@ -4,7 +4,7 @@ import type { LibraryKind } from "@hindsight-os/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { bySlugFor, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
+import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { skillOfTask, skillOfTaskColumn, teamOfTaskRow } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { BoundAgent } from "./agent-api";
@@ -40,6 +40,8 @@ export interface AgentMemoryDeps {
   log: Logger;
   decide: Pick<DecideService, "decide" | "canDecide">;
   library: Pick<LibraryService, "search">;
+  /** What the shipped catalog holds. It says which skills are built in. */
+  skillCatalog: SkillCatalog;
   memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
   lessonInputs?: LessonInputSeam | undefined;
 }
@@ -73,7 +75,9 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
       .from(agentSkills)
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, p.agentId), eq(skills.companyId, p.companyId), eq(skills.enabled, true), readableBy(teamId)));
-    const held = [...bySlugFor(rows).values()].sort((a, b) => a.slug.localeCompare(b.slug));
+    // The skills that the agent holds, and the skills that every agent reads. On a slug, the team's skill wins.
+    const every = await skillsOfEveryAgent(db, p.companyId, teamId, deps.skillCatalog);
+    const held = [...bySlugFor([...rows, ...every]).values()].sort((a, b) => a.slug.localeCompare(b.slug));
     const found = held.find((row) => row.slug === slug.trim());
     const skill = found ? { id: found.id, slug: found.slug } : null;
     if (!skill) {

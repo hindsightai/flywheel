@@ -93,10 +93,13 @@ describe("the skill tools", () => {
     await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("finding-sources", "Read the source.") }] }, person(), { teamId: otherTeamId });
     const res = await ctx.request("GET", "/api/v1/agents/me/skills", undefined, asAgent(writer.apiKey.token));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { items: Array<{ slug: string; currentVersion: number; agentIds: string[] }> };
-    expect(body.items.map((skill) => skill.slug)).toEqual(["writing-a-hook"]);
-    expect(body.items[0]).toMatchObject({ currentVersion: 1 });
-    expect([...body.items[0]!.agentIds].sort()).toEqual([lead.id, writer.id].sort());
+    const body = (await res.json()) as { items: Array<{ slug: string; currentVersion: number; agentIds: string[]; builtIn: boolean }> };
+    // The list also has the built-in skills of the organization.
+    const ofTeam = body.items.filter((skill) => !skill.builtIn);
+    expect(ofTeam.map((skill) => skill.slug)).toEqual(["writing-a-hook"]);
+    expect(ofTeam[0]).toMatchObject({ currentVersion: 1 });
+    expect([...ofTeam[0]!.agentIds].sort()).toEqual([lead.id, writer.id].sort());
+    expect(body.items.filter((skill) => skill.builtIn).length).toBeGreaterThan(0);
   });
 
   it("get_skill reads the current version, or a version by its number", async () => {

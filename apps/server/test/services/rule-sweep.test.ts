@@ -1,8 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { pipelineStages, agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { builtInSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { CHANGE_THE_PLAN, keepOnce, sweepQuery } from "../../src/services/rule-sweep";
@@ -186,11 +186,22 @@ describe("the sweep of a skill", () => {
     expect(read!.body).not.toContain(OLD_LINE);
   });
 
+  /** Every agent reads the built-in skills, so a person's rule is checked against them too. */
+  it("reads a built-in skill that no agent holds", async () => {
+    const [own] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, "starting-and-ending-a-task")));
+    const key = await aPersonRule();
+    const LINE = "Do the steps in their order.";
+    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes("# Starting and ending a task"), conflicts([{ quote: LINE, replacement: "Do the steps in the order of the rule." }]));
+    await ctx.services.personRules.sweepRule(companyId, key);
+    expect((await amendmentsOf()).filter((row) => row.skillId === own!.id).map((row) => [row.quote, row.status])).toEqual([[LINE, "active"]]);
+  });
+
   it("whose reflect fails leaves the rule in place and makes nothing", async () => {
     const key = await aPersonRule();
     ctx.hindsight.setReflectError(BANK, new Error("Hindsight timed out."));
     const result = await ctx.services.personRules.sweepRule(companyId, key);
-    expect(result).toMatchObject({ amendments: 0, failed: 1 });
+    // 1 reflect for the skill that the writer holds, and 1 for each built-in skill.
+    expect(result).toMatchObject({ amendments: 0, failed: 1 + builtInSkills().length });
     const [rule] = await ctx.db.select().from(rules).where(eq(rules.id, key));
     expect(rule).toMatchObject({ status: "active", retiredAt: null });
     expect(await amendmentsOf()).toEqual([]);
@@ -319,7 +330,7 @@ describe("the scope of an amendment", () => {
     expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(2);
     expect((await amendmentsOf()).map((row) => row.skillId).sort()).toEqual([skillId, shortsSkill].sort());
     const banks = ctx.hindsight.calls.filter((call) => call.operation === "reflect" && (call.input as { query: string }).query.includes("The skill:")).map((call) => call.bankId);
-    expect(banks.sort()).toEqual([BANK, "hos-acme-shorts-team"].sort());
+    expect([...new Set(banks)].sort()).toEqual([BANK, "hos-acme-shorts-team"].sort());
     expect(await promptOf(shorts.id)).toContain(NEW_LINE);
   });
 });

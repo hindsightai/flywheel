@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, decisions, lessonChecks, lessonInputs, lessons, ruleHits, tasks } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
+import { shippedSkills } from "@hindsight-os/skills-catalog";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService } from "../../src/services/decide";
@@ -372,14 +373,14 @@ describe("a review answers each lesson", () => {
     const p = { kind: "agent", companyId, agentId: analyst.id, keyId: "k", claims: [], runId: run.id, taskId: review.id } as unknown as Parameters<ReturnType<typeof createReviewService>["record"]>[0];
     const config = { decideUrl: "http://decide.test", decideApiKey: undefined, decideMode: "fake" as const, decideThresholdsFile: undefined };
     // Closed: no decision row.
-    const closed = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide: createDecideService({ db: ctx.db, log: silentLog, config, thresholds: { decisions: {} } }) });
+    const closed = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide: createDecideService({ db: ctx.db, log: silentLog, config, thresholds: { decisions: {} } }), skillCatalog: shippedSkills });
     await closed.record(p, card.id, { lessonChecks: [{ lessonId: lessonIds[0]!, passed: true }] });
     await closed.idle();
     expect(await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId))).toEqual([]);
     // Open: D5 answers the lesson with no answer, and only that one.
     const decide = createDecideService({ db: ctx.db, log: silentLog, config, thresholds: { decisions: { d5: { threshold: 0.8, noulMeans: "yes" } } } });
     decide.fake.set("d5", { type: "noul", noul: 0.05 });
-    const open = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide });
+    const open = createReviewService({ db: ctx.db, log: silentLog, tasks: ctx.services.tasks, decide, skillCatalog: shippedSkills });
     await open.record(p, card.id, { lessonChecks: [{ lessonId: lessonIds[0]!, passed: true }] });
     await open.idle();
     const asked = await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId));
