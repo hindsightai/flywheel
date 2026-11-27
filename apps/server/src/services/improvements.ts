@@ -17,6 +17,8 @@ import type { WaysToConnectService } from "./ways-to-connect";
 /** After the person declines a tool, the team does not raise the same kind again for this many days. */
 export const DECLINE_GUARD_DAYS = 30;
 const DAY_MS = 86_400_000;
+/** What the team does with no tool in a slot that a lead raised. The prompt of a run prints it. */
+export const RAISED_SLOT_FALLBACK = "The team goes on without it.";
 
 export interface ImprovementServiceDeps {
   db: Database;
@@ -109,7 +111,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
     if (!kind) throw new ValidationError("Give slotKey or kind", { field: "kind" });
     const fromEntry = connections.find((connection) => connection.kind === kind.key);
     if (fromEntry) return fromEntry;
-    return { key: `raised-${kind.key}`, label: kind.label, purpose: kind.job, kind: kind.key, suggested: null, level: "suggested", unlocks: input.why, fallback: "The team goes on without it.", needs: null };
+    return { key: `raised-${kind.key}`, label: kind.label, purpose: kind.job, kind: kind.key, suggested: null, level: "suggested", unlocks: input.why, fallback: RAISED_SLOT_FALLBACK, needs: null };
   }
 
   /** The open connect tasks of the function, and the ones the person declined in the guard's days. */

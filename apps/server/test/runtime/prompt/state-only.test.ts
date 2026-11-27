@@ -1,6 +1,6 @@
 import { WakeReason } from "@hindsight-os/shared";
 import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
-import { allowed } from "./allowed-text";
+import { allowed, IMPORTED, instruction, SERVER_VALUES } from "./allowed-text";
 import { outsideFences } from "./base";
 import { kinds } from "./fixtures";
 import { mark } from "./marked";
@@ -58,5 +58,25 @@ describe("the prompt prints state only", () => {
     expect(allowed("- Plan: not accepted. Ask the person to accept it.")).toBe(false);
     expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written.')).toBe(true);
     expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written. Write it now.')).toBe(false);
+  });
+});
+
+describe("the text that the server writes", () => {
+  it("an order is an instruction, and a fact is not", () => {
+    for (const text of ["Read the thread.", "This task was assigned to you. Start it now.", "- Do not close it.", "When the plan is empty, write it first.", "You must answer the person.", "The team must wait."]) expect(instruction(text), text).toBe(true);
+    for (const text of ["This task was assigned to you.", "Planned work starts now.", "The team reads the results in the browser.", "- A new task: POST /api/v1/agents/me/tasks"]) expect(instruction(text), text).toBe(false);
+  });
+
+  it.each(IMPORTED)("the imported text %j holds no instruction", (text) => {
+    expect(instruction(text)).toBe(false);
+  });
+
+  it.each(SERVER_VALUES)("the value %j of a slot holds no instruction", (text) => {
+    expect(instruction(text)).toBe(false);
+  });
+
+  it("an imported text with an instruction is not allowed", () => {
+    expect(allowed(IMPORTED[0]!)).toBe(true);
+    expect(allowed(`${IMPORTED[0]!} Start it now.`)).toBe(false);
   });
 });

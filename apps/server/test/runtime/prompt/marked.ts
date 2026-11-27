@@ -15,6 +15,7 @@ const AS_IS = new Set([
   "kinds", // the kinds of a tool: `findKind` gives each one its phrase
   "unit", // percent prints a sign
   "ended", // stopped or refused
+  "cause", // the code of a stop, which the server writes
   "effectState", // failed
   "warnings", // each warning of a goal has its sentence in code
   "held", // fingerprints
