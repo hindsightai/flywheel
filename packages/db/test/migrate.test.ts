@@ -1491,6 +1491,97 @@ describe("0119 drops the planned type of a task", () => {
   });
 });
 
+/**
+ * 0120 removes 3 texts that setup once wrote from server code into the instruction of a routine. This test fills a
+ * database at 0119 with 7 routines. 4 hold a text as setup wrote it. 3 do not.
+ */
+describe("0120 removes the text of the server from each installed routine", () => {
+  const STEPS = [
+    "1. Call read_plan_needs with your business function's id.",
+    '2. When it returns no reason, write "Nothing to plan" on this task and mark it done. Stop here.',
+    "3. Read each reason. Read the readings of each result check it names.",
+    "4. For each goal it names, put the work the goal needs on the schedule with schedule_work. Or call hold_plan with the goal id and the reason to add no work.",
+    "5. Mark this task done. Give one sentence for each goal: what you scheduled, or why you held it.",
+  ];
+  const DECISION =
+    "Then decide on each routine of your function. Read them with list_routines. Keep it, change it with update_routine, or stop it with update_routine and enabled false. Delete a routine that repeats another one with delete_routine. Give the numbers as the reason for each change. File a task for each new chance the numbers show. Give each task an end that an agent can reach.";
+  const readingBlock = (functionId: string) =>
+    [
+      "",
+      "Read these numbers, one fact each:",
+      "- views (Views), on https://studio.example/analytics",
+      "- watch_hours (Watch hours)",
+      "",
+      `Read the measure ids from GET /api/v1/companies/{companyId}/business-functions/${functionId}/measures.`,
+      "Then post each reading to POST /api/v1/companies/{companyId}/facts.",
+      "Give the measure id, the value and the time you read the number.",
+      "Open the page in the browser this product runs.",
+      "The server records a page read only while that browser is open on the page.",
+    ].join("\n");
+  const SUMMARY = "The text that setup added from server code is removed. The method is in a skill.";
+
+  it("changes each routine that holds a text as setup wrote it, with 1 new revision, and keeps each other routine", async () => {
+    const dir = await migrationsThrough(119);
+    const at0119 = await createTestDatabase({ fresh: true, suffix: "at_0119", dir });
+    const sql = at0119.sql;
+    const org = newId();
+    const functionId = newId();
+    const changedByPerson = [...STEPS.slice(0, 3), "4. For each goal it names, put 2 items on the schedule.", STEPS[4]!].join("\n");
+    const routines = {
+      planned: { id: newId(), name: "Plan the schedule", keptKey: "plan-the-schedule", before: STEPS.join("\n"), after: "Plan the schedule of each goal that needs work." },
+      plannedChanged: { id: newId(), name: "Plan the schedule", keptKey: "plan-the-schedule", before: changedByPerson, after: null },
+      review: { id: newId(), name: "Weekly review", keptKey: null, before: `Score the week.\n\n${DECISION}`, after: "Score the week." },
+      reviewChanged: { id: newId(), name: "Weekly review", keptKey: null, before: `${DECISION}\n\nThen update the content plan.`, after: null },
+      reading: { id: newId(), name: "Studio reading", keptKey: null, before: `Read the 3 numbers.\n${readingBlock(functionId)}`, after: "Read the 3 numbers." },
+      reviewWithReading: { id: newId(), name: "Weekly review", keptKey: null, before: `Score the week.\n\n${DECISION}\n${readingBlock(functionId)}`, after: "Score the week." },
+      report: { id: newId(), name: "Daily report", keptKey: null, before: "Write the report.", after: null },
+    };
+    const definitionOf = (name: string, instructions: string) => ({ name, description: "", instructions, taskTitle: name, agentId: null, projectId: null, priority: 0, enabled: true, skipWhenOpen: true, onOverlap: "skip", onMissed: "skip", skipWhenQuiet: false });
+    const stored = async () => {
+      const rows = await sql<{ id: string; instructions: string; moved: boolean }[]>`select id, instructions, updated_at > '2026-01-01T00:00:00Z' as moved from hindsight_os.routines where company_id = ${org}`;
+      const revisions = await sql<{ routine_id: string; revision_number: number; definition: Record<string, unknown>; summary: string | null; author_kind: string | null; author_id: string | null }[]>`
+        select routine_id, revision_number, definition, summary, author_kind, author_id from hindsight_os.routine_revisions where company_id = ${org} order by routine_id, revision_number`;
+      return Object.fromEntries(rows.map((row) => [row.id, { instructions: row.instructions, moved: row.moved, revisions: revisions.filter((revision) => revision.routine_id === row.id) }]));
+    };
+    try {
+      await sql.begin(async (tx) => {
+        // Only the rows of this test matter, so the foreign keys are off.
+        await tx.unsafe("set local session_replication_role = replica");
+        await tx`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'acme', 'Acme', '{}'::jsonb, 'ACME')`;
+        for (const routine of Object.values(routines)) {
+          await tx`insert into hindsight_os.routines (id, company_id, name, instructions, task_title, kept_key, updated_at) values (${routine.id}, ${org}, ${routine.name}, ${routine.before}, ${routine.name}, ${routine.keptKey}, '2026-01-01T00:00:00Z')`;
+          await tx`insert into hindsight_os.routine_revisions (id, company_id, routine_id, revision_number, definition, summary) values (${newId()}, ${org}, ${routine.id}, 1, ${JSON.stringify(definitionOf(routine.name, routine.before))}::jsonb, 'Created')`;
+        }
+      });
+
+      await migrate(at0119.db);
+      expect(await pendingMigrations(at0119.db)).toEqual([]);
+
+      const after = await stored();
+      for (const routine of Object.values(routines)) {
+        const row = after[routine.id]!;
+        if (routine.after === null) {
+          expect(row, routine.name).toMatchObject({ instructions: routine.before, moved: false });
+          expect(row.revisions, routine.name).toHaveLength(1);
+          continue;
+        }
+        expect(row, routine.name).toMatchObject({ instructions: routine.after, moved: true });
+        expect(row.revisions.map((revision) => revision.revision_number), routine.name).toEqual([1, 2]);
+        // The revision before keeps the old text, so a person can restore it.
+        expect(row.revisions[0]!.definition, routine.name).toEqual(definitionOf(routine.name, routine.before));
+        expect(row.revisions[1], routine.name).toMatchObject({ definition: definitionOf(routine.name, routine.after), summary: SUMMARY, author_kind: null, author_id: null });
+      }
+
+      // A second run finds no text of setup, so it writes nothing.
+      for (const statement of await customStatements("0120_installed_routines_lose_server_text.sql")) await sql.unsafe(statement);
+      expect(await stored()).toEqual(after);
+    } finally {
+      await at0119.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("migrate commits a file that adds an enum label before the next file", () => {
   it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
     const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;
