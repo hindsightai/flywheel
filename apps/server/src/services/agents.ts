@@ -4,10 +4,8 @@ import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
   explainHoldInstruction,
-  AGENT_ROLE_HEARTBEATS,
   DEFAULT_HIRE_HEARTBEAT,
   CODING_HARNESS_KINDS,
-  DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
@@ -335,10 +333,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
-        // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether
-        // or not it has a task, and holds the preset that lets it see the company and act on it.
-        heartbeat: { ...parseHeartbeatPolicy(null), ...(AGENT_ROLE_HEARTBEATS[input.role] ?? DEFAULT_HIRE_HEARTBEAT) },
-        ...(input.role === "supervisor" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: input.role } } : {}),
+        heartbeat: { ...parseHeartbeatPolicy(null), ...DEFAULT_HIRE_HEARTBEAT },
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),

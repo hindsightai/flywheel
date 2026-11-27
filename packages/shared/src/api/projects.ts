@@ -30,7 +30,7 @@ export const Project = z
     summary: ProjectSummary,
     status: ProjectStatus,
     /** P3: why the project is paused — the operator's hand, or a budget that ran out. Null when it is not paused. */
-    pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
+    pauseReason: z.enum(["manual", "budget"]).nullable(),
     lead: Actor.nullable(),
     startDate: CalendarDate.nullable(),
     targetDate: CalendarDate.nullable(),

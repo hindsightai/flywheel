@@ -11,7 +11,7 @@ export const MemberRole = z.enum(MEMBER_ROLES);
 export type MemberRole = z.infer<typeof MemberRole>;
 
 /** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the others do not name. */
-export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"] as const;
+export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"] as const;
 export const AgentRole = z.enum(AGENT_ROLES);
 export type AgentRole = z.infer<typeof AgentRole>;
 
@@ -29,7 +29,6 @@ export const AGENT_ROLE_NAMES: Record<AgentRole, string> = {
   devops: "DevOps",
   researcher: "Researcher",
   general: "Generalist",
-  supervisor: "Supervisor",
 };
 
 /** The title the hire gets from its role; editable on the agent page afterwards. */
@@ -46,27 +45,9 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
   devops: "DevOps Engineer",
   researcher: "Researcher",
   general: "Generalist",
-  supervisor: "Supervisor",
 };
 
-/**
- * P7: the heartbeat a role starts with, as the part of the policy the role has an opinion on; the rest is the column's
- * default. Null means the column's default (on, no timer). A supervisor's work is to look, so it has a timer and never
- * skips a tick for "no actionable work": an empty inbox is not a reason not to look.
- *
- * P10a: the Chief of Staff supervises too, but she is not a supervisor. Her first real company ran her on the
- * supervisor's heartbeat and she spent $72 in seven hours waiting for a Boss who was away: every quarter-hour she
- * looked, found nothing new, and posted another unanswered message. So she looks only when something is actionable:
- * an empty inbox costs nothing because she does not run at all. That is what holds the spending, which frees the
- * interval to be short. Hourly was the wrong clock for a company whose agents finish a piece of work in minutes:
- * her team's reviews waited an hour for her, and every agent behind them waited with it. That is what stops the spending, and it is
- * a test of whether there is work rather than a count of how much she has done. She had a fourteen-run daily cap
- * as well, and on a working company she spent it in twelve minutes answering the Boss and reviewing her team,
- * then stopped the company until the next day. Money is the company budget, which the Boss sets and can see.
- * (Set once the team is
- * approved; during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss
- * mid-sentence.)
- */
+/** The part of the heartbeat policy that a hire starts with. The rest is the default of the column. */
 export interface RoleHeartbeat {
   enabled?: boolean;
   intervalSec: number;
@@ -77,10 +58,6 @@ export interface RoleHeartbeat {
 
 /**
  * What every other hire starts on.
- *
- * Only `supervisor` had an entry below, so every other hire took the column default and
- * started with its timer off. It then ran only when something woke it. Observed: a team of four, each given one
- * task, each finishing it into review, and none of them ever waking again. Five key results stayed at zero.
  *
  * It skips a tick when nothing is actionable, which costs an idle company nothing: admission refuses the wake
  * before a run starts. The reason it did not skip was that a hire's own finished work sits in `in_review`, which
@@ -99,10 +76,6 @@ export interface RoleHeartbeat {
  * finished dependency and the last finished subtask each wake the agent. A routine files a task, and that wakes it.
  */
 export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { enabled: false, intervalSec: 0, skipTimerWhenNoActionableWork: true };
-
-export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
-  supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-};
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */
 export const HOW_YOU_WORK = `## How you work
@@ -229,23 +202,6 @@ export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
     "Work that has no obvious owner.",
     "Asking early when the task is unclear rather than guessing late.",
   ]),
-  supervisor: `# Supervisor
-
-You keep the company's work moving.
-
-## What you own
-
-- Finding where work has stopped or gone wrong: read what the agents did, not just their status.
-- Fixing what you are allowed to fix: a comment with instructions and a wake, a reassignment, a retry, a release, a budget raised within the operator's limit.
-- Asking the operator exactly one question when the decision is a person's, and never asking twice about the same thing.
-- Recording one plain sentence per thing you found, written for the operator to read on the task.
-
-## How you work
-
-- Start from the brief you were woken with, then look at the whole company once. Read a task's history and a run's transcript before judging it; a status is not a reason.
-- Prefer the smallest fix that unblocks the work. Say what you did and why in the task's thread.
-- You never hire or fire, cancel a task, undo what the operator did by hand, or spend past your budget. Propose those with a decision instead.
-`,
 };
 
 /**
@@ -287,8 +243,6 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
   qa: { webAccess: false },
   devops: { webAccess: false },
   general: { webAccess: false },
-  /** The supervisor reads the company, not the web; what it needs is on the API. */
-  supervisor: { webAccess: false },
 };
 
 /**

@@ -1,8 +1,8 @@
-import { DEFAULT_HIRE_HEARTBEAT, AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "../../src/domain/roles";
+import { DEFAULT_HIRE_HEARTBEAT, AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "../../src/domain/roles";
 
 describe("agent roles", () => {
-  it("lists the fourteen presets, each with a name, a title, and a charter headed by the title", () => {
-    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
+  it("lists the 12 presets, each with a name, a title, and a charter headed by the title", () => {
+    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
     expect(AgentRole.parse("pm")).toBe("pm");
     expect(AgentRole.safeParse("intern").success).toBe(false);
     for (const role of AGENT_ROLES) {
@@ -15,12 +15,8 @@ describe("agent roles", () => {
     expect(AGENT_ROLE_TITLES.ceo).toBe("Chief Executive Officer");
   });
 
-  it("gives the supervisor its own heartbeat: every quarter-hour whether or not there is work", () => {
-    expect(AGENT_ROLE_HEARTBEATS.supervisor).toEqual({ intervalSec: 900, skipTimerWhenNoActionableWork: false });
-  });
-
   /** UX fixes, Task 10: timer runs with no task held the agent's slot for 18 to 22 minutes in each organization. */
-  it("gives every other hire no timer: it runs when work wakes it", () => {
+  it("gives a hire no timer: it runs when work wakes it", () => {
     expect(DEFAULT_HIRE_HEARTBEAT).toEqual({ enabled: false, intervalSec: 0, skipTimerWhenNoActionableWork: true });
   });
 

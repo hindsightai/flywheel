@@ -9,7 +9,6 @@ describe("claims", () => {
         "discovery:agents:read", "discovery:projects:read", "discovery:tasks:read",
         "governance:approvals:decide", "governance:approvals:request",
         "portability:export", "routines:read", "routines:write", "secrets:metadata:read", "secrets:values:read",
-        "supervision:act", "supervision:read",
         "tools:read", "tools:request", "tools:use",
         "workspace:control", "workspace:read",
       ].sort(),
@@ -20,9 +19,6 @@ describe("claims", () => {
     expect(PRESET_CLAIMS.standard).toContain("delegation:agents:create");
     expect(PRESET_CLAIMS.standard).not.toContain("governance:approvals:decide");
     expect(PRESET_CLAIMS.low_trust_review).toEqual([]);
-    // P7: a supervisor is a standard agent that may also see the company and act on it.
-    expect(PRESET_CLAIMS.supervisor).toEqual([...PRESET_CLAIMS.standard, "supervision:read", "supervision:act"]);
-    expect(PRESET_CLAIMS.supervisor).not.toContain("governance:approvals:decide");
   });
 
   it("adds extras and removes revocations, ignoring unknown strings", () => {

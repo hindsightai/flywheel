@@ -110,10 +110,6 @@ export const BLOCKED_REASON_CODES = [
   // P5a: the two tool-layer stalls, both of which only the operator can clear.
   "tool_approval_pending",
   "secret_proposal_pending",
-  /** P7: the supervisor agent looked and wrote one sentence (`params.summary`, its own words); a person decides what next. */
-  "supervisor_finding",
-  /** P7: the supervisor agent has been woken for this task and has not spoken yet. */
-  "supervisor_paged",
 ] as const;
 
 export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
@@ -126,7 +122,6 @@ export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "usage_refused", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
-  "supervisor_finding",
 ];
 
 /** The codes that only say a request on this task waits on a person. The task shows the request, so the sentence repeats it. */
@@ -137,7 +132,7 @@ export const isRequestWait = (code: BlockedReasonCode): boolean => REQUEST_WAIT_
  * The codes of a normal wait: a person has a request, or the work waits its turn. Nothing failed.
  * Every other code keeps the sentence that says the work could not continue.
  */
-const NORMAL_WAIT_CODES: readonly BlockedReasonCode[] = [...REQUEST_WAIT_CODES, "secret_proposal_pending", "hire_pending_approval", "awaiting_reply", "dependency", "waiting_on_children", "slot_full", "coalesced", "deferred", "nothing_actionable", "instance_draining", "supervisor_paged"];
+const NORMAL_WAIT_CODES: readonly BlockedReasonCode[] = [...REQUEST_WAIT_CODES, "secret_proposal_pending", "hire_pending_approval", "awaiting_reply", "dependency", "waiting_on_children", "slot_full", "coalesced", "deferred", "nothing_actionable", "instance_draining"];
 export const isNormalWait = (code: BlockedReasonCode): boolean => NORMAL_WAIT_CODES.includes(code);
 
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
@@ -167,7 +162,7 @@ export const TaskBlocker = z
     wakeId: Id.nullable(),
     since: z.iso.datetime(),
     resolvedAt: z.iso.datetime().nullable(),
-    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded", "supervisor"]).nullable(),
+    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded"]).nullable(),
   })
   .meta({ id: "TaskBlocker" });
 export type TaskBlocker = z.infer<typeof TaskBlocker>;
@@ -192,7 +187,6 @@ export type BlockedKind = z.infer<typeof BlockedKind>;
 
 const KIND_FOR_CODE: Partial<Record<BlockedReasonCode, BlockedKind>> = {
   approval_pending: "needs_decision",
-  supervisor_finding: "needs_decision",
   question_pending: "needs_decision",
   confirmation_pending: "needs_decision",
   tool_approval_pending: "needs_decision",

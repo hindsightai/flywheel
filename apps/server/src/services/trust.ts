@@ -121,8 +121,8 @@ export function createTrustService(deps: TrustServiceDeps) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "boundary", message: sentences.boundaryRequired() }] });
       }
       // A standard agent has no boundary: leaving a stale one behind would quietly fence an agent nothing is reviewing.
-      // A boundary belongs to the low-trust preset alone; any other preset is the company (P7: the supervisor too; P10a: the Chief).
-      if (next.preset === "standard" || next.preset === "supervisor") next.boundary = null;
+      // A boundary belongs to the low-trust preset alone; any other preset is the company.
+      if (next.preset === "standard") next.boundary = null;
       const before = canAssignTasks(effectiveClaims(current));
       const after = canAssignTasks(effectiveClaims(next));
       await db.transaction(async (tx) => {

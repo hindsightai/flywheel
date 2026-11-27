@@ -113,7 +113,7 @@ describe("AgentsPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     expect(within(dialog).queryByLabelText("Title")).toBeNull();
     expect(within(dialog).queryByRole("combobox", { name: "Manager" })).toBeNull();
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(13);
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(12);
     await user.click(within(dialog).getByRole("radio", { name: "Engineer" }));
     expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "Engineer");
     expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription("Optional. Defaults to Engineer.");

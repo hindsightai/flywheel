@@ -1352,6 +1352,80 @@ describe("0116 removes what only the server's GitHub code used", () => {
   });
 });
 
+/**
+ * 0117 removes the 2 tables, the column and the 13 labels of the supervisor agent. This test fills a database at 0116
+ * with a row of each kind that the agent wrote, and a row beside each one that must stay. Then it applies 0117.
+ */
+describe("0117 removes what only the supervisor agent used", () => {
+  it("removes each row of the agent, and keeps each row beside it", async () => {
+    const dir = await migrationsThrough(116);
+    const at0116 = await createTestDatabase({ fresh: true, suffix: "at_0116", dir });
+    const sql = at0116.sql;
+    const id = () => newId();
+    const [org, project] = [id(), id()];
+    const agentIds = { supervisor: id(), pausedByIt: id(), pausedByBudget: id() };
+    const taskIds = { finding: id(), retry: id() };
+    const blockers = { paged: id(), clearedByIt: id(), clearedByPerson: id() };
+    const labelsOf = async (type: string) =>
+      (
+        await sql<{ enumlabel: string }[]>`
+        select e.enumlabel from pg_enum e
+        join pg_type ty on ty.oid = e.enumtypid
+        join pg_namespace n on n.oid = ty.typnamespace
+        where n.nspname = 'hindsight_os' and ty.typname = ${type}
+        order by e.enumsortorder`
+      ).map((row) => row.enumlabel);
+    try {
+      await sql.begin(async (tx) => {
+        // Only the rows of this test matter, so the foreign keys are off.
+        await tx.unsafe("set local session_replication_role = replica");
+        await tx`insert into hindsight_os.companies (id, slug, name, settings, task_key, pause_reason) values (${org}, 'acme', 'Acme', '{}'::jsonb, 'ACME', 'supervisor')`;
+        await tx`insert into hindsight_os.projects (id, company_id, key, name, pause_reason) values (${project}, ${org}, 'SITE', 'Site', 'supervisor')`;
+        await tx`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, role, permissions) values (${agentIds.supervisor}, ${org}, 'supervisor', 'Supervisor', 'Supervisor', 's', 'supervisor', '{"preset":"supervisor","boundary":null,"extraClaims":[],"revokedClaims":[]}'::jsonb)`;
+        await tx`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, role, status, pause_reason) values (${agentIds.pausedByIt}, ${org}, 'writer', 'Writer', 'Writer', 'w', 'pm', 'paused', 'supervisor'), (${agentIds.pausedByBudget}, ${org}, 'editor', 'Editor', 'Editor', 'e', 'pm', 'paused', 'budget')`;
+        await tx`insert into hindsight_os.supervisor_limits (company_id) values (${org})`;
+        await tx`insert into hindsight_os.supervisor_findings (id, company_id, summary) values (${id()}, ${org}, 'The brief is old.')`;
+        await tx`insert into hindsight_os.supervisor_actions (id, company_id, cause, action, code, finding_id) values (${id()}, ${org}, 'supervisor_judgement', 'paged', 'supervisor_paged', null), (${id()}, ${org}, 'retry_exhausted', 'retried', 'supervisor_retried', null), (${id()}, ${org}, 'supervisor_judgement', 'paused', 'paused', ${id()})`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, blocked_reason_code, blocked_reason_params, blocked_since) values (${taskIds.finding}, ${org}, 'ACME-1', 'A page', 'supervisor_finding', '{"summary":"The brief is old"}'::jsonb, now()), (${taskIds.retry}, ${org}, 'ACME-2', 'A page', 'retry_exhausted', '{"agent":"Writer"}'::jsonb, now())`;
+        await tx`insert into hindsight_os.task_blockers (id, company_id, task_id, cause) values (${blockers.paged}, ${org}, ${taskIds.finding}, 'supervisor_paged')`;
+        await tx`insert into hindsight_os.task_blockers (id, company_id, task_id, cause, resolved_at, resolved_by) values (${blockers.clearedByIt}, ${org}, ${taskIds.retry}, 'agent_error', now(), 'supervisor'), (${blockers.clearedByPerson}, ${org}, ${taskIds.retry}, 'agent_error', now(), 'operator')`;
+      });
+
+      await migrate(at0116.db);
+      expect(await pendingMigrations(at0116.db)).toEqual([]);
+
+      const agentRows = await sql<{ id: string; role: string; status: string; pause_reason: string | null; preset: string | null }[]>`select id, role, status, pause_reason, permissions->>'preset' as preset from hindsight_os.agents where company_id = ${org}`;
+      const agentOf = (agentId: string) => agentRows.find((row) => row.id === agentId)!;
+      expect(agentOf(agentIds.supervisor)).toMatchObject({ role: "general", status: "active", preset: "standard" });
+      expect(agentOf(agentIds.pausedByIt)).toMatchObject({ role: "pm", status: "paused", pause_reason: "manual" });
+      expect(agentOf(agentIds.pausedByBudget)).toMatchObject({ role: "pm", status: "paused", pause_reason: "budget" });
+      expect(await sql`select pause_reason from hindsight_os.companies where id = ${org}`).toEqual([{ pause_reason: "manual" }]);
+      expect(await sql`select pause_reason from hindsight_os.projects where id = ${project}`).toEqual([{ pause_reason: "manual" }]);
+
+      const tables = (await sql<{ table_name: string }[]>`select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name like 'supervisor_%'`).map((row) => row.table_name);
+      expect(tables).toEqual(["supervisor_actions"]);
+      const columns = (await sql<{ column_name: string }[]>`select column_name from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'supervisor_actions'`).map((row) => row.column_name);
+      expect(columns).not.toContain("finding_id");
+      expect((await sql`select action from hindsight_os.supervisor_actions where company_id = ${org} order by action`).map((row) => row.action)).toEqual(["retried", "paged"]);
+
+      const taskRows = await sql<{ id: string; blocked_reason_code: string | null; blocked_reason_params: unknown; blocked_since: Date | null }[]>`select id, blocked_reason_code, blocked_reason_params, blocked_since from hindsight_os.tasks where company_id = ${org}`;
+      const taskOf = (taskId: string) => taskRows.find((row) => row.id === taskId)!;
+      expect(taskOf(taskIds.finding)).toMatchObject({ blocked_reason_code: null, blocked_reason_params: null, blocked_since: null });
+      expect(taskOf(taskIds.retry)).toMatchObject({ blocked_reason_code: "retry_exhausted", blocked_reason_params: { agent: "Writer" } });
+      const blockerRows = await sql<{ id: string; resolved_by: string | null }[]>`select id, resolved_by from hindsight_os.task_blockers where company_id = ${org}`;
+      expect(Object.fromEntries(blockerRows.map((row) => [row.id, row.resolved_by]))).toEqual({ [blockers.clearedByIt]: "superseded", [blockers.clearedByPerson]: "operator" });
+
+      expect(await labelsOf("agent_role")).toEqual([...AGENT_ROLES]);
+      expect(await labelsOf("pause_reason")).toEqual(["manual", "budget"]);
+      expect(await labelsOf("blocker_resolution")).toEqual(["wake_admitted", "run_advanced", "operator", "superseded"]);
+      expect(await labelsOf("supervisor_action_kind")).toEqual(["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke", "paged"]);
+    } finally {
+      await at0116.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("migrate commits a file that adds an enum label before the next file", () => {
   it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
     const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;

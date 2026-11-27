@@ -79,7 +79,7 @@ export const Company = z
     /** The settings in effect for a rule with no function: the organization's stored values over the defaults. */
     pacing: OrganizationPacing,
     /** P3: why the company is paused — the operator's hand, or a budget that ran out. Null when it is not paused. */
-    pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
+    pauseReason: z.enum(["manual", "budget"]).nullable(),
     taskKey: TaskKey,
     nextTaskNumber: z.number().int().min(1),
     hindsightBankId: z.string().nullable(),

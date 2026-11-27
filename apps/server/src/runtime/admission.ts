@@ -7,7 +7,7 @@ export interface AdmissionSnapshot {
    * agent for being paused while the whole instance is stopping would be the wrong sentence.
    */
   instanceDraining?: boolean | undefined;
-  agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | "supervisor" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
+  agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
   harnessConfigured: boolean;
   /** `endedEarly`, Task L2: the look-back is on work a person stopped or refused. It runs on a cancelled task. */

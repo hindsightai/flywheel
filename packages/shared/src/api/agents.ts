@@ -46,7 +46,7 @@ export const Agent = z
     charter: Charter,
     status: AgentStatus,
     /** Why it is paused: the operator's hand, or a budget that ran out. Null whenever the status is not `paused`. */
-    pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
+    pauseReason: z.enum(["manual", "budget"]).nullable(),
     reportsToAgentId: Id.nullable(),
     /** The agent that hired this one, when an agent did; null for every hire the operator made. */
     hiredByAgentId: Id.nullable(),

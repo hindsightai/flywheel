@@ -38,8 +38,6 @@ export interface SupervisorServiceDeps {
 
 /** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
 export const UNPRODUCTIVE_RUNS = 3;
-/** The codes of "Needs you" that the page reads. A finding of the removed agent is left out. */
-const PAGED_NEEDS_YOU_CODES: BlockedReasonCode[] = NEEDS_YOU_CODES.filter((code) => code !== "supervisor_finding");
 
 /** A page lists at most this many tasks. */
 export const PAGE_STALLS = 20;
@@ -220,7 +218,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
         const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
         // Needs-you stalls the operator has left alone.
-        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, PAGED_NEEDS_YOU_CODES), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
+        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES]), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
           if (Number(touched?.n ?? 0) > 0) continue;

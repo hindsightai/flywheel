@@ -417,9 +417,7 @@
     "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again.",
     "tool_approval_pending": "{agent} waits for your approval: {tool}.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}.",
-    "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again.",
-    "supervisor_finding": "{agent} looked at this: {summary}.",
-    "supervisor_paged": "The supervisor is looking at this."
+    "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again."
   },
   "blockedFallback": {
     "agent": "The agent",
@@ -2305,10 +2303,6 @@
       "general": {
         "label": "Generalist",
         "description": "Takes whatever the task asks for and does it well."
-      },
-      "supervisor": {
-        "label": "Supervisor",
-        "description": "Reads what the agents did, finds where work has stopped or gone wrong, fixes what it may, and asks you one question when it must."
       }
     },
     "hireDialog": {

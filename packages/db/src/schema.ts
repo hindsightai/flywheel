@@ -26,7 +26,7 @@ export const hos = pgSchema("hindsight_os");
 // Enums (one Postgres type each, inside the schema).
 export const actorKind = hos.enum("actor_kind", ["agent", "user", "system"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
-export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
+export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "work_product"]);
@@ -84,7 +84,7 @@ export const wakeReason = hos.enum("wake_reason", [
   "approval_approved", "checked_out", "scheduled", "timer", "manual", "retry", "recovery",
   /** P3: the answer-delivery wake. A real ALTER TYPE in 0006; P2 reserved `approval_approved` and nothing else. */
   "question_answered",
-  /** P7: the supervisor agent is woken with a brief of what looks stuck. Added by 0047. */
+  /** The job wakes the lead of a team with the tasks that do not move. Added by 0047. */
   "supervision",
   /** Someone other than the assignee closed the task while a deliverable filed from it is open. Added by 0009. */
   "task_closed_by_other",
@@ -105,7 +105,7 @@ export const logStream = hos.enum("log_stream", ["stdout", "stderr", "system"]);
 export const watchdogDecisionKind = hos.enum("watchdog_decision_kind", ["snooze", "dismiss", "kill"]);
 export const queuedCommentMode = hos.enum("queued_comment_mode", ["steer", "interrupt"]);
 export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", "delivered", "discarded"]);
-export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded", "supervisor"]);
+export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
 
 // ---- P3 governance and money ----
 /** `tool_action` is an approval-gated tool call, first written by application code. */
@@ -120,13 +120,8 @@ export const thresholdKind = hos.enum("threshold_kind", ["warn", "hard"]);
 export const incidentStatus = hos.enum("incident_status", ["open", "resolved", "dismissed"]);
 export const incidentResolution = hos.enum("incident_resolution", ["keep_paused", "raise_budget_and_resume"]);
 export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced", "included"]);
-/** `supervisor` (0047): a pause the supervisor agent made, which only it may lift — an operator's `manual` pause is out of its reach by construction. */
-export const pauseReason = hos.enum("pause_reason", ["manual", "budget", "supervisor"]);
-export const supervisorActionKind = hos.enum("supervisor_action_kind", [
-  "retried", "reconciled", "released_and_rewoke", "waited_and_rewoke",
-  // P7 (0047): what the supervisor agent does, through the ordinary door.
-  "paged", "woke_with_instructions", "paused", "resumed", "cleared_error", "cancelled_run", "retried_run", "force_released", "raised_budget", "reassigned", "finding",
-]);
+export const pauseReason = hos.enum("pause_reason", ["manual", "budget"]);
+export const supervisorActionKind = hos.enum("supervisor_action_kind", ["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke", "paged"]);
 
 // ---- P5a secrets and tool access ----
 export const secretScope = hos.enum("secret_scope", ["company", "user"]);
@@ -1159,8 +1154,6 @@ export const supervisorActions = hos.table(
     /** The blocked-reason code the task now carries and the params its sentence needs; the web renders them, nothing is stored as prose. */
     code: text("code").notNull(),
     params: jsonb("params").$type<Record<string, string | number>>().notNull().default(sql`'{}'::jsonb`),
-    /** P7: the supervisor agent's finding this act belongs to, when it made one. */
-    findingId: uuid("finding_id"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4477,54 +4470,6 @@ export const browserSettings = hos.table("browser_settings", {
   view: text("view").notNull().default("page"),
   updatedAt: updatedAt(),
 });
-
-// ---- P7: the supervisor agent ----
-
-/**
- * What the supervisor agent may do on its own, per company. Defaults are permissive about reading and about the
- * reversible acts, and forbid the one that spends money until the operator sets a percent.
- */
-export const supervisorLimits = hos.table("supervisor_limits", {
-  companyId: uuid("company_id")
-    .primaryKey()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  mayReassign: boolean("may_reassign").notNull().default(true),
-  mayWakeWithInstructions: boolean("may_wake_with_instructions").notNull().default(true),
-  mayPauseAgents: boolean("may_pause_agents").notNull().default(true),
-  mayCancelRuns: boolean("may_cancel_runs").notNull().default(true),
-  mayForceRelease: boolean("may_force_release").notNull().default(true),
-  maxBudgetRaisePercent: integer("max_budget_raise_percent").notNull().default(0),
-  maxRunsPerHour: integer("max_runs_per_hour").notNull().default(4),
-  pageAfterMinutes: integer("page_after_minutes").notNull().default(30),
-  updatedAt: updatedAt(),
-});
-
-/**
- * One sentence the supervisor wrote about one thing: what is wrong and, when it fixed it, what it did. The words
- * are the agent's, stored as such (as `agent_blocked` carries an agent's own sentence); the task's blocker renders them.
- */
-export const supervisorFindings = hos.table(
-  "supervisor_findings",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    supervisorAgentId: uuid("supervisor_agent_id").references(() => agents.id, { onDelete: "set null" }),
-    runId: uuid("run_id"),
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    subjectAgentId: uuid("subject_agent_id").references(() => agents.id, { onDelete: "set null" }),
-    summary: text("summary").notNull(),
-    cause: text("cause"),
-    severity: text("severity").notNull().default("stuck"),
-    resolution: text("resolution"),
-    resolvedByActionId: uuid("resolved_by_action_id"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    check("supervisor_findings_severity", sql`${t.severity} in ('info', 'stuck', 'wrong')`),
-    index("supervisor_findings_company_recent_idx").on(t.companyId, t.createdAt),
-    index("supervisor_findings_task_idx").on(t.taskId),
-  ],
-);
 
 // ---- P10b: the evidence a number rests on, and the accounts the team needs ----
 

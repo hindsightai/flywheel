@@ -78,7 +78,7 @@ export const WakeReason = z.enum([
   "recovery",
   /** P3: the operator answered a question or a confirmation the agent asked, and the answer is waiting for it. */
   "question_answered",
-  /** P7: the supervisor agent is woken with a brief of what looks stuck, by the rule sweep, Check now, or its schedule. */
+  /** The job woke the lead of a team with the tasks of that team that do not move. A member that blocks a task wakes the lead with the same reason. */
   "supervision",
   /**
    * Nothing enqueues this since Part 3 removed the case close. The database enum keeps the value, so the type does.
