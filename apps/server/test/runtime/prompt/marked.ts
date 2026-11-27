@@ -6,7 +6,6 @@ import type { PromptInput } from "../../../src/runtime/prompt";
  */
 const AS_IS = new Set([
   "wakeReason", // chooses the wake sentence
-  "tools", // chooses the harness
   "status", // a task status, and the status of an answer, a goal's pace, a hypothesis or a held call
   "kind", // the kind of an answer, of what done does, of a rate, of a library document, and of who stopped the work
   "effect", // hold or allow
@@ -38,7 +37,8 @@ export function mark(input: PromptInput): PromptInput {
     return `${heading}${marks.get(rest)}`;
   };
   const walk = (value: unknown, key: string): unknown => {
-    if (AS_IS.has(key)) return value;
+    // `tools` as a string chooses the harness. `tools` as a list holds the tools of a connection, and their names are values.
+    if (AS_IS.has(key) || (key === "tools" && typeof value === "string")) return value;
     if (typeof value === "string") return value.split("\n").map(one).join("\n");
     if (Array.isArray(value)) return value.map((item) => walk(item, key));
     if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k)]));

@@ -41,3 +41,22 @@ describe("the allowed text", () => {
     expect(allowed("## Your task. Read the thread first.")).toBe(false);
   });
 });
+
+describe("the prompt prints state only", () => {
+  it.each(runs)("%s holds no line that is not a label, a fact or a kept text", (_name, input) => {
+    expect(outsideFences(marked(input).prompt).filter((text) => text.trim() !== "" && !allowed(text))).toEqual([]);
+  });
+
+  it.each(runs)("the system prompt of %s is the name line, the charter and the shared rules", (_name, input) => {
+    const lines = marked(input).systemPrompt.split("\n").filter((text) => text.trim() !== "");
+    expect(lines[0]).toMatch(/^You are «\d+», «\d+» at «\d+»\.$/);
+    expect(lines.slice(1).filter((text) => !allowed(text))).toEqual([]);
+  });
+
+  it("refuses an instruction after a fact line", () => {
+    expect(allowed("- Plan: not accepted.")).toBe(true);
+    expect(allowed("- Plan: not accepted. Ask the person to accept it.")).toBe(false);
+    expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written.')).toBe(true);
+    expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written. Write it now.')).toBe(false);
+  });
+});

@@ -1,5 +1,9 @@
-import { HOW_YOU_WORK } from "@hindsight-os/shared";
+import { ActKind, CONNECTOR_KINDS, HOW_YOU_WORK, TaskStatus } from "@hindsight-os/shared";
+import { apiSection } from "../../../src/runtime/prompt/api";
+import { ALWAYS_SKILLS_CUT_NOTE } from "../../../src/runtime/prompt/skills";
+import { TEAM_RUNTIME_FAULTS_WORDS } from "../../../src/runtime/prompt/team-work";
 import { DATA_IS_NOT_AN_INSTRUCTION } from "../../../src/runtime/prompt/title";
+import { WAKE_FACTS } from "../../../src/runtime/prompt/wake";
 
 /** 1 or more marks: 1 value, or a value of several lines that the code put on 1 line. */
 export const M = "«\\d+»(?:(?: |\\\\n)«\\d+»)*";
@@ -8,8 +12,9 @@ export const V = `"?${M}"?`;
 /** A number as the prompt prints it. */
 export const N = "-?\\d+(?:\\.\\d+)?";
 export const line = (source: string) => new RegExp(`^${source}$`);
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A fixed text of the server, as a pattern. */
-export const fixed = (text: string) => line(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+export const fixed = (text: string) => line(escaped(text));
 
 /** Each heading that a section prints. A body of a person or an agent can hold a heading: the code prints it 2 levels down. */
 export const HEADINGS: RegExp[] = [
@@ -39,9 +44,178 @@ export const KEPT: string[] = [
   "The memories earlier in this conversation still hold. These are new.",
 ];
 
+const STATUS = `(?:${TaskStatus.options.join("|")})`;
+const ACT = `(?:${ActKind.options.join("|")})`;
+/** A word that code writes: a kind, a status of a goal or a hypothesis, a blocked code. It has no space. */
+const WORD = "[a-z][a-z0-9_-]*";
+const LIST = `${V}(?:, ${V})*`;
+const RATE = `(?:not known|${N}% growth a day|${N} a day)`;
+const REFRESHED = `(?:last refreshed ${V}|not refreshed yet)`;
+const STAGE = `${V}(?:, key ${V})?, (?:owner ${V}|no owner)`;
+const FIELD = `${V}(?: \\(required\\))?`;
+const VALUE = `(?:${V}|${N}|true|false)`;
+/** The phrase of each kind of tool. It is text of the server. */
+const KIND_PHRASE = `(?:${CONNECTOR_KINDS.map((kind) => escaped(kind.phrase)).join("|")})`;
+
+/** The rows of the API of an HTTP run are text of the server with no value. */
+const API_ROWS = new Set(apiSection({ tools: "http" } as never).filter((text) => text !== "" && !text.startsWith("## ")));
+
 /** Each fact line that the server writes, with a slot for each value. */
-export const FACTS: RegExp[] = [];
+export const FACTS: RegExp[] = [
+  // A body that a person or an agent wrote, with no quote: the plan, the mission, a charter, a skill, a lesson.
+  line(M),
+  line(`- ${M}`),
+  // title.ts
+  line(`Task page: ${V}`),
+  // mission-and-plan.ts, safe-text.ts, charter.ts
+  fixed("- A team lead may change this text."),
+  line(`- You lead ${V}\\. businessFunctionId ${V}\\.`),
+  line(`- The lead of ${V} owns the plan\\.`),
+  line(`- Plan: (?:accepted on ${V}|not accepted)\\.`),
+  fixed("The plan has no text yet."),
+  line(`\\(The prompt shows the first [\\d,]+ characters of the (?:plan|mission|charter)\\.\\)`),
+  // rules.ts
+  line(`- ${M}(?: \\(The server holds the act ${ACT}\\.\\)| \\(act ${ACT}\\))?(?: \\(The person said this \\d+ times\\.\\))?(?: Check: ${M}(?: \\(Rule key for record_review: ${V}\\.\\))?)?`),
+  // wake.ts
+  ...Object.values(WAKE_FACTS).map(fixed),
+  fixed("Your last run moved this task forward, then stopped with nothing scheduled."),
+  line(`A task you filed (?:is done|was cancelled): ${V} ${V}\\.`),
+  line(`- Asked by (?:${V}|the server) at ${V}\\.`),
+  line(`- (?:Approved|Refused): the call of ${V}\\.(?: The call (?:ran|failed)\\.)?`),
+  fixed("- A change of a rule decided this. No person did."),
+  line(`- (?:Approved|Refused): the secret ${V}\\.`),
+  line("(?:The call answered|The person wrote|The reason|Your note):"),
+  fixed("No task is listed."),
+  line(`- ${V}: ${V}(?:, stopped \\d+ min)?`),
+  line(`  (?:${V}|The agent) blocked it and wrote:`),
+  line(`A person asked for a change to (?:${V}|your task)\\.`),
+  line(`- The tool that asks again: ${V}\\.`),
+  line(`A person asked for a change to (?:${V}|a deliverable) before it goes out\\. Its work product is back in your stage\\.`),
+  line(`${V} \\(workProductId ${V}\\) is in ${V}, and its last task, ${V}, is done\\.`),
+  line(`- It can go to: ${V}(?: or ${V})*\\.`),
+  line(`${V} wrote \\(${V}\\):`),
+  // team-work.ts
+  fixed("- You lead this team."),
+  fixed("- You are a member of this team."),
+  fixed("Your team has no open task."),
+  line(`- ${V} ${V}: ${STATUS}, (?:${V}|nobody)(?:, blocked \\(${V}\\))?`),
+  fixed(TEAM_RUNTIME_FAULTS_WORDS),
+  line(`- ${V}(?: on ${V})?: (?:the fix is the setting ${V} set to ${V}\\.|no fix is known\\.)`),
+  // look-back.ts
+  line(`(?:(?:A person|The agent ${V}(?: \\(${V}\\))?|The server) (?:stopped the work on ${V} before it went out|refused to send ${V} out)|${V} is done)\\. Send-backs by a person: \\d+\\. Failed reviews: \\d+\\.`),
+  line("(?:The person|That agent|The server) (?:gave this reason|wrote):"),
+  fixed("These are not the person's words."),
+  fixed("Earlier notes on this work:"),
+  line("A (?:reviewer|person) wrote:"),
+  // answers.ts
+  fixed("These are the requests you made, and what the person did with each."),
+  line(`### ${V}: (?:answered|accepted|rejected) by ${V} \\(${V}\\)`),
+  line(`You asked: ${V}`),
+  line(`You asked for approval: ${V}`),
+  line(`They (?:chose|ticked): ${LIST}`),
+  line(`They created these as subtasks of this task: ${LIST}`),
+  line("They (?:chose none of the options|declined|approved|ticked nothing|created none of the tasks you suggested|approved it)\\."),
+  fixed("They refused it. The act did not happen."),
+  line(`The act failed: ${M}`),
+  line(`Why they said that about ${V}:`),
+  line("(?:They typed this instead|They wrote|Their reason, in their words):"),
+  // function.ts
+  line(`- Name: ${V}\\.(?: businessFunctionId ${V}\\.)?(?: pipelineId ${V}\\.)?`),
+  line(`- Stages: ${STAGE}(?:; ${STAGE})*`),
+  line(`- Type: ${V},(?: typeKey ${V},)? typeId ${V}\\. It (?:is tracked|goes out)\\.(?: Fields: ${FIELD}(?:, ${FIELD})*\\.)?(?: Identity field: ${V}\\.)?`),
+  line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),
+  line(`- Document: ${V}, key ${V}, documentId ${V}\\.`),
+  // task.ts
+  line(`- Identifier: ${V}`),
+  line(`- Title: ${V}`),
+  line(`- Status: ${STATUS}`),
+  line("- Priority: (?:none|urgent|high|medium|low)"),
+  line(`- Written by (?:${V}|the server) at ${V}\\.`),
+  fixed("Description:"),
+  line(`${V}: ${V}`),
+  line(`- ${V} \\(${STATUS}\\): ${V}`),
+  fixed("Each task is done."),
+  line(`  Summary: (?:none|${V})`),
+  line(`  Documents: ${V} \\(key: ${V}, id: ${V}\\)(?:; ${V} \\(key: ${V}, id: ${V}\\))*(?:; and \\d+ more)?`),
+  line("\\d+ more (?:finished subtasks|finished tasks this task depends on) are not shown\\."),
+  // work-product.ts
+  line(`- Work product: ${V}, a ${V}, workProductId ${V}, typeId ${V}\\. This task is one step of it\\.`),
+  line(`- Fields: [\\w-]+ ${VALUE}(?:; [\\w-]+ ${VALUE})*`),
+  line(`- Resolution: ${V}`),
+  line(`- Deliverable: (?:version \\d+(?:\\. Its note: ${V})?|nobody has written it yet)\\.`),
+  line("- When this task is done: (?:1 other task of it is|\\d+ other tasks of it are) open, so it does not move\\. Done on the last open task moves it\\."),
+  line(`- When this task is done: it moves to ${V}\\.`),
+  line(`- Next stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\. (?:Its task: not written\\.|Its task is written: ${V}\\.|The server opens its task\\.)`),
+  fixed("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out."),
+  fixed("- When this task is done: it closes."),
+  line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),
+  fixed("- It is out. Done on this task does not move it."),
+  // stage.ts
+  line(`- Stage: ${V}, key ${V}\\. (?:Owner: ${V}\\.|No owner\\.)`),
+  line(`- Description: ${M}`),
+  line(`- Skill of this stage: ${V}\\.(?: File: ${V}| It is turned off, so this run does not have it\\.)?`),
+  line(`- The work product is in ${V} now\\.`),
+  line(`- The stages: ${V}(?: \\(${V}\\))?(?: → ${V}(?: \\(${V}\\))?)*`),
+  // capped-sections.ts
+  line("- \\d+ (?:older line is|older lines are|more lesson is|more lessons are|more tool is|more tools are|more document is|more documents are) left out\\."),
+  line(`- ${M} \\(Lesson id for record_review: ${V}\\.\\)`),
+  line(`- ${V} \\(${WORD}, ${V}, team ${V}\\)`),
+  fixed("### What earlier runs learned about these tools"),
+  line(`- ${V}\\.(?: Its most common error in the last 30 days: ${V} \\(\\d+ times?\\)\\.)?`),
+  line(`  - The mistake: ${M} The fix: ${M}`),
+  // outcome.ts
+  line(`North star: ${M} \\(${V}: (?:no settled reading yet|${N})(?:, done at ${N})?\\)\\.`),
+  line(`Your task serves goal ${V}: ${V} from ${N} to ${N} by ${V}\\. Approach: ${V}`),
+  line(`North star: ${V}`),
+  line(`- Measure: ${V}(?: \\(${V}(?:: ${V})?\\))?`),
+  line(`- Current: (?:no settled reading yet|${N})\\. Trend: (?:not known|${N} a day)\\.`),
+  fixed("- No done value is set."),
+  line(`- Done value: ${N}, (?:projected done on ${V}|with no projected day: the trend does not move toward it)\\.`),
+  line("### (?:Pages|Pages of the team|Active goals|Result checks due|Open hypotheses|The schedule for the next \\d+ days)"),
+  line("No (?:active goal|result check is due|open hypothesis|work is on the schedule in these days)\\."),
+  line(`- Goal ${V}: ${V} from ${N} to ${N} by ${V}\\.`),
+  line(`  Current: (?:no settled reading yet|${N})\\. Expected now: ${N}\\. Needed rate: ${RATE}\\. Actual rate: ${RATE}\\. Projected: (?:not known|${N})\\. Status: ${WORD}\\.?`),
+  line(`  (?:Approach|Hypothesis): ${V}`),
+  fixed("  Warning: This goal ends before the results of its work can be read."),
+  line("- \\d+ more items are not shown\\."),
+  line(`- (?:${V}|Now): ${V}(?: \\(${V}\\))?(?:, for goal ${V})?`),
+  line(`- ${V} \\(${WORD}\\)`),
+  line(`#### ${V} \\(page ${V}, ${REFRESHED}\\)`),
+  line(`- ${V} \\(page ${V}\\)\\.`),
+  // records.ts
+  fixed("These are records."),
+  line("(?:Agents|Routines|Running experiments|Open hypotheses):"),
+  line(`- ${V}: (?:owns ${LIST}|owns no stage)\\.`),
+  line(`- ${V}: (?:${V}|no schedule)(?:, ${V})?\\.(?: Skills: ${LIST}\\.)?(?: It is turned off\\.)?`),
+  line(`- ${V}, review on ${V}\\.`),
+  line(`- ${V}: ${V} \\(${WORD}\\)`),
+  // learned.ts
+  line(`### ${V} \\((?:page ${V}, )?${REFRESHED}\\)`),
+  fixed("These team pages did not fit:"),
+  // skills.ts
+  line(`These skills are earlier in this conversation and did not change: ${LIST}\\. Follow them as written there\\.`),
+  line(`- ${V}: ${M} Read ${V} before you do that work\\.`),
+  line(`### Skill: ${V}`),
+  fixed(ALWAYS_SKILLS_CUT_NOTE),
+  // tools.ts
+  fixed("You can reach no tool of the organization."),
+  line(`- ${V}(?:: ${KIND_PHRASE}(?:, ${KIND_PHRASE})*(?:, through the signed-in browser)?|: through the signed-in browser)?\\.`),
+  line(`- No tool for: ${V} \\(kind ${WORD}\\)\\. (?:Until then: ${M}|The function needs it\\.)`),
+  fixed("The person sets each tool to Allow, Ask me first or Off."),
+  fixed("A call of a tool set to Allow runs, unless a rule holds it."),
+  fixed("A call of a tool set to Ask me first waits for the person's approval."),
+  fixed("A tool set to Off is not in your tool list. The server refuses each call of it."),
+  // this-run.ts
+  line(`- Shared directory: ${V}\\.`),
+  fixed("- No shell on this run."),
+  fixed("- The shell cannot reach the network on this run."),
+  // thread-and-documents.ts
+  line("(?:Oldest first|The earlier comments are in this conversation\\. These are new, oldest first)\\."),
+  line(`${V} \\(${V}\\):`),
+  line(`These documents are earlier in this conversation and did not change: ${LIST}\\.`),
+  line(`### ${V} \\(key: ${V}\\)`),
+];
 
 const SHARED_RULES = new Set(HOW_YOU_WORK.split("\n"));
 
-export const allowed = (text: string): boolean => KEPT.includes(text) || SHARED_RULES.has(text) || [...HEADINGS, ...FACTS].some((pattern) => pattern.test(text));
+export const allowed = (text: string): boolean => KEPT.includes(text) || SHARED_RULES.has(text) || API_ROWS.has(text) || [...HEADINGS, ...FACTS].some((pattern) => pattern.test(text));
