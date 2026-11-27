@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "../src/catalog";
 import { describeToolCall } from "@hindsight-os/shared";
 import { ApiCallError } from "../src/client";
+import { toolsFor } from "../src/server";
 
 describe("tool catalog", () => {
   /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
@@ -9,6 +10,10 @@ describe("tool catalog", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
     expect(description).toContain("The task waits until the person answers, and you are woken with the answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
+  });
+
+  it("lists create_task for an agent with no delegation claim", () => {
+    expect(toolsFor({ claims: [] }).map((entry) => entry.name)).toContain("create_task");
   });
 
   /** P18: an agent reads every tool description. None of them calls the person "the Boss". */

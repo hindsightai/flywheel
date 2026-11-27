@@ -341,6 +341,14 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     expect(await refusal({ workProductId: card.id, stageKey: "drafted" })).toBe("That work product is out. It has no next stage.");
   });
 
+  it("an agent with no delegation claim writes the task of the next stage", async () => {
+    await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
+    const { card, key } = await aCardInWatched();
+    const res = await writeTask(key, { workProductId: card.id, stageKey: "drafted" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "backlog", assignee: { kind: "agent", id: writer.id } });
+  });
+
   it("refuses a second task for the same stage", async () => {
     const { card, key } = await aCardInWatched();
     const first = (await (await writeTask(key, { workProductId: card.id, stageKey: "drafted" })).json()) as Task;
