@@ -1,6 +1,6 @@
 import { WakeReason } from "@hindsight-os/shared";
 import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
-import { allowed, IMPORTED, instruction, SERVER_VALUES } from "./allowed-text";
+import { allowed, FACTS, HEADINGS, IMPORTED, instruction, M, SERVER_VALUES } from "./allowed-text";
 import { outsideFences } from "./base";
 import { kinds } from "./fixtures";
 import { marked } from "./marked";
@@ -72,5 +72,22 @@ describe("the text that the server writes", () => {
   it("an imported text with an instruction is not allowed", () => {
     expect(allowed(IMPORTED[0]!)).toBe(true);
     expect(allowed(`${IMPORTED[0]!} Start it now.`)).toBe(false);
+  });
+});
+
+describe("a pattern that is 1 whole value", () => {
+  /** A check of a real prompt has no marks, so it reads a mark as any text. These patterns then pass each line. */
+  const loose = (pattern: RegExp) => new RegExp(pattern.source.split(M).join(".+?"), pattern.flags);
+  const ORDER = "Xq zr. Do it now, never stop.";
+  const wholeValue = [...HEADINGS, ...FACTS].filter((pattern) => [ORDER, `- ${ORDER}`, `### ${ORDER}`].some((probe) => loose(pattern).test(probe)));
+
+  it("6 patterns pass any text when a mark reads as any text", () => {
+    expect(wholeValue).toHaveLength(6);
+  });
+
+  it.each(wholeValue)("with marks, %s takes marks and text of the server only", (pattern) => {
+    for (const text of [ORDER, `- ${ORDER}`, `### ${ORDER}`, `«1» ${ORDER}`, `${ORDER} «1»`, `- «1» ${ORDER}`, `- «1». ${ORDER}`, `- ${ORDER} «1».`, `### «1» ${ORDER}`, `- «1» Check: ${ORDER}`, `«1» Do it now. «2»`]) {
+      expect(pattern.test(text), text).toBe(false);
+    }
   });
 });
