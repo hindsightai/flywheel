@@ -102,6 +102,19 @@ export const kinds: Record<string, PromptInput> = {
   "look-back-stopped": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "stopped", endNote: "Not needed.", endedBy: { kind: "person" } } } }),
   "look-back-refused": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "refused", endNote: "Wrong price.", endedBy: { kind: "agent", name: "Editor", title: "Editor" } } } }),
   "answered-approval": with_({ wakeReason: "approval_approved", answers: [{ kind: "approve", status: "accepted", title: "Send out the article", payload: { title: "Send out the article" }, result: { effectState: "done" }, answeredBy: "Chris", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  // 1 fixture for each kind of answer, and for each end of an approval.
+  "answered-approval-refused": with_({ wakeReason: "question_answered", answers: [{ kind: "approve", status: "rejected", title: "Send out the article", payload: { title: "Send out the article" }, result: { reason: "The price is wrong." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-approval-act-failed": with_({ wakeReason: "approval_approved", answers: [{ kind: "approve", status: "accepted", title: "Send out the article", payload: { title: "Send out the article" }, result: { effectState: "failed", effectError: "The task is closed.", note: "Go." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-questions": with_({ wakeReason: "question_answered", answers: [{ kind: "questions", status: "answered", title: "The tone", payload: { questions: [{ id: "q1", prompt: "Which tone?", options: [{ id: "a", label: "Plain" }, { id: "b", label: "Warm" }] }, { id: "q2", prompt: "Which length?", options: [] }] }, result: { answers: [{ questionId: "q1", optionIds: ["a"] }, { questionId: "q2", optionIds: [], otherText: "Under 800 words." }] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-confirmation": with_({ wakeReason: "question_answered", answers: [{ kind: "confirmation", status: "rejected", title: "Delete the draft", payload: { prompt: "Delete the draft?" }, result: { reason: "Keep it." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-checkbox": with_({ wakeReason: "question_answered", answers: [{ kind: "checkbox_confirmation", status: "accepted", title: "The sections", payload: { prompt: "Which sections stay?", options: [{ id: "a", label: "Pricing" }, { id: "b", label: "Setup" }] }, result: { selectedOptionIds: ["a"] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-verdicts": with_({ wakeReason: "question_answered", answers: [{ kind: "item_verdicts", status: "answered", title: "The headlines", payload: { prompt: "Which headlines work?", items: [{ id: "h1", label: "Prices compared" }, { id: "h2", label: "The cheap one" }] }, result: { verdicts: [{ id: "h1", verdict: "approved" }, { id: "h2", verdict: "rejected", reason: "It reads as an insult." }] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "answered-suggested-tasks": with_({ wakeReason: "question_answered", answers: [{ kind: "suggested_tasks", status: "accepted", title: "Next tasks", payload: { tasks: [{ clientKey: "t1", title: "Check the links" }, { clientKey: "t2", title: "Add a table" }] }, result: { selectedClientKeys: ["t2"] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "look-back-stopped-by-the-server": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "stopped", endNote: "The function was removed.", endedBy: { kind: "system" }, notes: [{ kind: "sent_back", note: "Add the source." }] } } }),
+  "no-task-member-with-open-tasks": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
+  "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
+  "stage-task-moved-on-with-a-resolution": with_({ task: { ...base.task!, workProduct: { ...workProduct, stage: "Review", servedStage: "Draft", resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
+  "task-with-a-plan-of-no-text": with_({ plan: { ...base.plan!, body: "", byLead: true, accepted: false, onPlanTask: true } }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(base).held }),
@@ -141,5 +154,12 @@ export const kinds: Record<string, PromptInput> = {
   "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },
 };
 
-/** 1 prompt for each wake reason, on the base task. */
-export const reasons: Record<string, PromptInput> = Object.fromEntries(WakeReason.options.map((reason) => [`reason-${reason}`, with_({ wakeReason: reason, wakePayload: {} })]));
+/** The sentence of each wake reason, as the wake section prints it for the base task. 1 stored file holds all of them. */
+export const wakeSentences = (): string =>
+  WakeReason.options
+    .map((reason) => {
+      const prompt = buildRunPrompt(with_({ wakeReason: reason, wakePayload: {} })).prompt;
+      const at = prompt.indexOf("## Why you were woken\n") + "## Why you were woken\n".length;
+      return `${reason}: ${prompt.slice(at, prompt.indexOf("\n", at))}`;
+    })
+    .join("\n");

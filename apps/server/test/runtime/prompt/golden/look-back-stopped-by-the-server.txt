@@ -106,7 +106,27 @@ Likes numbers.
 ```
 
 ## Why you were woken
-Someone commented on your task.
+This deliverable is done. It was sent back or failed a review first. Look back on it.
+
+## Look back on this deliverable
+The server stopped the work on ACME-7 before it went out. Send-backs by a person: 0. Failed reviews: 0.
+The server gave this reason:
+```
+The function was removed.
+```
+These are not the person's words. Do not record them as a rule from the person.
+Earlier notes on this work:
+A person wrote:
+```
+Add the source.
+```
+Answer three questions about your own work. Read the thread first.
+1. What went wrong?
+2. Why did it go wrong?
+3. What will you do differently next time?
+Call record_lookback with whatWentWrong, why and nextTime. Give the facts: what the person or the reviewer asked for, and what you did.
+Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.
+Do not change the task. The work stopped.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
@@ -243,4 +263,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9886,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10730,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

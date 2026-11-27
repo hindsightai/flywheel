@@ -106,14 +106,24 @@ Likes numbers.
 ```
 
 ## Why you were woken
-You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).
-
-## What looks stuck
-Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.
+The operator answered what you asked.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
 Shorter please
+```
+
+## What the operator answered
+These are questions you asked and what the operator did with them. Act on the answer; do not ask again.
+
+### "The headlines" — answered by "Operator" (2026-11-26T11:00:00.000Z)
+
+You asked: "Which headlines work?"
+- "Prices compared": approved
+- "The cheap one": rejected
+Why they said that about "The cheap one":
+```
+It reads as an insult.
 ```
 
 ## How this company works
@@ -246,4 +256,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10097,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10267,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

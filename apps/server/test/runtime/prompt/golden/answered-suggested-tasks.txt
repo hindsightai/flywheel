@@ -106,12 +106,19 @@ Likes numbers.
 ```
 
 ## Why you were woken
-Look back on a piece of work and on the trace of your runs on it.
+The operator answered what you asked.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
 Shorter please
 ```
+
+## What the operator answered
+These are questions you asked and what the operator did with them. Act on the answer; do not ask again.
+
+### "Next tasks" — accepted by "Operator" (2026-11-26T11:00:00.000Z)
+
+They created these as subtasks of this task: "Add a table"
 
 ## How this company works
 Your skills are files. Each line names a skill, when to use it, and its file. Read the file before you do that work. Follow it.
@@ -243,4 +250,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9920,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10157,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

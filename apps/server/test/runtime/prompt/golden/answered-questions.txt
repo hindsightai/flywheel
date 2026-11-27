@@ -106,11 +106,26 @@ Likes numbers.
 ```
 
 ## Why you were woken
-You checked this task out.
+The operator answered what you asked.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
 Shorter please
+```
+
+## What the operator answered
+These are questions you asked and what the operator did with them. Act on the answer; do not ask again.
+
+### "The tone" — answered by "Operator" (2026-11-26T11:00:00.000Z)
+
+You asked: "Which tone?"
+They chose: "Plain"
+
+You asked: "Which length?"
+They chose none of the options.
+They typed this instead:
+```
+Under 800 words.
 ```
 
 ## How this company works
@@ -243,4 +258,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9881,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10251,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

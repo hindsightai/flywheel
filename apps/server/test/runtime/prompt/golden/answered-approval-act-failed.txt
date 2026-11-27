@@ -106,11 +106,24 @@ Likes numbers.
 ```
 
 ## Why you were woken
-A goal reached its end day. Review the goal.
+Your request was approved.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
 Shorter please
+```
+
+## What the operator answered
+These are questions you asked and what the operator did with them. Act on the answer; do not ask again.
+
+### "Send out the article" — accepted by "Operator" (2026-11-26T11:00:00.000Z)
+
+You asked for approval: "Send out the article"
+They approved it.
+The act failed: The task is closed.
+They wrote:
+```
+Go.
 ```
 
 ## How this company works
@@ -243,4 +256,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9899,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10222,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
