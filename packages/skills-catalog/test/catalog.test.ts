@@ -35,7 +35,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -215,15 +215,6 @@ describe("the shipped skills", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
       const declared = solution.skills.filter((skill) => skill.slug === "planning-the-schedule-of-a-goal");
-      expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
-    }
-  });
-
-  /** Team pages PRD section 6: the lead keeps the team's pages, so the lead of every entry gets the skill. */
-  it("give keeping-team-pages to the lead of every catalog entry, and to nobody else", () => {
-    for (const solution of Object.values(SOLUTIONS)) {
-      const lead = solution.roles.find((role) => role.lead)?.key;
-      const declared = solution.skills.filter((skill) => skill.slug === "keeping-team-pages");
       expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
     }
   });
@@ -1053,11 +1044,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** The largest entry declares thirteen: its 6 lead skills and 7 skills of its trade. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between seven and thirteen", () => {
+  /** The largest entry declares twelve: its 5 lead skills and 7 skills of its trade. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between six and twelve", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(7);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(13);
+      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(6);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(12);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }

@@ -211,7 +211,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["recruiter"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["recruiter"] },
-    { slug: "keeping-team-pages", roles: ["recruiter"] },
     // Both roles that write to an applicant. The Screener never messages anybody.
     { slug: "answering-a-chat-message", roles: ["recruiter", "coordinator"] },
   ],

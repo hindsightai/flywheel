@@ -273,7 +273,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["editor"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["editor"] },
-    { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     // Both roles that read a page in the browser this product runs.
     { slug: "working-in-a-browser", roles: ["editor", "researcher"] },

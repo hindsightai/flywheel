@@ -240,7 +240,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["content-lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["content-lead"] },
-    { slug: "keeping-team-pages", roles: ["content-lead"] },
     // The lead reads Google Analytics in the browser this product runs, and records the reading there.
     { slug: "working-in-a-browser", roles: ["content-lead"] },
     // The lead plans the hook, the stories and the calls to action in the outline and scores the article with it.

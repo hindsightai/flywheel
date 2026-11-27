@@ -62,10 +62,10 @@ describe("order to cash", () => {
   });
 
   /** Every skill is in the general catalog. This solution ships no trade skill of its own. Every agent also reads the built-in skills. */
-  it("gives seven skills to the Collector and none to the CRM watcher", () => {
+  it("gives six skills to the Collector and none to the CRM watcher", () => {
     const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    expect(ORDER_TO_CASH.skills).toHaveLength(7);
-    expect(skillsOf("collector")).toEqual(["writing-the-first-plan", "changing-the-plan", "keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "keeping-team-pages", "working-in-a-browser"]);
+    expect(ORDER_TO_CASH.skills).toHaveLength(6);
+    expect(skillsOf("collector")).toEqual(["writing-the-first-plan", "changing-the-plan", "keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "working-in-a-browser"]);
     expect(skillsOf("crm-watcher")).toEqual([]);
   });
 

@@ -209,7 +209,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["editor"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["editor"] },
-    { slug: "keeping-team-pages", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     // The Editor plans the main idea and the call to action with it. The Writer writes the issue with it. The
     // Reviewer scores the issue with it.

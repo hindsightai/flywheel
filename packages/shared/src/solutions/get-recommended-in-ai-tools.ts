@@ -218,7 +218,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["ai-lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["ai-lead"] },
-    { slug: "keeping-team-pages", roles: ["ai-lead"] },
     // Both roles that ask a question in an AI tool, in the browser this product runs.
     { slug: "working-in-a-browser", roles: ["ai-lead", "researcher"] },
     // The Researcher writes the notes on the cited sources with it. The Writer writes the page with it. The lead

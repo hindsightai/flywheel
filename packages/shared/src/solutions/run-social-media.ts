@@ -232,7 +232,6 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule-of-a-goal", roles: ["planner"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["planner"] },
-    { slug: "keeping-team-pages", roles: ["planner"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...PUBLISHER_SKILLS.map((slug) => ({ slug, roles: ["publisher"] })),
     // The Planner gives each idea its point and form with it. The Writers write each post with it. The Reviewer
