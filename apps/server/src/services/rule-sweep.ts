@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
-import { agentSkills, agents, businessFunctions, newId, ruleTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, newId, pipelineStages, pipelines, ruleTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -166,22 +166,26 @@ export function createRuleSweep(deps: RuleSweepDeps) {
   }
 
   /**
-   * The enabled skills given to an agent that works for the function, in the rule's role when the rule has one. The
-   * scope is the one an agent's read uses. A skill of another team is left out.
+   * The enabled skills that the work of the function reads, in the rule's role when the rule has one. An agent that
+   * works for the function holds some. A stage of the function gives the others to each run of its tasks, and no agent
+   * holds those. The scope is the one an agent's read uses. A skill of another team is left out.
    */
   async function skillsInScope(companyId: string, fn: FunctionRow, roleKey: string | null): Promise<string[]> {
+    const readable = and(eq(skills.companyId, companyId), eq(skills.enabled, true), or(eq(skills.teamId, fn.teamId), isNull(skills.teamId)));
     const where = [eq(agents.companyId, companyId), ne(agents.status, "retired")];
     if (roleKey) where.push(eq(agents.solutionRoleKey, roleKey));
     const candidates = await db.select({ id: agents.id }).from(agents).where(and(...where));
     const scopes = await functionsOfAgents(db, companyId, candidates.map((row) => row.id));
     const agentIds = candidates.map((row) => row.id).filter((id) => scopes.get(id)?.has(fn.id));
-    if (agentIds.length === 0) return [];
-    const rows = await db
+    const held = agentIds.length === 0 ? [] : await db.selectDistinct({ id: skills.id }).from(agentSkills).innerJoin(skills, eq(skills.id, agentSkills.skillId)).where(and(inArray(agentSkills.agentId, agentIds), readable));
+    // A rule for a role reaches the stages that an agent of that role owns.
+    const ofStages = await db
       .selectDistinct({ id: skills.id })
-      .from(agentSkills)
-      .innerJoin(skills, eq(skills.id, agentSkills.skillId))
-      .where(and(inArray(agentSkills.agentId, agentIds), eq(skills.companyId, companyId), eq(skills.enabled, true), or(eq(skills.teamId, fn.teamId), isNull(skills.teamId))));
-    return rows.map((row) => row.id);
+      .from(pipelineStages)
+      .innerJoin(pipelines, eq(pipelines.id, pipelineStages.pipelineId))
+      .innerJoin(skills, eq(skills.id, pipelineStages.skillId))
+      .where(and(eq(pipelineStages.companyId, companyId), or(eq(pipelines.businessFunctionId, fn.id), ...(fn.pipelineId ? [eq(pipelines.id, fn.pipelineId)] : [])), readable, ...(roleKey ? [inArray(pipelineStages.ownerAgentId, agentIds.length > 0 ? agentIds : [""])] : [])));
+    return [...new Set([...held, ...ofStages].map((row) => row.id))];
   }
 
   /**

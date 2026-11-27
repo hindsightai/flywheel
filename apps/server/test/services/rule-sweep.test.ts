@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { pipelineStages, agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../support/fixtures";
@@ -168,6 +168,22 @@ describe("the sweep of a skill", () => {
     await ctx.services.personRules.sweepRule(companyId, key);
     expect(sweepQueries().filter((query) => query.includes("The skill:"))).toEqual([]);
     expect(await amendmentsOf()).toEqual([]);
+  });
+
+  it("reads a skill that no agent holds and a stage of the function gives", async () => {
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.skillId, skillId));
+    const key = await aPersonRule();
+    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(0);
+
+    const pipelineId = newId();
+    await ctx.db.insert(pipelines).values({ id: pipelineId, companyId, key: "hooks", name: "Hooks", businessFunctionId: functionId });
+    await ctx.db.insert(pipelineStages).values({ id: newId(), companyId, pipelineId, key: "draft", name: "Draft", position: 0, skillId });
+    expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(1);
+    // The run of a task of that stage reads the new line.
+    const [read] = await ctx.services.skills.forAgent(companyId, writer.id, { stageKey: "draft", stageSkillId: skillId });
+    expect(read!.body).toContain(NEW_LINE);
+    expect(read!.body).not.toContain(OLD_LINE);
   });
 
   it("whose reflect fails leaves the rule in place and makes nothing", async () => {
