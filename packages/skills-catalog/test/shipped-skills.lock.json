@@ -8,8 +8,8 @@
     "sha256": "74dc8376d79f99dff62abe34e33c7ea1ab7f8851678de0600976700d905fb3c1"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "5",
-    "sha256": "9ec55ea3a3cb50a2d0d6eab05ad41cecefaaf0afc43a08fdf5d8aef1c56da629"
+    "version": "6",
+    "sha256": "a2bf02b948cceef09bf9186dca79e7d03815b5c7c2fef2facbde11f60e8a1168"
   },
   "asking-the-person-to-connect-a-tool": {
     "version": "4",
@@ -36,8 +36,8 @@
     "sha256": "9c74c3d1b1b2a311ce4e4e56e3a4eafeb4a8564bbfae1b86904f8d3743370a3a"
   },
   "handing-work-to-another-agent": {
-    "version": "8",
-    "sha256": "06734a960da408fc699851707a77672def762790002863de5f564f63a3698111"
+    "version": "9",
+    "sha256": "c4ef1b3f19912d9792fcb10ec9d73bd0f2383186dc0d04c798aeb308dfbd560b"
   },
   "hiring-an-agent": {
     "version": "7",
@@ -88,8 +88,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "8",
-    "sha256": "59e9b9a6709e10a9505b7ff540297ac7d0eae69f3fc31d39c1db06e96b24fb61"
+    "version": "9",
+    "sha256": "f449f60c1645bba5a29ef6373e89cc3860a12fb6720758d1e12b4a8c0202d249"
   },
   "testing-two-values-of-a-choice": {
     "version": "6",

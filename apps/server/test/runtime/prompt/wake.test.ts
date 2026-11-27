@@ -18,10 +18,35 @@ describe("why the run started", () => {
   });
 });
 
+describe("the other texts of a wake", () => {
+  const run = (over: Partial<Parameters<typeof buildRunPrompt>[0]>) => buildRunPrompt({ ...base, ...over }).prompt;
+
+  it("a carry-on run states that the last run stopped, and gives no order", () => {
+    expect(sectionNamed(run({ wakeReason: "continuation", wakePayload: { carryOn: true } }), "## Why you run").split("\n")[1]).toBe("Your last run moved this task forward, then stopped with nothing scheduled.");
+  });
+
+  it("a filed task that closed is 1 fact", () => {
+    expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
+  });
+
+  it("a change that a person asked for gives the tool that asks again, as a label", () => {
+    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## A person asked for a change").split("\n").slice(1, 4)).toEqual(["A person asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The person wrote:"]);
+  });
+
+  it("a deliverable that a person sent back states where the work product is", () => {
+    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }), "## A person sent a deliverable back").split("\n")[1]).toBe("A person asked for a change to ACME-7 before it goes out. Its work product is back in your stage.");
+  });
+
+  it("a choice of the next stage lists the stages", () => {
+    const prompt = run({ wakeComments: [], wakePayload: { workProductChoice: { title: "Pricing", workProductId: "wp-1", stage: "Brief", identifier: "ACME-7", options: [{ name: "Draft" }, { name: "Dropped" }] } } });
+    expect(sectionNamed(prompt, "## A work product waits for you to choose its next stage").trimEnd().split("\n").at(-1)).toBe("- It can go to: Draft or Dropped.");
+  });
+});
+
 describe("a deliverable a person sent back", () => {
-  it("names the deliverable, tells the agent to send it on again, and quotes the person's note", () => {
+  it("gives the deliverable, and quotes the person's note", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { interactionId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
-    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it goes out. Its work product is back in your stage. Make the change, then mark the task done with update_task.");
+    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it goes out. Its work product is back in your stage.\nThe person wrote:");
     expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
   });
 });
@@ -50,11 +75,10 @@ describe("the page to a lead", () => {
 });
 
 describe("a task the agent filed closed", () => {
-  it("names the task and sends the agent to read its result, not to a subtask that does not exist", () => {
+  it("gives the task that closed, and no sentence about a subtask that does not exist", () => {
     const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "children_completed", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "done" } } }).prompt;
     expect(prompt).toContain('## Why you run\nA task you filed is done: ACME-9 "Topic list".');
     expect(prompt).not.toContain("Every subtask of this task is finished.");
-    expect(prompt).toContain("Read its result with get_task_context");
     const cancelled = buildRunPrompt({ ...base, task: null, wakeReason: "cancelled", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "cancelled" } } }).prompt;
     expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
   });

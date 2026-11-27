@@ -15,7 +15,7 @@ function labelFor(options: unknown, id: string): string {
  * none of them can open a section of its own.
  */
 function renderAnswer(a: AnsweredInteraction): string[] {
-  const out: string[] = ["", `### ${JSON.stringify(a.title)} — ${a.status} by ${JSON.stringify(a.answeredBy)} (${a.answeredAt})`];
+  const out: string[] = ["", `### ${JSON.stringify(a.title)}: ${a.status} by ${JSON.stringify(a.answeredBy)} (${a.answeredAt})`];
   switch (a.kind) {
     case "questions": {
       for (const raw of arr(a.payload.questions)) {
@@ -81,7 +81,7 @@ export function answersSection(input: PromptInput): string[] {
   const lines: string[] = [];
   if (input.answers.length > 0) {
     // For a `question_answered` run this is why the run exists.
-    lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
+    lines.push("", "## What the person answered", "These are the requests you made, and what the person did with each.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
   }
   return lines;

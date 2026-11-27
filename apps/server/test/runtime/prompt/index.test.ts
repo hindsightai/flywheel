@@ -26,7 +26,7 @@ describe("the whole prompt", () => {
 
   it("omits empty sections and the memory heading when there is nothing", () => {
     const { prompt } = buildRunPrompt({ ...base, memory: [], documents: [], thread: [], wakeComments: [], task: { ...base.task, parent: null, children: [] } });
-    for (const absent of ["## What you and your team already know", "## Documents", "## Thread", "## Parent", "## Subtasks", "## What the operator answered"]) expect(prompt).not.toContain(absent);
+    for (const absent of ["## What you and your team already know", "## Documents", "## Thread", "## Parent", "## Subtasks", "## What the person answered"]) expect(prompt).not.toContain(absent);
   });
 });
 

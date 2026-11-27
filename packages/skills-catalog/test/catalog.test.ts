@@ -93,10 +93,10 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
-    expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");
+    expect(body).toContain("Give each input document by its key, and the task that holds it by its identifier.");
     expect(body).toContain("A review is a stage of the work product.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
     // The sample title an agent could copy is gone.
@@ -136,7 +136,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
@@ -393,7 +393,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("5");
+    expect(String(asking.frontmatter.version)).toBe("6");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");

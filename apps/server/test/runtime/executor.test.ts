@@ -61,7 +61,7 @@ describe("result contract", () => {
     expect((await task(t.id)).blockedReason).toBeNull();
     for (let i = 0; i < MAX_CARRY_ONS; i++) {
       await run();
-      expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Do the next step you named in the thread.");
+      expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Your last run moved this task forward, then stopped with nothing scheduled.");
     }
     const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json();
     expect(runs.items.map((r: { invocationSource: string }) => r.invocationSource)).toEqual(["continuation", "continuation", "continuation", "assigned"]);
@@ -80,7 +80,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env.HOS_WAKE_REASON).toBe("commented");
-    expect(call.prompt).not.toContain("Do the next step you named in the thread.");
+    expect(call.prompt).not.toContain("Your last run moved this task forward, then stopped with nothing scheduled.");
     expect(call.prompt).toMatch(new RegExp(`## Why you run\\nSomeone commented on your task\\.\\n- Asked by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
   });
 
@@ -698,7 +698,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
-    expect(call.prompt).toContain("## What the operator answered");
+    expect(call.prompt).toContain("## What the person answered");
     expect(call.prompt).toContain("```\nFile a Battlecard.\n```");
   });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
@@ -717,7 +717,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env.HOS_WAKE_REASON).toBe("question_answered");
-    expect(call.prompt).toContain("## What the operator answered");
+    expect(call.prompt).toContain("## What the person answered");
     expect(call.prompt).toContain('They chose: "Northstar"');
     expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");
   });

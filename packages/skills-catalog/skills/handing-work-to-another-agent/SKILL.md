@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 8
+version: 9
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -15,17 +15,17 @@ Delegate when the work needs a skill you do not have, a credential you cannot re
 
 ## How to hand work on
 
-Create the task with `create_task` as a subtask of yours. The title names the result the assignee hands back. The description says what done looks like, what is already decided, and where the inputs are. Assign it. The assignee is woken.
+Create the task with `create_task` as a subtask of yours. The title gives the result that the assignee hands back. The description says what done looks like, what is already decided, and where the inputs are. Assign it. The assignee is woken.
 
 ## A step on its own inputs
 
 A step that another agent does on its own inputs is a child task. The child has its own assignee, status, thread and documents. Do not do that step yourself on the parent task. Do not ask for it in a comment.
 
-A step of a work product names the work product. Give `workProductId` when you create it. The work product waits for that step before it moves on. Name an assignee whose job the step is. A child for the wrong agent is work nobody does.
+A step of a work product belongs to that work product. Give `workProductId` when you create it. The work product waits for that step before it moves on. Choose an assignee whose job the step is. A child for the wrong agent is work nobody does.
 
 The work of a stage is the stage's own task. Do not file a child task for the work a later stage does. The stage opens its task for its owner when the work product gets there.
 
-The description names the inputs. Name each input document by its key and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
+The description lists the inputs. Give each input document by its key, and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
 
 A review is a stage of the work product. Do not file a child task to review a deliverable. When your stage's work is done, mark your task done. The done moves the work product to the review stage, and its owner gets the review task.
 
@@ -35,9 +35,17 @@ A check that writes its own result closes with that result. Mark it done with `u
 
 A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product's deliverable document, as a new version with `write_deliverable`. Then the stages after it review it.
 
+When a task that you filed closes, the server wakes you. Read its result with `get_task_context`. Then file the work that the result makes possible. When no work follows, write why on your task.
+
 ## The order of the steps
 
 When one piece needs another first, give `blockedByTaskIds` when you create it. The order then holds without you. The assignee starts when the last task it waits for is done. To change the order of a task that exists, use `set_dependencies`. Do not write "after X" in a description in place of an order.
+
+## A stage with 2 or more next stages
+
+When your stage has 2 or more next stages, the done on its last task moves nothing. The owner of the stage chooses the next stage.
+
+Move the work product to 1 of the stages with `move_work_product`. Write the task of that stage in `task`. Say what to do this time, what to read first, and what done means.
 
 ## A handoff carries no date
 

@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 8
+version: 9
 tags: [doctrine]
 builtIn: true
 ---
@@ -14,6 +14,7 @@ builtIn: true
 2. Read the rules and the person's answers about what the work may contain.
 3. Read the section "Why you run". When your last run ended early or failed, read the thread. Go on from the last step. When you cannot go on, write what blocks you.
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
+5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 
 ## The steps of the task
 
@@ -50,6 +51,7 @@ Do not make one of these choices yourself.
 
 ## Before your run ends
 
+- When a next step is left and nothing blocks it, do it in this run. Or book the next run with `schedule_wake`.
 - When the task cannot go on, call `block_task` with one sentence that someone can act on.
 - Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
 - Post one comment per step. Do not restate a comment you just posted.
