@@ -582,6 +582,9 @@ describe("the outcome loop on the database", () => {
       expect(more).toEqual([]);
       expect(done).toMatchObject({ status: "todo", assigneeId: lead.id });
       expect(done!.description).toContain("120");
+      expectFactLines(done!.description, "reviewing-the-strategy");
+      expect(done!.description).toContain("- Done value: 120");
+      expect(done!.description).not.toContain("Report to the person");
       // PRD 9, open question 2: the task does not say whether the team keeps its schedule.
       expect(done!.description).not.toContain("Keep the schedule");
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, done!.id));
@@ -619,6 +622,9 @@ describe("the outcome loop on the database", () => {
       expect(more).toEqual([]);
       expect(review).toMatchObject({ status: "todo", assigneeId: lead.id, openedWith: "strategy_review" });
       expect(review!.description).toContain("reviewing-the-strategy");
+      expectFactLines(review!.description, "reviewing-the-strategy");
+      expect(review!.description).toContain("- Reasons for the review:");
+      expect(review!.description).not.toMatch(/Review the strategy of your team|Tell the person/);
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, review!.id));
       expect(wakes.map((wake) => wake.reason)).toEqual(["strategy_review"]);
       await newDay();

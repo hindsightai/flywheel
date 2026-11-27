@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
 import { businessFunctions, facts, goalPaces, goals, hypotheses, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
@@ -17,7 +17,6 @@ import type { DecisionService } from "./decisions";
 import type { LibraryMatch, LibraryService } from "./library";
 import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
-import type { WakeService } from "./wakes";
 
 /**
  * When the lead plans (PRD 4.6). Plan 2026-11-24, Part C: the routine "Plan the schedule" that the server keeps for
@@ -132,15 +131,6 @@ export function pastReportFacts(past: readonly HypothesisReports[], zone: string
     ]);
 }
 
-/** The description of the done-value task (PRD 4.1). */
-export function doneValueDescription(northStar: { statement: string; measureKey: string; doneValue: number }, current: number, today: string): string {
-  return [
-    `The north star ${JSON.stringify(northStar.statement)} reached its done value on ${today}.`,
-    `${northStar.measureKey} is ${numberWords(current)}. The done value is ${numberWords(northStar.doneValue)}.`,
-    "Report to the person with the numbers. The person keeps the north star, raises the done value, sets a new north star, or ends the work of the function.",
-  ].join("\n");
-}
-
 /**
  * True when `current` has reached the done value. The direction comes from `from`, the first value the north star had:
  * a north star that started below its done value reaches it from below.
@@ -230,32 +220,10 @@ function triggerWords(trigger: StrategyTrigger): string {
   }
 }
 
-/** The description of "Review the strategy": the triggers, the north star and the active goals with their pace. */
-export function strategyReviewDescription(
-  triggers: readonly StrategyTrigger[],
-  northStar: { statement: string; measureKey: string; doneValue: number | null; current: number | null; trend: number | null },
-  active: ReadonlyArray<{ goal: Pick<Goal, "id" | "measureKey" | "target" | "endOn" | "approach">; pace: GoalPace | null }>,
-): string {
-  return [
-    "Review the strategy of your team. Follow the reviewing-the-strategy skill.",
-    "",
-    "Why you review now:",
-    ...triggers.map((trigger) => `- ${triggerWords(trigger)}`),
-    "",
-    `The north star: ${JSON.stringify(northStar.statement)}. ${northStar.measureKey} is ${northStar.current === null ? "not read yet" : numberWords(northStar.current)}. Trend: ${northStar.trend === null ? "not known" : `${numberWords(northStar.trend)} a day`}. Done value: ${northStar.doneValue === null ? "none" : numberWords(northStar.doneValue)}.`,
-    "",
-    "The active goals:",
-    ...(active.length > 0 ? active.map(({ goal, pace }) => `- ${goalWords(goal)}${pace ? ` ${paceWords(pace)}` : ""}`) : ["- No active goal."]),
-    "",
-    "Tell the person in this task what you changed and why, with the numbers.",
-  ].join("\n");
-}
-
 export interface OutcomeLoopDeps {
   db: Database;
   log: Logger;
-  tasks: Pick<TaskService, "createWithin" | "addCommentInTx" | "openTriggered">;
-  wakes: Pick<WakeService, "enqueue">;
+  tasks: Pick<TaskService, "addCommentInTx" | "openTriggered">;
   now?: () => Date;
   /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
@@ -271,21 +239,6 @@ export { zoneOf };
 export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   const { db, log } = deps;
   const clock = deps.now ?? (() => new Date());
-
-  /** Opens a task of the loop for the lead with its own wake (Decision 4). Null when the function has no lead. */
-  async function openForLead(tx: Executor, companyId: string, businessFunctionId: string, task: { title: string; description: string; goalId?: string | null }, reason: WakeReason | null): Promise<Task | null> {
-    const lead = await leadOfFunction(tx, companyId, businessFunctionId);
-    if (!lead) {
-      log.warn("no task of the loop: the function has no lead", { companyId, businessFunctionId, title: task.title });
-      return null;
-    }
-    const args = { title: task.title, description: task.description, status: "todo" as const, priority: 0, assignee: { kind: "agent" as const, id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId };
-    // A task with no wake reason of its own wakes the lead with `assigned`.
-    if (!reason) return deps.tasks.createWithin(tx, companyId, args, null, { createdBy: SYSTEM_ACTOR, goalId: task.goalId ?? null });
-    const made = await deps.tasks.createWithin(tx, companyId, args, null, { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: reason, goalId: task.goalId ?? null });
-    await deps.wakes.enqueue(tx, { companyId, agentId: lead, taskId: made.id, reason, detail: made.id, requestedBy: SYSTEM_ACTOR, payload: { mutation: reason } });
-    return made;
-  }
 
   /**
    * PRD 4.1 and 4.3: the values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
@@ -390,7 +343,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * PRD 4.8: opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
    * function with no north star has no strategy to review.
    */
-  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string }, northStar: { id: string; statement: string; measureKey: string; doneValue: number | null } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
+  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string; doneValue: number | null } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
     if (!northStar) return;
     const from = addDays(today, -(settings.behindDays + 1));
     const ids = active.map((goal) => goal.id);
@@ -407,9 +360,34 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const days = [first, latest].filter((row): row is NonNullable<typeof row> => row !== undefined);
     const triggers = strategyTriggers(northStar, byGoal, ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
     if (triggers.length === 0) return;
-    const description = strategyReviewDescription(triggers, { ...northStar, current: latest?.current ?? null, trend: latest?.trend ?? null }, active.map((goal) => ({ goal: toGoal(goal), pace: paces.get(goal.id) ?? null })));
-    const made = await openForLead(tx, companyId, fn.id, { title: STRATEGY_REVIEW_TITLE, description }, "strategy_review");
-    if (made) log.info("strategy review opened", { companyId, businessFunctionId: fn.id, taskId: made.id, triggers: triggers.map((trigger) => trigger.kind) });
+    const current = latest?.current ?? null;
+    const trend = latest?.trend ?? null;
+    const made = await deps.tasks.openTriggered(tx, {
+      companyId,
+      businessFunctionId: fn.id,
+      agentId: leadId,
+      title: STRATEGY_REVIEW_TITLE,
+      start: { wake: "strategy_review" },
+      facts: [
+        ["Reasons for the review", triggers.map(triggerWords)],
+        ["North star", JSON.stringify(northStar.statement)],
+        ["Measure", northStar.measureKey],
+        ["Value now", current === null ? "not read yet" : numberWords(current)],
+        ["Trend", trend === null ? "not known" : `${numberWords(trend)} a day`],
+        ["Done value", northStar.doneValue === null ? "none" : numberWords(northStar.doneValue)],
+        [
+          "Active goals",
+          active.length > 0
+            ? active.map((goal) => {
+                const pace = paces.get(goal.id);
+                return `${goalWords(toGoal(goal))}${pace ? ` ${paceWords(pace)}` : ""}`;
+              })
+            : "none",
+        ],
+      ],
+      skill: "reviewing-the-strategy",
+    });
+    log.info("strategy review opened", { companyId, businessFunctionId: fn.id, taskId: made.id, triggers: triggers.map((trigger) => trigger.kind) });
   }
 
   /**
@@ -532,11 +510,25 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       const from = written.first?.current ?? written.values.current;
       const reachedBefore = written.before?.current != null && reachedDoneValue(written.before.current, done, from);
       if (reachedDoneValue(written.values.current, done, from) && !reachedBefore) {
-        await openForLead(tx, companyId, fn.id, { title: DONE_VALUE_TITLE, description: doneValueDescription({ ...written.northStar, doneValue: done }, written.values.current, today) }, null);
+        await deps.tasks.openTriggered(tx, {
+          companyId,
+          businessFunctionId: fn.id,
+          agentId: lead,
+          title: DONE_VALUE_TITLE,
+          start: { wake: "assigned" },
+          facts: [
+            ["North star", JSON.stringify(written.northStar.statement)],
+            ["Measure", written.northStar.measureKey],
+            ["Value now", numberWords(written.values.current)],
+            ["Done value", numberWords(done)],
+            ["Reached on", today],
+          ],
+          skill: "reviewing-the-strategy",
+        });
         log.info("the north star reached its done value", { companyId, businessFunctionId: fn.id, northStarId: written.northStar.id });
       }
     }
-    await reviewStrategy(tx, companyId, fn, written.northStar, settings, active, written.paces, today, zone, now);
+    await reviewStrategy(tx, companyId, fn, lead, written.northStar, settings, active, written.paces, today, zone, now);
   }
 
   return {

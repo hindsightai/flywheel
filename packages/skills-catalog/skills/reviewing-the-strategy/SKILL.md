@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
-description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day."
-version: 4
+description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
+version: 5
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -77,3 +77,9 @@ The server opens "Review the goal" for the lead on the end day of a goal. The ta
 1. Decide the goal with `decide_goal`: met or missed. Give the reason with the numbers.
 2. Decide the hypothesis of the goal with `decide_hypothesis`.
 3. Move or cancel each task that has not started, with `change_scheduled_work`.
+
+## When the north star reaches its done value
+
+The server opens a task for the lead on the day the north star reaches its done value. The task gives the value now and the done value.
+
+Report to the person in the task, with the numbers. The person decides what comes next. The person can keep the north star, raise the done value or set a new north star. The person can also end the work of the function.
