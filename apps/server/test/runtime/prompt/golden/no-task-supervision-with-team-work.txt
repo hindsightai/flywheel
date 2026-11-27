@@ -106,10 +106,10 @@ Likes numbers.
 ```
 
 ## Why you were woken
-You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).
+You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.
 
 ## What looks stuck
-Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.
+No task is listed.
 
 ## How this company works
 Your skills are files. Each line names a skill, when to use it, and its file. Read the file before you do that work. Follow it.
@@ -192,4 +192,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":6598,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":6650,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

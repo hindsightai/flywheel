@@ -24,7 +24,8 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   retry: "Your previous run failed; this is a retry.",
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
   question_answered: "The operator answered what you asked.",
-  supervision: "You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).",
+  supervision:
+    "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
   look_back: "This deliverable is done. It was sent back or failed a review first. Look back on it.",
@@ -36,30 +37,21 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   reflection: "Look back on a piece of work and on the trace of your runs on it.",
 };
 
-const LEAD_PAGE_WORDS =
-  "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.";
-
-/** Why the run started, the supervisor's words, and what looks stuck. */
+/** Why the run started, and what looks stuck. */
 export function wakeSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
   const lines: string[] = [];
-  // A lead is paged with its team's stalls. It has no company_status, so the supervisor's words would send it to a tool it cannot call.
-  const leadPage = input.wakeReason === "supervision" && typeof payload.teamId === "string";
   // A task this agent filed for another agent closed. The wake binds no task, so the payload names it.
   const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
   const filedWords = filed
     ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}. Read its result with get_task_context. Then file the work that this result makes possible, or say why none is needed.`
     : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_WORDS : null;
-  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : (filedWords ?? carryOn ?? WAKE_WORDS[input.wakeReason]));
-  if (typeof payload.supervisorInstructions === "string" && payload.supervisorInstructions.trim()) {
-    // Above the comments and the thread: the supervisor woke this agent to say something, and that something is why the run exists.
-    lines.push("", "## The supervisor asks", "The company's supervisor woke you with these instructions. Follow them before anything else on this task.", fence(payload.supervisorInstructions));
-  }
+  lines.push("", "## Why you were woken", filedWords ?? carryOn ?? WAKE_WORDS[input.wakeReason]);
   if (input.wakeReason === "supervision") {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];
     lines.push("", "## What looks stuck");
-    if (stalls.length === 0) lines.push("Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.");
+    if (stalls.length === 0) lines.push("No task is listed.");
     for (const stall of stalls) {
       lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
       // An agent that blocked its task for the lead says what it needs. The lead does that, or tells it how.

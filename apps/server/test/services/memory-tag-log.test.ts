@@ -28,7 +28,7 @@ describe("the tag of a log row", () => {
     const write = new Set(["kind:note", "skill:*", "team:*"]);
     expect(readCovers([{ tags: ["skill:*"], match: "any_strict" }], write)).toBe(true);
     expect(readCovers([{ tags: ["skill:*", "kind:goal"], match: "all_strict" }], write)).toBe(false);
-    expect(readCovers([{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: ["team:*"], match: "any_strict" }], write)).toBe(false);
+    expect(readCovers([{ tags: ["kind:lookback"], match: "all_strict" }, { tags: ["team:*"], match: "any_strict" }], write)).toBe(false);
     // A read with no tag group reads the whole bank.
     expect(readCovers([], write)).toBe(true);
   });

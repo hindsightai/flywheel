@@ -107,8 +107,8 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...lookBack, task: reopened })).toMatchObject({ kind: "refuse", code: "task_locked", params: { agent: "Writer", other: "Editor" }, keep: false });
     expect(decideAdmission({ ...lookBack, task: { ...reopened, checkout: { agentId: base.agent.id, agentName: "Writer", forced: false } } })).toEqual({ kind: "admit" });
   });
-  it("P7: a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
-    // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the supervisor.
+  it("a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
+    // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the page to a lead.
     expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: null }, task: null, actionableTasks: 0 })).toEqual({ kind: "admit" });
     expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toEqual({ kind: "admit" });
   });

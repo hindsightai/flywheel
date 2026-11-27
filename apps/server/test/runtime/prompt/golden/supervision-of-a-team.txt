@@ -109,7 +109,7 @@ Likes numbers.
 You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.
 
 ## What looks stuck
-Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.
+No task is listed.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
 ```
@@ -248,4 +248,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10245,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10152,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

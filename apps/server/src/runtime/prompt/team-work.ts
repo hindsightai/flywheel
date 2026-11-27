@@ -9,7 +9,7 @@ const TEAM_WORK_MEMBER =
 
 /**
  * The team's open tasks, with the agent's words on each blocked one. Only a run with no task shows them, and a
- * supervision run lists what looks stuck in their place.
+ * page to a lead lists what looks stuck in their place.
  *
  * On 2026-11-19 the Editor and the Producer were woken by hand, read only "The operator woke you", and ended with
  * "I have no open task" while three tasks of the team waited on them.

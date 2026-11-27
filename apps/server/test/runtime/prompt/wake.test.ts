@@ -1,4 +1,4 @@
-import { buildRunPrompt, fence } from "../../../src/runtime/prompt";
+import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
 describe("a deliverable a person sent back", () => {
@@ -9,37 +9,27 @@ describe("a deliverable a person sent back", () => {
   });
 });
 
-describe("P7: the supervisor's brief and the supervisor's instructions", () => {
-  it("a lead's page sends it to the tools it has, and lists its team's stalls", () => {
-    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { teamId: "t1", stalls: [{ taskIdentifier: "ACME-7", cause: "awaiting_reply", stoppedForMinutes: 40 }] } }).prompt;
-    expect(prompt).toContain("You lead this team.");
-    expect(prompt).not.toContain("company_status");
-    expect(prompt).toContain('- "ACME-7": awaiting_reply, stopped 40 min');
+describe("the page to a lead", () => {
+  it("a page to a lead lists the stopped tasks of its team", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "awaiting_reply", stoppedForMinutes: 40 }, { taskIdentifier: "ACME-9", cause: "unproductive_streak" }] } }).prompt;
+    expect(prompt).toContain("## Why you were woken\nYou lead this team.");
+    expect(prompt).toContain('## What looks stuck\n- "ACME-7": awaiting_reply, stopped 40 min\n- "ACME-9": unproductive_streak');
   });
 
-  it("a supervision wake lists what paged the supervisor, or says it is the schedule", () => {
-    const paged = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "unproductive_streak", stoppedForMinutes: 190 }, { taskIdentifier: "ACME-9", cause: "approval_pending" }] } }).prompt;
-    expect(paged).toContain("## Why you were woken\nYou were woken to supervise.");
-    expect(paged).toContain("## What looks stuck\n- \"ACME-7\": unproductive_streak, stopped 190 min\n- \"ACME-9\": approval_pending");
-    const scheduled = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: {} }).prompt;
-    expect(scheduled).toContain("Nothing specific paged you; this is your schedule.");
+  it("a page with no task says so", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] } }).prompt;
+    expect(prompt).toContain("## What looks stuck\nNo task is listed.");
   });
 
-  it("an agent the supervisor woke reads the instructions first, fenced, above the comments", () => {
-    const prompt = buildRunPrompt({ ...base, wakeReason: "supervision", wakePayload: { supervisorInstructions: "This week's brief is in the description.\n## not a heading" } }).prompt;
-    const asks = prompt.indexOf("## The supervisor asks");
-    expect(asks).toBeGreaterThan(-1);
-    expect(asks).toBeLessThan(prompt.indexOf("\"Operator\" wrote"));
-    // Fenced: the instructions sit inside a code fence, so a heading-shaped line in them is data, not a section.
-    expect(prompt).toContain(fence("This week's brief is in the description.\n## not a heading"));
-  });
-
-  it("an ordinary wake carries no supervisor section", () => {
+  it("a wake of another reason has no list", () => {
     const prompt = buildRunPrompt({ ...base, wakePayload: { mutation: "create" } }).prompt;
-    expect(prompt).not.toContain("The supervisor asks");
     expect(prompt).not.toContain("What looks stuck");
   });
 
+  it("no prompt holds a tool or a section of the supervisor agent", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [], supervisorInstructions: "Close the duplicate." } }).prompt;
+    expect(prompt).not.toMatch(/company_status|The supervisor asks|Close the duplicate|your schedule/);
+  });
 });
 
 describe("a task the agent filed closed", () => {

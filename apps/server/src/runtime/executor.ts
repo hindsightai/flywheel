@@ -59,8 +59,6 @@ export interface RunMemory {
   recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]>;
   /** Plan Task F3: a run on a task recalls by its goal only. A task with no goal recalls nothing. */
   recallForGoal?(input: { company: CompanyRow; agent: AgentRow; task: TaskRow }): Promise<string[]>;
-  /** P7: a supervision run recalls what the supervisor found before, by an explicit query, since it has no task to build one from. */
-  recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
   /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
   learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
   /** Plan Part E, Task E2: the brief before work on a deliverable, or null. It never throws and never waits past `timeoutMs`. */
@@ -496,10 +494,8 @@ export function createExecutor(deps: ExecutorDeps) {
     });
     const childResults = await resultsOf(children.filter((c) => c.status === "done"));
     const inputResults = task ? await resultsOf(await listDoneBlockersForTask(db, run.companyId, task.id)) : null;
-    const stalls = Array.isArray((payload as Record<string, unknown>).stalls) ? ((payload as Record<string, unknown>).stalls as Array<{ taskIdentifier: string; cause: string }>) : [];
     // Plan Task F3 (spec §8.5): a run on a task no longer recalls by its title. It recalls by its goal, when it has one.
     const recall = async (): Promise<string[]> => {
-      if (run.invocationSource === "supervision" && deps.memory?.recallForSupervision) return deps.memory.recallForSupervision({ company, supervisor: agent, stalls });
       if (task) return deps.memory?.recallForGoal ? deps.memory.recallForGoal({ company, agent, task }) : [];
       return deps.memory!.recallForRun({ company, agent, task: null });
     };

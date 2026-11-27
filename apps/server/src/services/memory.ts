@@ -1746,18 +1746,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         log.warn("retain finding failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: errorOf(err) });
       }
     },
-
-    /** P7: what the supervisor found before, for its next supervision run. An explicit query: a company-scope run has no task title to build one from. */
-    async recallForSupervision(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]> {
-      const scope = await scopeFor(input.company.id, input.supervisor.id);
-      const query = ["what the supervisor found and fixed before", ...input.stalls.map((s) => `${s.taskIdentifier} ${s.cause}`)].join("\n");
-      // Part A: the supervisor reads the bank of its own team. A supervisor on no team reads nothing.
-      const teamId = await teamOfAgent(input.company.id, input.supervisor);
-      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
-      if (!target) return [];
-      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: [{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: scope.readTags, match: "any_strict" }], maxTokens: 1500 });
-      return hits.map((h) => h.text);
-    },
   };
 }
 export type MemoryService = ReturnType<typeof createMemoryService>;

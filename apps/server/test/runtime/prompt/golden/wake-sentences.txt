@@ -15,7 +15,7 @@ manual: The operator woke you.
 retry: Your previous run failed; this is a retry.
 recovery: Your previous run was interrupted by a restart; continue from the thread.
 question_answered: The operator answered what you asked.
-supervision: You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).
+supervision: You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.
 task_closed_by_other: Someone else closed this task.
 look_back: This deliverable is done. It was sent back or failed a review first. Look back on it.
 scheduled_start: Planned work starts now.

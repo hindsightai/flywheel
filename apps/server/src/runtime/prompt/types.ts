@@ -170,8 +170,7 @@ export interface PromptInput {
    */
   abilities?: AgentAbilities | undefined;
   /**
-   * P7: the wake's payload, read defensively. A `supervision` wake carries `stalls` (what paged the supervisor);
-   * any wake the supervisor made carries `supervisorInstructions`, which the woken agent reads at the top.
+   * The payload of the wake, read with care. A `supervision` wake carries `stalls`: the tasks that the page to a lead lists.
    */
   wakePayload?: Record<string, unknown> | undefined;
   /**
