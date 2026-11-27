@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
@@ -13,6 +13,15 @@ export interface FunctionOfTask {
   deliverables: FunctionDeliverable[];
   /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
   counts: FunctionCount[];
+  /** The measures of the function that an agent reads, in the order of the key. A measure that the server counts is in `counts`. */
+  measures: FunctionMeasure[];
+}
+
+export interface FunctionMeasure {
+  key: string;
+  name: string;
+  /** The page that the number is read on. Null for a measure with no page. */
+  origin: string | null;
 }
 
 export interface FunctionCount {
@@ -100,7 +109,12 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
   }
   const counts = await countsOf(db, companyId, functionId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts };
+  const read = await db
+    .select({ key: measures.key, name: measures.name, origin: measures.origin })
+    .from(measures)
+    .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), ne(measures.source, "count")))
+    .orderBy(asc(measures.key));
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts, measures: read };
 }
 
 /** What done on a task does to its work product, as the prompt says it. */

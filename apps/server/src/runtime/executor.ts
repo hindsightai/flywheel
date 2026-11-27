@@ -653,7 +653,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
-      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       connections,
       emptySlots,

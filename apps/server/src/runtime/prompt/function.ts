@@ -3,7 +3,7 @@ import type { PromptInput } from "./types";
 
 /**
  * The business function section: rows only. Its name and ids, each stage with its key and its owner, each type with
- * its fields, the counts of the server, and the documents of the team. It prints only on a run with a task.
+ * its fields, the counts of the server, each measure that an agent reads, and the documents of the team. It prints only on a run with a task.
  */
 export function functionSection(input: PromptInput): string[] {
   const fn = input.businessFunction;
@@ -19,6 +19,7 @@ export function functionSection(input: PromptInput): string[] {
   // The server's own counts. An agent that counted lines in its own document reported 0 after 3.
   const counts = fn.counts ?? [];
   if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
+  for (const measure of fn.measures ?? []) lines.push(`- Measure: ${JSON.stringify(measure.name)}, key ${JSON.stringify(measure.key)}${measure.origin ? `, read on ${measure.origin}` : ""}.`);
   for (const d of input.documents.filter((document) => document.ofFunction && document.id)) lines.push(`- Document: ${JSON.stringify(d.title)}, key ${JSON.stringify(d.key)}, documentId ${d.id}.`);
   return lines;
 }

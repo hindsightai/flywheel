@@ -100,6 +100,20 @@ describe("the function a task works for", () => {
     expect(again?.counts).toEqual([{ name: "Battlecards published", value: 3, unit: "count" }]);
   });
 
+  it("carries each measure that an agent reads, with its key and its page, and no measure that the server counts", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const channel = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "The channel", variables: {} }, operator);
+    const read = await functionOfTask(ctx.db, companyId, (await firstTaskOf(channel.businessFunctionId))!);
+    expect(read?.measures).toEqual([
+      { key: "video-engagement", name: "Video engagement", origin: "https://studio.youtube.com" },
+      { key: "video-views", name: "Video views", origin: "https://studio.youtube.com" },
+      { key: "watch-time", name: "Watch time", origin: "https://studio.youtube.com" },
+    ]);
+    const cards = await ctx.services.solutions.instantiate((await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const [task] = await ctx.db.select({ id: tasks.id, companyId: tasks.companyId }).from(tasks).where(eq(tasks.businessFunctionId, cards.businessFunctionId)).limit(1);
+    expect((await functionOfTask(ctx.db, task!.companyId, task!.id))?.measures).toEqual([]);
+  });
+
   it("answers the identity field of a type, and null for a type with no such field", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);

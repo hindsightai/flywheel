@@ -47,6 +47,18 @@ describe("the business function in the prompt", () => {
     expect(section({ ...fn, counts })).toContain("- Counted by the server today: Battlecards published 3; Battlecards approved with no change 50%.");
   });
 
+  it("prints 1 line for each measure that an agent reads, with its key and its page", () => {
+    const measures = [{ key: "clicks-from-search", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }];
+    const lines = section({ ...fn, measures });
+    expect(lines).toContain('- Measure: "Clicks from search", key "clicks-from-search", read on https://search.google.com.');
+    expect(lines).toContain('- Measure: "Replies", key "replies".');
+    expect(lines.indexOf('- Measure: "Replies", key "replies".')).toBe(lines.indexOf("- Counted by the server today: Articles out 3.") + 2);
+  });
+
+  it("gives no measure line when the function has no measure that an agent reads", () => {
+    expect(section({ ...fn, measures: [] }).join("\n")).not.toContain("- Measure:");
+  });
+
   it("gives no count line when the function has no count", () => {
     expect(section({ ...fn, counts: [] }).join("\n")).not.toContain("Counted by the server");
   });

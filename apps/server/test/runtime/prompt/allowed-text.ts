@@ -152,6 +152,7 @@ export const FACTS: RegExp[] = [
   line(`- Stages: ${STAGE}(?:; ${STAGE})*`),
   line(`- Type: ${V},(?: typeKey ${V},)? typeId ${V}\\. It (?:is tracked|goes out)\\.(?: Fields: ${FIELD}(?:, ${FIELD})*\\.)?(?: Identity field: ${V}\\.)?`),
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),
+  line(`- Measure: ${V}, key ${V}(?:, read on ${V})?\\.`),
   line(`- Document: ${V}, key ${V}, documentId ${V}\\.`),
   // task.ts
   line(`- Identifier: ${V}`),

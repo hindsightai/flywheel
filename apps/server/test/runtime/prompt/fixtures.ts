@@ -130,6 +130,7 @@ export const kinds: Record<string, PromptInput> = {
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
   "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences.", id: "doc-1", ofFunction: true }] }),
   "lead-with-outcome-and-records": with_({
+    businessFunction: { ...stageTaskRun.businessFunction!, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },
     outcome: {
       byLead: true,
       northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: "Clicks from search", measureDefinition: "a count, read in Search Console", current: 415, trend: 3, doneValue: 550, projectedDoneOn: "2027-02-08" },
