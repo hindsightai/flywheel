@@ -181,7 +181,7 @@ describe("the sweep of a skill", () => {
     await ctx.db.insert(pipelineStages).values({ id: newId(), companyId, pipelineId, key: "draft", name: "Draft", position: 0, skillId });
     expect((await ctx.services.personRules.sweepRule(companyId, key)).amendments).toBe(1);
     // The run of a task of that stage reads the new line.
-    const [read] = await ctx.services.skills.forAgent(companyId, writer.id, { stageKey: "draft", stageSkillId: skillId });
+    const read = (await ctx.services.skills.forAgent(companyId, writer.id, { stageKey: "draft", stageSkillId: skillId })).find((skill) => skill.ofStage);
     expect(read!.body).toContain(NEW_LINE);
     expect(read!.body).not.toContain(OLD_LINE);
   });

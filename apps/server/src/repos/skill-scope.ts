@@ -1,6 +1,6 @@
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
-import { agents, skills, type Executor } from "@hindsight-os/db";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { agents, skillFiles, skills, type Executor } from "@hindsight-os/db";
+import { parseSkillMarkdown, type CatalogSkill } from "@hindsight-os/skills-catalog";
 
 /**
  * The skills an agent reads, in one place. The run prompt and the agent's own tools use the same scope and the same
@@ -34,3 +34,43 @@ export const builtInOf = (catalog: SkillCatalog): CatalogSkill[] => catalog().fi
 
 /** True when the slug is the slug of a built-in skill. */
 export const isBuiltInSlug = (catalog: SkillCatalog, slug: string): boolean => builtInOf(catalog).some((entry) => entry.slug === slug);
+
+export type SkillRow = typeof skills.$inferSelect;
+
+/** A skill that every agent of a team reads. `builtIn`: Hindsight OS ships it. `always`: the prompt prints its body in every run. */
+export type EveryAgentSkill = SkillRow & { builtIn: boolean; always: boolean };
+
+/**
+ * The skills that an agent reads beside the skills it holds. This is the 1 definition. The prompt, use_skill, the
+ * note router, the rule check, the review text and the skill tools of an agent call it.
+ *
+ * The first set: each built-in skill. On a slug, the copy of the agent's team wins, so each agent of a team reads
+ * 1 copy. A built-in skill always prints only when the shipped file says so. An edit of a copy cannot change that.
+ *
+ * The second set: each organization skill whose own file says `always: true`. The files are read in 1 query.
+ *
+ * `unreadable` gets each organization skill whose file does not parse. Such a skill has no flag.
+ */
+export async function skillsOfEveryAgent(exec: Executor, companyId: string, teamId: string | null, catalog: SkillCatalog, unreadable: (row: SkillRow) => void = () => {}): Promise<EveryAgentSkill[]> {
+  const all = await exec.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
+  const bySlug = bySlugFor(all);
+  const out = new Map<string, EveryAgentSkill>();
+  for (const entry of builtInOf(catalog)) {
+    const row = bySlug.get(entry.slug);
+    if (row) out.set(row.slug, { ...row, builtIn: true, always: entry.frontmatter.always === true });
+  }
+  const own = all.filter((row) => row.teamId === null && !out.has(row.slug));
+  const files = own.length === 0 ? [] : await exec.select({ skillId: skills.id, body: skillFiles.body }).from(skills).innerJoin(skillFiles, and(eq(skillFiles.versionId, skills.currentVersionId), eq(skillFiles.path, "SKILL.md"))).where(inArray(skills.id, own.map((row) => row.id)));
+  for (const file of files) {
+    const row = own.find((candidate) => candidate.id === file.skillId)!;
+    let always = false;
+    try {
+      always = parseSkillMarkdown(file.body).frontmatter.always === true;
+    } catch {
+      unreadable(row);
+    }
+    // The team's copy of the slug is the one that the team reads, as for a built-in skill.
+    if (always) out.set(row.slug, { ...bySlug.get(row.slug)!, builtIn: false, always: true });
+  }
+  return [...out.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+}

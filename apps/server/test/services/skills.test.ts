@@ -235,6 +235,64 @@ describe("a built-in skill of an organization", () => {
   });
 });
 
+describe("the skills that every agent reads", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const slugs = () => builtInSkills().map((skill) => skill.slug).sort();
+  const organizationSkill = async (slug: string, extra = "") =>
+    (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\n${extra}---\n\n# ${slug}\n\nThe method of ${slug}.\n` }] }, actor())).id;
+  /** A team with 1 agent that holds no skill. */
+  const aTeam = async (name: string) => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, made.agentIds[0]!));
+    return { teamId: made.teamId, agent: made.agentIds[0]! };
+  };
+  const run = (agentId: string) => ctx.services.skills.forAgent(companyId, agentId);
+
+  it("are the built-in skills, for an agent that holds no skill", async () => {
+    const { agent } = await aTeam("No skill");
+    const got = await run(agent);
+    expect(got.map((skill) => skill.slug).sort()).toEqual(slugs());
+    expect(got.every((skill) => skill.builtIn === true)).toBe(true);
+  });
+
+  it("are the team's copy of a built-in slug, also for an agent that does not hold that copy", async () => {
+    const { teamId, agent } = await aTeam("Own copy");
+    const [have] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, "memory-protocol")));
+    const copy = have?.id ?? (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: "---\nname: memory-protocol\ndescription: The copy of the team.\n---\n\n# It\n\nThe method.\n" }] }, actor(), { teamId })).id;
+    await ctx.db.update(skills).set({ description: "The copy of the team." }).where(eq(skills.id, copy));
+    expect((await run(agent)).find((skill) => skill.slug === "memory-protocol")?.description).toBe("The copy of the team.");
+  });
+
+  it("are each organization skill that always prints, marked, and no other organization skill", async () => {
+    const { agent } = await aTeam("Always");
+    await organizationSkill("the-house-rules", "always: true\n");
+    await organizationSkill("a-plain-skill");
+    const got = await run(agent);
+    expect(got.find((skill) => skill.slug === "the-house-rules")).toMatchObject({ always: true, body: expect.stringContaining("The method of the-house-rules.") });
+    expect(got.map((skill) => skill.slug)).not.toContain("a-plain-skill");
+    expect(got.filter((skill) => skill.always).map((skill) => skill.slug)).toEqual(["the-house-rules"]);
+  });
+
+  it("do not hold a skill that always prints and is turned off", async () => {
+    const { agent } = await aTeam("Off");
+    const id = await organizationSkill("the-house-rules", "always: true\n");
+    await ctx.services.skills.patch(companyId, id, { enabled: false }, ctx.operator.id);
+    expect((await run(agent)).map((skill) => skill.slug)).not.toContain("the-house-rules");
+  });
+
+  it("read always for a built-in slug from the shipped file, so an edit of the copy cannot change it", async () => {
+    const { agent } = await aTeam("Shipped flag");
+    const own = (await ctx.services.skills.list(companyId, null)).find((skill) => skill.teamId === null && skill.slug === "asking-the-person-to-connect-a-tool")!;
+    const detail = await ctx.services.skills.get(companyId, own.id, null);
+    const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace("builtIn: true", "builtIn: true\nalways: true") } : file));
+    expect(files[0]!.body).toContain("always: true");
+    await ctx.services.skills.write(companyId, own.id, { files, summary: "A person added the flag" }, actor());
+    const read = (await run(agent)).find((skill) => skill.slug === "asking-the-person-to-connect-a-tool");
+    expect(read).toMatchObject({ builtIn: true });
+    expect(read?.always).toBeUndefined();
+  });
+});
+
 describe("plan Task B2: the lessons of a skill in an agent's prompt", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
   /** An agent and one skill it reads. The lesson texts are placeholders. They teach no work. */
@@ -378,8 +436,9 @@ describe("the skills a routine gives to the run of its task (plan 2026-11-24, Pa
 
     // An agent with no skills of its own still reads the routine's skills.
     await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
-    expect(await slugsOf(lead)).toEqual([]);
-    expect((await slugsOf(lead, routineId)).sort()).toEqual(["organization-routine-skill", "routine-only-skill"]);
+    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
+    expect((await slugsOf(lead)).filter((slug) => !builtIn.has(slug))).toEqual([]);
+    expect((await slugsOf(lead, routineId)).filter((slug) => !builtIn.has(slug)).sort()).toEqual(["organization-routine-skill", "routine-only-skill"]);
   });
 
   it("a routine's skill of another team does not reach the run", async () => {
@@ -418,7 +477,7 @@ describe("the skill of the task's stage", () => {
     (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\nrequires: [${requires.join(", ")}]\n---\n\n# ${slug}\n\nThe method.\n` }] }, actor(), { teamId })).id;
   /** The skills of a run of the agent, each as its slug. The skill of the stage has a mark. */
   const skillsOf = async (agentId: string, stageSkillId: string | null) =>
-    (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: "draft", stageSkillId })).map((skill) => (skill.ofStage ? `${skill.slug} (of the stage)` : skill.slug));
+    (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: "draft", stageSkillId })).filter((skill) => !skill.builtIn).map((skill) => (skill.ofStage ? `${skill.slug} (of the stage)` : skill.slug));
   /** An installed function with stages. Answers its team, its lead with no skill, its pipeline and its first stage. */
   const aFunctionWithStages = async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch", variables: {} }, actor());
@@ -434,7 +493,7 @@ describe("the skill of the task's stage", () => {
     const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill", ["a-required-skill"]);
     expect(await skillsOf(lead, stageSkill)).toEqual(["a-required-skill", "a-stage-skill (of the stage)"]);
     expect(await skillsOf(lead, null)).toEqual([]);
-    expect(await ctx.services.skills.forAgent(companyId, lead)).toEqual([]);
+    expect((await ctx.services.skills.forAgent(companyId, lead)).filter((skill) => !skill.builtIn)).toEqual([]);
   });
 
   it("is in the list once when the agent also holds it, and still brings what it requires", async () => {
@@ -468,7 +527,7 @@ describe("the skill of the task's stage", () => {
     const stageSkill = await aSkillWithFiles((await aLeadWithNoSkill("The stage's team")).teamId, "one-slug");
     await ctx.db.update(skills).set({ description: "The skill of the stage." }).where(eq(skills.id, stageSkill));
     const got = await ctx.services.skills.forAgent(companyId, lead, { stageKey: "draft", stageSkillId: stageSkill });
-    expect(got.map((skill) => [skill.slug, skill.description, skill.ofStage])).toEqual([["one-slug", "The skill of the stage.", true]]);
+    expect(got.filter((skill) => !skill.builtIn).map((skill) => [skill.slug, skill.description, skill.ofStage])).toEqual([["one-slug", "The skill of the stage.", true]]);
   });
 
   it("is left out when it is turned off", async () => {

@@ -67,7 +67,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
-import { builtInOf, bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, type SkillCatalog } from "../repos/skill-scope";
+import { builtInOf, bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -102,8 +102,6 @@ function filesAsText(files: SkillFile[]): string {
   return text.slice(0, 500_000);
 }
 
-type SkillRow = typeof skills.$inferSelect;
-
 /** The body of `SKILL.md` for the prompt: the Markdown under the frontmatter, trimmed. */
 export interface PromptSkill {
   slug: string;
@@ -113,6 +111,10 @@ export interface PromptSkill {
   files: { path: string; body: string }[];
   /** True for the skill of the task's stage. The prompt names that skill by this mark, because 2 skills can have 1 slug. */
   ofStage?: true;
+  /** True for a built-in skill: every agent reads it. */
+  builtIn?: true;
+  /** True when the prompt of every run prints the body of the skill. */
+  always?: true;
 }
 
 /**
@@ -656,7 +658,11 @@ export function createSkillService(deps: SkillServiceDeps) {
       // the organization, and the run then has it, whichever team the agent on the task is in.
       const [ofStage] = run?.stageSkillId ? await db.select().from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
       if (ofStage) given.push({ skill: ofStage });
+      // The skills that every agent reads, beside the skills that this agent holds.
+      const every = await skillsOfEveryAgent(db, companyId, teamId, catalog, (row) => log.warn("the frontmatter of a skill does not parse, so the run reads no flag of it", { skillId: row.id, slug: row.slug }));
+      for (const skill of every) given.push({ skill });
       if (given.length === 0) return [];
+      const everyById = new Map(every.map((skill) => [skill.id, skill]));
       // A testing skill needs a function of the agent's team with testing on.
       const tests = teamId
         ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
@@ -713,7 +719,8 @@ export function createSkillService(deps: SkillServiceDeps) {
         const body = (await read(row)).body;
         const section = lessonsSection(lessonsOf.get(row.id) ?? []);
         const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
-        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}) });
+        const mark = everyById.get(row.id);
+        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },
