@@ -93,8 +93,8 @@ describe("memory underneath", () => {
     expect(await retainedAs(`brief:${t.id}`)).toBeTruthy();
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    // The task section names the title in its heading and in its fields. The brief is not in the prompt a third time.
-    expect(prompt.split("Write the subscriber hook").length - 1).toBe(2);
+    // The task section gives the title 1 time. The brief is not in the prompt a second time.
+    expect(prompt.split("Write the subscriber hook").length - 1).toBe(1);
     expect(prompt).not.toContain(`${t.identifier}: Write the subscriber hook`);
     expect(prompt).not.toContain("## What you and your team already know");
   });
