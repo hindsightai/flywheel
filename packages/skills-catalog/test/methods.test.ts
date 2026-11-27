@@ -73,6 +73,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-the-person-to-answer-or-approve", "to send out a deliverable"],
   ["starting-and-ending-a-task", "from whom"],
   ["starting-and-ending-a-task", "`blockedByTaskIds` of `block_task`"],
+  ["asking-for-and-doing-a-review", "only when each check of your stage passed"],
+  ["asking-for-and-doing-a-review", "of a lesson that failed"],
+  ["asking-for-and-doing-a-review", "Do not stop a work product to send it back."],
 ];
 
 describe("the methods that left the prompt", () => {

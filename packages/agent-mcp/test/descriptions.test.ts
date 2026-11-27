@@ -4,7 +4,7 @@ import { orderIn, sentencesOf, tokensOf } from "./description-check";
 
 /** The tools whose description still holds an order. A change that takes the orders out of a tool takes the tool out of this list. */
 const NOT_YET: readonly string[] = [
-  "record_review", "stop_work_product",
+ 
  
   "hire_agent", "retire_agent",
   "request_credential", "request_access", "list_connections",
