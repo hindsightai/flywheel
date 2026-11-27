@@ -79,7 +79,7 @@ describe("a team owns its skills", () => {
   it("changes the prompt of team 1 with a version of team 1, and leaves team 2 as it was", async () => {
     const one = await newTeam("Team one");
     const two = await newTeam("Team two");
-    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
+    const [skill] = await skillsOfTeam(one.teamId);
     const lead1 = one.agentIds[0]!;
     const lead2 = two.agentIds[0]!;
     const before = await promptOf(lead2, skill!.slug);
@@ -91,7 +91,7 @@ describe("a team owns its skills", () => {
 
   it("keeps the edit of a team when a second entry in the same team names the same skill", async () => {
     const one = await newTeam("Team one");
-    const [skill] = (await skillsOfTeam(one.teamId)).filter((row) => row.slug !== "testing-two-values-of-a-choice");
+    const [skill] = await skillsOfTeam(one.teamId);
     await rewrite(skill!.id, "Team one learned this.");
     await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "Second", variables: {}, team: { kind: "existing", teamId: one.teamId } }, actor());
     const after = await ctx.services.skills.get(companyId, skill!.id, null);
@@ -251,8 +251,16 @@ describe("the skills that every agent reads", () => {
   it("are the built-in skills, for an agent that holds no skill", async () => {
     const { agent } = await aTeam("No skill");
     const got = await run(agent);
-    expect(got.map((skill) => skill.slug).sort()).toEqual(slugs());
+    // No function of this team tests, so the testing skill stays out.
+    expect(got.map((skill) => skill.slug).sort()).toEqual(slugs().filter((slug) => slug !== "testing-two-values-of-a-choice"));
     expect(got.every((skill) => skill.builtIn === true)).toBe(true);
+  });
+
+  it("gives the testing skill to an agent that holds no skill, only while a function of its team tests", async () => {
+    const { teamId, agent } = await aTeam("Tests");
+    expect((await run(agent)).map((skill) => skill.slug)).not.toContain("testing-two-values-of-a-choice");
+    await ctx.db.update(businessFunctions).set({ hasArms: true }).where(eq(businessFunctions.teamId, teamId));
+    expect((await run(agent)).map((skill) => skill.slug)).toContain("testing-two-values-of-a-choice");
   });
 
   it("are the team's copy of a built-in slug, also for an agent that does not hold that copy", async () => {

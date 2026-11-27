@@ -17,7 +17,6 @@ const LEAD_SKILLS = [
   "keeping-hypotheses",
   "planning-the-schedule-of-a-goal",
   "reviewing-the-strategy",
-  "testing-two-values-of-a-choice",
 ] as const;
 
 /** The harness tools that branch, message or schedule outside the work. The lead still delegates with "Agent". */

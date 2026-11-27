@@ -1,8 +1,9 @@
 ---
 name: testing-two-values-of-a-choice
 description: "Open this when your team must find out which of 2 values of 1 choice moves a measure more. Read here how to run both values at once, compare the medians, and record the result on the hypothesis."
-version: 6
+version: 7
 tags: [doctrine, numbers, plan]
+builtIn: true
 requires: [starting-and-ending-a-task, metrics-and-ledger]
 ---
 

@@ -268,12 +268,12 @@ describe("picking a solution", () => {
   /**
    * P4.1: the SKILLS lines.
    *
-   * Eleven skills. Seven come from the general catalog and teach a method. Four ship with this solution and
+   * Nine skills. Five come from the general catalog and teach a method. Four ship with this solution and
    * teach the trade. Every instance of a role that the entry gives a skill to holds the skill. The entry lists no
    * built-in skill: every agent reads those from the organization.
    */
-  it("installs the ten skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(10);
+  it("installs the nine skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(9);
     await open(made);
     // The skills of the install. The organization has its built-in skills beside them.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
@@ -283,7 +283,7 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "changing-the-plan", "designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "keeping-hypotheses", "planning-the-schedule-of-a-goal",
-      "reviewing-the-strategy", "testing-two-values-of-a-choice", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script", "writing-the-first-plan",
+      "reviewing-the-strategy", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script", "writing-the-first-plan",
     ]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
     expect(holders("writing-the-first-plan")).toEqual(["Producer"]);
@@ -294,8 +294,6 @@ describe("picking a solution", () => {
     expect(holders("planning-the-schedule-of-a-goal")).toEqual(["Producer"]);
     // PRD 4.8: the lead reviews the strategy.
     expect(holders("reviewing-the-strategy")).toEqual(["Producer"]);
-    // Task 4.6: the lead runs a test of one choice, and the Editor sets the choice on each video.
-    expect(holders("testing-two-values-of-a-choice")).toEqual(["Editor", "Producer"]);
     // The 1 skill that every role gets: the playbook this solution ships.
     expect(holders("working-on-the-youtube-channel")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
     // The three only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
@@ -932,7 +930,7 @@ describe("the rules a pick writes", () => {
  * guardrail now. A tool that deletes asks first by its permission.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 12, measures: 4, rules: 13, holds: 1, stages: 6, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 11, measures: 4, rules: 13, holds: 1, stages: 6, types: 1 }],
   ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 7, measures: 2, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 7, measures: 2, rules: 12, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 5, skills: 8, measures: 1, rules: 13, holds: 1, stages: 5, types: 1 }],
@@ -1115,17 +1113,16 @@ describe("the stages of each type", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(false);
   });
 
-  it("installs the SEO entry with testing on, and gives the Editor the skill that teaches it", async () => {
+  it("installs the SEO entry with testing on, and every agent of the team reads the skill that teaches it", async () => {
     const made = await install("automate-seo-strategy");
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
     const types = await typesOfFunction(made);
     expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["page-kind"]);
     await open(made, "automate-seo-strategy");
-    // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
-    const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
-    const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
-    const holders = (held.find((row) => row.slug === "testing-two-values-of-a-choice")?.agentIds ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
-    expect(holders).toEqual(["Editor"]);
+    // The skill is built in. The entry gives it to no role.
+    const team = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.companyId, companyId));
+    expect(team.length).toBeGreaterThan(1);
+    for (const agent of team) expect((await ctx.services.skills.forAgent(companyId, agent.id)).map((skill) => skill.slug)).toContain("testing-two-values-of-a-choice");
   });
 
   it("gives the tracked type the pipeline when the entry produces nothing", async () => {

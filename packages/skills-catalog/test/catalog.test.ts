@@ -35,7 +35,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "writing-for-a-reader"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -433,7 +433,7 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-two-values-of-a-choice")!;
-    expect(String(skill.frontmatter.version)).toBe("6");
+    expect(String(skill.frontmatter.version)).toBe("7");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `kept` with `value`: the value that won.");
     for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule", "start_experiment", "list_experiments", "decide_experiment"]) expect(body, tool).toContain(tool);
@@ -531,12 +531,6 @@ describe("the shipped skills", () => {
       expect(body()).toMatch(/after the Plan/);
       expect(body()).toMatch(/before the skills/);
     });
-  });
-
-  /** The YouTube entry gives the skill to its lead, who writes the result, and to the Editor, who sets the choice. */
-  it("give testing-two-values-of-a-choice to the YouTube lead and the Editor", () => {
-    const declared = SOLUTIONS["run-a-youtube-channel"]!.skills.find((skill) => skill.slug === "testing-two-values-of-a-choice");
-    expect(declared?.roles).toEqual(["producer", "editor"]);
   });
 
   /** No shipped skill names an outside product or the memory system. */
@@ -1054,11 +1048,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** The largest entry declares twelve: its 5 lead skills and 7 skills of its trade. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between six and twelve", () => {
+  /** The largest entry declares eleven: its 5 lead skills and 6 skills of its trade. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between five and eleven", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(6);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(12);
+      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(5);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(11);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }

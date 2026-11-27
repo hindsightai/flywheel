@@ -96,8 +96,8 @@
     "sha256": "4c1b8b8b976eb4cca67d4d7ad7173c62c6d490f29803bd853a487602f2b78bc6"
   },
   "testing-two-values-of-a-choice": {
-    "version": "6",
-    "sha256": "3e407147a63e60dbff504d5e7816cbbebe728ccc6395f206284dcd088e6d65cc"
+    "version": "7",
+    "sha256": "4a36ec4d841583016922cfdf782febc7fb514481d82dac86ecc3f6f634193995"
   },
   "working-in-a-browser": {
     "version": "2",

@@ -73,7 +73,7 @@ import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAg
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
-export const TESTING_SKILLS: readonly string[] = ["testing-two-values-of-a-choice"];
+const TESTING_SKILLS: readonly string[] = ["testing-two-values-of-a-choice"];
 
 export interface SkillServiceDeps {
   db: Database;

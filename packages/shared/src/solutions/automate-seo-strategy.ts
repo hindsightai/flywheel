@@ -276,8 +276,6 @@ const definition: SolutionInput = {
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     // Both roles that read a page in the browser this product runs.
     { slug: "working-in-a-browser", roles: ["editor", "researcher"] },
-    // The Editor sets the page kind on each article and runs the test.
-    { slug: "testing-two-values-of-a-choice", roles: ["editor"] },
     // The Writer meets the page rules while writing. The Reviewer checks them.
     { slug: "checking-a-search-page-before-it-goes-out", roles: ["writer", "reviewer"] },
     // The Editor writes the strategy. The Researcher supplies the figures it rests on.

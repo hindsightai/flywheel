@@ -3,7 +3,6 @@ import { agentSkills, skills } from "@hindsight-os/db";
 import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { TESTING_SKILLS } from "../../src/services/skills";
 
 /** A new lead of a team gets the skills that the lead role of each function's entry holds. */
 let ctx: TestContext;
@@ -19,10 +18,10 @@ afterAll(() => ctx.close());
 
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const ENTRY = findSolution("watch-competitors")!;
-/** The skills that the entry gives to its lead role. A testing skill reaches a run only on a team that tests. */
+/** The skills that the entry gives to its lead role. */
 const leadSkillsOf = (solution: Solution): string[] => {
   const role = solution.roles.find((candidate) => candidate.lead)!;
-  return solution.skills.filter((declared) => declared.roles.includes(role.key) && !TESTING_SKILLS.includes(declared.slug)).map((declared) => declared.slug);
+  return solution.skills.filter((declared) => declared.roles.includes(role.key)).map((declared) => declared.slug);
 };
 const anAgent = async (name: string) => ((await hireAgent(ctx, companyId, { role: "general", name })) as { id: string }).id;
 const readBy = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).map((skill) => skill.slug);
