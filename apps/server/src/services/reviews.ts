@@ -21,7 +21,7 @@ import type { LessonInputSeam } from "./skill-loop";
 import type { TaskService } from "./tasks";
 
 /**
- * Part 5: an agent other than the one that filed the deliverable reviews it. The filer is the agent that created
+ * An agent other than the one that filed the deliverable reviews it. The filer is the agent that created
  * the task. A task an install or a person made has no filer, so nothing on it is a review.
  */
 export function isReviewer(task: Pick<TaskRow, "createdByKind" | "createdById">, actor: RequestActor): boolean {
@@ -75,7 +75,7 @@ async function currentRevisionOf(exec: Executor, companyId: string, workProductI
 }
 
 /**
- * Plan Part F, Task F1: the checks a review of this task answers, and the answers of the reviewer.
+ * The checks a review of this task answers, and the answers of the reviewer.
  *
  * The checks are the checks of the active person rules that bind the task: the rules of the work product's function
  * and of every team, for the stage of the task, and for the role of the reviewer or for every role. This is the
@@ -153,7 +153,7 @@ export async function assertDoneAllowed(exec: Executor, companyId: string, task:
     const sentBack = (await listWorkProductActivity(exec, locked.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
     if (sentBack) {
       // A person can move the work back into the stage with no new version. With no other open task, this done moves it on.
-      // Part E: a task written for the next stage waits for that stage. It does not hold the move.
+      // A task written for the next stage waits for that stage. It does not hold the move.
       if (!(await openTasksOf(exec, companyId, locked.id, task.id)).some((other) => !waitsForStage(other))) await assertFixWritten(exec, companyId, locked.id);
       return false;
     }
@@ -206,7 +206,7 @@ export async function writeCheckFailedHits(exec: Executor, companyId: string, bu
   }
 }
 
-/** The body of `record_review`. A call from before Task F2 has no `lessonChecks`. */
+/** The body of `record_review`. An older call has no `lessonChecks`. */
 export interface RecordReviewInput {
   checks?: Array<{ ruleKey: string; passed: boolean; note?: string | null | undefined }> | undefined;
   lessonChecks?: Array<{ lessonId: string; passed: boolean; note?: string | null | undefined }> | undefined;
@@ -223,7 +223,7 @@ export interface RecordedReview {
   lessonChecks: Array<{ lessonId: string; text: string; passed: boolean | null; note: string | null }>;
 }
 
-/** Spec §9.2: a lesson missed this many times in a row is an input for the skill loop. */
+/** A lesson missed this many times in a row is an input for the skill loop. */
 export const MISSES_IN_A_ROW = 3;
 /** The longest text of a version that D5 reads. */
 const D5_WORK_MAX = 8_000;
@@ -240,7 +240,7 @@ export interface LessonToCheck {
 }
 
 /**
- * Plan Task F2: the lessons a review of this version answers. They are the active lessons of the skill of the task
+ * The lessons a review of this version answers. They are the active lessons of the skill of the task
  * whose run wrote the version. A version that no run wrote, or a task with no skill, has none.
  */
 export async function lessonsToCheck(exec: Executor, companyId: string, revisionId: string): Promise<LessonToCheck[]> {
@@ -263,7 +263,7 @@ export async function lessonsToCheck(exec: Executor, companyId: string, revision
 }
 
 /**
- * Plan Task F2: the lessons a reviewer of this task answers on the current version. None for a task that is no
+ * The lessons a reviewer of this task answers on the current version. None for a task that is no
  * review, or for a work product with no version.
  */
 export async function lessonsForReviewer(exec: Executor, companyId: string, task: Pick<TaskRow, "workProductId" | "createdByKind" | "createdById">, agentId: string): Promise<LessonToCheck[]> {
@@ -288,16 +288,16 @@ async function lessonAnswersOf(exec: Executor, companyId: string, revisionId: st
 export interface ReviewServiceDeps {
   db: Database;
   log: Logger;
-  /** Plan Part F, Task F2: a check that fails twice opens a task for the team lead, and a later failure comments on it. */
+  /** A check that fails twice opens a task for the team lead, and a later failure comments on it. */
   tasks: {
     openTriggered: TaskService["openTriggered"];
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
-  /** Plan Task F2: D5 answers a lesson that the reviewer left with no answer, when a backend can decide D5. */
+  /** D5 answers a lesson that the reviewer left with no answer, when a backend can decide D5. */
   decide?: Pick<DecideService, "decide" | "canDecide"> | undefined;
-  /** Plan Task F2: a lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
+  /** A lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
   lessonInputs?: LessonInputSeam | undefined;
 }
 
@@ -398,7 +398,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
   }
 
   /**
-   * Plan Part F, Task F2: after a failure of the check of one rule. Two failures after the rule last changed open one
+   * After a failure of the check of one rule. Two failures after the rule last changed open one
    * task for the team lead. A failure while that task is open adds a comment to it. After the lead closes the task,
    * only the failures after the close count.
    */
@@ -474,7 +474,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
   }
 
   /**
-   * Plan Part F, Task F1: `record_review`. The agent answers checks of its review, from its own open task of the work
+   * `record_review`. The agent answers checks of its review, from its own open task of the work
    * product. The answers are for the current version of the deliverable. A new answer to a check replaces the old one.
    */
   async function record(p: BoundAgent, workProductId: string, input: RecordReviewInput): Promise<RecordedReview> {
@@ -542,7 +542,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
   }
 
   /**
-   * Plan Task F2: one answer to one lesson, on the caller's transaction. The counts follow the newest answer of each
+   * One answer to one lesson, on the caller's transaction. The counts follow the newest answer of each
    * version: a second answer on the same version replaces the first in the counts. A miss adds one to `times_missed`
    * and to `missed_in_a_row`. A pass sets `missed_in_a_row` to 0. The third miss in a row writes one input with kind
    * `finding` for the skill. Answers the target of that input, or null.

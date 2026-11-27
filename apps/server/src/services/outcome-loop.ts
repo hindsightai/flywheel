@@ -19,7 +19,7 @@ import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
 
 /**
- * When the lead plans (PRD 4.6). Plan 2026-11-24, Part C: the routine "Plan the schedule" that the server keeps for
+ * When the lead plans. The routine "Plan the schedule" that the server keeps for
  * each function opens the task. It runs once a day, and soon after a goal with scheduled work is declined or dropped.
  * The lead reads the reasons with `read_plan_needs`: an active goal with no work in its cover window, a result check
  * that finished after the lead's last plan run, or a goal that ended with work in backlog. The lead answers each goal
@@ -27,11 +27,11 @@ import type { Fact } from "./triggered-tasks";
  */
 
 export const PLAN_TITLE = "Plan the schedule";
-/** PRD 4.3: the task a goal opens on its end day. */
+/** The task a goal opens on its end day. */
 export const GOAL_REVIEW_TITLE = "Review the goal";
-/** PRD 4.8: the task the strategy review opens. */
+/** The task the strategy review opens. */
 export const STRATEGY_REVIEW_TITLE = "Review the strategy";
-/** PRD 4.1: the task the north star opens when it reaches its done value. */
+/** The task the north star opens when it reaches its done value. */
 export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the person.";
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
 const DAY_MS = 86_400_000;
@@ -47,7 +47,7 @@ export type PlanReason =
   | { kind: "goal-ended"; goalId: string; status: "declined" | "dropped"; tasks: number; inBacklog?: true }
   | { kind: "more-results"; goalId: null; count: number };
 
-/** The key of the routine "Plan the schedule" that the server keeps for each business function (plan 2026-11-24, Part C). */
+/** The key of the routine "Plan the schedule" that the server keeps for each business function. */
 export const PLAN_ROUTINE_KEY = "plan-the-schedule";
 /** The refusal of `read_plan_needs` for an agent that may not read the reasons. */
 export const ONLY_THE_PLANNER = "Only the lead, or the agent of Plan the schedule, reads why the team needs a plan.";
@@ -56,7 +56,7 @@ export const ONLY_THE_PLANNER = "Only the lead, or the agent of Plan the schedul
 export type PlanReasons = { reasons: PlanReason[]; goals: Goal[] };
 
 /**
- * Task C4: the goal's status functions call it when a goal with scheduled work ends. It runs the function's routine
+ * The goal's status functions call it when a goal with scheduled work ends. It runs the function's routine
  * "Plan the schedule" soon, with the reasons, on the caller's transaction.
  */
 export type PlanHook = (tx: Executor, companyId: string, businessFunctionId: string, reasons: readonly PlanReason[], now: Date) => Promise<void>;
@@ -71,9 +71,9 @@ export function coverWindowEnd(goal: { endOn: string }, today: string, settings:
 }
 
 /**
- * True when an active goal has no work in its cover window (PRD 4.6). Work in the window is a task for the goal that is
+ * True when an active goal has no work in its cover window. Work in the window is a task for the goal that is
  * todo, in progress, in review or blocked, or scheduled with a start on or before the last day of the window. A goal
- * with `planQuietSince` set needs no plan. A goal past its end day needs none: its review plans it (PRD 4.3).
+ * with `planQuietSince` set needs no plan. A goal past its end day needs none: its review plans it.
  */
 export function needsPlan(
   goal: { status: GoalStatus; endOn: string; planQuietSince: string | Date | null },
@@ -111,7 +111,7 @@ export function reasonWords(reason: PlanReason): string {
 type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
 
 /**
- * Plan Task E3: an open hypothesis of a goal, and the library documents that share words with it. Plan Part W1: the
+ * An open hypothesis of a goal, and the library documents that share words with it. The
  * documents come from the library of the whole organization, and each names its team.
  */
 export type HypothesisReports = { title: string; slug: string; reports: ReadonlyArray<Pick<LibraryMatch, "kind" | "title" | "createdAt" | "teamSlug">> };
@@ -139,7 +139,7 @@ export function reachedDoneValue(current: number, doneValue: number, from: numbe
   return from <= doneValue ? current >= doneValue : current <= doneValue;
 }
 
-/** Why the strategy review opens (PRD 4.8). */
+/** Why the strategy review opens. */
 export type StrategyTrigger =
   | { kind: "behind"; goalId: string; days: number }
   | { kind: "far-behind"; goalId: string }
@@ -150,7 +150,7 @@ export type StrategyTrigger =
 const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
 /**
- * The triggers of the strategy review on `today` (PRD 4.8). The function is pure.
+ * The triggers of the strategy review on `today`. The function is pure.
  *
  * `paces` holds the pace rows of each active goal, oldest first. `goals` holds the goals that ended, with the day each
  * ended. `northStarDays` holds the north star's rows, oldest first: the first row and the row of today are enough.
@@ -225,11 +225,11 @@ export interface OutcomeLoopDeps {
   log: Logger;
   tasks: Pick<TaskService, "addCommentInTx" | "openTriggered">;
   now?: () => Date;
-  /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
+  /** A change of pace and a held plan go to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
-  /** PRD AC 28: the daily job retains the measured effect of each settled decision. */
+  /** The daily job retains the measured effect of each settled decision. */
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
-  /** Plan Task E3: a goal review lists the organization's past reports on the goal's open hypothesis. */
+  /** A goal review lists the organization's past reports on the goal's open hypothesis. */
   library?: Pick<LibraryService, "search"> | undefined;
 }
 
@@ -241,7 +241,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   const clock = deps.now ?? (() => new Date());
 
   /**
-   * PRD 4.1 and 4.3: the values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
+   * The values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
    * for each active goal. A second run on the same day writes the same rows again. Answers the north star's values,
    * and the north star's last value before today that has a reading, for the done-value check.
    */
@@ -268,8 +268,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   }
 
   /**
-   * Spec §8.4 and plan Task E3: before a goal review opens, the server searches the library for the goal's
-   * hypothesis while it is open. Plan Part W1: the search reads the documents of every team of the organization. A match shares a word with the hypothesis's title or statement. A failed search is
+   * Before a goal review opens, the server searches the library for the goal's
+   * hypothesis while it is open. The search reads the documents of every team of the organization. A match shares a word with the hypothesis's title or statement. A failed search is
    * logged, and the review opens with no past report.
    */
   async function pastReportsOf(tx: Executor, companyId: string, hypothesisId: string): Promise<HypothesisReports[]> {
@@ -285,7 +285,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     }
   }
 
-  /** PRD 4.3: on its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
+  /** On its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
   async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, leadId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
     for (const goal of active) {
       if (goal.endOn > today) continue;
@@ -340,7 +340,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   }
 
   /**
-   * PRD 4.8: opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
+   * Opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
    * function with no north star has no strategy to review.
    */
   async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string; doneValue: number | null } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
@@ -425,7 +425,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   }
 
   /**
-   * The reasons to plan of one function (PRD 4.6). An active goal with no work in its cover window. A result check that
+   * The reasons to plan of one function. An active goal with no work in its cover window. A result check that
    * finished after the end of the last plan run, at most `maxPlanReasons`, and a count of the others. A goal declined
    * or dropped since the last plan run, with work still in backlog. A decline may come on a day at the limit of plan
    * tasks, so this finds it again until somebody runs a plan.
@@ -463,7 +463,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     tx.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), eq(goals.status, "active"))).orderBy(goals.createdAt, goals.id);
 
   /**
-   * Task C2: the reasons to plan of the function now, and its active goals. It changes nothing. A quiet goal whose
+   * The reasons to plan of the function now, and its active goals. It changes nothing. A quiet goal whose
    * quiet ends today counts as not quiet, as the daily check reads it after it clears the quiet.
    */
   async function planReasonsOf(companyId: string, businessFunctionId: string, now: Date): Promise<PlanReasons> {
@@ -480,7 +480,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   /**
    * The daily check of one function, on the transaction that claimed its day. It clears `planQuietSince` of a goal on
    * its end day and of a goal with a result check that finished since. Then it writes the values and opens the reviews.
-   * Task C4: it opens no plan task. The routine "Plan the schedule" reads the reasons with `read_plan_needs`.
+   * It opens no plan task. The routine "Plan the schedule" reads the reasons with `read_plan_needs`.
    */
   async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date, after: Array<() => Promise<void>>): Promise<void> {
     const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
@@ -494,7 +494,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         goal.planQuietReason = null;
       }
     }
-    // PRD 5.3, in order: the values, the goal ends, the done value, the strategy review.
+    // In order: the values, the goal ends, the done value, the strategy review.
     const zone = await zoneOf(tx, fn.id);
     const written = await writeValues(tx, companyId, fn, active, today, now);
     const memory = deps.memory;
@@ -535,7 +535,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     planReasonsOf,
 
     /**
-     * `read_plan_needs` (Task C2): the reasons to plan of the function, for the agent that plans. The lead of the
+     * `read_plan_needs`: the reasons to plan of the function, for the agent that plans. The lead of the
      * function reads them. So does the agent that the function's kept routine "Plan the schedule" is given to, because
      * the person can give the routine to another agent. Any other agent gets 403.
      */
@@ -558,14 +558,14 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     },
 
     /**
-     * The daily job (PRD 5.3). It checks each function once a day. It claims the day with `outcome_daily_on`, so an
+     * The daily job. It checks each function once a day. It claims the day with `outcome_daily_on`, so an
      * hourly phase and a second server do not repeat it. "Today" is the day in the function's commitment timezone,
      * else UTC. A function that fails is logged, and the others go on. Answers how many functions it checked.
      */
     async daily(now: Date): Promise<number> {
       const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId, teamId: businessFunctions.teamId }).from(businessFunctions).where(or(isNull(businessFunctions.outcomeDailyOn), lte(businessFunctions.outcomeDailyOn, dayIn("UTC", now))));
       let checkedCount = 0;
-      // PRD 4.15.2: the label groups of each team with a function checked today, written once per team. A decision
+      // The label groups of each team with a function checked today, written once per team. A decision
       // leaves the list when its window ends, also on a day with no other change.
       const teamsToSync = new Map<string, { companyId: string; teamId: string }>();
       for (const candidate of candidates) {
@@ -581,7 +581,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               .returning({ id: businessFunctions.id });
             if (!claimed) return;
             checked = true;
-            // PRD 4.15.3: after the commit, the pages of a decided hypothesis or an ended goal review stop refreshing.
+            // After the commit, the pages of a decided hypothesis or an ended goal review stop refreshing.
             const memory = deps.memory;
             if (memory) after.push(async () => void (await memory.freezePages(candidate.companyId, candidate.id, now)));
             const decisions = deps.decisions;
@@ -600,7 +600,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     },
 
     /**
-     * `hold_plan`: an agent of the team adds no work for a goal now, with the reason (PRD 4.6). The goal gets
+     * `hold_plan`: an agent of the team adds no work for a goal now, with the reason. The goal gets
      * `planQuietSince` and keeps the reason in `planQuietReason`, also when no plan task is open. The reason also goes
      * on the open plan task of the function as the agent's comment. A plan task is a task of the kept routine "Plan the
      * schedule", or a `plan_ahead` task of the old kind. The comment wakes nobody. A goal that is not active gets 409.
