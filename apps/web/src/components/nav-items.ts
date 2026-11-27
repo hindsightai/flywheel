@@ -21,7 +21,6 @@ import {
   Download,
   Upload,
   Puzzle,
-  Eye,
   Globe,
   Building2,
   LayoutDashboard,
@@ -57,7 +56,6 @@ export type NavId =
   | "export"
   | "import"
   | "plugins"
-  | "supervisor"
   | "instanceSettings"
   | "instancePlugins"
   | "updates";
@@ -159,7 +157,6 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "audit", icon: Activity, group: "settings", segment: "audit", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
   { id: "updates", icon: CircleArrowUp, group: "settings", segment: "settings/updates", settingsGroup: "company", needsRelease: true },
-  { id: "supervisor", icon: Eye, group: "settings", segment: "settings/supervisor", settingsGroup: "advanced" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "advanced" },
   { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "advanced" },
   { id: "browsers", icon: Globe, group: "settings", segment: "settings/browsers", settingsGroup: "advanced" },

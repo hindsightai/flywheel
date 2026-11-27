@@ -21,7 +21,6 @@ import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/conte
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
 import { RelationsSection } from "@/components/tasks/relations-section";
 import { TaskLabels } from "@/components/tasks/task-labels";
-import { TaskMonitorRow } from "@/components/tasks/task-monitor";
 import { TaskPicker } from "@/components/tasks/task-picker";
 import { PartOfSection } from "@/components/tasks/task-part-of";
 import { StopDialog } from "@/components/work-products/work-product-page";
@@ -272,7 +271,6 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
             </PropertyRow>
           ) : null}
           <TaskCostRow companyId={companyId} taskId={task.id} />
-          <TaskMonitorRow companyId={companyId} taskId={task.id} />
         </ContextPaneSection>
       </div>
     </ContextPane>

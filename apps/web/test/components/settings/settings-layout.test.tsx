@@ -30,14 +30,13 @@ describe("SettingsLayout", () => {
     expect(within(nav).getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/c/acme/agents");
     expect(within(nav).getByRole("link", { name: "Connectors" })).toHaveAttribute("href", "/c/acme/connectors");
     expect(within(nav).getByRole("link", { name: "Audit" })).toHaveAttribute("href", "/c/acme/audit");
-    // Advanced starts closed. It holds the six technical pages.
+    // Advanced starts closed. It holds the 5 technical pages.
     const advanced = within(nav).getByRole("button", { name: "Advanced" });
     expect(advanced).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).queryByRole("link", { name: "Supervisor" })).toBeNull();
     await userEvent.setup().click(advanced);
     expect(advanced).toHaveAttribute("aria-expanded", "true");
     const more = within(nav).getAllByRole("link").map((link) => link.textContent);
-    expect(more.slice(more.indexOf("Plugins") + 1)).toEqual(["Supervisor", "Environments", "Tools", "Browsers", "Instance settings", "Instance plugins"]);
+    expect(more.slice(more.indexOf("Plugins") + 1)).toEqual(["Environments", "Tools", "Browsers", "Instance settings", "Instance plugins"]);
     expect(within(nav).getByRole("link", { name: "Browsers" })).toHaveAttribute("href", "/c/acme/settings/browsers");
     expect(within(nav).getByRole("link", { name: "Instance settings" })).toHaveAttribute("href", "/instance/settings");
     expect(screen.getByText("page")).toBeInTheDocument();
@@ -64,7 +63,7 @@ describe("SettingsLayout", () => {
     const select = screen.getByRole("combobox", { name: "Settings section" });
     expect(select.closest("[data-testid=settings-phone]")).toHaveClass("md:hidden");
     expect(select).toHaveValue("/c/acme/settings/secrets");
-    expect(within(select).getAllByRole("option")).toHaveLength(14);
+    expect(within(select).getAllByRole("option")).toHaveLength(13);
     await userEvent.setup().selectOptions(select, "/c/acme/settings/tools");
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/settings/tools");
   });

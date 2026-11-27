@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { LearningEvent } from "@hindsight-os/shared";
 import { Badge, Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useLearnings } from "@/lib/api/supervision";
+import { useLearnings } from "@/lib/api/learnings";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";

@@ -92,7 +92,6 @@
     "export": "Export",
     "import": "Import",
     "plugins": "Plugins",
-    "supervisor": "Supervisor",
     "instanceSettings": "Instance settings",
     "instancePlugins": "Instance plugins",
     "updates": "Updates",
@@ -785,20 +784,16 @@
       "working": "Working…",
       "action": {
         "resume_agent": "Resume agent",
-        "clear_error": "Clear the error",
-        "check_now": "Ask again"
+        "clear_error": "Clear the error"
       },
       "consequence": {
         "resume_agent": "No new runs will start on this task until the agent is resumed.",
-        "clear_error": "No new runs will start until the error is cleared.",
-        "check_now": "{agent} wrote this after looking at the task. Asking again sends {agent} back to it, within the hourly limit."
+        "clear_error": "No new runs will start until the error is cleared."
       },
       "done": {
         "resume_agent": "Agent resumed",
-        "clear_error": "Error cleared",
-        "check_now": "Asked"
-      },
-      "whoeverLooked": "Whoever looked"
+        "clear_error": "Error cleared"
+      }
     },
     "board": {
       "rail": "{status}: {count}",
@@ -866,7 +861,6 @@
     "rail": {
       "work": "Work",
       "relationships": "Relationships",
-      "monitor": "Monitor",
       "about": "About",
       "labels": "Labels",
       "origin": "Origin",
@@ -943,27 +937,6 @@
     "notFound": "Task not found",
     "notFoundHint": "There is no task {identifier} in this organization.",
     "backToTasks": "Back to tasks",
-    "monitor": {
-      "label": "Monitor",
-      "verdict": {
-        "clear": "Clear",
-        "watching": "Watching",
-        "needs_you": "Waiting on you",
-        "supervisor": "Supervisor",
-        "paged": "Supervisor paged"
-      },
-      "checked": "Checked {when} by {by}",
-      "by": {
-        "rules": "the rules",
-        "supervisor": "the supervisor"
-      },
-      "neverChecked": "Not checked yet",
-      "afterAttempt": "after attempt {count}",
-      "checkNow": "Check now",
-      "checking": "Asking…",
-      "paged": "The supervisor has been asked to look at this task.",
-      "cannotPage": "No supervisor, or the hourly limit is spent."
-    },
     "sendKey": "Command and Enter send. Enter starts a new line.",
     "connect": {
       "heading": "Pick the tool",
@@ -2522,8 +2495,7 @@
     },
     "plugins": "Plugins",
     "export": "Export",
-    "import": "Import",
-    "supervisor": "Supervisor"
+    "import": "Import"
   },
   "auth": {
     "someone": "Someone",
@@ -3780,66 +3752,6 @@
       "decision_answered": "Raised by {raisedBy} on {task}, answered",
       "task_transition": "Moved by a person to {to}",
       "deliverable_done": "Marked done by a person"
-    }
-  },
-  "supervisorPage": {
-    "title": "Supervisor",
-    "subtitle": "Who keeps the organization's work moving, what it may do on its own, what it found, and what the system did.",
-    "back": "Settings",
-    "who": {
-      "heading": "Who",
-      "none": "This organization has no supervisor. Hire one with the supervisor role and it starts looking every fifteen minutes.",
-      "hire": "Hire a supervisor"
-    },
-    "limits": {
-      "heading": "What it may do on its own",
-      "subtitle": "Everything else it proposes with a decision. Your own choices always stand.",
-      "mayReassign": "Reassign a task",
-      "mayWakeWithInstructions": "Wake an agent with instructions",
-      "mayPauseAgents": "Pause and resume agents",
-      "mayCancelRuns": "Cancel and retry runs",
-      "mayForceRelease": "Force-release a task",
-      "maxBudgetRaisePercent": "Raise a budget by at most (%)",
-      "maxBudgetRaisePercentHint": "0 means never. Once per budget window.",
-      "maxRunsPerHour": "Supervisor runs per hour",
-      "maxRunsPerHourHint": "Pages from the rules and Check now count against this.",
-      "pageAfterMinutes": "Page after (minutes)",
-      "pageAfterMinutesHint": "A stall that needs you and that you have not touched for this long pages the supervisor.",
-      "save": "Save",
-      "saved": "Supervisor limits saved."
-    },
-    "findings": {
-      "heading": "What it found",
-      "none": "No findings yet.",
-      "severity": {
-        "info": "Note",
-        "stuck": "Stuck",
-        "wrong": "Wrong"
-      },
-      "resolution": "Done: {resolution}"
-    },
-    "actions": {
-      "heading": "What was done",
-      "none": "Nothing yet.",
-      "bySupervisor": "by the supervisor",
-      "byRules": "by the rules, for {cause}",
-      "kind": {
-        "retried": "Retried",
-        "reconciled": "Reconciled",
-        "released_and_rewoke": "Released and woke",
-        "waited_and_rewoke": "Waited and woke",
-        "paged": "Paged the supervisor",
-        "woke_with_instructions": "Woke with instructions",
-        "paused": "Paused",
-        "resumed": "Resumed",
-        "cleared_error": "Cleared error",
-        "cancelled_run": "Cancelled run",
-        "retried_run": "Retried run",
-        "force_released": "Force-released",
-        "raised_budget": "Raised budget",
-        "reassigned": "Reassigned",
-        "finding": "Finding"
-      }
     }
   },
   "teams": {
