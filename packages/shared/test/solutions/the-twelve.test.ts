@@ -764,6 +764,22 @@ describe("the SEO entry", () => {
     const doc = findSolution("automate-seo-strategy")!.documents.find((candidate) => candidate.key === "ranked-terms");
     expect(doc).toMatchObject({ writtenByRoles: ["researcher"], writtenByTeamLead: false });
   });
+
+  it("each stage of an article has its skill, and no role holds a stage skill", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(seo.steps.map((step) => step.skill)).toEqual(["briefing-a-search-page", "outlining-a-search-page", "drafting-a-search-page", "reviewing-a-search-page", "publishing-a-search-page"]);
+    for (const step of seo.steps) expect(seo.skills.find((skill) => skill.slug === step.skill)?.roles, step.key).toEqual([]);
+  });
+
+  it("the plan of the SEO entry has no process for the work of a stage", () => {
+    expect(findSolution("automate-seo-strategy")!.plan!.processes.map((process) => process.ownerRole)).toEqual(["editor", "researcher", "editor"]);
+  });
+
+  /** The skill of the last stage holds what the Editor does with no tool for the site. */
+  it("the charter of the Editor holds no method of the last stage", () => {
+    const charter = findSolution("automate-seo-strategy")!.roles.find((role) => role.lead)!.charter;
+    expect(charter).not.toMatch(/hand_over|suggest_connection|publish record/);
+  });
 });
 
 describe("the AI optimization entry", () => {
@@ -902,8 +918,6 @@ describe("the level of each slot", () => {
   /** Teams that test: the SEO plan names the first test and says how to judge a rewrite. */
   it("starts the SEO plan with a test of the kind of page", () => {
     const plan = findSolution("automate-seo-strategy")!.plan!;
-    const compare = plan.processes.find((process) => process.delivers.startsWith("Comparison, alternatives"));
-    expect(compare?.ownerRole).toBe("writer");
     expect(plan.unknowns.some((line) => line.includes("start_experiment on page-kind"))).toBe(true);
     expect(plan.good).toContain("A rewrite is judged against pages of the same kind left unchanged in the same weeks.");
     expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
@@ -941,8 +955,9 @@ describe("the level of each slot", () => {
   /**
    * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
    * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.
+   * An entry whose publish step gives a skill is not in this list: that skill holds the method.
    */
-  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published")).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
+  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published" && step.skill === null)).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
     const lead = entry.roles.find((role) => role.lead)!;
     expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
     expect(lead.charter).toContain("Do not ask the person which tool they use.");

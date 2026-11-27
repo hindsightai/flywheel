@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { shippedSkills } from "../src/catalog";
+import { allSolutionSkills, shippedSkills } from "../src/catalog";
 
 /**
  * Each method that the prompt of a run held is in a shipped skill. A row is a skill and a phrase that its file must
- * contain. The change that takes a method out of the prompt adds the row first.
+ * contain. The change that takes a method out of the prompt adds the row first. A method that an entry held is in a
+ * skill of that entry.
  */
 const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "Post one comment per step."],
@@ -125,15 +126,26 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "An item on the schedule creates its work product."],
   ["planning-the-schedule-of-a-goal", "The refusal gives the period that is full."],
   ["planning-the-schedule-of-a-goal", "While the cap is full, the server starts no scheduled work product"],
+  ["briefing-a-search-page", "Say the gap: what none of the 10 results answers well."],
+  ["outlining-a-search-page", "Plan in it the hook, each short story and each call to action."],
+  ["drafting-a-search-page", "Never show a competitor ahead of ours."],
+  ["reviewing-a-search-page", "Send back a page that does not sound like the examples in the style guide."],
+  ["publishing-a-search-page", "Do not ask the person which tool they use."],
 ];
+
+const everySkill = () => [...shippedSkills(), ...allSolutionSkills()];
 
 describe("the methods that left the prompt", () => {
   it("has no row with an unknown skill", () => {
-    const slugs = new Set(shippedSkills().map((skill) => skill.slug));
+    const slugs = new Set(everySkill().map((skill) => skill.slug));
     for (const [slug] of METHODS) expect(slugs.has(slug), slug).toBe(true);
   });
 
   it.each(METHODS)("%s holds %s", (slug, phrase) => {
-    expect(shippedSkills().find((skill) => skill.slug === slug)!.files[0]!.body).toContain(phrase);
+    expect(everySkill().find((skill) => skill.slug === slug)!.files[0]!.body).toContain(phrase);
+  });
+
+  it("the skill of the search terms holds no method of the Brief stage", () => {
+    expect(everySkill().find((skill) => skill.slug === "choosing-search-terms-from-evidence")!.files[0]!.body).not.toContain("## Brief one article");
   });
 });

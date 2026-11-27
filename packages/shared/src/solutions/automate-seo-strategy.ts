@@ -52,11 +52,11 @@ const definition: SolutionInput = {
   behavesLike: "artifact",
   tests: true,
   steps: [
-    { key: "brief", name: "Brief", ownerRole: "researcher", description: "The top results read, the gap, and the length and sections our page needs.", next: ["outline"] },
-    { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
-    { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
+    { key: "brief", name: "Brief", ownerRole: "researcher", description: "The top results read, the gap, and the length and sections our page needs.", next: ["outline"], skill: "briefing-a-search-page" },
+    { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"], skill: "outlining-a-search-page" },
+    { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"], skill: "drafting-a-search-page" },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"], skill: "reviewing-a-search-page" },
+    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [], skill: "publishing-a-search-page" },
   ],
   /** Three a week, and no more than four finished pages waiting. */
   promises: { kind: "rate", count: 3, periodMinutes: 10_080, wipCap: 4 },
@@ -117,34 +117,6 @@ const definition: SolutionInput = {
         ownerRole: "researcher",
         how: "Read the site's own pages first. Learn who reads the site and what it sells them. Research the subjects those readers search for. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers keeps its page. Do not plan a second page for it.",
         often: "Twice a week.",
-      },
-      {
-        measure: "Pages that rank",
-        delivers: "An approved outline for each page, from the brief.",
-        ownerRole: "editor",
-        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Plan in it the hook, each short story and each call to action. The writing-a-search-page skill says how. Approve it before anybody writes.",
-        often: "Three outlines a week.",
-      },
-      {
-        measure: "Pages that rank",
-        delivers: "Three pages a week, each from an outline the Editor approved.",
-        ownerRole: "writer",
-        how: "Write the page with the writing-a-search-page skill, in the voice of the style guide and its examples. Follow the outline and the page checks.",
-        often: "Three pages a week.",
-      },
-      {
-        measure: "Pages that rank",
-        delivers: "Comparison, alternatives and versus pages for the products the research names.",
-        ownerRole: "writer",
-        how: "Write each page from the calendar and the fact sheet of each competitor. Use the writing-a-comparison-page skill and the writing-a-search-page skill. Follow the outline, the style guide and the page checks. Put our product first. Never show a competitor ahead of ours.",
-        often: "As the research names products.",
-      },
-      {
-        measure: "Clicks per ranking page",
-        delivers: "A pass, or a send-back with the lines to change, for each draft.",
-        ownerRole: "reviewer",
-        how: "Read the page against the outline, the style guide, the sources and the page checks. Score it with the writing-a-search-page skill. Send back a page that does not sound like the examples in the style guide.",
-        often: "Each draft, before the Editor signs off.",
       },
       {
         measure: "Clicks per ranking page",
@@ -214,9 +186,6 @@ const definition: SolutionInput = {
         "It is accepted with the plan. It decides what gets written, and in which order. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
-        "When the organization connects no tool for the site, hand over the finished page with hand_over.",
-        "The person pastes or publishes it. Do not ask the person which tool they use.",
-        "Suggest a tool for the site with suggest_connection, and add the page to the publish record.",
         "",
         "You hold the cadence: three pages a week. Stop starting pages while four finished ones wait.",
         "",
@@ -261,7 +230,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Fifteen lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Sixteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-the-first-plan", roles: ["editor"] },
@@ -284,6 +253,12 @@ const definition: SolutionInput = {
     // The Editor plans the hook, the stories and the calls to action in the outline. The Writer writes the page with
     // it. The Reviewer scores the page with it.
     { slug: "writing-a-search-page", roles: ["editor", "writer", "reviewer"] },
+    // The 5 skills of the stages. A step gives each one, so only a run of a task of that stage reads it.
+    { slug: "briefing-a-search-page", roles: [] },
+    { slug: "outlining-a-search-page", roles: [] },
+    { slug: "drafting-a-search-page", roles: [] },
+    { slug: "reviewing-a-search-page", roles: [] },
+    { slug: "publishing-a-search-page", roles: [] },
   ],
   routines: [
     {

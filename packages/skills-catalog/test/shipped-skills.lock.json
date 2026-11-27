@@ -15,6 +15,10 @@
     "version": "5",
     "sha256": "c8629df0b6966dd2c03322808a6d142ba94fc27a4567bd4546e085cc22c3b649"
   },
+  "briefing-a-search-page": {
+    "version": "1",
+    "sha256": "2bf7ab8131493fc3d390a073bde1653b529cbc3ee8755533eb7e64782e0ce2df"
+  },
   "changing-the-plan": {
     "version": "6",
     "sha256": "7dc701bf2973d670828648f36831c3c3a471fc49333a41f5632a99d5dbe65094"
@@ -24,8 +28,8 @@
     "sha256": "72086da7ca2f2d19c5f5c7ec131a753af0555023852a6a5c45cbc73079c475a7"
   },
   "choosing-search-terms-from-evidence": {
-    "version": "3",
-    "sha256": "94b4e0364ba04081aeaf2a1902bb9667c8630f2a9b71d64867da5f423c396212"
+    "version": "4",
+    "sha256": "e20b83f6e2ebe8f931bb6bd282c9323179f9e03c7c946668804704b99e2fb187"
   },
   "content-strategy": {
     "version": "2",
@@ -34,6 +38,10 @@
   "designing-and-animating-a-video": {
     "version": "5",
     "sha256": "9c74c3d1b1b2a311ce4e4e56e3a4eafeb4a8564bbfae1b86904f8d3743370a3a"
+  },
+  "drafting-a-search-page": {
+    "version": "1",
+    "sha256": "a0cd025098939fc1cbcc4cc815ac6e2e3988c7ad180e6336a6675203902f7eb6"
   },
   "getting-stopped-work-moving-again": {
     "version": "1",
@@ -71,9 +79,21 @@
     "version": "4",
     "sha256": "658fd430c1cc427bf314f88b79432b56296bf835fa226a8ccd33e61b227285a7"
   },
+  "outlining-a-search-page": {
+    "version": "1",
+    "sha256": "72374f7005441a4496acb6abbb30c325f69f22814ab07993363741ba90a84c59"
+  },
   "planning-the-schedule-of-a-goal": {
     "version": "7",
     "sha256": "667d5c314580bcec98d3cfd402749c842577ecbe2647c6f3e716d5b1c4e5e7ff"
+  },
+  "publishing-a-search-page": {
+    "version": "1",
+    "sha256": "68d54f01e70a82a2af863dea4fcdf0088a7ad423544f5a0a9d5112616d974f1e"
+  },
+  "reviewing-a-search-page": {
+    "version": "1",
+    "sha256": "df9bd8f3455a336b88dff966da8e9bfa8fdb1a54fc964511f9e2e4c58f3746cf"
   },
   "reviewing-the-strategy": {
     "version": "5",

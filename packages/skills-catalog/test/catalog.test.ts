@@ -615,10 +615,10 @@ describe("a solution's own skills", () => {
    * P6.1: the solutions that ship a skill of their own, and the slugs each root holds. On 2026-11-11 the five entries
    * with a Writer and no craft skill got one each.
    */
-  it("are the seventeen the ten solutions ship, each under its own solution", () => {
+  it("are the twenty-two the ten solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
-    expect(owned("automate-seo-strategy")).toEqual(["checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "writing-a-comparison-page", "writing-a-search-page"]);
+    expect(owned("automate-seo-strategy")).toEqual(["briefing-a-search-page", "checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "drafting-a-search-page", "outlining-a-search-page", "publishing-a-search-page", "reviewing-a-search-page", "writing-a-comparison-page", "writing-a-search-page"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-a-test-on-a-page"]);
     expect(owned("watch-competitors")).toEqual(["writing-and-checking-a-battlecard"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["screening-an-opportunity-and-writing-the-memo"]);
@@ -629,10 +629,13 @@ describe("a solution's own skills", () => {
     expect(owned("get-recommended-in-ai-tools")).toEqual(["writing-a-page-that-ai-tools-quote"]);
     const general = new Set(shippedSkills().map((skill) => skill.slug));
     const keys = ["automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities", "publish-long-form-content", "write-and-send-the-newsletter", "distribute-content-on-social", "run-social-media", "get-recommended-in-ai-tools"];
+    const builtIn = new Set(builtInOf(shippedSkills).map((skill) => skill.slug));
     for (const key of keys) {
+      const here = new Set(owned(key));
       for (const skill of solutionSkills(key)) {
         expect(general.has(skill.slug), skill.slug).toBe(false);
-        expect(skill.frontmatter.requires, skill.slug).toEqual([]);
+        // A skill of an entry requires only a skill of the same entry or a built-in skill. A team has both.
+        for (const required of skill.frontmatter.requires) expect(here.has(required) || builtIn.has(required), `${skill.slug} requires ${required}`).toBe(true);
         expect(skill.frontmatter.description.length, skill.slug).toBeGreaterThan(20);
       }
     }
@@ -670,18 +673,16 @@ describe("the catalog lines the person's rules replaced", () => {
 describe("choosing-search-terms-from-evidence", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "choosing-search-terms-from-evidence")!;
 
-  it("is version 3 and has a section for the brand split, one for the competitors' pages and one for the brief", () => {
-    expect(skill().frontmatter.version).toBe("3");
+  it("is version 4 and has a section for the brand split and one for the competitors' pages", () => {
+    expect(skill().frontmatter.version).toBe("4");
     const body = skill().files[0]!.body;
     expect(body).toContain("## Split the brand from the rest");
     expect(body).toContain("## Read what the competitors win");
-    expect(body).toContain("## Brief one article");
   });
 
-  /** The SEO run wrote pages with no brief. The brief reads the top 10 results first and goes in the deliverable. */
-  it("briefs an article from the top 10 results into its deliverable document", () => {
-    const body = skill().files[0]!.body;
-    const brief = body.slice(body.indexOf("## Brief one article"));
+  /** The SEO run wrote pages with no brief. The skill of the Brief stage reads the top 10 results first, and the brief goes in the deliverable. */
+  it("leaves the brief to the skill of the Brief stage, which reads the top 10 results into the deliverable document", () => {
+    const brief = solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "briefing-a-search-page")!.files[0]!.body;
     expect(brief).toContain("top 10 results");
     expect(brief).toContain("deliverable document");
   });
@@ -1048,11 +1049,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** The largest entry declares eleven: its 5 lead skills and 6 skills of its trade. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between five and eleven", () => {
+  /** The largest entry declares sixteen: its 5 lead skills, 6 skills of its trade and 5 skills of its stages. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between five and sixteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(5);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(11);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(16);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }
