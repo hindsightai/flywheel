@@ -1426,6 +1426,34 @@ describe("0117 removes what only the supervisor agent used", () => {
   });
 });
 
+describe("0118 removes the 2 claims of the supervisor agent from each agent", () => {
+  it("removes the 2 claims from the extra claims and the revoked claims, keeps each other claim, and a second run writes nothing", async () => {
+    const file = await readFile(join(MIGRATIONS_DIR, "0118_supervision_claims_go.sql"), "utf8");
+    const [org, both, revoked, none] = [newId(), newId(), newId(), newId()];
+    const permissions = (extraClaims: string[], revokedClaims: string[]) => JSON.stringify({ preset: "standard", extraClaims, revokedClaims, boundary: null, assignment: { mode: "company_default", blockAssignment: false } });
+    await t.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'claims', 'Claims', '{}'::jsonb, 'CLAIMS')`;
+    const insert = (id: string, slug: string, extraClaims: string[], revokedClaims: string[]) =>
+      t.sql`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, permissions) values (${id}, ${org}, ${slug}, ${slug}, 'Writer', ${slug}, ${permissions(extraClaims, revokedClaims)}::jsonb)`;
+    await insert(both, "both", ["tools:request", "supervision:read", "routines:read", "supervision:act"], []);
+    await insert(revoked, "revoked", ["supervision:act"], ["supervision:read", "tools:use"]);
+    await insert(none, "none", ["tools:request"], ["tools:use"]);
+    const stored = async () => {
+      const rows = await t.sql<{ id: string; permissions: { extraClaims: string[]; revokedClaims: string[] }; xmin: string }[]>`select id, permissions, xmin::text from hindsight_os.agents where company_id = ${org}`;
+      return Object.fromEntries(rows.map((row) => [row.id, { extraClaims: row.permissions.extraClaims, revokedClaims: row.permissions.revokedClaims, xmin: row.xmin }]));
+    };
+    const before = await stored();
+    await t.sql.unsafe(file);
+    const after = await stored();
+    expect(after[both]).toMatchObject({ extraClaims: ["tools:request", "routines:read"], revokedClaims: [] });
+    expect(after[revoked]).toMatchObject({ extraClaims: [], revokedClaims: ["tools:use"] });
+    // The file does not write a row that holds neither claim.
+    expect(after[none]).toEqual(before[none]);
+    await t.sql.unsafe(file);
+    expect(await stored()).toEqual(after);
+    await t.sql`delete from hindsight_os.companies where id = ${org}`;
+  });
+});
+
 describe("migrate commits a file that adds an enum label before the next file", () => {
   it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
     const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;

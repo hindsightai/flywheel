@@ -827,6 +827,13 @@
       "when": 1795763551191,
       "tag": "0117_supervisor_agent_goes",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1795774699955,
+      "tag": "0118_supervision_claims_go",
+      "breakpoints": true
     }
   ]
 }
