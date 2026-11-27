@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
-import { aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent } from "../support/fixtures";
+import { aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 // The bin end to end: the app listens on a loopback port, `bin/hos-agent-mcp.mjs` is spawned the way the CLI adapters spawn it
@@ -142,7 +142,7 @@ describe("the stdio MCP server against a served app", () => {
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
     const battlecard = types.find((t) => t.key === "battlecard")!;
     const by = { kind: "user" as const, id: ctx.operator.id };
-    const card = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "person", by }));
+    const card = await firstTaskOf(ctx, battlecard.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "person", by, task })));
     // A person moves the card to the stage before Published. That stage opens the last task.
     let opened = card.openedTask;
     for (const toStageKey of ["drafted", "review"]) {

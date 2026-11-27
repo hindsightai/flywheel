@@ -1,7 +1,7 @@
 import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
-import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
+import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -349,7 +349,7 @@ describe("the lead of a team declares a deliverable type", () => {
 
   /**
    * Spec 2026-11-03, rule 1: a declared type gets the stages Open and Done, so its work products have a stage. The
-   * lead owns Open, so a new summary opens a task for the lead. Done is terminal.
+   * lead owns Open, so the lead gets the task of a new summary. Done is terminal.
    */
   it("gives the declared type the stages Open, owned by the lead, and Done, and a summary starts in Open", async () => {
     const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
@@ -367,7 +367,7 @@ describe("the lead of a team declares a deliverable type", () => {
     expect(await ctx.db.select({ from: pipelineTransitions.fromStageId, to: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row!.pipelineId!))).toEqual([{ from: stages[0]!.id, to: stages[1]!.id }]);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: declared.id, title: "The week of 2 November", fields: { subject: "The week of 2 November" } });
     expect(workProduct.stageId).toBe(stages[0]!.id);
-    expect(task).toMatchObject({ title: "The week of 2 November (Open)", assignee: { kind: "agent", id: leadId } });
+    expect(task).toMatchObject({ title: FIRST_TASK.title, assignee: { kind: "agent", id: leadId } });
   });
 
   it("gives a type a person declares the stages too, with the function's lead on Open", async () => {

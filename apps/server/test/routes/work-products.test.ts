@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { artifacts, facts, measures, newId, taskInteractions, tasks as tasksTable } from "@hindsight-os/db";
 import type { TaskDetail, TaskList, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import { aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { FIRST_TASK, aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -101,7 +101,7 @@ describe("GET /work-products", () => {
     const { task } = await anArticle();
     const run = await startRun(ctx, companyId, writer.id, task!.id);
     const [item] = (await read<WorkProductList>("/work-products")).items;
-    expect(item!.workingNow).toEqual({ agent: { id: writer.id, name: "Writer" }, task: { id: task!.id, identifier: task!.identifier, title: "Agent memory (Draft)" }, since: run.startedAt });
+    expect(item!.workingNow).toEqual({ agent: { id: writer.id, name: "Writer" }, task: { id: task!.id, identifier: task!.identifier, title: FIRST_TASK.title }, since: run.startedAt });
   });
 
   it("flags a work product whose open task waits on a person", async () => {
@@ -187,7 +187,7 @@ describe("GET /work-products/{id}", () => {
     expect(detail.stage?.key).toBe("review");
     expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
     expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([
-      ["Agent memory (Draft)", stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
+      [FIRST_TASK.title, stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
       ["Review the draft of Agent memory", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
     ]);
     expect(detail.activity.map((entry) => [entry.kind, entry.fromStage?.name ?? null, entry.toStage?.name ?? null])).toEqual([
@@ -223,12 +223,18 @@ describe("GET /work-products/{id}", () => {
 });
 
 describe("POST /work-products", () => {
-  it("makes a work product in the first stage and opens the stage owner's task", async () => {
-    const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "Memory for agents", fields: { term: "memory" } });
+  it("makes a work product in the first stage, and the stage owner gets the given task", async () => {
+    const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "Memory for agents", fields: { term: "memory" }, task: FIRST_TASK });
     expect(res.status).toBe(201);
     const detail = (await res.json()) as WorkProductDetail;
     expect(detail).toMatchObject({ title: "Memory for agents", source: "person", stage: { key: "draft" }, tasks: { total: 1, open: 1 } });
-    expect(detail.tasks.items[0]).toMatchObject({ title: "Memory for agents (Draft)", assignee: { kind: "agent", id: writer.id } });
+    expect(detail.tasks.items[0]).toMatchObject({ title: FIRST_TASK.title, assignee: { kind: "agent", id: writer.id } });
+  });
+
+  it("refuses a work product with no task when the first stage has an owner", async () => {
+    const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "Memory for agents", fields: { term: "memory" } });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Give task for Draft: a title and a description.");
   });
 
   it("refuses a field the type does not declare", async () => {

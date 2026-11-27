@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
 import { agentSkills, agentWakeupRequests, lessonInputs, newId, pipelineStages, skills, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -51,7 +51,7 @@ beforeEach(async () => {
   };
   skillA = await skill("doing-a", [writer.id]);
   skillB = await skill("doing-b", [other.id]);
-  const { workProduct } = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: made.deliverableTypes[0]!.id, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id } }));
+  const { workProduct } = await firstTaskOf(ctx, made.deliverableTypes[0]!.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: made.deliverableTypes[0]!.id, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
   workProductId = workProduct.id;
 });
 afterAll(() => ctx.close());

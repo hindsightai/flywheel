@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { lessonInputs, pipelineStages } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
-import { aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
 /**
@@ -99,7 +99,7 @@ async function aCard(): Promise<{ card: WorkProductDetail; key: Record<string, s
   await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
   const routine = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
   const key = await keyOn(watcher, routine.id);
-  const res = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: "Mem0 battlecard", fields: { competitor: "Mem0" } }, key);
+  const res = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: "Mem0 battlecard", fields: { competitor: "Mem0" }, task: FIRST_TASK }, key);
   expect(res.status, await res.clone().text()).toBe(201);
   return { card: (await res.json()) as WorkProductDetail, key };
 }

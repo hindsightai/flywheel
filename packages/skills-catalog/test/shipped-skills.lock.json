@@ -40,8 +40,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "19",
-    "sha256": "0b4fdaa716063306898be5e94010eba5e099f472566bb9bde577dee6592ec7f4"
+    "version": "20",
+    "sha256": "5b98928a938467aca2572f80364f9184b2099dc054d7430676348a8ed76753a1"
   },
   "hiring-an-agent": {
     "version": "8",
@@ -104,8 +104,8 @@
     "sha256": "6d6a9ab167838cf060dd27c6d875c32135681e77edb8fe2d790f5254aef7c7db"
   },
   "working-on-the-youtube-channel": {
-    "version": "13",
-    "sha256": "938a6c2ede845bb00ee854256517ce2a2d5e18983091308192ce669a0d8ea238"
+    "version": "14",
+    "sha256": "50c24af275df6b746000acb64546bd13d013b9758c23c6da7cd6bada6831b45e"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "1",

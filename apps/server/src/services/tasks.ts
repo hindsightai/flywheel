@@ -1090,7 +1090,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
-      throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
+      throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
     }
     // PRD 4.4: a scheduled task starts at its time. The schedule gives the time, so a scheduled task with none is refused.
     if (input.status === "scheduled" && !extra.startsAt) throw new ValidationError(SCHEDULED_NEEDS_START, { field: "status" });

@@ -74,15 +74,31 @@ export async function stagesForType(
   return ids;
 }
 
+/** The task of the first stage, as a person or an agent writes it with a new work product. */
+export const FIRST_TASK = { title: "Start the work", description: "Read the brief first." } as const;
+
+/** `FIRST_TASK` when the first stage of the type has an owner, else null: a new work product of such a type takes no task. */
+export async function firstTaskOf(ctx: TestContext, typeId: string): Promise<typeof FIRST_TASK | null> {
+  const [first] = await ctx.db
+    .select({ ownerAgentId: pipelineStages.ownerAgentId })
+    .from(deliverableTypes)
+    .innerJoin(pipelineStages, eq(pipelineStages.pipelineId, deliverableTypes.pipelineId))
+    .where(eq(deliverableTypes.id, typeId))
+    .orderBy(pipelineStages.position, pipelineStages.key)
+    .limit(1);
+  return first?.ownerAgentId ? FIRST_TASK : null;
+}
+
 /**
- * A work product a person made, in the first stage of its type. Answers it and the task its first stage opened.
+ * A work product a person made, in the first stage of its type. Answers it and the task of its first stage.
  *
  * `task` adds a task of the work product through the route, with that body. A type with no stages opens no task,
  * so a test that needs one passes it. The answer's `task` is then that task.
  */
 export async function aWorkProduct(ctx: TestContext, companyId: string, input: { functionId: string; typeId: string; title: string; fields?: Record<string, unknown>; task?: Record<string, unknown> }) {
+  const firstTask = await firstTaskOf(ctx, input.typeId);
   const outcome = await ctx.db.transaction((tx) =>
-    ctx.services.workProducts.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields ?? {}, source: "person", by: { kind: "user", id: ctx.operator.id } }),
+    ctx.services.workProducts.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields ?? {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task: firstTask }),
   );
   if (!input.task) return { workProduct: outcome.workProduct, task: outcome.openedTask };
   const task = (await createTask(ctx, companyId, { title: input.title, ...input.task, workProductId: outcome.workProduct.id })) as Task;

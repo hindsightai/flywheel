@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import { aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -95,7 +95,7 @@ async function watcherOnItsRoutine(): Promise<{ task: Task; key: Record<string, 
   return { task, key: boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id) };
 }
 
-const createCard = (key: Record<string, string>, competitor = "Mem0") => ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: `${competitor} battlecard`, fields: { competitor }, functionId: null, typeId: null }, key);
+const createCard = (key: Record<string, string>, competitor = "Mem0", task: Record<string, string> | null = FIRST_TASK) => ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: `${competitor} battlecard`, fields: { competitor }, functionId: null, typeId: null, task }, key);
 
 /** A card in Review, with the Analyst's open review task, as the stages leave it. */
 async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task }> {
@@ -122,10 +122,20 @@ describe("create_work_product", () => {
     const card = (await res.json()) as WorkProductDetail;
     expect(card).toMatchObject({ title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "agent", type: { id: cardTypeId, key: "battlecard" }, stage: { key: "watched", name: "Watched" } });
     expect(card.stages.map((stage) => [stage.name, stage.ownerAgentName])).toEqual([["Watched", "Watcher"], ["Drafted", "Writer"], ["Review", "Analyst"], ["Published", null]]);
-    // The first stage opens a task for its owner. Here that is the Watcher itself.
-    expect(card.tasks.items).toEqual([expect.objectContaining({ title: "Mem0 battlecard (Watched)", status: "todo", assignee: expect.objectContaining({ kind: "agent", id: watcher.id }) })]);
+    // The owner of the first stage gets the task that the creator wrote. Here that is the Watcher itself.
+    expect(card.tasks.items).toEqual([expect.objectContaining({ title: FIRST_TASK.title, status: "todo", assignee: expect.objectContaining({ kind: "agent", id: watcher.id }) })]);
+    const [first] = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, card.id));
+    expect(first).toMatchObject({ description: FIRST_TASK.description, createdByKind: "agent", createdById: watcher.id });
     const [created] = await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, card.id));
     expect(created).toMatchObject({ kind: "created", actorKind: "agent", actorId: watcher.id, taskId: task.id });
+  });
+
+  it("refuses a work product with no task, with the sentence that gives the first stage", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const res = await createCard(key, "Mem0", null);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Give task for Watched: a title and a description.");
+    expect(await ctx.db.select().from(workProducts).where(eq(workProducts.companyId, companyId))).toHaveLength(0);
   });
 
   it("answers the open work product with the same identity value, and makes no second one", async () => {

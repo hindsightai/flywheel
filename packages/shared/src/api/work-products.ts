@@ -202,7 +202,7 @@ export const WorkProductDetail = WorkProductListItem.extend({
 export type WorkProductDetail = z.infer<typeof WorkProductDetail>;
 
 export const WorkProductCreate = z
-  .object({ functionId: Id, typeId: Id, title: WorkProductTitle, fields: WorkProductFields.default({}) })
+  .object({ functionId: Id, typeId: Id, title: WorkProductTitle, fields: WorkProductFields.default({}), task: z.object({ title: z.string().trim().min(1).max(200), description: z.string().trim().min(1).max(20000) }).optional() })
   .meta({ id: "WorkProductCreate" });
 export type WorkProductCreate = z.infer<typeof WorkProductCreate>;
 

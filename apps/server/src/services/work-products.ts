@@ -55,6 +55,8 @@ export interface WorkProductCreateInput {
   externalRef?: string | null;
   by: RequestActor | null;
   createdByTaskId?: string | null;
+  /** The task of the first stage, written by the creator. A type with no owner of its first stage takes none. */
+  task: WrittenStageTask | null;
 }
 
 export interface WorkProductMoveInput {
@@ -608,7 +610,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     /** A work product made through the company routes. It starts in its first stage. */
     async create(companyId: string, input: WorkProductCreate, by: RequestActor): Promise<WorkProductDetail> {
       return deps.db.transaction(async (tx) => {
-        const { workProduct } = await service.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields, source: sourceOf(by), by });
+        const { workProduct } = await service.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields, source: sourceOf(by), by, task: input.task ?? null });
         return detailWithin(tx, companyId, workProduct.id);
       });
     },
@@ -695,7 +697,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /**
      * Rule 8: a new work product. Its fields are checked against its type. It starts in the first stage of the
-     * type, and that stage opens its task.
+     * type. The owner of that stage gets the task that the creator wrote.
      */
     async createWithin(tx: Executor, input: WorkProductCreateInput): Promise<WorkProductOutcome> {
       const type = await typeOf(tx, input.companyId, input.typeId);
@@ -707,6 +709,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       validateTaskFields((type.fields as DeliverableField[] | null) ?? [], fields, true);
       const graph = await graphOf(tx, type);
       const first = graph?.stages[0] ?? null;
+      const task = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
+      if (first?.ownerAgentId && !(task?.title && task.description)) throw new ValidationError(`Give task for ${first.name}: a title and a description.`, { field: "task", stage: first.name });
+      if (!first?.ownerAgentId && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
       const by = actorOf(input.by);
       const workProduct = await repo.insertWorkProduct(tx, {
         id: newId(),
@@ -728,7 +733,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       // Part 5, Task 5.5: the first work product for an identity value creates its model. It reads only committed rows.
       if (deps.memory) void deps.memory.createEntityModel(input.companyId, { functionId: input.functionId, typeId: type.id, fields });
       if (!graph || !first) return { workProduct, openedTask: null };
-      return enter(tx, workProduct, type, graph, first, input.by, null, input.createdByTaskId ?? null);
+      return enter(tx, workProduct, type, graph, first, input.by, null, input.createdByTaskId ?? null, false, task);
     },
 
     /**

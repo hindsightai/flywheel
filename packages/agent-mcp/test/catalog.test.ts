@@ -731,10 +731,12 @@ describe("work products and their tasks", () => {
   it("creates a work product at the agent door, by type key and function, with its fields", async () => {
     const { calls, api } = record();
     const create = tool("create_work_product");
-    await create.call(z.object(create.input).parse({ title: "Mem0", businessFunctionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" }, typeId: null }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products", body: { title: "Mem0", functionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" } } }]);
+    const task = { title: "Watch Mem0", description: "Read the pricing page first." };
+    await create.call(z.object(create.input).parse({ title: "Mem0", businessFunctionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" }, typeId: null, task }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products", body: { title: "Mem0", functionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" }, task } }]);
     expect(create.sideEffect).toBe("write");
-    expect(create.description).toContain("That stage opens a task for its owner.");
+    expect(create.description).toContain("Give task: the title and the description of the task of the first stage. The owner of that stage gets that task.");
+    expect(create.description).not.toContain("opens a task");
     expect(create.description).toContain("no new one is made");
   });
 

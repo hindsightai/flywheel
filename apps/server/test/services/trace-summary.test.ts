@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, companies, newId, runEvents, taskComments, tasks, toolInvocations, workProductActivity } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { factsDescription } from "../../src/services/triggered-tasks";
@@ -40,7 +40,7 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 async function aPiece() {
-  const { workProduct } = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id } }));
+  const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
   const make = (stageKey: string, assignee: string) =>
     ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: stageKey, assignee: { kind: "agent", id: assignee }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true, workProduct: { id: workProduct.id, stageId: stages.get(stageKey)! } })) as Task);
   return { workProduct, draft: await make("draft", writer.id), review: await make("review", reviewer.id) };

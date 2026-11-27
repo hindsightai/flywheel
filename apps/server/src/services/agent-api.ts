@@ -128,6 +128,8 @@ export interface CreateWorkProductInput {
   typeKey?: string | undefined;
   title: string;
   fields: Record<string, unknown>;
+  /** The task of the first stage, as the agent wrote it. */
+  task?: { title: string; description: string } | undefined;
 }
 
 /** The `GET /agents/me/work-products` query. Omitted function: every function of the agent's team. */
@@ -719,7 +721,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /**
      * Spec 2026-11-03, rule 8: an agent creates a work product of a type of its team. It starts in the type's first
-     * stage, and that stage opens a task for its owner. `created_by_task_id` names the task the run works.
+     * stage, and the owner of that stage gets the task that the agent wrote. `created_by_task_id` names the task the run works.
      *
      * The stage names the owner, so the agent hands out no work of its own choice, and the route asks no claim.
      */
@@ -730,7 +732,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const outcome = await db.transaction(async (tx) => {
         const open = await openWithIdentity(tx, p.companyId, type, input.fields);
         if (open) return { id: open, reused: true };
-        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId });
+        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, task: input.task ?? null });
         return { id: created.workProduct.id, reused: false };
       });
       return { workProduct: await deps.workProducts.get(p.companyId, outcome.id), reused: outcome.reused };

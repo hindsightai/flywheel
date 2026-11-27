@@ -101,15 +101,18 @@ const CreateTaskBody = z.object({
   forStage: unset(z.string().max(64)),
 });
 const StageOfWorkProduct = { stageId: unset(Id), stageKey: unset(z.string().trim().min(1).max(120)) };
+/** The title and the description of the task of a stage, as the agent that creates or moves the work product writes it. */
+const StageTaskText = z.object({ title: z.string().trim().min(1).max(200), description: z.string().trim().min(1).max(20000) });
 const CreateWorkProductBody = z.object({
   functionId: unset(Id),
   typeId: unset(Id),
   typeKey: unset(z.string().trim().min(1).max(64)),
   title: z.string().trim().min(1).max(200),
   fields: unsetOr(z.record(z.string(), z.unknown()), {}),
+  task: unset(StageTaskText),
 });
 const MoveWorkProductBody = z
-  .object({ ...StageOfWorkProduct, note: unset(z.string().trim().max(5000)), task: unset(z.object({ title: z.string().trim().min(1).max(200), description: z.string().trim().min(1).max(20000) })) })
+  .object({ ...StageOfWorkProduct, note: unset(z.string().trim().max(5000)), task: unset(StageTaskText) })
   .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send one of stageId and stageKey" });
 const StopWorkProductBody = z.object({ reason: z.string().trim().min(1).max(5000) });
 const UpdateWorkProductBody = z
@@ -131,7 +134,7 @@ const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().m
 const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 400: errorResponse("Validation failed, a deliverable type or a stage, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or work product not found") } });
 const wpTags = ["Agent (work products)"];
 const workProductJson = { "application/json": { schema: WorkProductDetail } };
-const createWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "create_work_product: a work product of a type of the agent's team. It starts in the type's first stage, and that stage opens its task", request: { body: { required: true, content: { "application/json": { schema: CreateWorkProductBody } } } }, responses: { 200: { description: "An open work product already has this identity value: that one, and no new one", content: workProductJson }, 201: { description: "Created", content: workProductJson }, 400: errorResponse("A field the type does not declare, or no type named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Type not found") } });
+const createWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "create_work_product: a work product of a type of the agent's team. It starts in the type's first stage, and the owner of that stage gets the given task", request: { body: { required: true, content: { "application/json": { schema: CreateWorkProductBody } } } }, responses: { 200: { description: "An open work product already has this identity value: that one, and no new one", content: workProductJson }, 201: { description: "Created", content: workProductJson }, 400: errorResponse("A field the type does not declare, or no type named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Type not found") } });
 const moveWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products/{id}/move", tags: wpTags, summary: "move_work_product: a later stage needs a transition. An earlier stage is a send-back, and the note says why", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: MoveWorkProductBody } } } }, responses: { 200: { description: "Moved", content: workProductJson }, 400: errorResponse("No transition to that stage"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner, the lead, or an agent with an open task of it"), 404: errorResponse("Work product or stage not found"), 409: errorResponse("The work product is out, or already in that stage"), 422: errorResponse("A reviewer sends it back while a check of the person's rules has no answer, or with no failed check and no note") } });
 const stopWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products/{id}/stop", tags: wpTags, summary: "stop_work_product: the work product closes before its last stage. Its open tasks are cancelled, and the reason stays in its history", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: StopWorkProductBody } } } }, responses: { 200: { description: "Stopped", content: workProductJson }, 400: errorResponse("No reason"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner or the lead"), 404: errorResponse("Work product not found"), 409: errorResponse("The work product is finished") } });
 const listWorkProductsRoute = createRoute({ method: "get", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "list_work_products: the work products of the agent's team, newest first", request: { query: ListWorkProductsQuery }, responses: { 200: { description: "Work products", content: { "application/json": { schema: WorkProductList } } }, 401: errorResponse("No agent key"), 403: errorResponse("The function belongs to another team") } });
@@ -186,7 +189,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { deliverableTypeId, forStage, ...body } = c.req.valid("json");
     // Spec 2026-11-03: a task has no type. The work product carries it. Part E: a task names its stage only with stageKey.
-    if (deliverableTypeId) throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
+    if (deliverableTypeId) throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
     if (forStage) throw new ValidationError("create_task has no forStage. To write the task of the next stage, give workProductId and stageKey. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
     if (body.stageKey !== undefined && body.workProductId === undefined) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
     // A step of a work product of its own team is no delegation: the work product names the work.

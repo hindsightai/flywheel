@@ -38,7 +38,7 @@ const r = {
     method: "post",
     path: "/api/v1/companies/{companyId}/work-products",
     tags,
-    summary: "A new work product. It starts in its type's first stage, and that stage opens its task",
+    summary: "A new work product. It starts in its type's first stage, and the owner of that stage gets the given task",
     request: { params: CompanyIdParam, ...body(WorkProductCreate) },
     responses: { 201: json("Work product", WorkProductDetail), 400: errorResponse("A field the type does not declare, or a type of another function"), 404: notFound },
   }),

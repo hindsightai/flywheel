@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun, firstTaskOf } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { nextDueAt } from "../../src/services/routine-schedule";
@@ -282,7 +282,7 @@ describe("the outcome loop on the database", () => {
   async function aWorkProduct(): Promise<string> {
     const made = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, { key: `page-${newId().slice(-8)}`, label: "Page", fields: [], completedBy: null, deliverableMedia: null, maxBytes: null, needsDocument: null, isDeliverable: true, resultAfterHours: null }, { kind: "user", id: ctx.operator.id });
     const type = made.deliverableTypes.at(-1)!;
-    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: type.id, title: "Long page", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id } }));
+    const created = await firstTaskOf(ctx, type.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: type.id, title: "Long page", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task })));
     return created.workProduct.id;
   }
 

@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 19
+version: 20
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -52,6 +52,8 @@ A person can ask to move the work product. The server then puts a comment on you
 In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
 
 Do not file a child task for work that a later stage does.
+
+A new work product starts in its first stage. Write the task of that stage in `task` of `create_work_product`.
 
 When your stage has 1 next stage, do not move the work product forward with `move_work_product`. The done on your task moves it.
 

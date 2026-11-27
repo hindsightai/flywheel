@@ -2,7 +2,7 @@ import { and, eq, like } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { agentSkills, documentRevisions, documents, newId, ruleHits, ruleTasks, runEvents, skills, taskComments, tasks } from "@hindsight-os/db";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
-import { aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
+import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -99,7 +99,7 @@ const settle = () => ctx.services.reviews.idle();
 async function aCardInReview(title: string, competitor: string): Promise<{ card: WorkProductDetail; review: Task }> {
   await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
   const routine = (await createTask(ctx, companyId, { title: `Watch ${competitor}`, businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
-  const made = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title, fields: { competitor } }, await keyOn(watcher, routine.id));
+  const made = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title, fields: { competitor }, task: FIRST_TASK }, await keyOn(watcher, routine.id));
   expect(made.status, await made.clone().text()).toBe(201);
   const card = (await made.json()) as WorkProductDetail;
   const watching = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo")!;
