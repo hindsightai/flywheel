@@ -40,6 +40,8 @@ async function richCompany() {
   const pipelines = await (await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines`)).json();
   const pipeline = pipelines.items[0];
   await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id }] });
+  const staged = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/stages/${pipeline.stages[0].id}`, { skillId: skill.id });
+  expect(staged.status, await staged.clone().text()).toBe(200);
   await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." });
   // What must not travel: a secret value.
   const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
@@ -81,6 +83,8 @@ describe("export", () => {
     expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
     expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, skills: ["house-style"], triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
     expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done" }] });
+    // A stage gives its skill by slug.
+    expect(bundle.pipelines[0]!.stages.map((stage) => [stage.key, stage.skillSlug])).toEqual([["new", "house-style"], ["done", null]]);
     expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
     expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
     // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
@@ -176,6 +180,8 @@ describe("import", () => {
     const pipelines = (await (await ctx.request("GET", `/api/v1/companies/${target}/pipelines`)).json()).items;
     expect(pipelines[0].transitions).toHaveLength(1);
     expect(pipelines[0].transitions[0]).toMatchObject({ fromStageId: expect.any(String), toStageId: expect.any(String) });
+    // The stage has the skill that the import created, by its id in the new organization.
+    expect(pipelines[0].stages.map((stage: { key: string; skillId: string | null }) => [stage.key, stage.skillId])).toEqual([["new", skills.find((s: { slug: string }) => s.slug === "house-style").id], ["done", null]]);
     const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
     // The new organization writes its own mission document at create. The bundle does not carry one.
     expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook", "The organization's mission"]);

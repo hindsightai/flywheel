@@ -73,7 +73,7 @@ export interface PortabilityDeps {
   projects: Pick<ProjectService, "list" | "create">;
   tasks: Pick<TaskService, "list" | "create" | "patch" | "thread" | "addComment">;
   routines: Pick<RoutineService, "list" | "create" | "addTrigger">;
-  pipelines: Pick<PipelineService, "listPipelines" | "createPipeline" | "putTransitions">;
+  pipelines: Pick<PipelineService, "listPipelines" | "createPipeline" | "putTransitions" | "patchStage">;
   documents: Pick<DocumentService, "list" | "get" | "create">;
   attachments: Pick<AttachmentService, "listLabels" | "createLabel" | "taskLabels" | "setTaskLabels">;
   secrets: { keys(companyId: string): Promise<string[]>; bindings(companyId: string): Promise<{ key: string; targetType: string; targetId: string }[]> };
@@ -184,11 +184,14 @@ export function createPortabilityService(deps: PortabilityDeps) {
 
     const agents: Bundle["agents"] = [];
     const skillSlugsByAgent = new Map<string, string[]>();
+    /** The slug of each skill in the bundle, by its id here. A stage gives its skill by this slug. */
+    const skillSlugById = new Map<string, string>();
     const skills: Bundle["skills"] = [];
     if (include.skills) {
       for (const skill of await deps.skills.list(companyId, null)) {
         const detail = await deps.skills.get(companyId, skill.id, null);
         skills.push({ slug: skill.slug, enabled: skill.enabled, files: detail.files.map((f) => ({ path: f.path, body: f.body })) });
+        skillSlugById.set(skill.id, skill.slug);
         for (const agentId of detail.agentIds) skillSlugsByAgent.set(agentId, [...(skillSlugsByAgent.get(agentId) ?? []), skill.slug]);
       }
     }
@@ -281,7 +284,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         description: p.description,
         enabled: p.enabled,
         intakeForm: p.intakeForm as unknown as Record<string, unknown>[],
-        stages: p.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentSlug: slugOf(s.ownerAgentId), isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })),
+        stages: p.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentSlug: slugOf(s.ownerAgentId), skillSlug: s.skillId ? (skillSlugById.get(s.skillId) ?? null) : null, isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })),
         transitions: p.transitions.flatMap((t) => (stageKey.has(t.fromStageId) && stageKey.has(t.toStageId) ? [{ fromKey: stageKey.get(t.fromStageId)!, toKey: stageKey.get(t.toStageId)! }] : [])),
       };
     });
@@ -653,6 +656,13 @@ export function createPortabilityService(deps: PortabilityDeps) {
             }
             const made = await deps.pipelines.createPipeline(tid, { key: p.plannedRef, name: pipeline.name, description: pipeline.description, intakeForm: pipeline.intakeForm as never, stages: pipeline.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentId: agentRef(s.ownerAgentSlug), isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })) }, actor);
             const stageId = new Map(made.stages.map((s) => [s.key, s.id]));
+            // The skill of a stage, by the id that the import gave it. The patch checks it as it checks a person's choice.
+            for (const stage of pipeline.stages) {
+              if (!stage.skillSlug) continue;
+              const skillId = skillIdBySlug.get(stage.skillSlug);
+              const set = skillId ? await deps.pipelines.patchStage(tid, made.id, stageId.get(stage.key)!, { skillId }).then(() => true, () => false) : false;
+              if (!set) warnings.push(`The stage ${stage.name} of ${pipeline.name} used the skill ${stage.skillSlug}, which is not here or is turned off. It arrives without it.`);
+            }
             const transitions = pipeline.transitions.flatMap((t) => (stageId.has(t.fromKey) && stageId.has(t.toKey) ? [{ fromStageId: stageId.get(t.fromKey)!, toStageId: stageId.get(t.toKey)! }] : []));
             if (transitions.length > 0) await deps.pipelines.putTransitions(tid, made.id, transitions);
             pipelineIdByKey.set(pipeline.key, made.id);
