@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, skills, tasks, teams, workProducts } from "@hindsight-os/db";
 import { TaskCreate } from "@hindsight-os/shared";
-import { aWorkProduct, createCompany, hireAgent } from "../support/fixtures";
+import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, teamOfAgentRow, workProductOfTask } from "../../src/repos/function-of-task";
 import { listActiveRules } from "../../src/repos/rules";
@@ -156,6 +156,48 @@ describe("the work product a task is a step of", () => {
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
+  });
+
+  it("answers the writer and the day of the version, the version that the person approved, and each move with a note", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    type Hired = { id: string; apiKey: { token: string } };
+    const writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as Hired;
+    const reviewer = (await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } })) as Hired;
+    const teamId = (await createTeam(ctx, companyId, { name: "Pages", slug: "pages-team", agentIds: [writer.id, reviewer.id] })).id;
+    const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Pages", slug: "pages", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+    const typeId = made.deliverableTypes[0]!.id;
+    await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: reviewer.id }, { key: "published", name: "Published" }]);
+    const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId: made.id, typeId, title: "Vector database pricing" });
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await workProductOfTask(ctx.db, companyId, draft!.id)).toMatchObject({ deliverable: null, approved: null, moves: [] });
+
+    const doneBy = async (agent: Hired, taskId: string, before: (key: Record<string, string>) => Promise<void> = async () => {}) => {
+      const key = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+      await before(key);
+      return ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${taskId}`, { status: "done", resolution: "Done." }, key);
+    };
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
+    const first = await doneBy(writer, draft!.id, async (key) => {
+      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "The page.", note: "First draft" }, key)).status).toBe(200);
+    });
+    expect(first.status, await first.clone().text()).toBe(200);
+    // The done of the Writer moved the work with no note. The prompt gives only a move with a note.
+    const back = await ctx.services.workProducts.move(companyId, workProduct.id, { stageKey: "draft", note: "The prices\nare wrong." }, operator);
+    const change = back.tasks.items.find((item) => item.title === "Change: Vector database pricing")!;
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
+    expect((await doneBy(writer, change.id)).status).toBe(200);
+    const [review] = await ctx.db.select().from(tasks).where(and(eq(tasks.workProductId, workProduct.id), eq(tasks.status, "todo"), eq(tasks.assigneeId, reviewer.id)));
+    await ctx.services.rules.create(companyId, { businessFunctionId: made.id, text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable", setting: null }, operator);
+    const held = await doneBy(reviewer, review!.id);
+    expect(held.status, await held.clone().text()).toBe(409);
+    const found = await workProductOfTask(ctx.db, companyId, review!.id);
+    expect(found!.deliverable).toEqual({ version: 1, note: "First draft", writer: "Writer", writtenOn: today });
+    expect(found!.approved).toBeNull();
+    expect(found!.moves).toEqual([{ kind: "sent_back", on: today, by: ctx.operator.displayName, from: "Review", to: "Draft", note: "The prices\nare wrong." }]);
+
+    const requestId = String((await held.json()).error.details.requestId);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/accept`, {})).status).toBe(200);
+    expect((await workProductOfTask(ctx.db, companyId, review!.id))!.approved).toEqual({ version: 1, on: today });
   });
 
   it("the skill of a task is the skill of its stage now, else the skill in the task's own row", async () => {

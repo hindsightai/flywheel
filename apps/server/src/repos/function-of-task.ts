@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -187,9 +187,18 @@ export interface WorkProductOfTask {
   stages: Array<{ name: string; owner: string | null }>;
   done: DoneOnTask;
   resolution: string | null;
-  /** The work product's deliverable document: its current version and that version's note. Null before the first write. */
-  deliverable: { version: number; note: string | null } | null;
+  /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */
+  deliverable: { version: number; note: string | null; writer: string | null; writtenOn: string } | null;
+  /** The version that the person approved for the send-out, and the day. Null when no person approved one. */
+  approved: { version: number; on: string } | null;
+  /** Each move and each send-back that has a note, oldest first, at most `MOVE_NOTES_MAX`. */
+  moves: Array<{ kind: "sent_back" | "moved"; on: string; by: string | null; from: string; to: string; note: string }>;
 }
+
+/** How many notes of moves the prompt gives. The newest ones stay. */
+const MOVE_NOTES_MAX = 10;
+
+const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 
 /**
  * Spec 2026-11-03: the work product of the task, its stages and what done on the task does to it, with the task's
@@ -244,11 +253,35 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
   const taskStage = stages.find((stage) => stage.id === row.servedStageId);
   const [deliverable] = await db
-    .select({ version: documentRevisions.revisionNumber, note: documentRevisions.summary })
+    .select({ version: documentRevisions.revisionNumber, note: documentRevisions.summary, authorKind: documentRevisions.authorKind, authorId: documentRevisions.authorId, createdAt: documentRevisions.createdAt })
     .from(documents)
     .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
     .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, row.id), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
     .limit(1);
+  // A yes of a person on a send-out, with the version that the person saw. A release by a rule change is no yes of a person.
+  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id)));
+  const [approved] = await db
+    .select({ version: documentRevisions.revisionNumber, at: taskInteractions.resolvedAt })
+    .from(taskInteractions)
+    .innerJoin(documentRevisions, sql`${documentRevisions.id}::text = ${taskInteractions.payload}->>'revisionId'`)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"), eq(taskInteractions.resolvedByKind, "user"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`, inArray(sql`(${taskInteractions.payload}->'effect'->>'taskId')::uuid`, ofWork)))
+    .orderBy(desc(taskInteractions.resolvedAt))
+    .limit(1);
+  const moveRows = await db
+    .select({ kind: workProductActivity.kind, fromStageId: workProductActivity.fromStageId, toStageId: workProductActivity.toStageId, actorKind: workProductActivity.actorKind, actorId: workProductActivity.actorId, note: workProductActivity.note, createdAt: workProductActivity.createdAt })
+    .from(workProductActivity)
+    .where(and(eq(workProductActivity.companyId, companyId), eq(workProductActivity.workProductId, row.id), inArray(workProductActivity.kind, ["sent_back", "moved"]), sql`btrim(coalesce(${workProductActivity.note}, '')) <> ''`))
+    .orderBy(desc(workProductActivity.createdAt), desc(workProductActivity.id))
+    .limit(MOVE_NOTES_MAX);
+  const actors = [...moveRows.map((move) => ({ kind: move.actorKind, id: move.actorId })), { kind: deliverable?.authorKind ?? null, id: deliverable?.authorId ?? null }];
+  const idsOf = (kind: "agent" | "user") => [...new Set(actors.flatMap((actor) => (actor.kind === kind && actor.id ? [actor.id] : [])))];
+  const [agentNames, userNames] = await Promise.all([
+    idsOf("agent").length > 0 ? db.select({ id: agents.id, name: agents.name }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, idsOf("agent")))) : [],
+    idsOf("user").length > 0 ? db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, idsOf("user"))) : [],
+  ]);
+  const actorName = (kind: string | null, id: string | null) => (kind === "agent" ? agentNames : kind === "user" ? userNames : []).find((named) => named.id === id)?.name ?? null;
+  // The history keeps the id of a stage that was removed. Such a stage has no name now.
+  const stageOfMove = (stageId: string | null) => nameOf(stageId) ?? "a removed stage";
   return {
     id: row.id,
     title: row.title,
@@ -261,7 +294,9 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
     done,
     resolution: row.resolution,
-    deliverable: deliverable ?? null,
+    deliverable: deliverable ? { version: deliverable.version, note: deliverable.note, writer: actorName(deliverable.authorKind, deliverable.authorId), writtenOn: dayOf(deliverable.createdAt) } : null,
+    approved: approved?.at ? { version: approved.version, on: dayOf(approved.at) } : null,
+    moves: moveRows.reverse().map((move) => ({ kind: move.kind as "sent_back" | "moved", on: dayOf(move.createdAt), by: actorName(move.actorKind, move.actorId), from: stageOfMove(move.fromStageId), to: stageOfMove(move.toStageId), note: move.note ?? "" })),
   };
 }
 

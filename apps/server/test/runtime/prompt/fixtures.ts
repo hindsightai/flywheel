@@ -19,7 +19,7 @@ const workProduct: TaskWorkProduct = {
   ],
   done: { kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: null },
   resolution: null,
-  deliverable: { version: 2, note: "Outline" },
+  deliverable: { version: 2, note: "Outline", writer: "Wren", writtenOn: "2026-11-25" },
 };
 
 const stageTaskRun: PromptInput = {
@@ -90,6 +90,20 @@ export const kinds: Record<string, PromptInput> = {
   "stage-task-last": stageTask({ kind: "closes" }, "Published"),
   "stage-task-choice": stageTask({ kind: "choice", owner: "Editor", options: ["Draft", "Dropped"] }, "Brief"),
   "stage-task-other-task-open": stageTask({ kind: "waits", open: 1 }, "Draft"),
+  "stage-task-sent-back-after-an-approval": with_({
+    task: {
+      ...stageTaskRun.task!,
+      workProduct: {
+        ...workProduct,
+        deliverable: { version: 3, note: "Prices fixed", writer: "Wren", writtenOn: "2026-11-26" },
+        approved: { version: 2, on: "2026-11-25" },
+        moves: [
+          { kind: "moved", on: "2026-11-25", by: "Ada", from: "Draft", to: "Review", note: "Check the prices first." },
+          { kind: "sent_back", on: "2026-11-26", by: "Reviewer", from: "Review", to: "Draft", note: "2 prices are wrong.\nThe table is old." },
+        ],
+      },
+    },
+  }),
   "stage-task-with-a-skill": with_({
     task: { ...stageTaskRun.task!, workProduct: { ...workProduct, taskStage: { ...workProduct.taskStage!, skill: "drafting-a-search-page" } } },
     skills: [...stageTaskRun.skills, { slug: "drafting-a-search-page", description: "Open this when you draft a page.", body: "# Drafting\nThe method.", path: "/run/skills/drafting-a-search-page/SKILL.md", ofStage: true }],

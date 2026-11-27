@@ -3,8 +3,8 @@ import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /**
- * The work product a task is one step of: its fields, its deliverable, what done on the task does, and the next
- * stage. The task has a status and no stage. The work product has the stage, and done on the last open task of a
+ * The work product a task is one step of: its fields, its deliverable, the version that the person approved, the
+ * notes of its moves, what done on the task does, and the next stage. The task has a status and no stage. The work product has the stage, and done on the last open task of a
  * stage moves it on.
  */
 export function workProductSection(input: PromptInput): string[] {
@@ -14,8 +14,11 @@ export function workProductSection(input: PromptInput): string[] {
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
   if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
   if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);
-  const note = wp.deliverable?.note ? wp.deliverable.note.replace(/\s+/g, " ").trim() : "";
-  lines.push(wp.deliverable ? `- Deliverable: version ${wp.deliverable.version}${note ? `. Its note: ${JSON.stringify(note)}` : ""}.` : "- Deliverable: nobody has written it yet.");
+  const version = wp.deliverable;
+  const note = version?.note ? oneLine(version.note) : "";
+  lines.push(version ? `- Deliverable: version ${version.version}, written ${version.writer ? `by ${oneLine(version.writer)} ` : ""}on ${version.writtenOn}${note ? `. Its note: ${JSON.stringify(note)}` : ""}.` : "- Deliverable: nobody has written it yet.");
+  if (wp.approved) lines.push(`- Approved by the person: version ${wp.approved.version}, on ${wp.approved.on}.`);
+  for (const move of wp.moves ?? []) lines.push(`- ${move.kind === "sent_back" ? "Sent back" : "Moved"} on ${move.on}${move.by ? ` by ${oneLine(move.by)}` : ""}, from ${oneLine(move.from)} to ${oneLine(move.to)}: ${JSON.stringify(oneLine(move.note))}`);
   const done = wp.done;
   if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
   if (done.kind === "moves") {

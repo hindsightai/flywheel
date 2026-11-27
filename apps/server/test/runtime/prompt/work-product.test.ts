@@ -51,8 +51,10 @@ describe("the work product of a task in the prompt", () => {
   it("gives the version of the deliverable and its note, or says that nobody wrote it", () => {
     const before = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }) } }).prompt;
     expect(before).toContain("- Deliverable: nobody has written it yet.");
-    const after = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }, { deliverable: { version: 3, note: "Tightened the opening." } }) } }).prompt;
-    expect(after).toContain('- Deliverable: version 3. Its note: "Tightened the opening.".');
+    const after = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }, { deliverable: { version: 3, note: "Tightened the opening.", writer: "Writer", writtenOn: "2026-11-23" } }) } }).prompt;
+    expect(after).toContain('- Deliverable: version 3, written by Writer on 2026-11-23. Its note: "Tightened the opening.".');
+    const byNobody = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }, { deliverable: { version: 3, note: null, writer: null, writtenOn: "2026-11-23" } }) } }).prompt;
+    expect(byNobody).toContain("- Deliverable: version 3, written on 2026-11-23.");
     for (const tools of ["mcp", "http"] as const) expect(sectionNamed(buildRunPrompt({ ...base, tools, task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }) } }).prompt, "## The work product")).not.toMatch(/deliverable with|\/api\/v1\//);
   });
 
@@ -70,7 +72,7 @@ describe("the work product of a task in the prompt", () => {
 });
 
 describe("the work product section", () => {
-  const wp = { id: "wp-1", title: "Vector database pricing", typeId: "type-1", label: "Article", sendsOut: true, fields: { "search-term": "vector database pricing" }, stage: "Draft", taskStage: null, stages: [{ name: "Draft", owner: "Writer" }, { name: "Review", owner: "Reviewer" }], done: { kind: "moves" as const, to: "Review", toKey: "review", owner: "Reviewer" as string | null, nextStages: 1, written: null as string | null }, resolution: null, deliverable: { version: 2, note: "Outline" } };
+  const wp = { id: "wp-1", title: "Vector database pricing", typeId: "type-1", label: "Article", sendsOut: true, fields: { "search-term": "vector database pricing" }, stage: "Draft", taskStage: null, stages: [{ name: "Draft", owner: "Writer" }, { name: "Review", owner: "Reviewer" }], done: { kind: "moves" as const, to: "Review", toKey: "review", owner: "Reviewer" as string | null, nextStages: 1, written: null as string | null }, resolution: null, deliverable: { version: 2, note: "Outline", writer: "Writer", writtenOn: "2026-11-20" } };
   const built = (workProduct: object) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct as never } }).prompt;
   const section = (done: Partial<typeof wp.done> = {}) => sectionNamed(built({ ...wp, done: { ...wp.done, ...done } }), "## The work product").trimEnd().split("\n");
 
@@ -79,10 +81,24 @@ describe("the work product section", () => {
       "## The work product",
       '- Work product: "Vector database pricing", a Article, workProductId wp-1, typeId type-1. This task is one step of it.',
       '- Fields: search-term "vector database pricing"',
-      '- Deliverable: version 2. Its note: "Outline".',
+      '- Deliverable: version 2, written by Writer on 2026-11-20. Its note: "Outline".',
       '- When this task is done: it moves to "Review".',
       '- Next stage: "Review", key "review", owner Reviewer. Its task: not written.',
     ]);
+  });
+
+  it("gives the writer and the day of the version, the approved version, and each note of a move", () => {
+    const text = sectionNamed(built({ ...wp, deliverable: { version: 12, note: "Prices fixed", writer: "Writer", writtenOn: "2026-11-23" }, approved: { version: 11, on: "2026-11-23" }, moves: [{ kind: "sent_back", on: "2026-11-23", by: "Reviewer", from: "Review", to: "Draft", note: "The prices\nare wrong." }, { kind: "moved", on: "2026-11-24", by: null, from: "Draft", to: "Review", note: "Prices fixed." }] }), "## The work product").trimEnd().split("\n");
+    expect(text.slice(3, 7)).toEqual([
+      '- Deliverable: version 12, written by Writer on 2026-11-23. Its note: "Prices fixed".',
+      "- Approved by the person: version 11, on 2026-11-23.",
+      '- Sent back on 2026-11-23 by Reviewer, from Review to Draft: "The prices are wrong."',
+      '- Moved on 2026-11-24, from Draft to Review: "Prices fixed."',
+    ]);
+  });
+
+  it("prints no approval line and no move line when the rows do not exist", () => {
+    expect(section().join("\n")).not.toMatch(/Approved by the person|Sent back on|Moved on/);
   });
 
   it("gives the task that an agent wrote for the next stage", () => {

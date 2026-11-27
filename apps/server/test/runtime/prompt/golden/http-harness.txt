@@ -108,7 +108,7 @@ Each task is done.
 ## The work product
 - Work product: "Vector database pricing", a Article, workProductId wp-1, typeId type-1. This task is one step of it.
 - Fields: search-term "vector database pricing"; page-kind "comparison"
-- Deliverable: version 2. Its note: "Outline".
+- Deliverable: version 2, written by Wren on 2026-11-25. Its note: "Outline".
 - When this task is done: it moves to "Review".
 - Next stage: "Review", key "review", owner Reviewer. Its task: not written.
 
@@ -206,4 +206,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":6040,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":6071,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

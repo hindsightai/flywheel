@@ -31,8 +31,22 @@ export interface TaskWorkProduct {
   stages: Array<{ name: string; owner: string | null }>;
   done: TaskDone;
   resolution: string | null;
-  /** The work product's deliverable document: its current version and that version's note. Null before the first write. */
-  deliverable?: { version: number; note: string | null } | null | undefined;
+  /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */
+  deliverable?: { version: number; note: string | null; writer: string | null; writtenOn: string } | null | undefined;
+  /** The version that the person approved for the send-out, and the day. Null when no person approved one. */
+  approved?: { version: number; on: string } | null | undefined;
+  /** Each move and each send-back that has a note, oldest first. */
+  moves?: WorkProductMoveNote[] | undefined;
+}
+
+/** 1 move of a work product that has a note: who moved it, the day, both stages and the note. */
+export interface WorkProductMoveNote {
+  kind: "sent_back" | "moved";
+  on: string;
+  by: string | null;
+  from: string;
+  to: string;
+  note: string;
 }
 
 /**
