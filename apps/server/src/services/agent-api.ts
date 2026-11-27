@@ -58,7 +58,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor">;
+  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor" | "nextTaskRefusal">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -884,6 +884,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertVersionMediaWithin(db, p.companyId, taskId);
       // After the person asked for a change, the request needs a new file, or a version that says sameFile (MYORGA-801).
       await assertChangedFile(db, p.companyId, taskId);
+      // The yes of the person moves the work on. The task of the next stage comes before the request.
+      const noNext = asked ? await deps.workProducts.nextTaskRefusal(db, asked) : null;
+      if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
       // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
       const run = await findRunById(db, p.runId);
       const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;

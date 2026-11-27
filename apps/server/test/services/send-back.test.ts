@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import type { Task } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, aWrittenTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -64,6 +64,7 @@ async function doneBy(agent: { id: string; apiKey: { token: string } }, taskId: 
 /** A card the Writer drafted. It waits in Review on the Analyst's task. */
 async function aCardInReview(): Promise<{ workProductId: string; reviewTaskId: string }> {
   const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0", fields: { competitor: "Mem0" } });
+  await aWrittenTask(ctx, companyId, workProduct.id, "review");
   const { res, runId } = await doneBy(writer, task!.id);
   expect(res.status, await res.clone().text()).toBe(200);
   await finishRun(ctx, runId);
@@ -145,6 +146,7 @@ describe("a person sends a held card back", () => {
     const { requestId } = await heldByTheAnalyst(reviewTaskId);
     expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Put the verdict first." })).status).toBe(200);
     const rework = (await openTaskIn(workProductId, "draft"))!;
+    await aWrittenTask(ctx, companyId, workProductId, "review");
     expect((await doneBy(writer, rework.id)).res.status).toBe(200);
     const second = (await openTaskIn(workProductId, "review"))!;
     expect(second.id).not.toBe(reviewTaskId);

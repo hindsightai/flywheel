@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { agents as agentsTable, businessFunctions as businessFunctionsTable, deliverableTypes as deliverableTypesTable, memoryPages, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
-import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aWorkProduct, aWrittenTask, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { SYSTEM_SPEAKER } from "../../src/services/speaker";
 
@@ -556,11 +556,13 @@ describe("events of a deliverable", () => {
       const stages = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: agentId }, { key: "review", name: "Review", ownerAgentId: reviewer.id }, { key: "published", name: "Published" }]);
       const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 brief" });
       const openIn = async (stageKey: string) => (await ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProduct.id))).find((row) => row.workProductStageId === stages.get(stageKey) && row.status === "todo")!;
+      await aWrittenTask(ctx, companyId, workProduct.id, "review");
       expect((await ctx.request("PATCH", `${base()}/tasks/${draft!.id}`, { status: "done" }, await asWriter(draft!.id))).status).toBe(200);
       const review = await openIn("review");
       await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: reviewer.id }, note: "The pricing is two years old.", taskId: review.id }));
       await ctx.db.update(tasksTable).set({ status: "cancelled" }).where(eq(tasksTable.id, review.id));
       const rework = await openIn("draft");
+      await aWrittenTask(ctx, companyId, workProduct.id, "review");
       expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "done" }, await asWriter(rework.id))).status).toBe(200);
       const second = await openIn("review");
       expect((await ctx.request("PATCH", `${base()}/tasks/${second.id}`, { status: "done" }, await asReviewer(second.id))).status).toBe(200);

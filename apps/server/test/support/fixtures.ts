@@ -1,4 +1,4 @@
-import { connectionGrants, deliverableTypes, newId, rules, toolApplications, toolConnections } from "@hindsight-os/db";
+import { connectionGrants, deliverableTypes, newId, pipelineStages, rules, toolApplications, toolConnections, workProducts } from "@hindsight-os/db";
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { Run, RunOutcome, RunUsage, Task, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
@@ -87,6 +87,36 @@ export async function aWorkProduct(ctx: TestContext, companyId: string, input: {
   if (!input.task) return { workProduct: outcome.workProduct, task: outcome.openedTask };
   const task = (await createTask(ctx, companyId, { title: input.title, ...input.task, workProductId: outcome.workProduct.id })) as Task;
   return { workProduct: outcome.workProduct, task };
+}
+
+/**
+ * The task of a later stage of a work product, as the agent that finishes the stage before writes it with
+ * `create_task` and `stageKey`. It waits in backlog until the work product enters that stage, and nobody is woken.
+ */
+export async function aWrittenTask(ctx: TestContext, companyId: string, workProductId: string, stageKey: string, text: { title: string; description: string } = { title: `Do ${stageKey}`, description: "Read the work product first." }) {
+  const [found] = await ctx.db
+    .select({ functionId: workProducts.businessFunctionId, stageId: pipelineStages.id, ownerAgentId: pipelineStages.ownerAgentId })
+    .from(workProducts)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .innerJoin(pipelineStages, and(eq(pipelineStages.pipelineId, deliverableTypes.pipelineId), eq(pipelineStages.key, stageKey)))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
+  if (!found?.ownerAgentId) throw new Error(`the work product has no stage ${stageKey} with an owner`);
+  return ctx.db.transaction((tx) =>
+    ctx.services.tasks.createWithin(
+      tx,
+      companyId,
+      { ...text, status: "backlog", priority: 0, assignee: { kind: "agent", id: found.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: found.functionId },
+      { kind: "user", id: ctx.operator.id },
+      { workProduct: { id: workProductId, stageId: found.stageId }, silentAssign: true, waitsForStage: true },
+    ),
+  );
+}
+
+/** An agent writes the task of the next stage through its own door, as `create_task` with `stageKey` does. */
+export async function writeNextTask(ctx: TestContext, key: Record<string, string>, workProductId: string, stageKey: string, text: { title: string; description: string } = { title: `Do ${stageKey}`, description: "Read the work product first." }): Promise<Task> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { ...text, workProductId, stageKey }, key);
+  if (res.status !== 201) throw new Error(`the task of ${stageKey} was refused with ${res.status}: ${await res.text()}`);
+  return (await res.json()) as Task;
 }
 
 // ---- P3: the agent door, the run binding, and the run lifecycle a governance test needs without a tick ----

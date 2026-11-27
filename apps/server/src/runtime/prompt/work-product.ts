@@ -22,9 +22,9 @@ export function workProductSection(input: PromptInput): string[] {
     lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}.`);
     if (done.toKey !== undefined) {
       // `create_task` refuses a task for a next stage with no owner. The prompt and the refusal read 1 function, so they cannot disagree.
-      const serverOpens = writtenTaskRefusal(wp.stage ?? "", done.nextStages ?? 1, { name: done.to, owned: Boolean(done.owner) }) !== null;
-      const task = serverOpens ? "The server opens its task." : done.written ? `Its task is written: ${done.written}.` : "Its task: not written.";
-      lines.push(`- Next stage: ${JSON.stringify(done.to)}, key ${JSON.stringify(done.toKey)}, ${done.owner ? `owner ${oneLine(done.owner)}` : "no owner"}. ${task}`);
+      const refused = writtenTaskRefusal(wp.stage ?? "", done.nextStages ?? 1, { name: done.to, owned: Boolean(done.owner) }) !== null;
+      const task = refused ? "" : done.written ? ` Its task is written: ${done.written}.` : " Its task: not written.";
+      lines.push(`- Next stage: ${JSON.stringify(done.to)}, key ${JSON.stringify(done.toKey)}, ${done.owner ? `owner ${oneLine(done.owner)}` : "no owner"}.${task}`);
     }
   }
   if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");

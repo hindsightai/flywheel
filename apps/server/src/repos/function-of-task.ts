@@ -133,7 +133,7 @@ export type DoneOnTask =
  */
 export function writtenTaskRefusal(current: string, nextStages: number, next: { name: string; owned: boolean }): string | null {
   if (nextStages > 1) return `${current} has more than one next stage. Its owner chooses one when it is done.`;
-  if (!next.owned) return `${next.name} has no owner. The server opens its task when the work gets there.`;
+  if (!next.owned) return `${next.name} has no owner. Ask the lead of the team to give it an owner.`;
   return null;
 }
 

@@ -579,14 +579,15 @@ describe("a done task moves its work product", () => {
   });
   const wp = async (id: string) => (await ctx.db.select().from(workProducts).where(eq(workProducts.id, id)))[0]!;
 
-  it("an agent's done on the last open task moves the work product to the next stage, which opens its owner's task", async () => {
+  it("an agent's done on the last open task moves the work product to the next stage, and starts the task written for its owner", async () => {
     const stages = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: editor.id }, { key: "published", name: "Published" }]);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Agent memory" });
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
+    expect((await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft of Agent memory", description: "Check each number.", workProductId: workProduct.id, stageKey: "review" }, key)).status).toBe(201);
     expect((await ctx.request("PATCH", `${base()}/${task!.id}`, { status: "done", resolution: "Drafted." }, key)).status).toBe(200);
     expect((await wp(workProduct.id)).stageId).toBe(stages.get("review"));
     const opened = (await ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProduct.id))).find((row) => row.id !== task!.id);
-    expect(opened).toMatchObject({ title: "Agent memory (Review)", assigneeKind: "agent", assigneeId: editor.id, workProductStageId: stages.get("review"), status: "todo" });
+    expect(opened).toMatchObject({ title: "Review the draft of Agent memory", createdByKind: "agent", createdById: writer.id, assigneeKind: "agent", assigneeId: editor.id, workProductStageId: stages.get("review"), status: "todo" });
   });
 
   it("with no hold rule, the done of the last task sends a PRODUCES work product out", async () => {

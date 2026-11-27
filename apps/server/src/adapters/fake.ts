@@ -163,7 +163,17 @@ export function createFakeAdapter(
         await ctx.onEvent("tool_use", { tool: "add_comment", status: res.status });
       }
       if (ctx.task && b.markDone) {
-        await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}`, { method: "PATCH", headers, body: JSON.stringify({ status: "done" }) });
+        const taskUrl = `${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}`;
+        const done = () => fetchImpl(taskUrl, { method: "PATCH", headers, body: JSON.stringify({ status: "done" }) });
+        const first = await done();
+        const refusal = first.status === 409 ? ((await first.json()) as { error?: { code?: string; details?: { workProductId?: string; stageKey?: string; stageName?: string } } }).error : undefined;
+        if (refusal?.code === "next_task_not_written" && refusal.details?.stageKey) {
+          // The agent that finishes a stage writes the task of the next stage. This fake writes it from the refusal.
+          const written = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/agents/me/tasks`, { method: "POST", headers, body: JSON.stringify({ title: `${refusal.details.stageName}: after ${ctx.task.identifier}`, description: `Fake agent finished ${ctx.task.identifier}.`, workProductId: refusal.details.workProductId, stageKey: refusal.details.stageKey }) });
+          if (!written.ok) return failed("adapter_failed", `the task of the next stage failed: HTTP ${written.status}`);
+          await ctx.onEvent("tool_use", { tool: "create_task", status: written.status });
+          await done();
+        }
       }
       if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
       await ctx.onEvent("assistant", { text: "Done." });

@@ -174,7 +174,7 @@ export const FACTS: RegExp[] = [
   line(`- Deliverable: (?:version \\d+(?:\\. Its note: ${V})?|nobody has written it yet)\\.`),
   line("- When this task is done: (?:1 other task of it is|\\d+ other tasks of it are) open, so it does not move\\. Done on the last open task moves it\\."),
   line(`- When this task is done: it moves to ${V}\\.`),
-  line(`- Next stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\. (?:Its task: not written\\.|Its task is written: ${V}\\.|The server opens its task\\.)`),
+  line(`- Next stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\.(?: Its task: not written\\.| Its task is written: ${V}\\.)?`),
   fixed("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out."),
   fixed("- When this task is done: it closes."),
   line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),

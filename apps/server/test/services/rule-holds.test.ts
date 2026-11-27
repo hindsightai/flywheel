@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions, toolPermissions } from "@hindsight-os/db";
+import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
-import { aConnection, aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
+import { aConnection, aWorkProduct, aWrittenTask, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import * as rulesRepo from "../../src/repos/rules";
 import type { ToolPermissionRow } from "../../src/repos/tool-permissions";
@@ -1349,6 +1349,7 @@ describe("a video with an Upload stage", () => {
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).toHaveLength(0);
 
     await aNamedFile(workProduct.id);
+    await aWrittenTask(ctx, companyId, workProduct.id, "upload");
     const second = await done(task!.id, key);
     expect(second.status).toBe(409);
     const body = await second.json();
@@ -1363,6 +1364,7 @@ describe("a video with an Upload stage", () => {
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
     const key = await aPublisher();
     await aNamedFile(workProduct.id);
+    const written = await aWrittenTask(ctx, companyId, workProduct.id, "upload");
     const held = await (await done(task!.id, key)).json();
     expect(held.error.code).toBe("held");
     // The lead files a sign-off in the same stage while the first request waits.
@@ -1376,9 +1378,10 @@ describe("a video with an Upload stage", () => {
     const inUpload = await ctx.services.workProducts.get(companyId, workProduct.id);
     expect(inUpload.stage?.key).toBe("upload");
     const upload = inUpload.tasks.items.find((item) => item.status === "todo" && item.assignee?.id === uploader.id)!;
-    const description = (await (await ctx.request("GET", `${base()}/tasks/${upload.id}`)).json()).description as string;
-    expect(description).toContain("The person approved this work on");
-    expect(description).toContain("Do not ask the person to approve, upload or publish it again.");
+    expect(upload.id).toBe(written.id);
+    const said = (await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, upload.id))).map((comment) => comment.body).join("\n");
+    expect(said).toContain("The person approved this work on");
+    expect(said).toContain("Do not ask the person to approve, upload or publish it again.");
     // Creating the work approved nothing, so the first task does not say so.
     expect((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()).description).not.toContain("The person approved");
   });
@@ -1389,6 +1392,7 @@ describe("a video with an Upload stage", () => {
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
     const key = await aPublisher();
     await aNamedFile(workProduct.id, new Date(Date.now() - 60_000));
+    await aWrittenTask(ctx, companyId, workProduct.id, "upload");
     const held = await (await done(task!.id, key)).json();
     const second = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Render the final again: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
     await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
@@ -1396,6 +1400,24 @@ describe("a video with an Upload stage", () => {
     const again = await done(second.id, key, { resolution: "Rendered again." });
     expect(again.status).toBe(409);
     expect((await again.json()).error.code).toBe("held");
+  });
+
+  it("refuses an agent's done before any hold while the next stage has no task, and holds it when the task is written", async () => {
+    const { functionId, typeId } = await theUploadChannel();
+    await writeHold(functionId);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    const key = await aPublisher();
+    await aNamedFile(workProduct.id);
+    const refused = await done(task!.id, key);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toMatchObject({ code: "next_task_not_written", message: `Upload has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "upload".` });
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).toHaveLength(0);
+
+    await aWrittenTask(ctx, companyId, workProduct.id, "upload");
+    const held = await done(task!.id, key);
+    expect(held.status).toBe(409);
+    expect((await held.json()).error.code).toBe("held");
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).map((row) => [row.kind, row.status])).toEqual([["approve", "pending"]]);
   });
 
   it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {

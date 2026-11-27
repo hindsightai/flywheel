@@ -3,7 +3,7 @@ import { agentWakeupRequests, decisions, lessonChecks, lessonInputs, lessons, ru
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { shippedSkills } from "@hindsight-os/skills-catalog";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService } from "../../src/services/decide";
 import { createReviewService } from "../../src/services/reviews";
@@ -106,6 +106,7 @@ async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task;
   const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
   const writerKey = await keyOn(writer, drafting.id);
   expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
+  await writeNextTask(ctx, writerKey, card.id, "review");
   const drafted = await done(drafting.id, writerKey);
   expect(drafted.status, await drafted.clone().text()).toBe(200);
   const detail = await detailOf(card.id);
@@ -225,6 +226,7 @@ describe("a review answers each check", () => {
     expect(reviewDone.status, await reviewDone.clone().text()).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const reworkKey = await keyOn(writer, rework.id);
+    await writeNextTask(ctx, reworkKey, card.id, "review");
     const early = await done(rework.id, reworkKey);
     expect(early.status).toBe(422);
     expect(((await early.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");

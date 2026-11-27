@@ -129,6 +129,7 @@ export interface TaskWorkProductSeam {
   wouldSendOut: WorkProductService["wouldSendOut"];
   sendBackWithin: WorkProductService["sendBackWithin"];
   fileRefusal: WorkProductService["fileRefusal"];
+  nextTaskRefusal: WorkProductService["nextTaskRefusal"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -1260,6 +1261,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
           const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
+        }
+        // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
+        if (actor.kind === "agent" && patch.status === "done" && asked.status !== "done" && deps.workProducts) {
+          const noNext = await deps.workProducts.nextTaskRefusal(tx, asked);
+          if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
         }
         // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
         const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;

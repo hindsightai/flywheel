@@ -162,6 +162,9 @@ const approvedByPerson = (at: Date) => `The person approved this work on ${at.to
  */
 const entryNotes = (note: string | null, approvedAt: Date | null): string[] => [note?.trim() ?? "", approvedAt ? approvedByPerson(approvedAt) : ""].filter((part) => part !== "");
 
+/** What the server says when a stage with an owner has no task: the stage, and the 2 values that `create_task` needs. */
+const noTaskYet = (workProduct: repo.WorkProductRow, stage: repo.StageRow) => `${stage.name} has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey ${JSON.stringify(stage.key)}.`;
+
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -407,7 +410,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
   }
 
   /** The one forward stage a done task moves the work product to, or null when rule 4 does not move it. */
-  async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
+  async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
     const step = await afterDone(tx, task);
     // Rule 4: two or more forward transitions are a choice, and the stage owner makes it.
     if (!step || step.forward.length !== 1) return null;
@@ -841,6 +844,25 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     async wouldSendOut(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
       const step = await nextAfterDone(tx, task);
       return step !== null && step.type.isDeliverable && isTerminal(step.graph, step.next);
+    },
+
+    /**
+     * Why a done on this task must wait, or null. The done would move the work product into a stage that has an owner
+     * and no task. The agent that finishes a stage writes the task of the next stage. `create_task` gives the same
+     * sentence for a stage with no owner.
+     */
+    async nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ sentence: string; workProductId: string; stageKey: string; stageName: string } | null> {
+      const step = await nextAfterDone(tx, task);
+      if (!step) return null;
+      const { workProduct, graph, next } = step;
+      // The work goes out when it enters a last stage with no owner. That stage needs no task.
+      if (!next.ownerAgentId && isTerminal(graph, next)) return null;
+      const about = { workProductId: workProduct.id, stageKey: next.key, stageName: next.name };
+      const noOwner = writtenTaskRefusal("", 1, { name: next.name, owned: next.ownerAgentId !== null });
+      if (noOwner) return { ...about, sentence: noOwner };
+      const written = (await repo.openTasksOf(tx, task.companyId, workProduct.id)).some((open) => open.workProductStageId === next.id && waitsForStage(open));
+      if (written) return null;
+      return { ...about, sentence: noTaskYet(workProduct, next) };
     },
 
     /**

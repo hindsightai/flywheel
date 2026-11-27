@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 17
+version: 18
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -40,6 +40,12 @@ Create a new work product when its work begins. Do this only when your task or y
 The section "The work product" of your prompt gives the next stage. It says whether the task of that stage is written.
 
 When the task is not written, write it before you mark your own task done. Call `create_task` with the `workProductId` and the `stageKey` of the next stage. The task waits until the work product enters that stage.
+
+The server refuses the done of your task while the task of the next stage is not written. It refuses `request_review` in the same way. The refusal gives the `workProductId` and the `stageKey`. Write the task. Then make the same call again.
+
+The last stage has no next stage. Mark its task done with no new task.
+
+When the refusal says that the next stage has no owner, you cannot write its task. Say so in a comment on your task. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
 In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
 

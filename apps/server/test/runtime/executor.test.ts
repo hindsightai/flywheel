@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
-import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
+import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -117,6 +117,20 @@ describe("result contract", () => {
     await run();
     expect((await latestRun(t.id)).outcome).toBe("completed");
     expect((await task(t.id)).status).toBe("done");
+  });
+  it("a run that marks a stage task done writes the task of the next stage first, and the work product moves", async () => {
+    const next = (await hireAgent(ctx, companyId, { name: "Checker", title: "C", harness: { kind: "fake", config: {} } })) as { id: string };
+    const teamId = (await createTeam(ctx, companyId, { name: "Notes", slug: "notes-team", agentIds: [agentId, next.id] })).id;
+    const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Notes", slug: "notes", deliverableTypes: [{ key: "note", label: "Note", isDeliverable: true, fields: [] }] });
+    const stages = await stagesForType(ctx, companyId, made.deliverableTypes[0]!.id, [{ key: "write", name: "Write", ownerAgentId: agentId }, { key: "check", name: "Check", ownerAgentId: next.id }, { key: "out", name: "Out" }]);
+    const { workProduct, task: first } = await aWorkProduct(ctx, companyId, { functionId: made.id, typeId: made.deliverableTypes[0]!.id, title: "Note 1" });
+    ctx.fakeAdapter.behave({ markDone: true });
+    await run();
+    expect((await task(first!.id)).status).toBe("done");
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProduct.id));
+    const ofCheck = rows.filter((row) => row.workProductStageId === stages.get("check"));
+    expect(ofCheck.map((row) => [row.status, row.createdByKind, row.createdById, row.assigneeId])).toEqual([["todo", "agent", agentId, next.id]]);
+    expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.key).toBe("check");
   });
   it("a run with no effect is `no_progress`: the task says completed_without_progress, a continuation is enqueued twice, then stranded", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });

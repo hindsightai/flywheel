@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, tasks, workProductActivity } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -317,7 +317,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
     const noOwner = await writeTask(analystKey, { workProductId: inReview.id, stageKey: "published" });
     expect(noOwner.status).toBe(400);
-    expect(await messageOf(noOwner)).toBe("Published has no owner. The server opens its task when the work gets there.");
+    expect(await messageOf(noOwner)).toBe("Published has no owner. Ask the lead of the team to give it an owner.");
 
     const { card, key } = await aCardInWatched("Zep");
     const refusal = async (body: Record<string, unknown>) => {
@@ -347,6 +347,31 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const res = await writeTask(key, { workProductId: card.id, stageKey: "drafted" });
     expect(res.status, await res.clone().text()).toBe(201);
     expect(await res.json()).toMatchObject({ status: "backlog", assignee: { kind: "agent", id: writer.id } });
+  });
+
+  it("refuses the done and the review request of an agent until the task of the next stage is written", async () => {
+    const { card } = await aCardInWatched();
+    const first = card.tasks.items.find((task) => task.status === "todo")!;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, first.id)).id);
+    const sentence = `Drafted has no task yet. Write it with create_task: workProductId ${card.id}, stageKey "drafted".`;
+    const done = await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done", resolution: "Watched." }, key);
+    expect(done.status).toBe(409);
+    expect(((await done.json()) as { error: unknown }).error).toMatchObject({ code: "next_task_not_written", message: sentence, details: { workProductId: card.id, stageKey: "drafted", stageName: "Drafted" } });
+    const review = await ctx.request("POST", `/api/v1/agents/me/tasks/${first.id}/request-review`, { summary: "The sources are listed." }, key);
+    expect(review.status).toBe(409);
+    expect(((await review.json()) as { error: unknown }).error).toMatchObject({ code: "next_task_not_written", message: sentence });
+    // Nothing was written: the task did not go to review, and it has no comment and no request.
+    const after = await json<TaskDetail>("GET", `/tasks/${first.id}`);
+    expect(after.status).not.toBe("in_review");
+    expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, first.id))).toEqual([]);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, first.id))).toEqual([]);
+
+    expect((await writeTask(key, { workProductId: card.id, stageKey: "drafted" })).status).toBe(201);
+    const again = await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done", resolution: "Watched." }, key);
+    expect(again.status, await again.clone().text()).toBe(200);
+    const moved = await json<WorkProductDetail>("GET", `/work-products/${card.id}`);
+    expect(moved.stage?.key).toBe("drafted");
+    expect(moved.tasks.items.filter((task) => task.status === "todo").map((task) => task.title)).toEqual(["Draft the Mem0 card"]);
   });
 
   it("refuses a second task for the same stage", async () => {

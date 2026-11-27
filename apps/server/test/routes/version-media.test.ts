@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
@@ -442,6 +442,7 @@ describe("a send-out the person sent back", () => {
     const short = await aShort({ rule: true, signOff: true });
     const runOn = async (taskId: string) => boundAgent(short.token, (await startRun(ctx, companyId, short.editorId, taskId)).id);
     await short.final("final-v4.mp4", "Script v1");
+    await writeNextTask(ctx, short.key, short.workProduct.id, "sign-off");
     expect((await done(short.task.id, short.key)).status).toBe(200);
     const signOff = await openTaskOf(short.workProduct.id, [short.task.id]);
     const first = await runOn(signOff.id);
@@ -457,6 +458,7 @@ describe("a send-out the person sent back", () => {
     const rebuild = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id]);
     const second = await runOn(rebuild.id);
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line." }, second)).status).toBe(200);
+    await writeNextTask(ctx, second, short.workProduct.id, "sign-off");
     expect((await done(rebuild.id, second)).status).toBe(200);
     const again = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id, rebuild.id]);
     const third = await runOn(again.id);

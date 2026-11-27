@@ -36,16 +36,16 @@ describe("the work product of a task in the prompt", () => {
     expect(said({ kind: "out" })).toContain("- It is out. Done on this task does not move it.");
   });
 
-  /** The agent that finishes a stage writes the task of the next stage. The server opens one only when no agent can write it. */
+  /** The agent that finishes a stage writes the task of the next stage. The line says nothing on a task that `create_task` refuses. */
   const writable = { kind: "moves", to: "Published", toKey: "published", owner: "Writer", nextStages: 1, written: null } as const;
   const nextStageLine = (done: TaskWorkProduct["done"]) =>
     buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct(done) } })
       .prompt.split("\n")
       .find((line) => line.startsWith("- Next stage:"));
 
-  it("says that the server opens the task of a next stage with no owner, and of 1 of 2 next stages", () => {
-    expect(nextStageLine({ ...writable, owner: null })).toBe('- Next stage: "Published", key "published", no owner. The server opens its task.');
-    expect(nextStageLine({ ...writable, nextStages: 2 })).toBe('- Next stage: "Published", key "published", owner Writer. The server opens its task.');
+  it("says nothing on the task of a next stage with no owner, and of 1 of 2 next stages", () => {
+    expect(nextStageLine({ ...writable, owner: null })).toBe('- Next stage: "Published", key "published", no owner.');
+    expect(nextStageLine({ ...writable, nextStages: 2 })).toBe('- Next stage: "Published", key "published", owner Writer.');
   });
 
   it("gives the version of the deliverable and its note, or says that nobody wrote it", () => {
@@ -89,8 +89,8 @@ describe("the work product section", () => {
     expect(section({ written: "ACME-12" }).at(-1)).toBe('- Next stage: "Review", key "review", owner Reviewer. Its task is written: ACME-12.');
   });
 
-  it("says that the server opens the task of a next stage with no owner", () => {
-    expect(section({ owner: null }).at(-1)).toBe('- Next stage: "Review", key "review", no owner. The server opens its task.');
+  it("gives a next stage with no owner as a fact", () => {
+    expect(section({ owner: null }).at(-1)).toBe('- Next stage: "Review", key "review", no owner.');
   });
 
   it("prints for a step with no stage of its own, which has no stage section", () => {

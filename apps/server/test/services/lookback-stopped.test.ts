@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, tasks as tasksTable } from "@hindsight-os/db";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -56,6 +56,7 @@ async function aCardTheWriterWrote(): Promise<{ workProductId: string; draftTask
   const key = boundAgent(writer.apiKey.token, run.id);
   const wrote = await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 forgets. We do not.", note: "A version." }, key);
   expect(wrote.status, await wrote.clone().text()).toBe(200);
+  await writeNextTask(ctx, key, workProduct.id, "review");
   const done = await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", resolution: "Drafted." }, key);
   expect(done.status, await done.clone().text()).toBe(200);
   await finishRun(ctx, run.id);
