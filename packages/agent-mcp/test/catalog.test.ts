@@ -124,6 +124,7 @@ describe("tool catalog", () => {
   /** Part 9 pass test, M2: an agent could not find a deliverable type's ID. It reads its own team's types. */
   it("list_deliverable_types reads the types of the agent's own team", async () => {
     const list = CATALOG.find((t) => t.name === "list_deliverable_types")!;
+    expect(list.description).not.toContain("the role that creates one");
     const calls: { method: string; path: string }[] = [];
     const api = (async (method: string, path: string) => {
       calls.push({ method, path });

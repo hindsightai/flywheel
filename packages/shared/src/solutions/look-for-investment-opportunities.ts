@@ -68,7 +68,6 @@ const definition: SolutionInput = {
       resultAfterHours: 168,
       label: "Memo",
       completedBy: "send the memo",
-      filedBy: "analyst",
       fields: [
         { name: "organization", kind: "text", required: true },
         { name: "what-they-do", kind: "text", required: true },

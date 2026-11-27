@@ -37,6 +37,7 @@ describe("the agent's own view", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     const body = (await res.json()) as { items: Array<{ id: string; key: string; businessFunctionId: string; functionName: string }> };
     expect(body.items).toEqual([expect.objectContaining({ id: fn.deliverableTypes[0]!.id, key: "battlecard", label: "Battlecard", businessFunctionId: fn.id, functionName: "Watch competitors" })]);
+    expect(body.items[0]).not.toHaveProperty("filedBy");
     // An agent on no team has no function, so it reads no type.
     const loner = await hireAgent(ctx, companyId, { name: "Loner", title: "Loner" });
     expect((await (await ctx.request("GET", "/api/v1/agents/me/deliverable-types", undefined, asAgent(loner.apiKey.token))).json()).items).toEqual([]);

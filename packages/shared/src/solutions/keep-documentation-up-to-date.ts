@@ -42,7 +42,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a page and the page is what leaves the company. */
-  produces: [{ key: "page", label: "Page", completedBy: "publish", filedBy: "writer", resultAfterHours: 168 }],
+  produces: [{ key: "page", label: "Page", completedBy: "publish", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
     { key: "flagged", name: "Flagged", ownerRole: "watcher", description: "The change that made this page wrong, with a link to it.", next: ["drafted"] },

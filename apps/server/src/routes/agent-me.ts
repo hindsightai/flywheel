@@ -42,7 +42,6 @@ const TeamDeliverableTypeList = z
         functionName: z.string(),
         sendsOut: z.boolean(),
         completedBy: z.string().nullable(),
-        filedBy: z.string().nullable(),
         fields: z.array(z.object({ name: z.string(), required: z.boolean() })),
       }),
     ),

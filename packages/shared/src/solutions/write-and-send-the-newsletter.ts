@@ -48,7 +48,7 @@ const definition: SolutionInput = {
    *
    * The rule below holds the act in `completedBy`, so the server holds each issue until a person approves it. Sending is the act that cannot be taken back: the list has it the moment it goes.
    */
-  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", filedBy: "writer", resultAfterHours: 72 }],
+  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", resultAfterHours: 72 }],
   behavesLike: "artifact",
   steps: [
     { key: "planned", name: "Planned", ownerRole: "editor", description: "What this issue carries, in order, approved before anybody writes.", next: ["drafted"] },

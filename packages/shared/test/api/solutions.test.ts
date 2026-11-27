@@ -55,16 +55,8 @@ describe("the solution schema", () => {
     }
   });
 
-  it("refuses a type that names a filer nothing declares", () => {
-    const solution = base();
-    (solution.produces as { filedBy: string }[])[0]!.filedBy = "nobody";
-    expect(Solution.safeParse(solution).success).toBe(false);
-  });
-
-  it("names the role that files each type an entry produces", () => {
-    for (const solution of Object.values(SOLUTIONS)) {
-      for (const type of solution.produces) expect(typeof type.filedBy, `${solution.key}: ${type.key}`).toBe("string");
-    }
+  it("no entry gives a role that creates a work product", () => {
+    for (const solution of Object.values(SOLUTIONS)) expect(JSON.stringify(solution).includes('"filedBy"'), solution.key).toBe(false);
   });
 
   /** Part 6: an entry may start with no deliverable type and no stages. Its lead declares them later. */

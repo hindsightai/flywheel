@@ -55,7 +55,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a social post and the post is what leaves the organization. */
-  produces: [{ key: "social-post", label: "Social post", completedBy: "publish", filedBy: "distribution-lead", resultAfterHours: 48 }],
+  produces: [{ key: "social-post", label: "Social post", completedBy: "publish", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
     { key: "piece-picked", name: "Piece picked", ownerRole: "distribution-lead", description: "The published piece, its link, the channel for this version and the slot.", next: ["drafted"] },

@@ -774,7 +774,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_deliverable_types",
     title: "List deliverable types",
     description:
-      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that creates one, with its businessFunctionId. The tool create_work_product takes typeId, or typeKey with businessFunctionId.",
+      "The deliverable types of your team's functions: each type's id, key, label and fields, with its businessFunctionId. The tool create_work_product takes typeId, or typeKey with businessFunctionId.",
     input: {},
     claims: [],
     sideEffect: "read",

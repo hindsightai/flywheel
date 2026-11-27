@@ -141,13 +141,6 @@ export const SolutionType = z
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable().default(null),
     /**
-     * The role key that files one, such as `writer`. Null lets every agent of the function file it.
-     *
-     * Only this role reads the filing lines in its prompt. Run three's Watcher read them and filed its
-     * baseline as three Battlecards.
-     */
-    filedBy: Slug.nullable().default(null),
-    /**
      * The key of a document of the entry. A work product of this type waits until that document has a revision
      * after the one the install seeded. Null means no wait.
      */
@@ -997,9 +990,7 @@ export const Solution = z
       if (skill.roles.length === 0 && !stepSkills.has(skill.slug)) at(["skills", index, "roles"], `No role gets ${skill.slug}, and no step gives it`);
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
     });
-    if (solution.tracks && solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);
     solution.produces.forEach((type, index) => {
-      if (type.filedBy !== null && !roleKeys.has(type.filedBy)) at(["produces", index, "filedBy"], `No role called ${type.filedBy}`);
       if (type.needsDocument !== null && !solution.documents.some((doc) => doc.key === type.needsDocument)) at(["produces", index, "needsDocument"], `No document called ${type.needsDocument}`);
     });
     if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {

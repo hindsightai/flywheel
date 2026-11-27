@@ -41,7 +41,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a source page and the page is what leaves the organization. */
-  produces: [{ key: "source-page", label: "Source page", completedBy: "publish", filedBy: "ai-lead", resultAfterHours: 336 }],
+  produces: [{ key: "source-page", label: "Source page", completedBy: "publish", resultAfterHours: 336 }],
   behavesLike: "artifact",
   steps: [
     { key: "question-picked", name: "Question picked", ownerRole: "ai-lead", description: "The tracked question this page is written to win, and why it comes next.", next: ["sources-read"] },

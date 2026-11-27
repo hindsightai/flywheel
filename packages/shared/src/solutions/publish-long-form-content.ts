@@ -49,7 +49,7 @@ const definition: SolutionInput = {
    * The same type as TRACKS: the function tracks a piece and the piece is what leaves the organization.
    * The size limit is the one the YouTube entry sets for a rendered video.
    */
-  produces: [{ key: "long-form-piece", label: "Long-form piece", completedBy: "publish", filedBy: "content-lead", maxBytes: 262_144_000, resultAfterHours: 336 }],
+  produces: [{ key: "long-form-piece", label: "Long-form piece", completedBy: "publish", maxBytes: 262_144_000, resultAfterHours: 336 }],
   behavesLike: "artifact",
   steps: [
     { key: "topic-picked", name: "Topic picked", ownerRole: "content-lead", description: "The topic, the buyer question it answers, the search evidence and the format.", next: ["outline"] },

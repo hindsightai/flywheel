@@ -538,8 +538,6 @@ export interface TeamDeliverableType {
   /** True when done on its task sends it out. A tracked type sends nothing out. */
   sendsOut: boolean;
   completedBy: string | null;
-  /** The solution role that files one. Null when the solution names none. */
-  filedBy: string | null;
   fields: Array<{ name: string; required: boolean }>;
 }
 
@@ -562,7 +560,6 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
       fields: deliverableTypes.fields,
       businessFunctionId: businessFunctions.id,
       functionName: businessFunctions.name,
-      solutionKey: businessFunctions.solutionKey,
     })
     .from(agents)
     .innerJoin(businessFunctions, and(eq(businessFunctions.companyId, agents.companyId), eq(businessFunctions.teamId, agents.teamId)))
@@ -577,7 +574,6 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
     functionName: row.functionName,
     sendsOut: row.isDeliverable,
     completedBy: row.completedBy,
-    filedBy: findSolution(row.solutionKey)?.produces.find((type) => type.key === row.key)?.filedBy ?? null,
     fields: row.fields.map((f) => ({ name: f.name, required: f.required === true })),
   }));
 }

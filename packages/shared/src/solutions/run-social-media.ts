@@ -47,7 +47,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a post and the post is what leaves the company. */
-  produces: [{ key: "post", label: "Post", completedBy: "publish", filedBy: "writer", resultAfterHours: 48 }],
+  produces: [{ key: "post", label: "Post", completedBy: "publish", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
     { key: "idea", name: "Idea", ownerRole: "planner", description: "What this post says, which network it is for, and which slot it fills.", next: ["drafted"] },
