@@ -56,8 +56,7 @@ export interface TaskResults {
 }
 
 export interface PromptInput {
-  /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
-  agent: { id?: string | undefined; name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
+  agent: { name: string; slug: string; title: string; charter: string };
   company: { name: string };
   task: {
     identifier: string;
@@ -118,7 +117,7 @@ export interface PromptInput {
    * team, what is not known and what good looks like.
    *
    * The team's own text, so the prompt does not quote it as data. It comes after the rules. Only the team lead
-   * writes it, so `byLead` says whether this agent is the lead. `accepted` says whether the plan is accepted.
+   * writes it, so `byLead` says whether this agent is the lead. `acceptedAt` gives the day the plan was accepted.
    */
   plan?: PlanOfRun | null | undefined;
   /** PRD 4.7: the north star and the goals of the run's function. Null when the function has no north star. */
@@ -131,10 +130,10 @@ export interface PromptInput {
   /**
    * The organization's mission: what every team works toward.
    *
-   * It comes after the rules and directly before the team's plan. Only a team lead writes it, so `byLead`
-   * says whether this agent leads a team. Null when the organization has no mission document.
+   * It comes after the rules and directly before the team's plan. Only a team lead writes it. Null when the
+   * organization has no mission document.
    */
-  organizationMission?: { body: string; byLead: boolean } | null | undefined;
+  organizationMission?: { body: string } | null | undefined;
   /**
    * Part 5, Task 5.5: the mental models Hindsight wrote for the team, in order: "What works", the model of the
    * deliverable's identity value, and the model of the person who decides. Hindsight wrote them from people's and
@@ -200,7 +199,7 @@ export interface PromptInput {
         name: string;
         functionId?: string;
         pipelineId: string | null;
-        deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; completedBy: string | null; identityField?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
+        deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; identityField?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
         /** The function's stages in order, each with its key and its owner's name. */
@@ -320,7 +319,6 @@ export interface OutcomePage {
 /** The plan as a run reads it. */
 export interface PlanOfRun {
   body: string;
-  pipelineId: string;
   businessFunctionId: string;
   /** The name of the function whose plan this is. A team can run two functions, so the prompt names the one. */
   functionName: string;

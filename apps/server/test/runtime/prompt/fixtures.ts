@@ -23,7 +23,7 @@ const workProduct: TaskWorkProduct = {
 };
 
 const stageTaskRun: PromptInput = {
-  agent: { id: "agent-1", name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief.", solutionRoleKey: "writer" },
+  agent: { name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief." },
   company: { name: "Acme" },
   task: {
     identifier: "ACME-7",
@@ -49,8 +49,8 @@ const stageTaskRun: PromptInput = {
     { slug: "writing-for-a-reader", description: "Open this when you write a message, a comment, a document or a summary.", body: "# Writing for a reader\n\nKeep each sentence under 20 words.", path: "/run/skills/writing-for-a-reader/SKILL.md", builtIn: true, always: true },
   ],
   rules: [{ text: "Hold every article for my approval before it goes out.", effect: "hold", tool: null }],
-  plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", pipelineId: "pipe-1", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
-  organizationMission: { body: "# Mission\n\nSell more.", byLead: false },
+  plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
+  organizationMission: { body: "# Mission\n\nSell more." },
   brief: "Use short sentences.",
   learned: [{ name: "The person", content: "Likes numbers.", lastRefreshedAt: "2026-11-25T00:00:00.000Z" }],
   ownLessons: ["Give the source of each price."],
@@ -65,7 +65,7 @@ const stageTaskRun: PromptInput = {
     name: "SEO",
     functionId: "fn-1",
     pipelineId: "pipe-1",
-    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, completedBy: "publish", identityField: "search-term", fields: [{ name: "search-term", required: true }] }],
+    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, identityField: "search-term", fields: [{ name: "search-term", required: true }] }],
     counts: [{ name: "Articles published", value: 3, unit: "count" }],
     stages: [
       { key: "brief", name: "Brief", owner: "Researcher" },
@@ -96,7 +96,7 @@ export const kinds: Record<string, PromptInput> = {
   }),
   "a-skill-that-always-prints": with_({ skills: [...stageTaskRun.skills, { slug: "the-house-rules", description: "Open this when you write.", body: "# The house rules\n\n## The sentence\n\nUse short sentences.", path: "/run/skills/the-house-rules/SKILL.md", always: true }] }),
   "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
-  "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true } }),
+  "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null } }),
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: "2026-11-20" } }),
   "no-task-lead": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "blocked", assignee: "Wren", blockedReasonCode: "agent_blocked", blockedReasonParams: { detail: "I need the login." } }] } }),
   "no-task-member": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [] } }),
@@ -160,7 +160,7 @@ export const kinds: Record<string, PromptInput> = {
   "no-shell": with_({ abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false }, sharedDir: null }),
   "no-network": with_({ abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }),
   "http-harness": with_({ tools: "http" }),
-  "http-harness-lead": with_({ tools: "http", plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true } }),
+  "http-harness-lead": with_({ tools: "http", plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null } }),
   "held-call-approved": with_({ wakeReason: "approval_approved", wakePayload: { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "Sent to 3 people." } }),
   "wake-with-a-note": with_({ wakeReason: "scheduled", wakePayload: { note: "Read the build." } }),
   "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },

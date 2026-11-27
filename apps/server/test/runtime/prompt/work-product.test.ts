@@ -62,7 +62,7 @@ describe("the work product of a task in the prompt", () => {
 
   /** The tools that worked a case are gone. No prompt names them or the word. */
   it("never says case, work item or read_case_context", () => {
-    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }] }];
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", fields: [{ name: "competitor", required: true }] }];
     const task = { ...base.task, workProduct: workProduct({ kind: "out" }, { stage: null, resolution: "Sent." }) };
     const built = buildRunPrompt({ ...base, task, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables }, wakePayload: { sentBack: { taskId: "t1", identifier: "ACME-7", note: "" } } });
     expect(built.prompt).not.toMatch(/\bcases?\b|work item|read_case_context|_case\b/i);

@@ -41,7 +41,7 @@ describe("the whole prompt", () => {
   });
 
   it("has the headings of the design", () => {
-    const { prompt } = buildRunPrompt({ ...base, organizationMission: { body: "# Mission\n\nSell more.", byLead: false }, skills: [{ slug: "counting-words", description: "Open this when a task asks for a word count.", body: "# Counting words\n\n1. Count." }] });
+    const { prompt } = buildRunPrompt({ ...base, organizationMission: { body: "# Mission\n\nSell more." }, skills: [{ slug: "counting-words", description: "Open this when a task asks for a word count.", body: "# Counting words\n\n1. Count." }] });
     expect(prompt).toContain("\n## Mission\n");
     expect(prompt).toContain("\n## Skills\n");
     expect(prompt).not.toContain("## How this company works");

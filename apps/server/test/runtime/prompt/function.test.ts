@@ -7,7 +7,7 @@ describe("the business function in the prompt", () => {
     functionId: "fn-1",
     pipelineId: "pipe-1" as string | null,
     stages: [{ key: "draft", name: "Draft", owner: "Writer" as string | null }, { key: "review", name: "Review", owner: null }],
-    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, completedBy: null, identityField: "search-term", fields: [{ name: "search-term", required: true }, { name: "page-kind", required: false }] }],
+    deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, identityField: "search-term", fields: [{ name: "search-term", required: true }, { name: "page-kind", required: false }] }],
     counts: [{ name: "Articles out", value: 3, unit: "count" as const }],
   };
   const section = (businessFunction: object, documents = base.documents) => sectionNamed(buildRunPrompt({ ...base, documents, businessFunction: businessFunction as never }).prompt, "## Your business function").trimEnd().split("\n");
@@ -25,7 +25,7 @@ describe("the business function in the prompt", () => {
   });
 
   it("leaves out what the function does not have: a pipeline, a stage key, a field, an identity field", () => {
-    expect(section({ name: "Watch", functionId: "fn-2", pipelineId: null, stages: [{ name: "Read", owner: "Watcher" }], deliverables: [{ id: "type-2", label: "Signal", sendsOut: false, completedBy: null, identityField: null, fields: [] }] })).toEqual([
+    expect(section({ name: "Watch", functionId: "fn-2", pipelineId: null, stages: [{ name: "Read", owner: "Watcher" }], deliverables: [{ id: "type-2", label: "Signal", sendsOut: false, identityField: null, fields: [] }] })).toEqual([
       "## Your business function",
       '- Name: "Watch". businessFunctionId fn-2.',
       '- Stages: "Read", owner Watcher',

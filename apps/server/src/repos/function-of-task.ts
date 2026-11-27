@@ -27,7 +27,6 @@ export interface FunctionDeliverable {
   label: string;
   /** True for a type that goes out. False for a type the function only tracks. */
   sendsOut: boolean;
-  completedBy: string | null;
   /** The field that tells 1 work product of the type from another. Null when the type has none. */
   identityField: string | null;
   fields: Array<{ name: string; required: boolean }>;
@@ -89,7 +88,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .limit(1);
   if (!fn) return null;
   const types = await db
-    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
+    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
     .from(deliverableTypes)
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
     .orderBy(desc(deliverableTypes.isDeliverable), asc(deliverableTypes.key));
@@ -98,7 +97,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   for (const t of types) {
     // Spec 2026-11-03: only a type with stages makes work products an agent creates. A type with none is not listed.
     if (!t.pipelineId && !t.isDeliverable) continue;
-    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, completedBy: t.completedBy, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
+    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
   }
   const counts = await countsOf(db, companyId, functionId);
   return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts };

@@ -11,7 +11,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfFunction, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
@@ -371,15 +371,15 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!d || !rev) return null;
     const fn = await findFunction(db, companyId, functionId);
     if (!fn) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
   }
 
   /** The organization's mission. Null for an organization made before the mission was a document. */
-  async function missionOfOrganization(companyId: string, agentId: string): Promise<{ body: string; byLead: boolean } | null> {
+  async function missionOfOrganization(companyId: string, agentId: string): Promise<{ body: string } | null> {
     const d = (await listDocumentsByOwner(db, companyId, "company", companyId)).find((row) => row.key === ORGANIZATION_MISSION_DOCUMENT.key);
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
     if (!d || !rev) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), byLead: await leadsATeam(db, companyId, agentId) };
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId) };
   }
 
   /**
@@ -628,7 +628,7 @@ export function createExecutor(deps: ExecutorDeps) {
         ? await deps.memory.briefForRun({ company, functionId: learnedFunctionId, task: { title: task.title }, workProduct: { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.label }, stage: workProduct.taskStage?.name ?? workProduct.stage, timeoutMs: pacing.briefTimeoutMs })
         : null;
     const input: PromptInput = {
-      agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
       task: task
         ? {
