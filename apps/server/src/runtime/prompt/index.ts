@@ -26,7 +26,6 @@ import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from ".
 export * from "./types";
 export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit, teamInstructionsFit } from "./capped-sections";
 export { fence, lessonLine, missionBody } from "./safe-text";
-export { PLAN_ACCEPTED, PLAN_LEAD, PLAN_LEAD_OTHERS, PLAN_NOT_ACCEPTED, PLAN_OPENS_THE_WORK } from "./mission-and-plan";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 
 /**

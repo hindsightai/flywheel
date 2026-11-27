@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 9
+version: 10
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -16,6 +16,8 @@ Delegate when the work needs a skill you do not have, a credential you cannot re
 ## How to hand work on
 
 Create the task with `create_task` as a subtask of yours. The title gives the result that the assignee hands back. The description says what done looks like, what is already decided, and where the inputs are. Assign it. The assignee is woken.
+
+When you start work that nobody asked for, give the key of the measure that the work moves. Give it in `moves` on `create_task`.
 
 ## A step on its own inputs
 

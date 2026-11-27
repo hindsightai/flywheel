@@ -466,7 +466,7 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect(written.status).toBe(200);
     // The lead learns at once that the plan is accepted, and the plan task records it.
     expect(await written.json()).toMatchObject({ accepted: true, message: PLAN_ACCEPTED_NOW });
-    expect(PLAN_ACCEPTED_NOW).toBe("No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan lists under Agents to hire, with hire_agent. Then put the first work of each goal on the schedule.");
+    expect(PLAN_ACCEPTED_NOW).toBe("No rule holds the plan, so the plan is accepted.");
     const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, planTask.id), eq(taskActivity.kind, "approval_decided")));
     expect(activity).toHaveLength(1);
     expect(activity[0]!.data).toMatchObject({ status: "accepted", note: "The plan was accepted. No rule holds it." });

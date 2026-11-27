@@ -9,7 +9,7 @@ describe("the safe body of an instruction text", () => {
     const long = ["# Mission", "", "## Our strategy now", "", ...Array.from({ length: 500 }, (_, i) => `Line ${i} of a strategy that has grown far too long.`)].join("\n");
     const out = missionBody(long);
     expect(out.length).toBeLessThanOrEqual(20_000 + 100);
-    expect(out.endsWith("(The rest of the mission is cut. Shorten it.)")).toBe(true);
+    expect(out.endsWith("(The prompt shows the first 20,000 characters of the mission.)")).toBe(true);
     expect(missionBody(body)).not.toContain("is cut");
   });
 

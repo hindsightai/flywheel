@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
 description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
-version: 2
+version: 3
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -30,6 +30,14 @@ Change the plan for these events only:
 3. Call `write_plan` with the whole plan. Give the event as the reason: what the person said, or the reading with its day.
 
 `write_plan` keeps the reason of each revision. Do not write a list of past events or past faults in the plan.
+
+A revision of an accepted plan needs no approval. Give the reason for each revision.
+
+The prompt shows the first 20,000 characters of the plan and of the mission. When the prompt cuts one of them, make it shorter.
+
+## Changing the mission of the organization
+
+A team lead may change the mission. Call `upsert_document` with `ownerKind` "company", the key `mission` and the title "The organization's mission". Send the whole new body. Put the reason in the summary.
 
 ## Changing the routines
 

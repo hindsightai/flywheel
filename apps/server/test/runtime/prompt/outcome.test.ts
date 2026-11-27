@@ -3,7 +3,7 @@ import { base, sectionNamed } from "./base";
 
 /** PRD 4.7 and AC 18: the north star and the goals. The lead sees every value. Another agent sees one line. */
 describe("the north star and the goals in the prompt", () => {
-  const plan = { body: "# Plan\n\n## The team\n\nTwo agents.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "Site", byLead: true, accepted: true, onPlanTask: false };
+  const plan = { body: "# Plan\n\n## The team\n\nTwo agents.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "Site", byLead: true, acceptedAt: "2026-11-20" };
   const goal = {
     id: "goal-1",
     measureKey: "readers",

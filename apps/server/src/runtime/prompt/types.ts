@@ -321,9 +321,8 @@ export interface PlanOfRun {
   /** The name of the function whose plan this is. A team can run two functions, so the prompt names the one. */
   functionName: string;
   byLead: boolean;
-  accepted: boolean;
-  /** True when the run is on the function's plan task. Only that run can ask to accept the plan. */
-  onPlanTask: boolean;
+  /** The day the plan was accepted, as YYYY-MM-DD. Null: the plan is not accepted. */
+  acceptedAt: string | null;
 }
 
 /** The tool lessons of one tool, the most written first, and its most common error code of the last 30 days. */

@@ -3,7 +3,7 @@ import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
 describe("what the team learned in the prompt", () => {
-  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true, onPlanTask: true };
+  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, acceptedAt: "2026-11-20" };
   const learned = [
     { name: "What works", content: "# What works\n\n## Pricing\n\nCards that name the pricing pass. 3 verdicts, last on 2026-10-30.", lastRefreshedAt: "2026-10-31T08:00:00.000Z" },
     { name: "What we know about Mem0", content: "Mem0 raised its price in October.", lastRefreshedAt: "2026-10-30T12:00:00.000Z" },

@@ -6,7 +6,6 @@ import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
-import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "../../src/runtime/prompt";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
@@ -567,16 +566,11 @@ describe("result contract", () => {
     const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
-    // Only the lead writes the plan. Every other agent tells the lead.
-    expect(byLead!.prompt).toContain(`Change the plan with write_plan: businessFunctionId ${made.businessFunctionId}.`);
-    expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
+    // The section states who owns the plan, and that the plan is not accepted.
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    expect(byOther!.prompt).toContain(`## Plan\nThe lead of ${fn!.name} owns this.\n`);
-    expect(byOther!.prompt).toContain(`Tell the lead of ${fn!.name} what should change.`);
-    expect(byOther!.prompt).not.toContain("write_plan: businessFunctionId");
+    expect(byOther!.prompt).toContain(`## Plan\n- The lead of ${JSON.stringify(fn!.name)} owns the plan.\n- Plan: not accepted.\n`);
     const prompt = byLead!.prompt;
-    expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);
-    expect(prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
+    expect(prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: not accepted.\n`);
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you run"));
     expect(prompt).toContain("#### The measures that multiply into it");
@@ -621,7 +615,7 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    expect(call!.prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
+    expect(call!.prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: `);
   });
   /** Part D2: a check-in has no task, so it searches memory by the purpose in the plan of the agent's function. */
   it("a check-in run's prompt has what the team already knows, found by the purpose of the plan", async () => {
@@ -655,14 +649,11 @@ describe("result contract", () => {
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
     const prompt = byLead!.prompt;
-    expect(prompt).toContain("## The organization's mission\nEvery team works toward this. A team lead may change it, with the reason.");
+    expect(prompt).toContain("## The organization's mission\n- A team lead may change this text.");
     expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## The organization's mission"));
     expect(prompt.indexOf("## The organization's mission")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(prompt).toContain('ownerKind "company", key "mission"');
-    expect(byOther!.prompt).toContain("## The organization's mission\n");
-    expect(byOther!.prompt).toContain("Tell your lead what should change.");
-    expect(byOther!.prompt).not.toContain('ownerKind "company", key "mission"');
+    expect(byOther!.prompt).toContain("## The organization's mission\n- A team lead may change this text.");
   });
   it("an organization with no mission document runs with no organization's mission section", async () => {
     await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "company"), eq(documents.key, "mission")));

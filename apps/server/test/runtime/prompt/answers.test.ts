@@ -1,4 +1,4 @@
-import { buildRunPrompt, PLAN_OPENS_THE_WORK } from "../../../src/runtime/prompt";
+import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 import { kinds } from "./fixtures";
 
@@ -65,33 +65,5 @@ describe("what the person answered, in the prompt", () => {
     expect(prompt).toContain('They ticked: "logs"');
     expect(prompt).toContain('They created these as subtasks of this task: "Write the changelog"');
     expect(prompt).not.toContain("Email the customer");
-  });
-});
-
-/** Part 9, Task 9.3: a yes on the plan opens the work. The lead reads what to do next. */
-describe("the answer to a plan request", () => {
-  const answer = (status: "accepted" | "rejected") => ({
-    kind: "approve" as const,
-    status,
-    title: "Accept the plan of Battlecards",
-    payload: { title: "Accept the plan of Battlecards", effect: { kind: "accept_plan", businessFunctionId: "01a1-fn", documentId: "01a1-doc", revisionId: "01a1-rev" } },
-    result: { effectState: status === "accepted" ? "done" : "failed" },
-    answeredBy: "Dana",
-    answeredAt: "2026-11-02T10:00:00.000Z",
-  });
-
-  it("tells the lead to hire with written charters and file the first task of each process", () => {
-    const { prompt } = buildRunPrompt({ ...base, answers: [answer("accepted")] });
-    expect(prompt).toContain(PLAN_OPENS_THE_WORK);
-    expect(PLAN_OPENS_THE_WORK).toContain("hire_agent");
-    expect(PLAN_OPENS_THE_WORK).toContain("first task of each process that needs no other result");
-    expect(PLAN_OPENS_THE_WORK).toContain("File the rest when the results come back.");
-    expect(PLAN_OPENS_THE_WORK).toContain("read your open work against it");
-    // Task 9.4: a role the catalog suggests is hired by its key, so it takes its skills, stages and routines.
-    expect(PLAN_OPENS_THE_WORK).toContain("roleKey");
-  });
-
-  it("says nothing of opening the work on a refusal", () => {
-    expect(buildRunPrompt({ ...base, answers: [answer("rejected")] }).prompt).not.toContain(PLAN_OPENS_THE_WORK);
   });
 });

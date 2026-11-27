@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
-description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the person accepts the plan."
-version: 1
+description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the plan is accepted."
+version: 2
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -96,15 +96,21 @@ Propose a rule with `propose_rule` in 2 cases only:
 - The person stated a limit in words. Keep the person's meaning.
 - An act can do harm that the person cannot undo, and no rule covers that act.
 
-Write a preference or a method in the plan. Do not propose a preference or a method as a rule.
+Write a preference of the person on the whole approach in the plan. Write a method for 1 stage in the skill of that stage, with `write_skill`. Do not propose a preference or a method as a rule.
 
-## When the person accepts the plan
+## When the plan is complete
 
-1. Read the routines of your function with `list_routines`. Each agent that you hire brings the routines of its role. Create a routine only when no routine does that work. Give each routine 1 agent as its owner.
-2. When the function has goals, put the work of each goal on the schedule with `schedule_work`. Follow the skill `planning-the-schedule-of-a-goal`.
-3. For each deliverable, call `create_work_product` with what you know of its subject now. Leave the result to the owner of the stage that makes the result.
-4. For other work, file the first task of each kind of work that needs no other result. File the next task when the result comes back. Give each task an end that an agent can reach.
-5. When the same work runs on several subjects, file 1 task for each subject. In each task, write what changed in that subject and what is hard to confirm about that subject.
-6. When 2 tasks differ only in the name of the subject, write both tasks again.
+Ask the person to accept the plan with `request_plan_approval`. Give the `businessFunctionId` from the Plan section of your prompt. The rules decide whether a person accepts the plan.
+
+## When the plan is accepted
+
+1. Hire each agent that the plan lists under "Agents to hire", with `hire_agent`. Write its charter for this job, give the `roleKey` of the role that fits, and give the reason.
+2. Read the routines of your function with `list_routines`. Each agent that you hire brings the routines of its role. Create a routine only when no routine does that work. Give each routine 1 agent as its owner.
+3. When the function has goals, put the work of each goal on the schedule with `schedule_work`. Follow the skill `planning-the-schedule-of-a-goal`.
+4. For each deliverable, call `create_work_product` with what you know of its subject now. Leave the result to the owner of the stage that makes the result.
+5. For other work, file the first task of each kind of work that needs no other result. File the next task when the result comes back. Give each task an end that an agent can reach.
+6. When the same work runs on several subjects, file 1 task for each subject. In each task, write what changed in that subject and what is hard to confirm about that subject.
+7. When 2 tasks differ only in the name of the subject, write both tasks again.
+8. When new research or a new reading comes back, read your open work against it. Stop the work that the plan does not support, and say why.
 
 Then mark your task done.

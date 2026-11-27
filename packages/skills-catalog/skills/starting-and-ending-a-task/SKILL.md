@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 9
+version: 10
 tags: [doctrine]
 builtIn: true
 ---
@@ -36,6 +36,8 @@ When a step needs something that you do not have:
 3. When you still do not have what you need, write on your task what you need and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
 
 Then go on with the steps that you can do.
+
+The lead of your team owns the plan. A team lead changes the mission. When one of them must change, tell the lead of your team in a comment.
 
 ## Choices only the person makes
 

@@ -17,7 +17,7 @@ export function hasText(body: string): boolean {
 }
 
 /** The line that ends a mission the prompt had to cut. */
-export const MISSION_CUT_NOTE = "(The rest of the mission is cut. Shorten it.)";
+export const MISSION_CUT_NOTE = `(The prompt shows the first ${MISSION_MAX_CHARS.toLocaleString("en-US")} characters of the mission.)`;
 
 /**
  * The body of a plan, a mission or a charter, made safe to sit unquoted inside the prompt.

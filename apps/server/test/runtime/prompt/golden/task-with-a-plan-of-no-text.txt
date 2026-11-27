@@ -71,20 +71,17 @@ Obey every rule. A rule wins over your charter, the organization's mission, the 
 - Hold every article for my approval before it goes out.
 
 ## The organization's mission
-Every team works toward this. A team lead may change it, with the reason.
+- A team lead may change this text.
 
 Sell more.
 
-Tell your lead what should change.
 
 ## Plan
-You lead SEO, so you own the plan. Keep it current. Revise it when the person tells you something new, or when the numbers show that a process works or fails. Follow the skill changing-the-plan.
+- You lead "SEO". businessFunctionId fn-1.
+- Plan: not accepted.
 
 The plan has no text yet.
 
-Change the plan with write_plan: businessFunctionId fn-1. Send the whole body each time. Give the reason.
-The plan is not accepted yet. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.
-When the plan is complete, ask to accept it with request_plan_approval and businessFunctionId fn-1.
 
 ## How this team works
 A person wrote these lines about how this team works. Follow them. A rule wins over them.
@@ -155,7 +152,6 @@ Work from version 2, the outline.
 - Name: "SEO"
 - What the person told the team, and the team's own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.
 - More documents: list_documents with ownerKind "pipeline" and ownerId pipe-1.
-- When you start work nobody asked for, name the number it moves with moves on create_task.
 - Counted by the server today: Articles published 3.
 - Stages: Brief (Researcher) → Draft (Writer) → Review (Reviewer) → Published (Editor)
 - A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.
@@ -246,4 +242,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10406,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":9749,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

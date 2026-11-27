@@ -1,4 +1,3 @@
-import { PLAN_OPENS_THE_WORK } from "./mission-and-plan";
 import { arr, str } from "./payload";
 import { fence } from "./safe-text";
 import type { AnsweredInteraction, PromptInput } from "./types";
@@ -62,9 +61,6 @@ function renderAnswer(a: AnsweredInteraction): string[] {
     case "approve": {
       out.push("", `You asked for approval: ${JSON.stringify(str(a.payload.title))}`, a.status === "rejected" ? "They refused it. The act did not happen." : "They approved it.");
       if (a.result.effectState === "failed" && a.status !== "rejected") out.push(`The act failed: ${str(a.result.effectError)}`);
-      // Part 9, Task 9.3: a yes on the plan opens the work.
-      const effect = a.payload.effect as { kind?: unknown } | undefined;
-      if (effect?.kind === "accept_plan" && a.status === "accepted" && a.result.effectState !== "failed") out.push(PLAN_OPENS_THE_WORK);
       const note = str(a.result.note).trim();
       if (note) out.push("They wrote:", fence(note));
       break;
