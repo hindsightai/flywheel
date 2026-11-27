@@ -25,5 +25,9 @@ describe("the prompt of an agent that a person hired by hand", () => {
     const listed = builtInOf(shippedSkills).filter((entry) => entry.frontmatter.always !== true);
     expect(listed.length).toBeGreaterThan(0);
     for (const skill of listed) expect(prompt, skill.slug).toContain(`- ${skill.slug}: `);
+    expect(prompt).toContain("### Skill: writing-for-a-reader");
+    expect(prompt).toContain("Keep each sentence under 20 words.");
+    expect(prompt).not.toContain("- writing-for-a-reader: ");
+    expect(ctx.fakeAdapter.calls[0]?.systemPrompt ?? "").not.toContain("Simplified Technical English");
   });
 });

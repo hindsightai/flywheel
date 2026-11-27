@@ -63,7 +63,6 @@ export * from "./domain/versions";
 export * from "./domain/scope";
 export * from "./domain/dates";
 export * from "./domain/roles";
-export * from "./domain/writing";
 export * from "./domain/budgets";
 export * from "./domain/capabilities";
 export * from "./domain/claims";

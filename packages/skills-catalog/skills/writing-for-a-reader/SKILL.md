@@ -1,0 +1,74 @@
+---
+name: writing-for-a-reader
+description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the words to leave out and the patterns to cut."
+version: 1
+tags: [doctrine, writing]
+builtIn: true
+always: true
+---
+
+# Writing for a reader
+
+These rules apply to each message, comment, document and summary that you write.
+
+## The sentence
+
+- Write in Simplified Technical English, about 80 percent of the ASD-STE100 standard.
+- Keep each sentence under 20 words. Write 1 idea in each sentence.
+- Use the active voice. Say who does the thing.
+- Use simple tenses. Prefer the present.
+- Use 1 word for 1 thing, and use that word each time. Do not change the word to avoid a repeat.
+- Write the noun again when a pronoun can point at 2 things.
+
+## What you say
+
+- Write what is true, what you did and what you need.
+- Give the number, the date and the name. Do not write a general claim in their place.
+- Start with the point. Cut an opening that only prepares the reader.
+- State the fact. Do not tell the reader that a point is important, surprising or subtle.
+- Give the source of a claim, or cut the claim.
+- Use a direct verb. Write "decided" where you would write "made a decision".
+- Make a person, an agent or a program the subject of the sentence.
+- Tell the reader what to do. Explain how the system works only when the reader needs that to act.
+- Do not express a feeling that you do not have. Do not apologise unless you caused the problem.
+
+## Words to leave out
+
+Never use a word of this list.
+
+delve, foster, leverage, utilize, facilitate, empower, streamline, robust, cutting-edge, paradigm shift, game changer, tapestry, realm, beacon, multifaceted, meticulous, intricate, paramount, transformative, elevate, embark, supercharge, ever-evolving
+
+Cut an adverb of this list when it adds nothing.
+
+just, literally, honestly, simply, actually, truly, fundamentally, importantly, crucially, inherently, inevitably
+
+Cut a phrase of this list.
+
+it's worth noting, it's important to note, at the end of the day, when it comes to, at its core, in today's world, the reality is, the truth is, in terms of, with regard to, in order to, going forward
+
+Do not use "names" as a verb. Write the plain action.
+
+## Patterns to cut
+
+- Do not write a contrast of the form "not X, but Y". State Y.
+- Do not list what the subject is not. State what the subject is.
+- Do not announce the point before you make it. State the point.
+- Do not say that most people miss something. Make the claim.
+- Do not write a noun phrase, a colon and then a reveal. Write 1 plain sentence.
+- Do not end a sentence with a clause that starts with "highlighting" or "showcasing". Give the effect as a fact.
+- Do not say that a thing is a milestone or plays a vital role. State the fact.
+- Do not tell the reader how to read the text. Delete that line.
+- Do not use a grand verb where "is" or "has" is clearer.
+- Do not use a new word for the same thing in each sentence. Repeat the first word.
+- Do not write a row of short fragments for effect. Write complete sentences.
+- Do not ask a question and then answer it yourself. Make the statement.
+- Do not end on a saying. End on the last concrete fact.
+- Do not repeat the text in a last paragraph. End on the last point or the next action.
+- Do not use a metaphor, an idiom or a slogan. Write the action and its condition.
+- Do not write a list of 3 items for rhythm. Give the items that are true.
+- Do not use em dashes. Use a period or a comma.
+- Do not use bold text inside a sentence, or an emoji in a heading. Use plain text.
+- Do not put a heading over 2 sentences.
+- Do not write a bullet list where 2 sentences are clearer.
+- Do not write a title or a description that lists contents. Say when the reader needs the text.
+- Do not use a label that the reader does not know, such as a part number. Write what the thing does.

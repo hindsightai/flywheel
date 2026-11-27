@@ -44,7 +44,10 @@ const stageTaskRun: PromptInput = {
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-11-26T09:00:00.000Z" }],
   answers: [],
   documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words.", id: "doc-1", ofFunction: true }],
-  skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" }],
+  skills: [
+    { slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" },
+    { slug: "writing-for-a-reader", description: "Open this when you write a message, a comment, a document or a summary.", body: "# Writing for a reader\n\nKeep each sentence under 20 words.", path: "/run/skills/writing-for-a-reader/SKILL.md", builtIn: true, always: true },
+  ],
   rules: [{ text: "Hold every article for my approval before it goes out.", effect: "hold", tool: null }],
   plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", pipelineId: "pipe-1", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
   organizationMission: { body: "# Mission\n\nSell more.", byLead: false },

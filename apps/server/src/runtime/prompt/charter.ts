@@ -1,4 +1,4 @@
-import { CHARTER_MAX_CHARS, HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION } from "@hindsight-os/shared";
+import { CHARTER_MAX_CHARS, HOW_YOU_WORK } from "@hindsight-os/shared";
 import { missionBody } from "./safe-text";
 import type { PromptInput } from "./types";
 
@@ -29,9 +29,8 @@ export function charterBody(body: string): string {
   return missionBody(body, { cutNote: CHARTER_CUT_NOTE, keepTitle: true, maxChars: CHARTER_MAX_CHARS });
 }
 
-/** The system prompt: who the agent is, its charter with the rules of today, and the writing rule. */
+/** The system prompt: who the agent is, and its charter with the rules of today. The writing rules are a skill that the task prompt prints in every run. */
 export function systemPrompt(input: PromptInput): string {
   const charter = withCurrentRules(input.agent.charter);
-  // Every run gets the writing rule, after the charter, so an organization that edits a charter cannot drop it.
-  return [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, charter ? `\n${charter}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
+  return [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, charter ? `\n${charter}` : ""].join("\n").trim();
 }

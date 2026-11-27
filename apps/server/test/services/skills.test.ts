@@ -278,7 +278,8 @@ describe("the skills that every agent reads", () => {
     const got = await run(agent);
     expect(got.find((skill) => skill.slug === "the-house-rules")).toMatchObject({ always: true, body: expect.stringContaining("The method of the-house-rules.") });
     expect(got.map((skill) => skill.slug)).not.toContain("a-plain-skill");
-    expect(got.filter((skill) => skill.always).map((skill) => skill.slug)).toEqual(["the-house-rules"]);
+    // The writing rules are a built-in skill that always prints.
+    expect(got.filter((skill) => skill.always).map((skill) => skill.slug)).toEqual(["the-house-rules", "writing-for-a-reader"]);
   });
 
   it("do not hold a skill that always prints and is turned off", async () => {

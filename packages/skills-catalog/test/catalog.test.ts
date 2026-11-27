@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -24,7 +24,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -1050,6 +1050,36 @@ describe("every skill a solution declares", () => {
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }
+  });
+});
+
+/** The writing rules were 10 lines in code. They are a skill, and the prompt of every run prints its body. */
+describe("writing-for-a-reader", () => {
+  const skill = () => shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
+  const body = () => skill().files[0]!.body;
+
+  it("is built in, and always prints", () => {
+    expect(skill().frontmatter).toMatchObject({ builtIn: true, always: true });
+    expect(skill().frontmatter.description.startsWith("Open this when")).toBe(true);
+  });
+
+  it("holds each of the 10 rules that the code held", () => {
+    for (const phrase of ["Simplified Technical English", "under 20 words", "1 idea in each sentence", "active voice", "1 word for 1 thing", "simple tenses", "the number, the date and the name", "a metaphor, an idiom or a slogan", "Do not use em dashes.", "a feeling that you do not have", "apologise"]) expect(body(), phrase).toContain(phrase);
+  });
+
+  it("holds the words to leave out and the patterns to cut", () => {
+    for (const phrase of ["delve", "leverage", "it's worth noting", "not X, but Y", "Repeat the first word.", "\"names\" as a verb"]) expect(body(), phrase).toContain(phrase);
+  });
+
+  /** A skill is written in the voice it teaches. The 3 word lists are lists, and they end with no period. */
+  it("follows its own rules: each sentence has fewer than 20 words, and it has no em dash", () => {
+    const prose = body().replace(/^---[\s\S]*?\n---\n/, "").split("\n").filter((line) => line.trim().endsWith(".")).join("\n").replace(/^#.*$/gm, "");
+    for (const sentence of prose.split(/(?<=[.!?])\s+/)) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    expect(body()).not.toContain("\u2014");
+  });
+
+  it("does not leave out a word that the product uses", () => {
+    expect(body()).not.toMatch(/\bharness\b/);
   });
 });
 
