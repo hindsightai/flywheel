@@ -144,6 +144,6 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     expect(ofServer.filter((task) => task.assigneeKind !== "agent").map((task) => task.title)).toEqual(["Connect search performance"]);
     const forAgents = ofServer.filter((task) => task.assigneeKind === "agent");
     expect(forAgents.map((task) => task.title).sort()).toEqual(["Read the result of Vector database pricing at day 14", "Read the result of Vector database pricing at day 28", "Read the result of Vector database pricing at day 7", "Write the plan"]);
-    for (const task of forAgents) for (const text of outsideFences(task.description).filter((text) => text.trim() !== "")) expect(text, task.title).toMatch(/^(- |  )/);
+    for (const task of forAgents) for (const text of outsideFences(task.description).filter((text) => text.trim() !== "")) expect(text, task.title).toMatch(/^(- | {2})/);
   });
 });
