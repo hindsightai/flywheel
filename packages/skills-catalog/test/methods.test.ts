@@ -124,6 +124,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["planning-the-schedule-of-a-goal", "stop the work product with `stop_work_product`"],
   ["handing-work-to-another-agent", "An item on the schedule creates its work product."],
   ["planning-the-schedule-of-a-goal", "The refusal gives the period that is full."],
+  ["planning-the-schedule-of-a-goal", "While the cap is full, the server starts no scheduled work product"],
 ];
 
 describe("the methods that left the prompt", () => {

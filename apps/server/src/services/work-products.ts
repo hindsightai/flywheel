@@ -6,7 +6,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDeliverableType, wipCapOfFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { findFunction } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
@@ -98,11 +98,8 @@ export interface WorkProductOutcome {
   asked?: string | undefined;
 }
 
-/** The stages of one type, first stage first, and the transitions between them. */
-interface Graph {
-  stages: repo.StageRow[];
-  edges: Array<{ fromStageId: string; toStageId: string }>;
-}
+type Graph = repo.StageGraph;
+const { forwardOf, isTerminal } = repo;
 
 const TITLE_MAX = 200;
 
@@ -118,13 +115,6 @@ const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.
 /** How many facts a list item carries. */
 const LATEST_FACTS = 3;
 
-/** The stages that follow `stageId` along a transition, later in the order. An edge to an earlier stage is a send-back. */
-function forwardOf(graph: Graph, stageId: string): repo.StageRow[] {
-  const at = graph.stages.findIndex((stage) => stage.id === stageId);
-  const targets = new Set(graph.edges.filter((edge) => edge.fromStageId === stageId).map((edge) => edge.toStageId));
-  return graph.stages.filter((stage, index) => index > at && targets.has(stage.id));
-}
-
 /**
  * Part E: true when an agent wrote this open task for the next stage, and the task waits until the work product
  * enters that stage. Only the mark counts. A `backlog` task without the mark does not wait.
@@ -139,16 +129,6 @@ export async function waitsForStageRefusal(db: Executor, task: Pick<TaskRow, "co
   if (!waitsForStage(task)) return null;
   const stage = task.workProductStageId ? await repo.findStage(db, task.companyId, task.workProductStageId) : null;
   return `This task waits until the work product reaches ${stage?.name ?? "its next stage"}.`;
-}
-
-/**
- * Rule 6: a stage with no forward transition is terminal.
- *
- * A pipeline with no transitions at all says nothing about its order, so the stage's own `isTerminal` flag decides.
- */
-function isTerminal(graph: Graph, stage: repo.StageRow): boolean {
-  if (graph.edges.length === 0) return stage.isTerminal;
-  return forwardOf(graph, stage.id).length === 0;
 }
 
 const reasonOf = (task: reads.WorkProductTaskRow) => toBlockedReason(task.blockedReasonCode, task.blockedReasonParams, task.blockedSince);
@@ -189,9 +169,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
   }
 
   async function graphOf(tx: Executor, type: DeliverableTypeRow): Promise<Graph | null> {
-    if (!type.pipelineId) return null;
-    const [stages, edges] = await Promise.all([repo.stagesOfPipeline(tx, type.pipelineId), repo.transitionsOfPipeline(tx, type.pipelineId)]);
-    return stages.length === 0 ? null : { stages, edges };
+    return type.pipelineId ? repo.graphOfPipeline(tx, type.pipelineId) : null;
   }
 
   /**
@@ -705,6 +683,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
       const fields = input.fields ?? {};
       await service.checkNewWithin(tx, type, input.functionId, fields);
+      // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
+      if (input.source === "agent" && !input.scheduled) {
+        const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);
+        if (cap !== null && waiting >= cap) throw new ConflictError(`The server created no work product. Finished work products that wait to go out: ${waiting}. The cap is ${cap}.`, { code: "wip_cap", waiting, cap });
+      }
       const title = input.title.trim();
       if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
       const graph = await graphOf(tx, type);

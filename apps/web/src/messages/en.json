@@ -417,7 +417,8 @@
     "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again.",
     "tool_approval_pending": "{agent} waits for your approval: {tool}.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}.",
-    "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again."
+    "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again.",
+    "wip_cap": "Finished work products that wait to go out: {waiting}. The cap is {cap}. This starts when one goes out."
   },
   "blockedFallback": {
     "agent": "The agent",

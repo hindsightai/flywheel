@@ -176,6 +176,12 @@ export async function rateOfFunction(db: Executor, functionId: string): Promise<
   return row?.count && row.periodMinutes ? { count: row.count, periodMinutes: row.periodMinutes, timezone: row.timezone ?? "UTC" } : null;
 }
 
+/** The cap of the function: how many finished work products may wait to go out at 1 time. Null when it has none. */
+export async function wipCapOfFunction(db: Executor, functionId: string): Promise<number | null> {
+  const [row] = await db.select({ wipCap: commitments.wipCap }).from(commitments).where(eq(commitments.businessFunctionId, functionId));
+  return row?.wipCap ?? null;
+}
+
 export async function upsertCommitment(db: Executor, row: typeof commitments.$inferInsert): Promise<CommitmentRow> {
   const [inserted] = await db
     .insert(commitments)

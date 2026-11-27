@@ -216,6 +216,10 @@ export interface PromptInput {
         deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; identityField?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** The function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
+        /** The cap of the commitment. Null or absent when the function has none. */
+        wipCap?: number | null | undefined;
+        /** How many finished work products wait to go out now. */
+        waitingToGoOut?: number | undefined;
         /** The measures of the function that an agent reads, each with its key and the page of its number. */
         measures?: Array<{ key: string; name: string; origin: string | null }> | undefined;
         /** The function's stages in order, each with its key and its owner's name. */

@@ -6,6 +6,7 @@ import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { WorkProductOutcome } from "../../src/services/work-products";
 import { skillOfTask } from "../../src/repos/function-of-task";
+import { waitingToGoOut } from "../../src/repos/work-product-reads";
 import { listWorkProductActivity } from "../../src/repos/work-products";
 import { isSettled, measureValues, valueOn } from "../../src/services/measure-value";
 
@@ -754,6 +755,20 @@ describe("a stop closes a work product before its last stage", () => {
     const review = (await done(openedTask!.id))!.openedTask!;
     await done(review.id);
     await expect(stop(workProduct.id, "Too late.")).rejects.toThrow("finished");
+  });
+});
+
+describe("the work products that wait to go out", () => {
+  it("counts a work product in a last stage with an owner until it is out, and no work product of an earlier stage", async () => {
+    await stagesFor(articleTypeId, "owned-last", [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "upload", name: "Upload", ownerAgentId: editor.id, isTerminal: true }], [["draft", "upload"]]);
+    const { workProduct, openedTask: draft } = await anArticle();
+    await anArticle("Second");
+    expect(await waitingToGoOut(ctx.db, companyId, functionId)).toBe(0);
+    const upload = (await done(draft!.id))!.openedTask!;
+    expect(await waitingToGoOut(ctx.db, companyId, functionId)).toBe(1);
+    await done(upload.id);
+    expect((await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id)))[0]!.sentOutAt).not.toBeNull();
+    expect(await waitingToGoOut(ctx.db, companyId, functionId)).toBe(0);
   });
 });
 

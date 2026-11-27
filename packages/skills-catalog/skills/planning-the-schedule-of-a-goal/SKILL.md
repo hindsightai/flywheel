@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule-of-a-goal
 description: "Open this when you lead a business function and work on a \"Plan the schedule\" task, or when a goal ends. Read here how to turn each goal into dated work and leave time for results."
-version: 6
+version: 7
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses]
 ---
@@ -53,6 +53,8 @@ Count the items in each period of the commitment. Do not plan more items than th
 When the goals need more work than the commitment allows, say so in the task. Do not plan past the commitment.
 
 The server refuses an item that puts more work products into 1 period than the commitment has. The refusal gives the period that is full. Move the item after that period, or cancel another item first.
+
+The section of your business function gives how many finished work products wait to go out, and the cap. While the cap is full, the server starts no scheduled work product, and `create_work_product` is refused. Do not schedule around the cap. The work starts when one goes out.
 
 ## 5. Answer each goal of the task
 

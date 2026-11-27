@@ -33,6 +33,12 @@ describe("the business function in the prompt", () => {
     ]);
   });
 
+  it("gives how many finished work products wait to go out, only when the function has a cap", () => {
+    expect(section({ ...fn, waitingToGoOut: 2, wipCap: 4 })).toContain("- Waiting to go out: 2 of 4.");
+    expect(section({ ...fn, waitingToGoOut: 2, wipCap: null }).join("\n")).not.toContain("Waiting to go out");
+    expect(section(fn).join("\n")).not.toContain("Waiting to go out");
+  });
+
   it("holds no method", () => {
     expect(section(fn).join("\n")).not.toMatch(/list_documents|create_work_product|update_work_product|move_work_product|before you ask|Entering a stage/);
   });

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, commitments, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -145,6 +145,19 @@ describe("create_work_product", () => {
     expect(again.status).toBe(200);
     expect(((await again.json()) as WorkProductDetail).id).toBe(first.id);
     expect((await createCard(key, "Zep")).status).toBe(201);
+  });
+
+  it("refuses a new work product while the cap is full, and answers the open one with the same identity", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const first = (await (await createCard(key)).json()) as WorkProductDetail;
+    await ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "response_window", withinMinutes: 60, wipCap: 1 });
+    expect((await createCard(key, "Zep")).status).toBe(201);
+    // The first card is in its last stage and is not out, so it waits to go out.
+    await ctx.db.update(workProducts).set({ stageId: stageIds.get("published")! }).where(eq(workProducts.id, first.id));
+    const res = await createCard(key, "Letta");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "wip_cap", message: "The server created no work product. Finished work products that wait to go out: 1. The cap is 1." });
+    expect((await createCard(key)).status).toBe(200);
   });
 
   it("refuses a work product of a function of another team, and a type the function does not have", async () => {

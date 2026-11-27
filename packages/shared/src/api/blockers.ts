@@ -110,6 +110,12 @@ export const BLOCKED_REASON_CODES = [
   // P5a: the two tool-layer stalls, both of which only the operator can clear.
   "tool_approval_pending",
   "secret_proposal_pending",
+  /**
+   * A scheduled work product is due, and the cap of its function is full. `params.waiting` is how many finished work
+   * products wait to go out, and `params.cap` is the cap. The task stays scheduled. The person sees the requests that
+   * wait already, so this code is not in `NEEDS_YOU_CODES`.
+   */
+  "wip_cap",
 ] as const;
 
 export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
@@ -132,7 +138,7 @@ export const isRequestWait = (code: BlockedReasonCode): boolean => REQUEST_WAIT_
  * The codes of a normal wait: a person has a request, or the work waits its turn. Nothing failed.
  * Every other code keeps the sentence that says the work could not continue.
  */
-const NORMAL_WAIT_CODES: readonly BlockedReasonCode[] = [...REQUEST_WAIT_CODES, "secret_proposal_pending", "hire_pending_approval", "awaiting_reply", "dependency", "waiting_on_children", "slot_full", "coalesced", "deferred", "nothing_actionable", "instance_draining"];
+const NORMAL_WAIT_CODES: readonly BlockedReasonCode[] = [...REQUEST_WAIT_CODES, "secret_proposal_pending", "hire_pending_approval", "awaiting_reply", "dependency", "waiting_on_children", "slot_full", "coalesced", "deferred", "nothing_actionable", "wip_cap", "instance_draining"];
 export const isNormalWait = (code: BlockedReasonCode): boolean => NORMAL_WAIT_CODES.includes(code);
 
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {

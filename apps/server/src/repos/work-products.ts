@@ -87,6 +87,35 @@ export async function openTasksOf(db: Executor, companyId: string, workProductId
   return exceptTaskId ? rows.filter((row) => row.id !== exceptTaskId) : rows;
 }
 
+/** The stages of one type, first stage first, and the transitions between them. */
+export interface StageGraph {
+  stages: StageRow[];
+  edges: Array<{ fromStageId: string; toStageId: string }>;
+}
+
+/** The stages and the transitions of a pipeline. Null for a pipeline with no stage. */
+export async function graphOfPipeline(db: Executor, pipelineId: string): Promise<StageGraph | null> {
+  const [stages, edges] = await Promise.all([stagesOfPipeline(db, pipelineId), transitionsOfPipeline(db, pipelineId)]);
+  return stages.length === 0 ? null : { stages, edges };
+}
+
+/** The stages that follow `stageId` along a transition, later in the order. An edge to an earlier stage is a send-back. */
+export function forwardOf(graph: StageGraph, stageId: string): StageRow[] {
+  const at = graph.stages.findIndex((stage) => stage.id === stageId);
+  const targets = new Set(graph.edges.filter((edge) => edge.fromStageId === stageId).map((edge) => edge.toStageId));
+  return graph.stages.filter((stage, index) => index > at && targets.has(stage.id));
+}
+
+/**
+ * Rule 6: a stage with no forward transition is terminal.
+ *
+ * A pipeline with no transitions at all says nothing about its order, so the stage's own `isTerminal` flag decides.
+ */
+export function isTerminal(graph: StageGraph, stage: StageRow): boolean {
+  if (graph.edges.length === 0) return stage.isTerminal;
+  return forwardOf(graph, stage.id).length === 0;
+}
+
 /** One stage, by its id. */
 export async function findStage(db: Executor, companyId: string, stageId: string): Promise<StageRow | null> {
   const [row] = await db

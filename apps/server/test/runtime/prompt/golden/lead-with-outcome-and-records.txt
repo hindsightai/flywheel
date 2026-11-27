@@ -79,6 +79,7 @@ Shorter please
 - Stages: "Brief", key "brief", owner Researcher; "Draft", key "draft", owner Writer; "Review", key "review", owner Reviewer; "Published", key "published", owner Editor
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
+- Waiting to go out: 2 of 4.
 - Measure: "Clicks from search", key "clicks", read on https://search.google.com.
 - Measure: "Replies", key "replies".
 - Document: "Style guide", key "style-guide", documentId doc-1.
@@ -236,4 +237,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":5465,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":5494,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

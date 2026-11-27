@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { holdsTaskSql } from "./interactions";
+import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
 import { type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
@@ -475,3 +476,30 @@ export async function taskReadsOf(
 }
 
 export { isOpen };
+
+/**
+ * How many finished work products of the function wait to go out. A work product waits when it is open, and a
+ * request to send it out waits for the person, or it is in the last stage of its type.
+ */
+export async function waitingToGoOut(db: Executor, companyId: string, functionId: string): Promise<number> {
+  const open = await db
+    .select({ id: workProducts.id, stageId: workProducts.stageId, pipelineId: deliverableTypes.pipelineId })
+    .from(workProducts)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, functionId), isNull(workProducts.sentOutAt), isNull(workProducts.closedAt)));
+  if (open.length === 0) return 0;
+  const asked = await db
+    .selectDistinct({ workProductId: tasks.workProductId })
+    .from(taskInteractions)
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`, inArray(tasks.workProductId, open.map((row) => row.id))));
+  const held = new Set(asked.map((row) => row.workProductId));
+  const graphs = new Map<string, StageGraph | null>();
+  for (const pipelineId of new Set(open.flatMap((row) => (row.pipelineId ? [row.pipelineId] : [])))) graphs.set(pipelineId, await graphOfPipeline(db, pipelineId));
+  const inLastStage = (row: (typeof open)[number]) => {
+    const graph = row.pipelineId ? graphs.get(row.pipelineId) : null;
+    const stage = graph?.stages.find((candidate) => candidate.id === row.stageId);
+    return graph && stage ? isTerminal(graph, stage) : false;
+  };
+  return open.filter((row) => held.has(row.id) || inLastStage(row)).length;
+}

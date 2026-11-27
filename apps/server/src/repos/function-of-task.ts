@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
+import { wipCapOfFunction } from "./business-functions";
 import { COUNTS } from "./facts";
+import { waitingToGoOut } from "./work-product-reads";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -15,6 +17,10 @@ export interface FunctionOfTask {
   counts: FunctionCount[];
   /** The measures of the function that an agent reads, in the order of the key. A measure that the server counts is in `counts`. */
   measures: FunctionMeasure[];
+  /** The cap of the commitment: how many finished work products may wait to go out. Null when the function has no cap. */
+  wipCap: number | null;
+  /** How many finished work products wait to go out now. */
+  waitingToGoOut: number;
 }
 
 export interface FunctionMeasure {
@@ -114,7 +120,8 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .from(measures)
     .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), ne(measures.source, "count")))
     .orderBy(asc(measures.key));
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts, measures: read };
+  const wipCap = await wipCapOfFunction(db, functionId);
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
 }
 
 /** What done on a task does to its work product, as the prompt says it. */

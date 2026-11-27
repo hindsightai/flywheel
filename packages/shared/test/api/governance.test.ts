@@ -52,6 +52,9 @@ describe("budgets, blockers, inbox, trust", () => {
       expect(isNormalWait(code)).toBe(true);
     }
     for (const code of ["adapter_failed", "retry_exhausted", "agent_error", "budget_hard_stop", "run_incomplete"] as const) expect(isNormalWait(code)).toBe(false);
+    // A scheduled start that waits for the cap is a normal wait, and the person is not asked for it.
+    expect(isNormalWait("wip_cap")).toBe(true);
+    expect(isNeedsYou({ code: "wip_cap", params: { waiting: 1, cap: 1 }, since: at })).toBe(false);
   });
   it("accepts a decision row next to the task items and rejects an unknown decision kind", () => {
     const parsed = Inbox.parse({ items: [], unreadCount: 0, decisions: [{ kind: "secret_proposal", sentence: "secret_proposal", params: {}, since: at, actions: ["answer", "decline"], proposal: proposalFixture }] });

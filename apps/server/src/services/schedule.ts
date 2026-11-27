@@ -4,10 +4,12 @@ import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type Sched
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
-import { commitmentsOfFunctions, findFunction, rateOfFunction, type BusinessFunctionRow, type DeliverableTypeRow } from "../repos/business-functions";
+import { commitmentsOfFunctions, findFunction, rateOfFunction, wipCapOfFunction, type BusinessFunctionRow, type DeliverableTypeRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
+import { waitingToGoOut } from "../repos/work-product-reads";
+import type { BlockerService } from "./blockers";
 import { dayIn } from "./business-functions";
 import { identityFieldOf } from "./deliverable-fields";
 import type { PlanHook } from "./outcome-loop";
@@ -436,6 +438,8 @@ export interface ScheduleServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "startScheduledWithin">;
+  /** The reason on a task whose start waits for the cap. */
+  blockers: Pick<BlockerService, "block">;
   /** The most tasks one call of `startDue` starts. A test sets a small number. */
   startsPerTick?: number;
 }
@@ -465,20 +469,40 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
      * savepoint. When one task fails, its savepoint rolls back, the log names the task, and the other tasks start.
      * The failed task stays scheduled. The next tick tries it after the due tasks that did not fail, so 100 tasks
      * that always fail do not stop the others. The failed tasks take turns, the one that failed longest ago first.
-     * Answers how many tasks started.
+     *
+     * A task of a work product does not start while the cap of its function is full. It stays scheduled with the
+     * reason `wip_cap`, and nobody wakes. Each tick asks again, after the due tasks that do not wait for the cap.
+     * One tick reads the count of each function 1 time. Answers how many tasks started.
      */
     async startDue(now: Date): Promise<number> {
       return db.transaction(async (tx) => {
         const due = await tx
-          .select({ id: tasks.id, companyId: tasks.companyId })
+          .select({ id: tasks.id, companyId: tasks.companyId, workProductId: tasks.workProductId, businessFunctionId: tasks.businessFunctionId, blockedReasonCode: tasks.blockedReasonCode, blockedReasonParams: tasks.blockedReasonParams })
           .from(tasks)
           .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
-          .orderBy(...(failed.size > 0 ? [sql`array_position(array[${sql.join([...failed.keys()].map((id) => sql`${id}`), sql`, `)}]::uuid[], ${tasks.id}) nulls first`] : []), tasks.startsAt, tasks.id)
+          .orderBy(sql`(${tasks.blockedReasonCode} is not distinct from 'wip_cap')`, ...(failed.size > 0 ? [sql`array_position(array[${sql.join([...failed.keys()].map((id) => sql`${id}`), sql`, `)}]::uuid[], ${tasks.id}) nulls first`] : []), tasks.startsAt, tasks.id)
           .limit(startsPerTick)
           .for("update", { skipLocked: true });
+        const full = new Map<string, { waiting: number; cap: number } | null>();
+        /** The count and the cap of the function when the cap is full, else null. */
+        const fullCapOf = async (companyId: string, functionId: string) => {
+          if (!full.has(functionId)) {
+            const cap = await wipCapOfFunction(tx, functionId);
+            const waiting = cap === null ? 0 : await waitingToGoOut(tx, companyId, functionId);
+            full.set(functionId, cap !== null && waiting >= cap ? { waiting, cap } : null);
+          }
+          return full.get(functionId)!;
+        };
         let started = 0;
         for (const row of due) {
           try {
+            const waits = row.workProductId && row.businessFunctionId ? await fullCapOf(row.companyId, row.businessFunctionId) : null;
+            if (waits) {
+              const params = row.blockedReasonParams as { waiting?: unknown; cap?: unknown } | null;
+              const said = row.blockedReasonCode === "wip_cap" && params?.waiting === waits.waiting && params.cap === waits.cap;
+              if (!said) await tx.transaction((savepoint) => deps.blockers.block(savepoint, { companyId: row.companyId, taskId: row.id, cause: "wip_cap", params: waits }));
+              continue;
+            }
             if (await tx.transaction((savepoint) => deps.tasks.startScheduledWithin(savepoint, row.companyId, row.id))) started += 1;
             failed.delete(row.id);
           } catch (error) {

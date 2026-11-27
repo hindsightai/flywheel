@@ -870,6 +870,8 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function startScheduledWithin(tx: Executor, companyId: string, taskId: string): Promise<boolean> {
     const current = await load(tx, companyId, taskId);
     if (current.status !== "scheduled") return false;
+    // The start waited for the cap of the function, and the cap has room now.
+    if (current.blockedReasonCode === "wip_cap") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "superseded" });
     await repo.updateTask(tx, companyId, taskId, { status: "todo" });
     const activityId = await record(tx, companyId, taskId, SYSTEM_ACTOR, { kind: "status_changed", data: { before: "scheduled", after: "todo", startsAt: current.startsAt?.toISOString() ?? null } });
     if (current.assigneeKind === "agent" && current.assigneeId) {

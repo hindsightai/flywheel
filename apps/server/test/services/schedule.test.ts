@@ -1,9 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, commitments, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
-import { FIRST_TASK, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { MeasureDefine, TaskPatch, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
+import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";
+import { waitingToGoOut } from "../../src/repos/work-product-reads";
 import { createScheduleService, endsBeforeResults } from "../../src/services/schedule";
 
 /** PRD 4.4, 4.5, 5.1 and AC 5, 6 and 9: the lead puts dated work on the schedule with `schedule_work`. */
@@ -220,16 +221,29 @@ describe("the fields of an item", () => {
   });
 });
 
+const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+const workProductsOf = (typeId: string) => ctx.db.select().from(workProducts).where(eq(workProducts.typeId, typeId));
+const article = (term: string, over: Record<string, unknown> = {}) => item({ title: `Page on ${term}`, description: "1. Read the 3 price pages.", fields: { "search-term": term }, ...over });
+/** One scheduled article of the Writer. */
+const scheduledArticle = async (over: Record<string, unknown> = {}, term = "vector database pricing") => {
+  const res = await schedule([article(term, over)]);
+  expect(res.status, await res.clone().text()).toBe(201);
+  return ((await res.json()) as ScheduleResult).items[0]!;
+};
+/** An article that the Editor finished in Review. The rule on a send-out holds it, so it waits for the person. Answers the request. */
+const anArticleHeldForThePerson = async (typeId: string, term = "agent memory") => {
+  if ((await ctx.services.rules.list(companyId, functionId)).every((rule) => rule.act !== "send_out_deliverable")) await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before a page goes out.", act: "send_out_deliverable" }, person());
+  const open = await anOpenArticle(typeId, { "search-term": term });
+  const [draft] = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, open.id));
+  const review = await aWrittenTask(ctx, companyId, open.id, "review");
+  await ctx.services.tasks.patch(companyId, draft!.id, TaskPatch.parse({ status: "done" }), { kind: "agent", id: writer.id });
+  await expect(ctx.services.tasks.patch(companyId, review.id, TaskPatch.parse({ status: "done" }), { kind: "agent", id: lead.id })).rejects.toMatchObject({ code: "held" });
+  const [request] = await pendingOf("send_out");
+  expect(request, "the send-out is held").toBeDefined();
+  return { workProductId: open.id, requestId: request!.id };
+};
+
 describe("an item with a type creates its work product", () => {
-  const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
-  const workProductsOf = (typeId: string) => ctx.db.select().from(workProducts).where(eq(workProducts.typeId, typeId));
-  const article = (term: string, over: Record<string, unknown> = {}) => item({ title: `Page on ${term}`, description: "1. Read the 3 price pages.", fields: { "search-term": term }, ...over });
-  /** One scheduled article of the Writer. */
-  const scheduledArticle = async (over: Record<string, unknown> = {}) => {
-    const res = await schedule([article("vector database pricing", over)]);
-    expect(res.status, await res.clone().text()).toBe(201);
-    return ((await res.json()) as ScheduleResult).items[0]!;
-  };
   const holdTheSchedule = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
 
   it("creates the work product in its first stage, with the item as its scheduled first task", async () => {
@@ -509,6 +523,7 @@ describe("schedule.startDue", () => {
     const log = quietLog();
     const service = createScheduleService({
       db: ctx.db,
+      blockers: ctx.services.blockers,
       log,
       tasks: {
         startScheduledWithin: async (tx, orgId, taskId) => {
@@ -531,7 +546,7 @@ describe("schedule.startDue", () => {
     const now = new Date();
     const made = [];
     for (let i = 0; i < 3; i += 1) made.push(await due(new Date(now.getTime() - 3_000 + i * 1_000), { title: `Page ${i}` }));
-    const service = createScheduleService({ db: ctx.db, log: quietLog(), tasks: ctx.services.tasks, startsPerTick: 2 });
+    const service = createScheduleService({ db: ctx.db, log: quietLog(), tasks: ctx.services.tasks, blockers: ctx.services.blockers, startsPerTick: 2 });
     expect(await service.startDue(now)).toBe(2);
     expect(await taskRow(made[2]!.id)).toMatchObject({ status: "scheduled" });
     expect(await service.startDue(now)).toBe(1);
@@ -548,6 +563,7 @@ describe("schedule.startDue", () => {
     let tick: string[] = [];
     const service = createScheduleService({
       db: ctx.db,
+      blockers: ctx.services.blockers,
       log: quietLog(),
       startsPerTick: 2,
       tasks: {
@@ -576,6 +592,59 @@ describe("schedule.startDue", () => {
     bad.clear();
     expect(await run()).toBe(2);
     for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
+  });
+
+  describe("the cap of the commitment", () => {
+    const after = (task: { startsAt: string | null }) => new Date(Date.parse(task.startsAt!) + 1000);
+
+    it("does not start a due task while the cap is full, and says why on the task", async () => {
+      const { typeId } = await anArticleType();
+      await aCommitment({ wipCap: 1 });
+      await anArticleHeldForThePerson(typeId);
+      expect(await waitingToGoOut(ctx.db, companyId, functionId)).toBe(1);
+      const task = await scheduledArticle();
+      expect(await ctx.services.schedule.startDue(after(task))).toBe(0);
+      expect(await taskRow(task.id)).toMatchObject({ status: "scheduled", blockedReasonCode: "wip_cap", blockedReasonParams: { waiting: 1, cap: 1 } });
+      expect(await wakesOf(task.id)).toHaveLength(0);
+      // The next tick writes no second blocker.
+      expect(await ctx.services.schedule.startDue(after(task))).toBe(0);
+      expect((await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, task.id), eq(taskActivity.kind, "blocked")))).length).toBe(1);
+    });
+
+    it("starts it on the next tick after one goes out, and clears the reason", async () => {
+      const { typeId } = await anArticleType();
+      await aCommitment({ wipCap: 1 });
+      const held = await anArticleHeldForThePerson(typeId);
+      const task = await scheduledArticle();
+      await ctx.services.schedule.startDue(after(task));
+      expect((await accept(held.requestId)).status).toBe(200);
+      expect(await waitingToGoOut(ctx.db, companyId, functionId)).toBe(0);
+      expect(await ctx.services.schedule.startDue(after(task))).toBe(1);
+      expect(await taskRow(task.id)).toMatchObject({ status: "todo", blockedReasonCode: null });
+      expect((await wakesOf(task.id)).map((wake) => wake.reason)).toEqual(["scheduled_start"]);
+    });
+
+    it("a task that waits for the cap does not stop a plain task that is due", async () => {
+      const { typeId } = await anArticleType();
+      await aCommitment({ wipCap: 1 });
+      await anArticleHeldForThePerson(typeId);
+      const waits = await scheduledArticle({ startsAt: at(1) });
+      const plain = ((await (await schedule([item({ deliverableType: null, title: "Read the numbers", startsAt: at(2) })])).json()) as ScheduleResult).items[0]!;
+      // 1 start for each tick: the task that waits for the cap comes after the plain task, also with an earlier start.
+      const service = createScheduleService({ db: ctx.db, log: quietLog(), tasks: ctx.services.tasks, blockers: ctx.services.blockers, startsPerTick: 1 });
+      expect(await service.startDue(after(plain))).toBe(0);
+      expect(await taskRow(waits.id)).toMatchObject({ status: "scheduled", blockedReasonCode: "wip_cap" });
+      expect(await service.startDue(after(plain))).toBe(1);
+      expect(await taskRow(plain.id)).toMatchObject({ status: "todo" });
+    });
+
+    it("starts each task when the function has no cap", async () => {
+      const { typeId } = await anArticleType();
+      await aCommitment();
+      await anArticleHeldForThePerson(typeId);
+      const task = await scheduledArticle();
+      expect(await ctx.services.schedule.startDue(after(task))).toBe(1);
+    });
   });
 
   it("keeps the work of a proposed goal scheduled past its start", async () => {
