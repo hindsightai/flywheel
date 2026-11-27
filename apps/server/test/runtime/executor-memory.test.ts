@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { businessFunctions, newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { businessFunctions, newId, pipelineStages, pipelines, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { aConnection, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { toolLessonsFor } from "../../src/services/run-reads";
@@ -213,6 +213,31 @@ describe("the skills of a routine's task", () => {
       const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
       expect(await promptOfTask(plain.id)).not.toContain("summing-a");
       expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ routineId: null }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+/** The run of a stage task reads the skill of its stage, from the stage, at each run. */
+describe("the skill of the stage of a task", () => {
+  it("passes the skill of the task's stage to forAgent, and lists that skill", async () => {
+    const made = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: drafting-a\ndescription: Open this when you draft.\n---\n\n# Drafting\n\nThe method.\n" }], teamId });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const skillId = ((await made.json()) as { id: string }).id;
+    const [pipelineId, stageId] = [newId(), newId()];
+    await ctx.db.insert(pipelines).values({ id: pipelineId, companyId, key: "pages", name: "Pages" });
+    await ctx.db.insert(pipelineStages).values({ id: stageId, companyId, pipelineId, key: "draft", name: "Draft", position: 0, skillId });
+    const inStage = await createTask(ctx, companyId, { title: "Draft the page", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    await ctx.db.update(tasks).set({ workProductStageId: stageId }).where(eq(tasks.id, inStage.id));
+    const spy = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      expect(await promptOfTask(inStage.id)).toContain("- drafting-a: Open this when you draft.");
+      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ stageKey: "draft", stageSkillId: skillId }));
+      // A task with no stage gets no stage skill.
+      const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      expect(await promptOfTask(plain.id)).not.toContain("drafting-a");
+      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ stageSkillId: null }));
     } finally {
       spy.mockRestore();
     }

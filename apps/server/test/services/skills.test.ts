@@ -299,3 +299,42 @@ describe("the skills a routine gives to the run of its task (plan 2026-11-24, Pa
     expect(withRoutine).toEqual(own);
   });
 });
+
+describe("the skill of the task's stage", () => {
+  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
+  /** A team whose lead holds no skill, so each test sees only the skills that the stage gives. */
+  const aLeadWithNoSkill = async (name: string) => {
+    const team = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    const lead = team.agentIds[0]!;
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
+    return { teamId: team.teamId, lead };
+  };
+  /** A skill of the team with its file, so it can require another skill. Answers its id. */
+  const aSkillWithFiles = async (teamId: string, slug: string, requires: string[] = []) =>
+    (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\nrequires: [${requires.join(", ")}]\n---\n\n# ${slug}\n\nThe method.\n` }] }, actor(), { teamId })).id;
+  const slugsOf = async (agentId: string, run?: { stageKey: string | null; stageSkillId?: string | null }) => (await ctx.services.skills.forAgent(companyId, agentId, run)).map((skill) => skill.slug);
+
+  it("reaches the run with each skill it requires, and reaches no other run", async () => {
+    const { teamId, lead } = await aLeadWithNoSkill("Stage skills");
+    await aSkillWithFiles(teamId, "a-required-skill");
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill", ["a-required-skill"]);
+    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: stageSkill })).toEqual(["a-required-skill", "a-stage-skill"]);
+    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: null })).toEqual([]);
+    expect(await slugsOf(lead)).toEqual([]);
+  });
+
+  it("is in the list once when the agent also holds it", async () => {
+    const { teamId, lead } = await aLeadWithNoSkill("Held too");
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill");
+    await ctx.db.insert(agentSkills).values({ agentId: lead, skillId: stageSkill });
+    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: stageSkill })).toEqual(["a-stage-skill"]);
+  });
+
+  it("is left out when it is disabled, and when it belongs to another team", async () => {
+    const { teamId, lead } = await aLeadWithNoSkill("Left out");
+    const off = await aSkillWithFiles(teamId, "a-disabled-skill");
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, off));
+    const other = await aSkillWithFiles((await aLeadWithNoSkill("Another team")).teamId, "a-skill-of-another-team");
+    for (const stageSkillId of [off, other]) expect(await slugsOf(lead, { stageKey: "draft", stageSkillId })).toEqual([]);
+  });
+});

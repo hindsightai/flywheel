@@ -596,13 +596,13 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /**
      * The skills in an agent's prompt: the enabled ones it has been given, plus whatever those require,
-     * in a stable order with no repeats.
+     * in a stable order with no repeats. The run of a stage task also gets the skill of its stage.
      *
      * `requires` is resolved here and not when the skill is given, because the required skill may be
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -620,6 +620,11 @@ export function createSkillService(deps: SkillServiceDeps) {
             .innerJoin(skills, eq(skills.id, routineSkills.skillId))
             .where(and(eq(routineSkills.routineId, run.routineId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)))),
         );
+      }
+      // The skill of the task's stage. The run reads it from the stage each time, so an open task gets the skill that
+      // the stage has today. The scope is the agent's team, as for a routine's skill.
+      if (run?.stageSkillId) {
+        given.push(...(await db.select({ skill: skills }).from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)))));
       }
       if (given.length === 0) return [];
       // A testing skill needs a function of the agent's team with testing on.

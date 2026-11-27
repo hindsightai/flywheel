@@ -17,7 +17,6 @@ import {
   kindToolName,
   slugify,
   solutionSummaries,
-  rolesWanted,
   routinesWanted,
   traitsOfPreset,
   type AgentHarness,

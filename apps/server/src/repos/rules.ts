@@ -261,8 +261,13 @@ export const bindsRun = (rule: { stageKey: string | null; roleKey: string | null
 
 /** The key of a stage, by its id. Null when no stage has the id. */
 export async function stageKeyOf(db: Executor, companyId: string, stageId: string): Promise<string | null> {
-  const [row] = await db.select({ key: pipelineStages.key }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
-  return row?.key ?? null;
+  return (await stageOfRun(db, companyId, stageId))?.key ?? null;
+}
+
+/** The key and the skill of a stage, as a run reads them. Null for no such stage. */
+export async function stageOfRun(db: Executor, companyId: string, stageId: string): Promise<{ key: string; skillId: string | null } | null> {
+  const [row] = await db.select({ key: pipelineStages.key, skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
+  return row ?? null;
 }
 
 /** The key of the stage of a task's work product. Null for a task with no stage, or no such task. */

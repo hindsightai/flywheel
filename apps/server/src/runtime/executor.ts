@@ -17,7 +17,7 @@ import { createLibraryService } from "../services/library";
 import { lessonsForReviewer } from "../services/reviews";
 import { libraryListFor, ownLessonsOf, teamInstructionsOf, toolLessonsFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
-import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
+import { keyOfRule, listActiveRules, stageOfRun } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -99,7 +99,7 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -512,7 +512,9 @@ export function createExecutor(deps: ExecutorDeps) {
     const kind = agent.harness?.kind ?? "process";
     // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
     // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
-    const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
+    // 1 read gives the key of the task's stage, for the rules, and its skill, for the skills of the run.
+    const stage = task?.workProductStageId ? await stageOfRun(db, run.companyId, task.workProductStageId) : null;
+    const runScope = { stageKey: stage?.key ?? null, roleKey: agent.solutionRoleKey ?? null };
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
     const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
     const routineId = routineOfTask?.id ?? null;
@@ -521,7 +523,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId, stageSkillId: stage?.skillId ?? null }).catch((err) => {
             log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
             return [];
           })
