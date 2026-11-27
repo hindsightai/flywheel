@@ -592,11 +592,16 @@ export function createSkillService(deps: SkillServiceDeps) {
     throw new ConflictError(`${used.length === 1 ? `The stage ${stages} uses` : `The stages ${stages} use`} this skill. Give ${used.length === 1 ? "the stage" : "each stage"} another skill, or none. Then ${act}.`, { code: "skill_of_a_stage", skillId });
   }
 
-  /** Part C1: the team of the agent. An agent on no team has no team skills to read or write. */
-  async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
+  /** The team whose skills the agent reads with its tools. Null for an agent on no team: it reads the organization's skills. */
+  async function teamOfKnownAgent(companyId: string, agentId: string): Promise<string | null> {
     await requireAgent(companyId, agentId);
-    const teamId = await teamOfAgent(db, companyId, agentId);
-    if (!teamId) throw new ConflictError("You are on no team, so you have no team skills.", { agentId });
+    return teamOfAgent(db, companyId, agentId);
+  }
+
+  /** Part C1: the team that an agent's write changes. An agent on no team has no team, so it writes no skill. */
+  async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
+    const teamId = await teamOfKnownAgent(companyId, agentId);
+    if (!teamId) throw new ConflictError("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. A person can change the skill of the organization.", { agentId });
     return teamId;
   }
 
@@ -806,23 +811,25 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /**
      * `list_skills`: the skills of the agent's team, each with its version and the agents that have it. Then each
-     * organization skill that every agent reads, when the team has no copy of its slug.
+     * organization skill that every agent reads, when the team has no copy of its slug. An agent on no team gets
+     * only those organization skills.
      */
     async listForTeamOfAgent(companyId: string, agentId: string): Promise<TeamSkillList> {
-      const teamId = await requireTeamOfAgent(companyId, agentId);
-      const own = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId)));
+      const teamId = await teamOfKnownAgent(companyId, agentId);
+      const own = teamId ? await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId))) : [];
       const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => skill.teamId === null);
       return { items: await assemble(companyId, [...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
     },
 
     /**
      * `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. With
-     * no skill of the team, the organization skill of that slug that every agent reads.
+     * no skill of the team, the organization skill of that slug that every agent reads. An agent on no team reads
+     * only such an organization skill.
      */
     async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId: string | null = null): Promise<TeamSkillRead> {
-      const teamId = await requireTeamOfAgent(companyId, agentId);
-      const row = (await teamRow(db, companyId, teamId, slug)) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
-      if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
+      const teamId = await teamOfKnownAgent(companyId, agentId);
+      const row = (teamId ? await teamRow(db, companyId, teamId, slug) : null) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
+      if (!row) throw new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
       // Part D: the current version has the amended lines. An earlier version is as it was written.
       // Plan Part E, Task E1: the stage of the calling run's task, as the run prompt reads it.

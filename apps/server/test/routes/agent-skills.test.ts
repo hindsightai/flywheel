@@ -162,6 +162,40 @@ describe("the skill tools", () => {
   });
 });
 
+describe("the skill tools of an agent on no team", () => {
+  const SLUG = "metrics-and-ledger";
+  const alone = async () => (await hireAgent(ctx, companyId, { name: "Alone", title: "Alone" })) as typeof writer;
+
+  it("list_skills lists the skills that the agent reads: the built-in skills of the organization", async () => {
+    const agent = await alone();
+    const res = await ctx.request("GET", "/api/v1/agents/me/skills", undefined, asAgent(agent.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as { items: Array<{ slug: string; teamId: string | null; builtIn: boolean }> };
+    expect(body.items.map((skill) => skill.slug)).toEqual((await ctx.services.skills.forAgent(companyId, agent.id)).map((skill) => skill.slug).sort());
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(body.items.every((skill) => skill.builtIn && skill.teamId === null)).toBe(true);
+  });
+
+  it("get_skill reads a built-in skill, and answers 404 for a skill of a team", async () => {
+    const agent = await alone();
+    const res = await ctx.request("GET", `/api/v1/agents/me/skills/${SLUG}`, undefined, asAgent(agent.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as { files: Array<{ path: string; body: string }> }).files[0]).toMatchObject({ path: "SKILL.md", body: expect.stringContaining("# Metrics and the ledger") });
+    const ofATeam = await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook", undefined, asAgent(agent.apiKey.token));
+    expect(ofATeam.status).toBe(404);
+    expect(await ofATeam.text()).toContain("You read no skill called writing-a-hook.");
+  });
+
+  it("write_skill refuses, and the sentence gives the reason", async () => {
+    const agent = await alone();
+    const read = await ctx.services.skills.readForAgent(companyId, agent.id, SLUG);
+    const res = await write(agent, { slug: SLUG, files: read.files, reason: "The results say so." });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. A person can change the skill of the organization.");
+    expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
+  });
+});
+
 describe("a rule can hold a skill change", () => {
   it("with no rule, write_skill writes at once", async () => {
     const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number." });

@@ -22,8 +22,8 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/skills",
     tags,
-    summary: "list_skills: the skills of the agent's team, with the version and the agents that have each one",
-    responses: { 200: json("Skills", TeamSkillList), 401: errorResponse("No agent key"), 409: errorResponse("The agent is on no team") },
+    summary: "list_skills: the skills of the agent's team, with the version and the agents that have each one, and the organization skills that every agent reads",
+    responses: { 200: json("Skills", TeamSkillList), 401: errorResponse("No agent key") },
   }),
   get: createRoute({
     method: "get",
@@ -31,7 +31,7 @@ const r = {
     tags,
     summary: "get_skill: the files of one skill of the agent's team, at the current version or at the version named",
     request: { params: z.object({ slug: Slug }), query: TeamSkillReadQuery },
-    responses: { 200: json("The skill", TeamSkillRead), 401: errorResponse("No agent key"), 404: errorResponse("The team has no such skill, or no such version"), 409: errorResponse("The agent is on no team") },
+    responses: { 200: json("The skill", TeamSkillRead), 401: errorResponse("No agent key"), 404: errorResponse("The agent reads no such skill, or the skill has no such version") },
   }),
   write: createRoute({
     method: "post",
