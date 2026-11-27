@@ -21,12 +21,12 @@ const skill = (path?: string) => ({ slug: "drafting-a-page", description: "Open 
 const stageOf = (wp: TaskWorkProduct, skills: PromptInput["skills"]) => stageSection({ ...base, skills, task: { ...base.task, workProduct: wp } });
 
 describe("the stage of a task in the prompt", () => {
-  it("gives the stage, its owner, what done means, the file of the stage's skill, and the stages in order", () => {
+  it("gives the stage, its owner, its description, the file of the stage's skill, and the stages in order", () => {
     expect(stageOf(workProduct(), [skill("/x/_skills/r1/drafting-a-page/SKILL.md")])).toEqual([
       "",
       "## Your stage",
       '- Stage: "Draft", key "draft". Owner: Writer.',
-      "- Done means: The page is written against the outline.",
+      "- Description: The page is written against the outline.",
       "- Skill of this stage: drafting-a-page. File: /x/_skills/r1/drafting-a-page/SKILL.md",
       "- The stages: Outline (Editor) → Draft (Writer) → Out",
     ]);

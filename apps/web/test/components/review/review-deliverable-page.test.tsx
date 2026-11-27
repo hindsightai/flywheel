@@ -86,7 +86,7 @@ describe("ReviewDeliverablePage", () => {
     const draftTask = workTask().id;
     const draftId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6d03";
     const article = "# AI memory poisoning\n\nMemory poisoning plants false facts in an agent's long-term memory.";
-    const instruction = "Done when the work product meets this stage: Read against the style guide and the outline.";
+    const instruction = "Read against the style guide and the outline.";
     const reviewTask = held({ description: instruction });
 
     it("renders the article from the task document, and the approval stays open", async () => {

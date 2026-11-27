@@ -114,7 +114,7 @@ describe("the work product a task is a step of", () => {
     const found2 = await workProductOfTask(ctx.db, companyId, card.id);
     expect(found2).toMatchObject({ id: workProduct.id, title: "Mem0", typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, taskStage: { key: stage!.key, name: stage!.name, description: stage!.description, skill: null }, resolution: null });
     expect(found2!.stages.map((entry) => entry.name)).toEqual(["Watched", "Drafted", "Review", "Published"]);
-    // The stage of the task carries what a person or the lead wrote on it: what done means, and its skill.
+    // The stage of the task carries what a person or the lead wrote on it: its description and its skill.
     const skillId = newId();
     await ctx.db.insert(skills).values({ id: skillId, companyId, teamId: made.teamId, slug: "watching-a-source", name: "Watching a source", description: "Open this when you watch a source." });
     await ctx.db.update(pipelineStages).set({ description: "Each change is noted with its source.", skillId }).where(eq(pipelineStages.id, stage!.id));

@@ -156,10 +156,11 @@ function stageTaskTitle(stage: repo.StageRow, workProduct: repo.WorkProductRow):
  */
 const approvedByPerson = (at: Date) => `The person approved this work on ${at.toISOString().slice(0, 10)}, when it moved to this stage. Do the stage. Do not ask the person to approve, upload or publish it again. If a rule still holds an act, the server asks the person itself.`;
 
-function stageTaskDescription(stage: repo.StageRow, note: string | null, approvedAt: Date | null = null): string {
-  const done = stage.description.trim() === "" ? "" : `Done when the work product meets this stage: ${stage.description.trim()}`;
-  return [note?.trim() ?? "", approvedAt ? approvedByPerson(approvedAt) : "", done].filter((part) => part !== "").join("\n\n");
-}
+/**
+ * What the entry to a stage tells the owner of its task: the note of the move, then the approval of the person. The
+ * prompt prints the description of the stage from the stage, so the task holds no copy of it.
+ */
+const entryNotes = (note: string | null, approvedAt: Date | null): string[] => [note?.trim() ?? "", approvedAt ? approvedByPerson(approvedAt) : ""].filter((part) => part !== "");
 
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
@@ -208,8 +209,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       workProduct.companyId,
       {
         title: writtenTask?.title ?? stageTaskTitle(stage, workProduct),
-        // Part E: the mover's text comes first. The note, the approval and the stage's done line follow it.
-        description: writtenTask ? `${writtenTask.description}\n\n${stageTaskDescription(stage, note, approved ? now() : null)}` : stageTaskDescription(stage, note, approved ? now() : null),
+        // Part E: the mover's text comes first. The note and the approval follow it.
+        description: [...(writtenTask ? [writtenTask.description] : []), ...entryNotes(note, approved ? now() : null)].join("\n\n"),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: stage.ownerAgentId },
@@ -236,8 +237,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const [row] = await tx.select({ assigneeKind: taskTable.assigneeKind, assigneeId: taskTable.assigneeId }).from(taskTable).where(and(eq(taskTable.companyId, workProduct.companyId), eq(taskTable.id, taskId)));
     const assignee = row?.assigneeKind === "agent" && row.assigneeId ? await findAgent(tx, workProduct.companyId, row.assigneeId) : null;
     const assigneeAgentId = assignee?.status === "active" ? assignee.id : owner;
-    const notes = [note?.trim() ?? "", approved ? approvedByPerson(now()) : ""].filter((part) => part !== "");
-    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, notes }, by);
+    return deps.tasks.startWrittenWithin(tx, workProduct.companyId, taskId, { assigneeAgentId, notes: entryNotes(note, approved ? now() : null) }, by);
   }
 
   /**

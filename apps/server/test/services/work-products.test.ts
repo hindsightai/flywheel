@@ -354,13 +354,14 @@ describe("rule 5: a send-back moves it back", () => {
       ],
     );
     const second = await anArticle("Vector stores");
-    expect(second.openedTask!.description).toBe("Done when the work product meets this stage: Every number names its source.");
+    // The prompt prints the description of the stage from the stage. The task does not hold a copy.
+    expect(second.openedTask!.description).toBe("");
     const reviewTask = (await done(second.openedTask!.id))!.openedTask!;
     expect(reviewTask.title).toBe("Vector stores (Review)");
 
     const back = await moveTo(second.workProduct.id, "draft", "Name the source of the numbers.");
     expect(back.workProduct.stageId).toBe(stages.get("draft"));
-    expect(back.openedTask).toMatchObject({ title: "Vector stores (Draft)", description: "Name the source of the numbers.\n\nDone when the work product meets this stage: Every number names its source.", assignee: { kind: "agent", id: writer.id } });
+    expect(back.openedTask).toMatchObject({ title: "Vector stores (Draft)", description: "Name the source of the numbers.", assignee: { kind: "agent", id: writer.id } });
     const sentBack = (await activityOf(second.workProduct.id)).filter((row) => row.kind === "sent_back");
     expect(sentBack).toEqual([expect.objectContaining({ fromStageId: stages.get("review"), toStageId: stages.get("draft"), note: "Name the source of the numbers." })]);
   });
@@ -819,12 +820,12 @@ describe("the task of the next stage after a send-back and a move", () => {
     expect(row!.stageId).toBe(stages.get("draft"));
   });
 
-  it("an agent's move forward opens the task it wrote, with the stage's done line after the text", async () => {
+  it("an agent's move forward opens the task it wrote, with its text and no more", async () => {
     await articleStages();
     const { workProduct } = await anArticle();
     const moved = await agentMove(workProduct.id, "review", { task: { title: "Review the draft of Agent memory", description: "1. Check each number against its source." } });
     expect(moved.openedTask).toMatchObject({ title: "Review the draft of Agent memory", assignee: { kind: "agent", id: editor.id } });
-    expect(moved.openedTask!.description).toMatch(/^1\. Check each number against its source\.\n\n/);
+    expect(moved.openedTask!.description).toBe("1. Check each number against its source.");
   });
 
   it("an agent's move forward with no task is refused, and the work stays", async () => {

@@ -2,7 +2,7 @@ import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /**
- * The stage of a task: its key, its owner, what done means, its skill and the stages in order. A person or the lead
+ * The stage of a task: its key, its owner, its description, its skill and the stages in order. A person or the lead
  * writes each of these on the stage. The section prints them as they are stored. A task with no stage has no section.
  *
  * The skill is the one that the run marks as the stage's skill. 2 skills can have 1 slug, so the slug does not find it.
@@ -13,7 +13,7 @@ export function stageSection(input: PromptInput): string[] {
   const stage = wp?.taskStage;
   if (!wp || !stage) return [];
   const lines = ["", "## Your stage", `- Stage: ${JSON.stringify(oneLine(stage.name))}, key ${JSON.stringify(stage.key)}. ${stage.owner ? `Owner: ${oneLine(stage.owner)}.` : "No owner."}`];
-  if (oneLine(stage.description) !== "") lines.push(`- Done means: ${oneLine(stage.description)}`);
+  if (oneLine(stage.description) !== "") lines.push(`- Description: ${oneLine(stage.description)}`);
   const skill = input.skills.find((one) => one.ofStage);
   if (skill) lines.push(`- Skill of this stage: ${skill.slug}.${skill.path ? ` File: ${skill.path}` : ""}`);
   else if (stage.skill) lines.push(`- Skill of this stage: ${stage.skill}. It is turned off, so this run does not have it.`);

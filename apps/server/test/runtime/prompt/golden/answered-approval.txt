@@ -157,7 +157,7 @@ Work from version 2, the outline.
 
 ## Your stage
 - Stage: "Draft", key "draft". Owner: Writer.
-- Done means: The page is written against the brief.
+- Description: The page is written against the brief.
 - The stages: Brief (Researcher) → Draft (Writer) → Review (Reviewer) → Published (Editor)
 
 ## Your business function
@@ -254,4 +254,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10252,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10253,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
