@@ -21,7 +21,7 @@ import type { WakeService } from "./wakes";
 
 /** Each change of the stage of a work product: the entry, the move, the send-back, the stop and the way out. */
 
-export interface StageMoveDeps {
+interface StageMoveDeps {
   log: Logger;
   /** The task create path, so a given stage task gets its identifier, its `created` activity and its wake. */
   tasks: Pick<TaskService, "createWithin" | "openTriggered" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackOnEndWithin" | "addCommentInTx">;
@@ -39,7 +39,7 @@ export interface ScheduledStart {
   goalId: string | null;
 }
 
-export interface WorkProductMoveInput {
+interface WorkProductMoveInput {
   companyId: string;
   workProductId: string;
   /** The stage by id. Give this or `toStageKey`. */
@@ -50,7 +50,7 @@ export interface WorkProductMoveInput {
   note?: string | null;
   /** The task that caused the move. */
   taskId?: string | null;
-  /** Part E: the task of the stage a forward move enters, written by the agent that moves it. */
+  /** The task of the stage a forward move enters, written by the agent that moves it. */
   task?: WrittenStageTask | null;
 }
 
@@ -64,7 +64,7 @@ export interface WrittenStageTask {
 export interface WorkProductOutcome {
   workProduct: repo.WorkProductRow;
   openedTask: Task | null;
-  /** Plan Part B, Task B2: true when this move was a send-back, to an earlier stage or inside the stage. */
+  /** True when this move was a send-back, to an earlier stage or inside the stage. */
   sentBack?: boolean | undefined;
   /** What a person reads when the move did not happen: the server asked an agent for the task of the next stage. */
   asked?: string | undefined;
@@ -116,7 +116,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    * The work product is now in `stage`. A last stage with no owner puts it out. Any other stage starts the task that
    * an agent wrote for it, else it creates the task that the creator or the mover gives.
    *
-   * Rule 6: a PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed.
+   * A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed.
    */
   async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, given: WrittenStageTask | null): Promise<WorkProductOutcome> {
     /*
@@ -143,7 +143,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     throw new ConflictError(noTaskYet(workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
   }
 
-  /** Rule 6: the work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
+  /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
     const at = now();
     const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
@@ -151,7 +151,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId });
     if (type.isDeliverable) {
       await reach(tx, log, workProduct.companyId, workProduct.businessFunctionId, "first_published", { workProductId: workProduct.id, ...(taskId ? { taskId } : {}) });
-      // PRD 4.5: the time it went out is `sentOutAt`, the time the server records "Published" today.
+      // The time it went out is `sentOutAt`, the time the server records "Published" today.
       await putResultCheckWithin(tx, deps.tasks, log, updated, type, taskId);
     }
     log.info(type.isDeliverable ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
@@ -262,7 +262,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /**
-   * Part E: after a move, a written task can start only when its stage is the one next stage of the new stage. Each
+   * After a move, a written task can start only when its stage is the one next stage of the new stage. Each
    * other written task is cancelled, with its activity. This covers a move back, a person's change request and a move out.
    *
    * It runs after the entry, so the task written for the new stage has started and has no mark.
@@ -299,14 +299,14 @@ export function createStageMoves(deps: StageMoveDeps) {
     const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
-    // Task L2: a stop holds a lesson. The agent that wrote the current version looks back, with the reason.
+    // A stop holds a lesson. The agent that wrote the current version looks back, with the reason.
     if (started) await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null };
   }
 
   /**
-   * Part 5, after the commit of a move: a work product the move sent out goes to memory. A move into a terminal
+   * After the commit of a move, a work product the move sent out goes to memory. A move into a terminal
    * stage is the only move that sets `sentOutAt`, so a work product that was out already never moves here.
    */
   function afterMove(companyId: string, workProductId: string, sentOutAt: string | Date | null, taskId: string | null): void {
@@ -314,7 +314,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /**
-   * Rule 5: a move. A move to a later stage needs a transition. A move to an earlier stage needs none, and is a
+   * A move. A move to a later stage needs a transition. A move to an earlier stage needs none, and is a
    * send-back: an agent gives the task of that stage, and the note stays in the history. A person's note is the task.
    */
   async function moveWithin(tx: Executor, input: WorkProductMoveInput): Promise<WorkProductOutcome> {
@@ -362,7 +362,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /**
-   * Rule 4: a task of the work product is done. With no other open task, and one forward transition from the
+   * A task of the work product is done. With no other open task, and one forward transition from the
    * stage, the work product moves on. Answers null when it does not move.
    */
   async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
@@ -379,7 +379,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /**
-   * Rule 5 for a person's change request: the work product goes back to the latest earlier stage the reworker
+   * A person's change request: the work product goes back to the latest earlier stage the reworker
    * owns, else to the stage just before. The stages after it run again, review among them. The person's note is
    * the task of that stage. Null when the work product is out, has no stage, or is in its first stage: then
    * nothing moves.

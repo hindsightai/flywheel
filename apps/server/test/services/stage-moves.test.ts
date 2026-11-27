@@ -9,16 +9,16 @@ import { isSettled, measureValues, valueOn } from "../../src/services/measure-va
 import { setUpArticleStages } from "../support/article-stages";
 
 /**
- * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage starts the owner's task. The last
+ * A work product is in one stage. Entering a stage starts the owner's task. The last
  * done task moves it along the one forward transition. A send-back needs no transition. The terminal stage puts it
- * out. The hold reads `wouldSendOut`.
+ * out.
  */
 const t = setUpArticleStages();
 let ctx: TestContext, companyId: string, writer: { id: string }, editor: { id: string }, functionId: string, articleTypeId: string, ticketTypeId: string;
 beforeEach(() => ({ ctx, companyId, writer, editor, functionId, articleTypeId, ticketTypeId } = t));
 const { by, stagesFor, articleStages, anArticle, moveTo, moveOn, tasksOf, activityOf, doneWithNoNextTask, done, aWrittenTask, wakesOf, taskActivityOf, commentsOf } = t;
 
-describe("rule 3: entering a stage starts its task", () => {
+describe("entering a stage starts its task", () => {
   it("puts a new work product in the first stage and opens the stage owner's task", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -112,7 +112,7 @@ describe("rule 3: entering a stage starts its task", () => {
     expect(await skillOfTask(ctx.db, companyId, back!.openedTask!.id)).toEqual({ id: skillId, ofStage: true });
   });
 
-  /** Part E: the Writer wrote the task of Review before its done. Entry to Review starts that task. */
+  /** The Writer wrote the task of Review before its done. Entry to Review starts that task. */
   it("on entry, starts the written task: todo, the stage's skill, the owner woken, and no second task", async () => {
     const stages = await articleStages();
     const skillId = newId();
@@ -208,7 +208,7 @@ describe("rule 3: entering a stage starts its task", () => {
   });
 });
 
-describe("rule 4: a done task can move the work product", () => {
+describe("a done task can move the work product", () => {
   it("moves on along the single forward transition when the last open task is done", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -230,7 +230,7 @@ describe("rule 4: a done task can move the work product", () => {
     expect(row!.stageId).toBe(stages.get("draft"));
   });
 
-  /** Part E: an agent wrote the task of Review. It waits for Review, so it does not hold the move to Review. */
+  /** An agent wrote the task of Review. It waits for Review, so it does not hold the move to Review. */
   it("moves on when the only other open task is a written task of the next stage", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -379,7 +379,7 @@ describe("a person asks for a move, and the next stage has no task", () => {
   });
 });
 
-describe("rule 5: a send-back moves it back", () => {
+describe("a send-back moves it back", () => {
   it("moves to an earlier stage with no transition and opens the owner's task with the note", async () => {
     // No edge from Review back to Draft here.
     const stages = await stagesFor(
@@ -418,7 +418,7 @@ describe("rule 5: a send-back moves it back", () => {
     expect(review!.status).toBe("cancelled");
   });
 
-  /** Part E: from Draft, the next stage is Review. The task written for Published can no longer start. */
+  /** From Draft, the next stage is Review. The task written for Published can no longer start. */
   it("a move back from Review to Draft cancels the task written for Published", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
@@ -459,7 +459,7 @@ describe("rule 5: a send-back moves it back", () => {
   });
 });
 
-describe("rule 6: the last stage means it is out", () => {
+describe("the last stage means it is out", () => {
   it("sets sent_out_at for a PRODUCES type and reaches first_published", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -539,7 +539,7 @@ describe("a stop closes a work product before its last stage", () => {
 });
 
 /**
- * Fault: a count measure had no reading after a work product went out. Nothing called the recount.
+ * A count measure had no reading after a work product went out. Nothing called the recount.
  *
  * Every move now recounts the count measures of the function, on the move's own transaction. A measure that
  * is read on a page gets no reading from a move.
@@ -588,7 +588,7 @@ describe("a move recounts the count measures of its function", () => {
   });
 });
 
-describe("the result check (PRD 4.5, AC 11)", () => {
+describe("the result check", () => {
   const HOUR_MS = 3_600_000;
   const resultChecksOf = (workProductId: string) => ctx.db.select().from(tasksTable).where(eq(tasksTable.resultOfWorkProductId, workProductId));
 
@@ -730,7 +730,7 @@ describe("the result check (PRD 4.5, AC 11)", () => {
 });
 
 /**
- * Part E, after Short 8 on 2026-11-25. The Producer sent Short 8 back from its review task in Script, and that task
+ * After Short 8 on 2026-11-25. The Producer sent Short 8 back from its review task in Script, and that task
  * stayed open. Then the Producer moved the work to Script with move_work_product. The Editor's task got only the stage line.
  */
 describe("the task of the next stage after a send-back and a move", () => {

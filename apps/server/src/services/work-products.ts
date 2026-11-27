@@ -16,14 +16,14 @@ import { graphOf, typeOf } from "./stage-graph";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
 /**
- * Work products: what a function delivers or works, such as an article or a ticket. Spec 2026-11-03, rules 2 to 7.
+ * Work products: what a function delivers or works, such as an article or a ticket.
  *
  * A work product is in one stage of its type's pipeline. Entering a stage starts the task that an agent wrote for it.
  * When the last open task is done and the stage has one forward transition, the work product moves on. A move to an
  * earlier stage needs no transition. A stage with no forward transition is terminal: the work product is out.
  */
 
-export interface WorkProductServiceDeps {
+interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
@@ -33,9 +33,9 @@ export interface WorkProductServiceDeps {
   now?: () => Date;
 }
 
-export type WorkProductSource = "agent" | "person" | "routine" | "external";
+type WorkProductSource = "agent" | "person" | "routine" | "external";
 
-export interface WorkProductCreateInput {
+interface WorkProductCreateInput {
   companyId: string;
   functionId: string;
   typeId: string;
@@ -59,6 +59,7 @@ const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.
 /** How many facts a list item carries. */
 const LATEST_FACTS = 3;
 
+/** Why a task is blocked, as a page shows it. Null for a task that is not blocked. */
 const reasonOf = (task: reads.WorkProductTaskRow) => toBlockedReason(task.blockedReasonCode, task.blockedReasonParams, task.blockedSince);
 
 export function createWorkProductService(deps: WorkProductServiceDeps) {
@@ -276,7 +277,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
     },
 
-    /** A move through the company routes. Rule 5 decides whether it is allowed. */
+    /** A move through the company routes. A move to a later stage needs a transition. */
     async move(companyId: string, id: string, input: WorkProductMove, by: RequestActor): Promise<WorkProductDetail> {
       let asked: string | undefined;
       const detail = await deps.db.transaction(async (tx) => {
@@ -321,7 +322,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     },
 
     /**
-     * Rule 8: a new work product. Its fields are checked against its type. It starts in the first stage of the
+     * A new work product. Its fields are checked against its type. It starts in the first stage of the
      * type. The owner of that stage gets the task that the creator wrote.
      */
     async createWithin(tx: Executor, input: WorkProductCreateInput): Promise<WorkProductOutcome> {
@@ -360,7 +361,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
-      // Part 5, Task 5.5: the first work product for an identity value creates its model. It reads only committed rows.
+      // The first work product for an identity value creates its model. It reads only committed rows.
       if (deps.memory) void deps.memory.createEntityModel(input.companyId, { functionId: input.functionId, typeId: type.id, fields });
       // The work product waits in its first stage until the start of the item. The assignee of the item gets the task.
       if (input.scheduled) return { workProduct, openedTask: await deps.moves.openGivenTask(tx, workProduct, first, input.by, task!, input.scheduled) };

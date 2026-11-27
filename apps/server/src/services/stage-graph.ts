@@ -17,13 +17,13 @@ export type Graph = repo.StageGraph;
 export const isOut = (row: repo.WorkProductRow) => row.sentOutAt !== null || row.closedAt !== null;
 
 /**
- * Part E: true when an agent wrote this open task for the next stage, and the task waits until the work product
+ * True when an agent wrote this open task for the next stage, and the task waits until the work product
  * enters that stage. Only the mark counts. A `backlog` task without the mark does not wait.
  */
 export const waitsForStage = (task: Pick<TaskRow, "status" | "waitsForStage">): boolean => reads.isOpen(task.status) && task.waitsForStage;
 
 /**
- * Part E: the refusal for a start of a task that waits for its stage, or null when the task does not wait. Checkout
+ * The refusal for a start of a task that waits for its stage, or null when the task does not wait. Checkout
  * and a status change to todo or in_progress give it. The stage starts the task on entry.
  */
 export async function waitsForStageRefusal(db: Executor, task: Pick<TaskRow, "companyId" | "status" | "waitsForStage" | "workProductStageId">): Promise<string | null> {
@@ -43,7 +43,7 @@ export async function graphOf(tx: Executor, type: DeliverableTypeRow): Promise<G
 }
 
 /**
- * Where rule 4 stands after a done task: the work product, its type and graph, and the forward stages of its stage.
+ * Where the work stands after a done task: the work product, its type and graph, and the forward stages of its stage.
  * Null when the task has no work product, the work product is out or has no stage, or another task of it is open.
  */
 export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; stage: repo.StageRow; forward: repo.StageRow[] } | null> {
@@ -55,7 +55,7 @@ export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "compan
    * from its own review task. A done of that task, after the work went back, would have moved the work on from Fact sheet.
    */
   if (task.workProductStageId && task.workProductStageId !== workProduct.stageId) return null;
-  // Part E: a task written for the next stage waits for that stage. It does not hold the move.
+  // A task written for the next stage waits for that stage. It does not hold the move.
   if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).some((other) => !waitsForStage(other))) return null;
   const type = await typeOf(tx, task.companyId, workProduct.typeId);
   const graph = await graphOf(tx, type);
@@ -64,16 +64,16 @@ export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "compan
   return { workProduct, type, graph, stage, forward: forwardOf(graph, stage.id) };
 }
 
-/** The one forward stage a done task moves the work product to, or null when rule 4 does not move it. */
+/** The one forward stage a done task moves the work product to, or null when the done moves nothing. */
 export async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
   const step = await afterDone(tx, task);
-  // Rule 4: two or more forward transitions are a choice, and the stage owner makes it.
+  // Two or more forward transitions are a choice, and the stage owner makes it.
   if (!step || step.forward.length !== 1) return null;
   return { workProduct: step.workProduct, type: step.type, graph: step.graph, next: step.forward[0]! };
 }
 
 /**
- * Part E: the stage an agent writes the task of with `create_task` and `stageKey`, with its owner and the work product.
+ * The stage an agent writes the task of with `create_task` and `stageKey`, with its owner and the work product.
  *
  * It locks the work product row, as `afterDone` does. Without the lock, a done can move the work product into that
  * stage between this check and the insert. The task would then wait in the current stage, and nothing would start it.
@@ -107,7 +107,7 @@ export async function nextStageFor(tx: Executor, companyId: string, workProductI
 }
 
 /**
- * Rule 4: the last task of the stage is done, and the stage has two or more forward transitions. Answers the
+ * The last task of the stage is done, and the stage has two or more forward transitions. Answers the
  * work product, its stage and the stages it can go to, so the stage owner is asked to choose. Null otherwise.
  */
 export async function choiceAfterDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; stage: repo.StageRow; options: repo.StageRow[] } | null> {
@@ -116,10 +116,6 @@ export async function choiceAfterDoneWithin(tx: Executor, task: Pick<TaskRow, "i
   return { workProduct: step.workProduct, stage: step.stage, options: step.forward };
 }
 
-/**
- * Rule 7: true when this task's done would move a PRODUCES work product into its terminal stage. The
- * `send_out_deliverable` hold reads it.
- */
 /**
  * Where this task's done moves the work product: the next stage, its owner and its description. The approval that
  * holds the done says this, so the person knows what an approval starts. Null when the done moves nothing.
@@ -131,6 +127,10 @@ export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "comp
   return { name: step.next.name, owner, description: step.next.description.trim() || null };
 }
 
+/**
+ * True when this task's done would move a PRODUCES work product into its terminal stage. The
+ * `send_out_deliverable` hold reads it.
+ */
 export async function wouldSendOut(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
   const step = await nextAfterDone(tx, task);
   return step !== null && step.type.isDeliverable && isTerminal(step.graph, step.next);

@@ -24,7 +24,7 @@ describe("the work products that wait to go out", () => {
   });
 });
 
-describe("rule 7: wouldSendOut", () => {
+describe("wouldSendOut", () => {
   it("is true only for the last task before a PRODUCES terminal stage", async () => {
     await articleStages();
     const { workProduct, openedTask } = await anArticle();

@@ -95,7 +95,7 @@ export function setUpArticleStages() {
   /** The activity in the order a person sees it. A select with no order gives the rows in any order. */
   const activityOf = (workProductId: string) => listWorkProductActivity(ctx.db, workProductId);
 
-  /** The task is done, as the task service will mark it, then rule 4 runs. Nobody wrote the task of the next stage. */
+  /** The task is done, as the task service will mark it. Then the done can move the work. Nobody wrote the task of the next stage. */
   async function doneWithNoNextTask(taskId: string): Promise<WorkProductOutcome | null> {
     return ctx.db.transaction(async (tx) => {
       const [row] = await tx.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, taskId)).returning();
@@ -110,7 +110,7 @@ export function setUpArticleStages() {
     return doneWithNoNextTask(taskId);
   }
 
-  /** Part E: the task an agent wrote for a later stage. It waits in backlog with the mark, and nobody is woken. */
+  /** The task an agent wrote for a later stage. It waits in backlog with the mark, and nobody is woken. */
   const aWrittenTask = (workProductId: string, stageId: string, assigneeId: string) =>
     ctx.db.transaction((tx) =>
       ctx.services.tasks.createWithin(
