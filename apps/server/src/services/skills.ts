@@ -178,6 +178,9 @@ export const COPIED_FROM_THE_ORGANIZATION = "Copied from the organization's skil
 /** Thrown inside an update's transaction when a person or an agent edited the skill after the caller looked. */
 class EditedMeanwhile extends Error {}
 
+/** Thrown inside an update's transaction when another server wrote the same shipped version after the caller looked. */
+class UpdatedMeanwhile extends Error {}
+
 /**
  * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
  * team holds it, and a rule for every team holds it too.
@@ -514,7 +517,12 @@ export function createSkillService(deps: SkillServiceDeps) {
     const teamId = options.teamId ?? null;
     const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), inTeam(teamId), eq(skills.slug, entry.slug))).limit(1);
     if (existing && existing.origin === "authored") throw new ConflictError(`You already have a skill called ${entry.slug} that you wrote yourself`, { field: "slug" });
-    if (existing && options.onlyIfUnedited && (await editedNow(tx, existing.id))) throw new EditedMeanwhile();
+    if (existing && options.onlyIfUnedited) {
+      if (await editedNow(tx, existing.id)) throw new EditedMeanwhile();
+      // `editedNow` holds the lock of the row. So the declared version read here is the one that the last commit wrote.
+      const [current] = await tx.select({ declared: skillVersions.declaredVersion }).from(skills).innerJoin(skillVersions, eq(skillVersions.id, skills.currentVersionId)).where(eq(skills.id, existing.id)).limit(1);
+      if ((current?.declared ?? null) === meta.declaredVersion) throw new UpdatedMeanwhile();
+    }
     const skillId = existing?.id ?? newId();
     if (!existing) {
       await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
@@ -1357,6 +1365,8 @@ export function createSkillService(deps: SkillServiceDeps) {
             skipped.push(await one(companyId, skill.id, userId));
             continue;
           }
+          // 2 servers that start at the same time both find the update. The first one wrote it, so this one writes nothing.
+          if (err instanceof UpdatedMeanwhile) continue;
           if (!(err instanceof DomainError)) log.warn("a skill update failed", { skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
           failed.push({ skill, reason: err instanceof DomainError ? err.message : "The update failed. The server log has the cause." });
         }

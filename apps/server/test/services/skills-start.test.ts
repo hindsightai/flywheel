@@ -341,6 +341,24 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
   });
 });
 
+describe("2 servers that start at the same time", () => {
+  it("give an unchanged copy the shipped version once", async () => {
+    const own = await ofOrganization();
+    shipNext();
+    // The second server read the list before the first server wrote the version.
+    const stale = await ctx.services.skills.list(companyId, null);
+    await start();
+    expect(await versionsOf(own.id)).toBe(2);
+    const list = vi.spyOn(ctx.services.skills, "list").mockResolvedValueOnce(stale);
+    try {
+      expect(await ctx.services.skills.updateUnedited(companyId, null)).toEqual({ updated: [], skipped: [], failed: [] });
+    } finally {
+      list.mockRestore();
+    }
+    expect(await versionsOf(own.id)).toBe(2);
+  });
+});
+
 describe("an agent never runs with no method", () => {
   it("a new organization is not made when its built-in skills cannot be written", async () => {
     shipped = shipped.map((entry) => (entry.slug === SLUG ? { ...entry, files: [{ path: "SKILL.md", body: "A file with no frontmatter." }] } : entry));

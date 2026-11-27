@@ -1,0 +1,154 @@
+{
+  "answering-a-chat-message": {
+    "version": "1",
+    "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
+  },
+  "asking-for-and-doing-a-review": {
+    "version": "7",
+    "sha256": "74dc8376d79f99dff62abe34e33c7ea1ab7f8851678de0600976700d905fb3c1"
+  },
+  "asking-the-person-to-answer-or-approve": {
+    "version": "5",
+    "sha256": "9ec55ea3a3cb50a2d0d6eab05ad41cecefaaf0afc43a08fdf5d8aef1c56da629"
+  },
+  "asking-the-person-to-connect-a-tool": {
+    "version": "4",
+    "sha256": "445cc960c1167a50788092ffabde96aead08cdef80ed84a1f45c8b684be9ff7d"
+  },
+  "changing-the-plan": {
+    "version": "1",
+    "sha256": "bee3b79204a2986e52c2c304946917a6702eba5b2a5a73a8ce2617a7d63ac149"
+  },
+  "checking-a-search-page-before-it-goes-out": {
+    "version": "2",
+    "sha256": "04562a8abd39ff96313104ac48629609e0738f0156a98b6d691ceaf2974b10f4"
+  },
+  "choosing-search-terms-from-evidence": {
+    "version": "3",
+    "sha256": "94b4e0364ba04081aeaf2a1902bb9667c8630f2a9b71d64867da5f423c396212"
+  },
+  "content-strategy": {
+    "version": "2",
+    "sha256": "258822aa017fa78af4350faa3a0b9564e6def178bed55fc0d13492a1d60b4407"
+  },
+  "designing-and-animating-a-video": {
+    "version": "5",
+    "sha256": "9c74c3d1b1b2a311ce4e4e56e3a4eafeb4a8564bbfae1b86904f8d3743370a3a"
+  },
+  "handing-work-to-another-agent": {
+    "version": "8",
+    "sha256": "06734a960da408fc699851707a77672def762790002863de5f564f63a3698111"
+  },
+  "hiring-an-agent": {
+    "version": "7",
+    "sha256": "caf361f2f6c4c1ca1a39cd2456393e870cf51cd7058e7dfa4aa4f1631ab1fdb0"
+  },
+  "inspecting-a-video-before-it-goes-out": {
+    "version": "4",
+    "sha256": "7613785b42df042fda3f815ad060a0940d626d361b3c579150da100342d9e57e"
+  },
+  "keeping-hypotheses": {
+    "version": "2",
+    "sha256": "7a86543c30d6b99dc34a920f002b94e6f5c127171517107076d78347fb6ae612"
+  },
+  "keeping-team-pages": {
+    "version": "1",
+    "sha256": "7db17e120e4228c926203f1d8f34a1f057753a87ada3de30f69027cddaa47e95"
+  },
+  "learning-from-results": {
+    "version": "4",
+    "sha256": "716f837ba12f97711b76efba4d6a4b13ac4a2f2eecd2b113b773488d8f3b46a4"
+  },
+  "memory-protocol": {
+    "version": "4",
+    "sha256": "3aabd3b7d082adc2e9b22fae2c7ce57d12e34cab0fadee3735f845fc09629089"
+  },
+  "metrics-and-ledger": {
+    "version": "3",
+    "sha256": "6da5bd1c25269537d0323764c39c8b2c7339d5aba4ac9ba3ee1e518e365ee295"
+  },
+  "planning-the-schedule-of-a-goal": {
+    "version": "3",
+    "sha256": "b7e7471bf5983d1f41b276f2c5eb9ced371cbd98b9cb343c069fe127926ce01f"
+  },
+  "reviewing-the-strategy": {
+    "version": "2",
+    "sha256": "ec53e1178e0d5838b7436425541c4f003fc9d96d6680238080fd012c3dbeb302"
+  },
+  "running-a-test-on-a-page": {
+    "version": "2",
+    "sha256": "1cd76938b18f102e80b5513ab865ddbf790bd64ba5c52a21f520e0fe25aa87df"
+  },
+  "screening-an-opportunity-and-writing-the-memo": {
+    "version": "2",
+    "sha256": "ef61e585ab29fe2467bc2022395d88f40784661a9970268479e12a391a1e242a"
+  },
+  "splitting-work-into-tasks": {
+    "version": "5",
+    "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
+  },
+  "starting-and-ending-a-task": {
+    "version": "7",
+    "sha256": "d341c1eb4808e1c9c914a38ceb9a0301574b8479084d1f4b6679edebf5d96a18"
+  },
+  "supervising-the-organization": {
+    "version": "3",
+    "sha256": "c02947114fd317f5487e76c56c2052a8607328497371ce7c2baf067dde93fe17"
+  },
+  "testing-two-values-of-a-choice": {
+    "version": "6",
+    "sha256": "3e407147a63e60dbff504d5e7816cbbebe728ccc6395f206284dcd088e6d65cc"
+  },
+  "working-in-a-browser": {
+    "version": "2",
+    "sha256": "6d6a9ab167838cf060dd27c6d875c32135681e77edb8fe2d790f5254aef7c7db"
+  },
+  "working-on-the-youtube-channel": {
+    "version": "12",
+    "sha256": "7b37f57b4a6aebe1c77f224fbb08bbaa3c457ffa510a596b2e5bd6bcd6160487"
+  },
+  "writing-a-channel-post-from-a-published-piece": {
+    "version": "1",
+    "sha256": "38220ab55add06a46087fb04ae380d36de6862ec17865e5e894f8345e9bf4958"
+  },
+  "writing-a-comparison-page": {
+    "version": "2",
+    "sha256": "e1f7d4a5250cd987ecfedd7d7b69d506c9ac11e5340041d1fa1654b826f9f003"
+  },
+  "writing-a-newsletter-issue": {
+    "version": "1",
+    "sha256": "9aad7a60692a87c09057a98342a862ccdef75e01d0edcdb835761fa5149cf548"
+  },
+  "writing-a-page-that-ai-tools-quote": {
+    "version": "2",
+    "sha256": "97278ce3e22cc909ab2da3d713ee8f05c6f53b480e2d871ff8b31f80f688de7d"
+  },
+  "writing-a-search-page": {
+    "version": "3",
+    "sha256": "30131fa90bc9e95fe40d674bba49f204bd90795d03814fae76d5c37c3d901a7d"
+  },
+  "writing-a-social-post": {
+    "version": "1",
+    "sha256": "8f542652e1ff3445d53a0add4b0620bc292784cfe813c5fa5f94c5af6f5b8171"
+  },
+  "writing-an-article": {
+    "version": "3",
+    "sha256": "33393af03e3c62dbc55c63f7e5c8897ee6e56d38b5d3206c11f906be80cfac38"
+  },
+  "writing-and-checking-a-battlecard": {
+    "version": "4",
+    "sha256": "fae5285e5463e7c2a78da718bfbac02be01c40d67608846e57b4c457b7cb3d98"
+  },
+  "writing-and-reviewing-a-video-script": {
+    "version": "5",
+    "sha256": "dbfe69fe09e35f48ae360a427220ecebe131cf1a9a2b85c8d75203e45e0f4f46"
+  },
+  "writing-down-a-suggestion": {
+    "version": "1",
+    "sha256": "a28dab9d4bc6c54e70de04161b184e220bbc0c646b6927e6daa8827658c78734"
+  },
+  "writing-the-first-plan": {
+    "version": "1",
+    "sha256": "fedc1bdb797f8059f9fe2df828c66b17449ce1c0bf7c88eeba4e7a2d7c69ff28"
+  }
+}
