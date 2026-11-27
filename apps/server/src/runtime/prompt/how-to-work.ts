@@ -3,9 +3,10 @@ import type { PromptInput } from "./types";
 /** "How to work": the tool list of the harness, and what the harness can do. */
 export function howToWorkSection(input: PromptInput): string[] {
   const lines: string[] = [];
-  lines.push("", "## How to work");
   if (input.tools === "mcp") {
     lines.push(
+      "",
+      "## How to work",
       "You have Hindsight OS tools (prefixed hos_). Use them to act; do not just describe what you would do:",
       "- `report_progress` to post a comment on this task as you go (short, concrete).",
       "- `upsert_document` to write or update the task's documents (working notes).",
@@ -25,7 +26,6 @@ export function howToWorkSection(input: PromptInput): string[] {
       // was in `TASK_STATUSES` and the door took it the whole time. Only the teaching was missing.
       "- `update_task` with status cancelled when the work stops and will not be finished: somebody called it off, it was overtaken, or it turned out to be unnecessary. Never close that with done. Done means the work was done, and the person counts it.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
-      "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",
     );
     // Where output goes when somebody else has to pick it up. Saying it here is the difference between a file
@@ -54,8 +54,6 @@ export function howToWorkSection(input: PromptInput): string[] {
         "If the work needs a file fetched, write down the exact URL and the command, and ask the person to turn on network access for you rather than trying another way around it.",
       );
     }
-  } else {
-    lines.push("Never write that a person approved, accepted or decided something. You only know what they wrote themselves.");
   }
   return lines;
 }

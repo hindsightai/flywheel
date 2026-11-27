@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
-import { ORDER_TO_CASH, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, pacingOf, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
+import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, pacingOf, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -862,7 +862,7 @@ describe("the rules a pick writes", () => {
     const every = await ctx.services.rules.list(companyId, made.businessFunctionId);
     const rules = every.filter((rule) => rule.businessFunctionId !== null);
     // Part C5b: the first install also writes the organization guardrails, for every team.
-    expect(every.filter((rule) => rule.businessFunctionId === null).map((rule) => [rule.text, rule.act, rule.source])).toEqual(ORGANIZATION_GUARDRAILS.map((g) => [g.text, g.act, "guardrail"]));
+    expect(every.filter((rule) => rule.businessFunctionId === null).map((rule) => [rule.text, rule.act, rule.source])).toEqual([...ORGANIZATION_GUARDRAILS.map((g) => [g.text, g.act, "guardrail"]), ...ORGANIZATION_DEFAULT_RULES.map((r) => [r.text, null, "guardrail"])]);
     expect(made.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
     expect(rules.map((rule) => rule.id).sort()).toEqual([...made.ruleIds].sort());
     for (const rule of rules) expect(rule).toMatchObject({ businessFunctionId: made.businessFunctionId, status: "active", reason: null });

@@ -1,4 +1,4 @@
-import { ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
+import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
@@ -73,12 +73,13 @@ describe("POST .../business-functions", () => {
     const own = rules.filter((rule) => rule.businessFunctionId === body.id);
     expect(own.map((rule) => [rule.act, rule.text, rule.source, rule.status, rule.effect]).sort()).toEqual(STANDARD_GUARDRAILS.map((g) => [g.act, g.text, "guardrail", "active", "hold"]).sort());
     expect(own.every((rule) => rule.createdBy.kind === "user" && rule.createdBy.id === ctx.operator.id)).toBe(true);
-    expect(rules.filter((rule) => rule.businessFunctionId === null).map((rule) => rule.act)).toEqual(ORGANIZATION_GUARDRAILS.map((g) => g.act));
+    const forEveryTeam = rules.filter((rule) => rule.businessFunctionId === null);
+    expect(forEveryTeam.map((rule) => [rule.text, rule.act, rule.source, rule.status])).toEqual([...ORGANIZATION_GUARDRAILS.map((g) => [g.text, g.act, "guardrail", "active"]), ...ORGANIZATION_DEFAULT_RULES.map((r) => [r.text, null, "guardrail", "active"])]);
     // A second function writes its own standard guardrails and no second organization guardrail.
     const second = await post({ teamId, name: "Docs", slug: "docs" });
     const again = await ctx.services.rules.list(companyId, second.body.id);
     expect(again.filter((rule) => rule.businessFunctionId === second.body.id)).toHaveLength(STANDARD_GUARDRAILS.length);
-    expect(again.filter((rule) => rule.businessFunctionId === null)).toHaveLength(ORGANIZATION_GUARDRAILS.length);
+    expect(again.filter((rule) => rule.businessFunctionId === null)).toHaveLength(ORGANIZATION_GUARDRAILS.length + ORGANIZATION_DEFAULT_RULES.length);
   });
 
   it("starts with no traits, no type and no promise when the caller names none", async () => {

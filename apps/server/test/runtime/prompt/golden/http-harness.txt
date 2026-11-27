@@ -192,9 +192,6 @@ A call of a tool set to Allow runs, unless a rule holds it.
 A call of a tool set to Ask me first waits for the person's approval.
 A tool set to Off is not in your tool list. The server refuses each call of it.
 
-## How to work
-Never write that a person approved, accepted or decided something. You only know what they wrote themselves.
-
 ## The API of this run
 This run has no tool server. Each request to the Hindsight OS HTTP API carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`. The base URL is $HOS_API_URL.
 - A comment on this task: POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments  {"body": "..."}
@@ -231,4 +228,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":7111,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":6986,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

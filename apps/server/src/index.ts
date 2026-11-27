@@ -10,6 +10,7 @@ import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
+import { ensureDefaultRulesOfEveryOrganization } from "./services/guardrail-rules";
 import { defaultSlots } from "./slots/defaults";
 import { loadSlots, SlotLoadError } from "./slots/loader";
 
@@ -146,6 +147,8 @@ export async function main() {
   // Every agent reads its methods from skills. An organization made before this version gets its built-in rows
   // here, and each unchanged copy takes the shipped text, before HTTP listens and before the scheduler starts a run.
   await services.skills.bringUpToShippedAll().catch((err: unknown) => log.error("could not bring the skills up to the shipped version", { error: describeError(err) }));
+  // An organization made before the default rules gets them here. The prompt no longer holds their text.
+  await ensureDefaultRulesOfEveryOrganization(database, services.rules, log);
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });

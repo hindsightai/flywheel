@@ -218,7 +218,6 @@ You have Hindsight OS tools (prefixed hos_). Use them to act; do not just descri
 - `request_review` when a rule or the person asks to see the work before it closes; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.
 - `update_task` with status cancelled when the work stops and will not be finished: somebody called it off, it was overtaken, or it turned out to be unnecessary. Never close that with done. Done means the work was done, and the person counts it.
 - `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.
-Never write that a person approved, accepted or decided something. You only know what they wrote themselves.
 End with one comment that says what you did and what is next.
 
 Your own directory is scratch and nobody else can read it. Anything somebody else needs, put in /shared and say in your comment what you put there.
@@ -245,4 +244,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":8471,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":8362,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

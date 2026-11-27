@@ -107,6 +107,23 @@ export const ORGANIZATION_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" },
 ] as const;
 
+/** A rule with no act. The server cannot see the act, so each agent obeys the text. */
+export interface DefaultRule {
+  readonly key: string;
+  readonly text: string;
+}
+
+/**
+ * The rules with no act that every organization starts with, once. Each one is a rule with no business
+ * function, so the Rules section of every run prints it. The person can change or remove any of them.
+ *
+ * The server finds "the organization had it" by the source `guardrail` and the missing act. That is exact while this
+ * list has 1 rule. A second rule needs a key on the row first.
+ */
+export const ORGANIZATION_DEFAULT_RULES: readonly DefaultRule[] = [
+  { key: "what-a-person-decided", text: "Never write that a person approved, accepted or decided something. You know only what the person wrote." },
+] as const;
+
 /**
  * Part C5b: the act kinds Hindsight OS holds itself. A rule with one of these acts stops the act at the server until a
  * person approves. The agents check a rule with any other act, or with no act. `createHoldNow` in the server reads each

@@ -1,4 +1,4 @@
-import { ACT_KINDS, ActKind, HINDSIGHT_OS_GUARDRAILS, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "../../src/domain/guardrails";
+import { ACT_KINDS, ActKind, HINDSIGHT_OS_GUARDRAILS, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "../../src/domain/guardrails";
 
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
@@ -59,6 +59,10 @@ describe("standard guardrails", () => {
   it("holds no new team or function for each function. The organization guardrail holds it once", () => {
     expect(STANDARD_GUARDRAILS.some((g) => g.act === "create_function")).toBe(false);
     expect(ORGANIZATION_GUARDRAILS).toEqual([{ key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" }]);
+  });
+
+  it("has 1 default rule with no act: an agent never writes what a person decided", () => {
+    expect(ORGANIZATION_DEFAULT_RULES).toEqual([{ key: "what-a-person-decided", text: "Never write that a person approved, accepted or decided something. You know only what the person wrote." }]);
   });
 
   it("holds a retirement of an agent", () => {

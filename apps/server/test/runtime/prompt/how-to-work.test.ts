@@ -23,16 +23,16 @@ describe("How to work, in the prompt", () => {
 
   it("gives a run on the HTTP harness no tool list, and its routes in the API section", () => {
     const { prompt } = buildRunPrompt({ ...base, tools: "http" });
-    expect(sectionNamed(prompt, "## How to work")).not.toContain("/api/v1/");
-    expect(sectionNamed(prompt, "## How to work")).not.toContain("hos_");
+    expect(prompt).not.toContain("## How to work");
+    expect(prompt).not.toContain("hos_");
     expect(sectionNamed(prompt, "## The API of this run")).toContain("POST /api/v1/companies/");
   });
 });
 
 describe("a person's decision", () => {
-  it("tells every agent never to write that a person approved something", () => {
+  it("is a rule of the organization, so no run gets the sentence from the server", () => {
     for (const tools of ["mcp", "http"] as const) {
-      expect(buildRunPrompt({ ...base, tools }).prompt).toContain("Never write that a person approved, accepted or decided something");
+      expect(buildRunPrompt({ ...base, tools }).prompt).not.toContain("Never write that a person approved");
     }
   });
 });
