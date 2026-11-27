@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "9",
-    "sha256": "809ac83921b18df5a31dde74b5310ddc91ca49a747f84813f458ab28cb6cf5c1"
+    "version": "10",
+    "sha256": "7f7aa5fe002d8a83be22b41dd6b0907bf19b65f4db11501286ae166e6f398809"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "7",
@@ -64,8 +64,8 @@
     "sha256": "eac64752ec1c0afeea4e0cd1b426d14fd0ee43a69795589552730eedf5159bc1"
   },
   "memory-protocol": {
-    "version": "4",
-    "sha256": "3aabd3b7d082adc2e9b22fae2c7ce57d12e34cab0fadee3735f845fc09629089"
+    "version": "5",
+    "sha256": "c86e90c48d442d4d370b054fa55a4447b8bfab867d072ea62125fc3e2b8e4b2a"
   },
   "metrics-and-ledger": {
     "version": "3",

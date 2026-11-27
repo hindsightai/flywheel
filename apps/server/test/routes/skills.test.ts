@@ -206,7 +206,7 @@ describe("who has it", () => {
     await ctx.runtime.drain();
     const prompt = ctx.fakeAdapter.calls[0]?.prompt ?? "";
     // The fake reads skill files, so each skill is one line that names its file. The body is in the file.
-    expect(prompt).toContain("## How this company works");
+    expect(prompt).toContain("## Skills");
     expect(prompt).toContain("- asking-for-and-doing-a-review: What asking-for-and-doing-a-review is for. Read ");
     // The requirement is there too, and before the skill that needs it.
     expect(prompt).toContain("- starting-and-ending-a-task: What starting-and-ending-a-task is for. Read ");

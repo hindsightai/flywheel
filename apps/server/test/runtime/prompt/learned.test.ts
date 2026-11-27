@@ -45,7 +45,7 @@ describe("what the team learned in the prompt", () => {
   it("lists by name and id each team page that does not fit", () => {
     const blocks = [{ name: "What works", content: "w ".repeat(400), lastRefreshedAt: null }, { id: "page-1", name: "Which hooks hold readers (hooks)", content: "h ".repeat(800), lastRefreshedAt: null }];
     const section = sectionOf(buildRunPrompt({ ...base, plan, learned: blocks, pacing: { ...PACING_DEFAULTS, learnedPromptChars: 1200 } }).prompt);
-    expect(section).toContain('- "Which hooks hold readers (hooks)" (page page-1). Read it with read_team_page and this id.');
+    expect(section).toContain('- "Which hooks hold readers (hooks)" (page page-1).');
     expect(section).not.toContain("h h h");
   });
 

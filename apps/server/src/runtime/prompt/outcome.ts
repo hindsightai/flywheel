@@ -1,7 +1,6 @@
 import { GOAL_WARNING_WORDS, PACING_DEFAULTS } from "@hindsight-os/shared";
 import { numberWords, paceWords } from "../../services/pace";
 import { quotedWhole } from "./safe-text";
-import { PAGE_READ_LINE } from "./team-pages";
 import type { OutcomeGoal, OutcomeOfRun, OutcomePage, PromptInput } from "./types";
 
 const shown = numberWords;
@@ -25,7 +24,7 @@ function pageBlocks(pages: readonly OutcomePage[], maxChars: number): Map<string
     if (size <= room) {
       room -= size;
       list.push("", heading, body);
-    } else list.push("", `- ${JSON.stringify(page.name)} (page ${page.id}). ${PAGE_READ_LINE}`);
+    } else list.push("", `- ${JSON.stringify(page.name)} (page ${page.id}).`);
     blocks.set(key, list);
   }
   return blocks;
@@ -92,7 +91,7 @@ function outcomeLines(o: OutcomeOfRun): string[] {
     listed.add(goal.id);
     return pages.get(goal.id) ?? [];
   });
-  const ofCutGoals = (o.pages ?? []).filter((page) => page.goalId !== null && shownGoals.has(page.goalId) && !listed.has(page.goalId)).map((page) => `- ${JSON.stringify(page.name)} (page ${page.id}). ${PAGE_READ_LINE}`);
+  const ofCutGoals = (o.pages ?? []).filter((page) => page.goalId !== null && shownGoals.has(page.goalId) && !listed.has(page.goalId)).map((page) => `- ${JSON.stringify(page.name)} (page ${page.id}).`);
   const others = [...rest(), ...ofCutGoals];
   if (others.length > 0) lines.push("", "### Pages of the team", pagesLead, ...others);
 

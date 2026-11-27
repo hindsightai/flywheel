@@ -23,5 +23,5 @@ export function recordsSection(input: PromptInput): string[] {
   list("Running experiments:", records.experiments, (experiment) => `${JSON.stringify(experiment.question)}, review on ${experiment.reviewOn}.`);
   list("Open hypotheses:", records.hypotheses, (h) => `${JSON.stringify(h.title)}: ${JSON.stringify(h.statement)} (${h.status})`);
   if (lists.length === 0) return [];
-  return ["", "## Your team, from its records", "These are records. To change one, use its tool.", "", ...lists];
+  return ["", "## Your team, from its records", "These are records.", "", ...lists];
 }

@@ -657,11 +657,11 @@ describe("result contract", () => {
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
     const prompt = byLead!.prompt;
-    expect(prompt).toContain("## The organization's mission\n- A team lead may change this text.");
+    expect(prompt).toContain("## Mission\n- A team lead may change this text.");
     expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## The organization's mission"));
-    expect(prompt.indexOf("## The organization's mission")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(byOther!.prompt).toContain("## The organization's mission\n- A team lead may change this text.");
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
+    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Plan\n"));
+    expect(byOther!.prompt).toContain("## Mission\n- A team lead may change this text.");
   });
   it("an organization with no mission document runs with no organization's mission section", async () => {
     await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "company"), eq(documents.key, "mission")));
@@ -669,7 +669,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call).toBeDefined();
-    expect(call.prompt).not.toContain("## The organization's mission");
+    expect(call.prompt).not.toContain("## Mission");
   });
   /**
    * Live walk, WORKCH-6: the person answered the Writer's question and the task stayed blocked.
@@ -1158,7 +1158,7 @@ describe("the north star and the goals in the run prompt", () => {
       const id = await leadTask("goal_ended", { goalId });
       const section = sectionOf(await promptOf(leadId, id));
       expect(section).toContain("Body of How the goal is going.");
-      expect(section).toContain(`"Evidence on: Long pages" (page ${row!.id}). Read it with read_team_page and this id.`);
+      expect(section).toContain(`"Evidence on: Long pages" (page ${row!.id}).`);
       expect(section).not.toContain("What we tried");
       expect((await latestRun(id)).status).toBe("completed");
     });

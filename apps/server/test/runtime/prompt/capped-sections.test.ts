@@ -62,7 +62,7 @@ describe("## How this team works", () => {
     const { prompt } = buildRunPrompt({ ...base, teamInstructions: ["The newest line.", "An older line."] });
     const section = sectionOf(prompt, "## How this team works");
     expect(section).toContain("- The newest line.\n- An older line.");
-    expect(prompt.indexOf("## How this team works")).toBeLessThan(prompt.indexOf("## How this company works"));
+    expect(prompt.indexOf("## How this team works")).toBeLessThan(prompt.indexOf("## Skills"));
     expect(buildRunPrompt({ ...base, task: null, teamInstructions: ["The newest line."] }).prompt).toContain("- The newest line.");
   });
 
@@ -112,7 +112,7 @@ describe("## Related documents in the library", () => {
     const library = [{ title: "Report one", kind: "research", createdAt: "2026-11-01T10:00:00.000Z", team: "team-one" }];
     const section = sectionOf(buildRunPrompt({ ...base, library }).prompt, "## Related documents in the library");
     expect(section).toContain('- "Report one" (research, 2026-11-01, team team-one)');
-    expect(section).toContain("search_library");
+    expect(section).not.toContain("search_library");
   });
 
   it("lists at most five, within the cap", () => {
@@ -128,7 +128,7 @@ describe("## Lessons to check", () => {
   it("gives the reviewer each lesson with its id for record_review", () => {
     const section = sectionOf(buildRunPrompt({ ...base, lessonsToCheck: [{ id: "l1", text: "Lesson one." }] }).prompt, "## Lessons to check");
     expect(section).toContain("- Lesson one. (Lesson id for record_review: l1.)");
-    expect(section).toContain("lessonChecks");
+    expect(section).not.toContain("lessonChecks");
   });
 
   it("keeps the lessons within the cap", () => {

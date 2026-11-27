@@ -1,6 +1,5 @@
 import { PACING_DEFAULTS } from "@hindsight-os/shared";
 import { fence, missionBody, quotedWhole } from "./safe-text";
-import { PAGE_READ_LINE } from "./team-pages";
 import type { PromptInput } from "./types";
 
 /** A model with less room than this left is not shown. A few words of a model mislead. */
@@ -39,7 +38,7 @@ export function learnedSection(input: PromptInput): string[] {
       if (pageHeading.length + whole.length <= room) {
         room -= pageHeading.length + whole.length;
         lines.push("", pageHeading, whole);
-      } else left.push(`- ${JSON.stringify(model.name)} (page ${model.id}). ${PAGE_READ_LINE}`);
+      } else left.push(`- ${JSON.stringify(model.name)} (page ${model.id}).`);
       continue;
     }
     if (room < LEARNED_MIN_CHARS) continue;

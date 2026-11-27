@@ -115,7 +115,7 @@ describe("the north star and the goals in the prompt", () => {
     const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, pages: long, pagesMaxChars: 800 } }).prompt, heading);
     expect(section).toContain("x x x");
     expect(section).not.toContain("y y y");
-    expect(section).toContain('"Evidence on: Long pages keep readers (long-pages)" (page p-hyp). Read it with read_team_page and this id.');
+    expect(section).toContain('"Evidence on: Long pages keep readers (long-pages)" (page p-hyp).');
     const shown = (section.match(/x |y |z /g) ?? []).join("").length;
     expect(shown).toBeLessThanOrEqual(800);
   });
@@ -126,7 +126,7 @@ describe("the north star and the goals in the prompt", () => {
     const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, goals, pages: [last], pagesMaxChars: 6000, maxChars: 2000 } }).prompt, heading);
     expect(section).toMatch(/- \d+ more items are not shown\./);
     expect(section).not.toContain("Goal goal-40:");
-    expect(section).toContain('"How readers to 200 is going (goal-40)" (page p-last). Read it with read_team_page and this id.');
+    expect(section).toContain('"How readers to 200 is going (goal-40)" (page p-last).');
     expect(section).not.toContain("The body of How readers to 200 is going (goal-40).");
   });
 
@@ -210,7 +210,7 @@ describe("the team's records in the prompt", () => {
     expect(section).toBe(
       [
         heading,
-        "These are records. To change one, use its tool.",
+        "These are records.",
         "",
         "Agents:",
         "- Editor: owns Script, Build.",

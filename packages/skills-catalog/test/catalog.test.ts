@@ -51,7 +51,7 @@ describe("the shipped skills", () => {
 
   it("teach the reviewer to read the deliverable document itself, with no copy", () => {
     const review = shippedSkills().find((skill) => skill.slug === "asking-for-and-doing-a-review")!;
-    expect(String(review.frontmatter.version)).toBe("9");
+    expect(String(review.frontmatter.version)).toBe("10");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
@@ -78,7 +78,7 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!;
-    expect(String(skill.frontmatter.version)).toBe("9");
+    expect(String(skill.frontmatter.version)).toBe("10");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -503,8 +503,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 4", () => {
-      expect(String(skill().frontmatter.version)).toBe("4");
+    it("is version 5", () => {
+      expect(String(skill().frontmatter.version)).toBe("5");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {

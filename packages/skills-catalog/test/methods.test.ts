@@ -58,6 +58,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["getting-stopped-work-moving-again", "`reassign_task`"],
   ["getting-stopped-work-moving-again", "A comment does not wake the lead."],
   ["getting-stopped-work-moving-again", "Do not ask the person for a different setup."],
+  ["asking-for-and-doing-a-review", "`lessonChecks`"],
+  ["memory-protocol", "`search_library`"],
+  ["memory-protocol", "`read_team_page`"],
 ];
 
 describe("the methods that left the prompt", () => {

@@ -24,7 +24,7 @@ export function skillsSection(input: PromptInput, held: Held): string[] {
   // The path is part of the fingerprint. Each run has new paths, so a resumed session gets the list again.
   const fresh = held.fresh(others, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body, ...(skill.path === undefined ? [] : [skill.path])));
   const heldSkills = others.filter((skill) => !fresh.includes(skill));
-  const lines = ["", "## How this company works", asFiles ? "Your skills are files. Each line names a skill, when to use it, and its file. Read the file before you do that work. Follow it." : "These skills are part of your instructions. Follow them."];
+  const lines = ["", "## Skills", asFiles ? "Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it." : "These skills are part of your instructions. Follow them."];
   if (heldSkills.length > 0) lines.push(`These skills are earlier in this conversation and did not change: ${heldSkills.map((skill) => skill.slug).join(", ")}. Follow them as written there.`);
   for (const skill of fresh) {
     if (asFiles) lines.push(`- ${skill.slug}: ${skill.description} Read ${skill.path} before you do that work.`);

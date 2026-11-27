@@ -4,7 +4,7 @@ import { base, sectionNamed } from "./base";
 describe("skills in the prompt", () => {
   it("renders each skill under an instructions heading, above the task, named by its slug", () => {
     const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "asking-for-and-doing-a-review", description: "How a review is done.", body: "# Review protocol\n\nRead the description first." }] });
-    expect(prompt).toContain("## How this company works");
+    expect(prompt).toContain("## Skills");
     expect(prompt).toContain("These skills are part of your instructions.");
     expect(prompt).toContain("### Skill: asking-for-and-doing-a-review");
     expect(prompt).toContain("Read the description first.");
@@ -16,7 +16,7 @@ describe("skills in the prompt", () => {
 
   it("lists a skill with a path by its slug, its description and its file, with no body", () => {
     const built = buildRunPrompt({ ...base, skills: [{ slug: "counting-words", description: "Use when a task asks for a word count.", body: "# Counting words\n\nSECRET BODY", path: "/x/_skills/r1/counting-words/SKILL.md" }] });
-    const section = sectionNamed(built.prompt, "## How this company works");
+    const section = sectionNamed(built.prompt, "## Skills");
     expect(section).toContain("Your skills are files.");
     expect(section).toContain("- counting-words: Use when a task asks for a word count. Read /x/_skills/r1/counting-words/SKILL.md before you do that work.");
     expect(section).not.toContain("### Skill: counting-words");
@@ -26,12 +26,12 @@ describe("skills in the prompt", () => {
 
   it("renders no skills section when the agent has none", () => {
     const { prompt } = buildRunPrompt({ ...base, skills: [] });
-    expect(prompt).not.toContain("## How this company works");
+    expect(prompt).not.toContain("## Skills");
   });
 
   const listed = { slug: "counting-words", description: "Open this when a task asks for a word count.", body: "# Counting words\n\n1. Count.", path: "/x/skills/counting-words/SKILL.md" };
   const always = { slug: "the-house-rules", description: "Open this when you write.", body: "# The house rules\n\n## The sentence\n\nUse short sentences.", path: "/x/skills/the-house-rules/SKILL.md", always: true as const };
-  const section = (skills: Parameters<typeof buildRunPrompt>[0]["skills"], held?: readonly string[]) => sectionNamed(buildRunPrompt({ ...base, skills, held }).prompt, "## How this company works");
+  const section = (skills: Parameters<typeof buildRunPrompt>[0]["skills"], held?: readonly string[]) => sectionNamed(buildRunPrompt({ ...base, skills, held }).prompt, "## Skills");
 
   it("prints the body of a skill that always prints, after the list, with its headings made low", () => {
     expect(section([listed, always])).toContain("- counting-words: Open this when a task asks for a word count. Read /x/skills/counting-words/SKILL.md before you do that work.");

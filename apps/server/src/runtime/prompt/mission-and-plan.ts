@@ -1,4 +1,4 @@
-import { ORGANIZATION_MISSION_DOCUMENT, PLAN_MAX_CHARS } from "@hindsight-os/shared";
+import { PLAN_MAX_CHARS } from "@hindsight-os/shared";
 import type { PromptInput } from "./types";
 import { hasText, missionBody } from "./safe-text";
 
@@ -11,7 +11,7 @@ export function missionSection(input: PromptInput): string[] {
   // A mission with only empty headings, such as the organization's first template, gets no section.
   const body = mission && hasText(mission.body) ? missionBody(mission.body) : "";
   if (body.length === 0) return [];
-  return ["", `## ${ORGANIZATION_MISSION_DOCUMENT.title}`, "- A team lead may change this text.", "", body, ""];
+  return ["", "## Mission", "- A team lead may change this text.", "", body, ""];
 }
 
 /** The Plan section. The team lead wrote the plan, so it is not quoted. The team follows it unless a rule says otherwise. */

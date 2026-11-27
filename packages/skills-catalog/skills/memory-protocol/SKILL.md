@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "How to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 4
+version: 5
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -26,6 +26,10 @@ Follow a line from either section, or say in your comment why it does not apply 
 Search with `recall` when your brief does not answer your question. Ask in plain words. Give tags to narrow the search.
 
 Search before you change a skill, a routine or the plan. Then the team does not undo what it learned.
+
+When your prompt lists related documents of the library, read one with `search_library`.
+
+When your prompt lists a team page by its id, read it with `read_team_page` and that id.
 
 ## Record what you learn
 
