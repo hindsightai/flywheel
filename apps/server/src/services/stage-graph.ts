@@ -32,6 +32,21 @@ export async function waitsForStageRefusal(db: Executor, task: Pick<TaskRow, "co
   return `This task waits until the work product reaches ${stage?.name ?? "its next stage"}.`;
 }
 
+/** The stages before `stageId` in the order, nearest first. Empty for the first stage and for a stage that the graph does not have. */
+export function earlierStagesOf(graph: Graph, stageId: string): repo.StageRow[] {
+  const at = graph.stages.findIndex((stage) => stage.id === stageId);
+  return at < 0 ? [] : graph.stages.slice(0, at).reverse();
+}
+
+/**
+ * The stage that a change request goes back to when the person picks none: the nearest earlier stage that the
+ * reworker owns, else the stage before. Null when no stage is earlier.
+ */
+export function changeGoesBackTo(graph: Graph, stageId: string, reworkerAgentId: string | null): repo.StageRow | null {
+  const earlier = earlierStagesOf(graph, stageId);
+  return earlier.find((stage) => reworkerAgentId !== null && stage.ownerAgentId === reworkerAgentId) ?? earlier[0] ?? null;
+}
+
 export async function typeOf(tx: Executor, companyId: string, typeId: string): Promise<DeliverableTypeRow> {
   const type = await findDeliverableType(tx, companyId, typeId);
   if (!type) throw new NotFoundError("Work product type not found in this organization", { field: "typeId", typeId });

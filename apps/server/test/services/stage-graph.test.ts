@@ -3,6 +3,8 @@ import { workProducts } from "@hindsight-os/db";
 import { FIRST_TASK } from "../support/fixtures";
 import type { TestContext } from "../support/harness";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";
+import type { StageRow } from "../../src/repos/work-products";
+import { changeGoesBackTo, earlierStagesOf } from "../../src/services/stage-graph";
 import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
@@ -50,5 +52,29 @@ describe("wouldSendOut", () => {
       ctx.services.tasks.createWithin(tx, companyId, { title: "One-off", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null }, by()),
     );
     expect(await wouldSendOut(task.id)).toBe(false);
+  });
+});
+
+describe("the stage that a change request goes back to", () => {
+  const stage = (key: string, ownerAgentId: string | null, position: number) => ({ id: `id-${key}`, key, name: key, ownerAgentId, position }) as StageRow;
+  const graph = { stages: [stage("brief", "researcher", 0), stage("outline", "editor", 1), stage("draft", "writer", 2), stage("review", "reviewer", 3)], edges: [] };
+
+  it("lists the earlier stages, nearest first", () => {
+    expect(earlierStagesOf(graph, "id-review").map((row) => row.key)).toEqual(["draft", "outline", "brief"]);
+    expect(earlierStagesOf(graph, "id-brief")).toEqual([]);
+    expect(earlierStagesOf(graph, "id-gone")).toEqual([]);
+  });
+
+  it("gives the nearest earlier stage that the reworker owns", () => {
+    expect(changeGoesBackTo(graph, "id-review", "editor")?.key).toBe("outline");
+  });
+
+  it("gives the stage before when the reworker owns no earlier stage, and when nobody reworks", () => {
+    expect(changeGoesBackTo(graph, "id-review", "reviewer")?.key).toBe("draft");
+    expect(changeGoesBackTo(graph, "id-review", null)?.key).toBe("draft");
+  });
+
+  it("gives null for the first stage", () => {
+    expect(changeGoesBackTo(graph, "id-brief", "researcher")).toBeNull();
   });
 });
