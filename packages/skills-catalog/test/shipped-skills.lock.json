@@ -20,8 +20,8 @@
     "sha256": "e34b9d86c989796126504e9f876b9955e2397e9b6a952f37f75c384ef611425e"
   },
   "checking-a-search-page-before-it-goes-out": {
-    "version": "2",
-    "sha256": "04562a8abd39ff96313104ac48629609e0738f0156a98b6d691ceaf2974b10f4"
+    "version": "3",
+    "sha256": "72086da7ca2f2d19c5f5c7ec131a753af0555023852a6a5c45cbc73079c475a7"
   },
   "choosing-search-terms-from-evidence": {
     "version": "3",
@@ -40,8 +40,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "14",
-    "sha256": "6324f66dd112a1066f93a25782415137e624d699519182df819557c114766c94"
+    "version": "15",
+    "sha256": "3ad06b461c789f3f926cbb0635f7dd56fc733fadc80bb097414f54a2f54f6f6f"
   },
   "hiring-an-agent": {
     "version": "7",
@@ -52,32 +52,32 @@
     "sha256": "7613785b42df042fda3f815ad060a0940d626d361b3c579150da100342d9e57e"
   },
   "keeping-hypotheses": {
-    "version": "2",
-    "sha256": "7a86543c30d6b99dc34a920f002b94e6f5c127171517107076d78347fb6ae612"
+    "version": "3",
+    "sha256": "a264e4a94d71fc503e9cb6c72e4c24dcf1def4faacdb1798877abc47225096c8"
   },
   "keeping-team-pages": {
-    "version": "1",
-    "sha256": "7db17e120e4228c926203f1d8f34a1f057753a87ada3de30f69027cddaa47e95"
+    "version": "2",
+    "sha256": "25b69fb2b57bf2a02f01ecddc1fd92abdcb69416da6123f305208602460a8d66"
   },
   "learning-from-results": {
-    "version": "6",
-    "sha256": "eac64752ec1c0afeea4e0cd1b426d14fd0ee43a69795589552730eedf5159bc1"
+    "version": "7",
+    "sha256": "da313935f36061f8df063a4bf4d69fefdc962075f442998cbab6cd65b96fd556"
   },
   "memory-protocol": {
-    "version": "6",
-    "sha256": "e05756d96982e4c77a00269fe33ca0c5b44fd9dae15ec7a82609bf3bfe123031"
+    "version": "7",
+    "sha256": "d052a53db1f31ae284c7f6e8c5d0b31b3f94d7a844857110cc7751e0a29d377d"
   },
   "metrics-and-ledger": {
-    "version": "3",
-    "sha256": "6da5bd1c25269537d0323764c39c8b2c7339d5aba4ac9ba3ee1e518e365ee295"
+    "version": "4",
+    "sha256": "658fd430c1cc427bf314f88b79432b56296bf835fa226a8ccd33e61b227285a7"
   },
   "planning-the-schedule-of-a-goal": {
     "version": "3",
     "sha256": "b7e7471bf5983d1f41b276f2c5eb9ced371cbd98b9cb343c069fe127926ce01f"
   },
   "reviewing-the-strategy": {
-    "version": "2",
-    "sha256": "ec53e1178e0d5838b7436425541c4f003fc9d96d6680238080fd012c3dbeb302"
+    "version": "3",
+    "sha256": "32f0f3b7b1dbc8a1b1f672fdf9fb37bf72b383e11389f20925bd2de1b55a8569"
   },
   "running-a-test-on-a-page": {
     "version": "2",
@@ -92,8 +92,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "13",
-    "sha256": "037347db868f2165bae4d2df12b6974f4d1ecfb5fa27aeddae62c18f0372862b"
+    "version": "14",
+    "sha256": "f5eeab86663dd765bf6ca73938867be1a84003c014db82c24f4e93f63d05dcec"
   },
   "testing-two-values-of-a-choice": {
     "version": "6",

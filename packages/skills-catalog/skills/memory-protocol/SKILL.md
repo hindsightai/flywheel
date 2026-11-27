@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
-description: "How to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 6
+description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
+version: 7
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]

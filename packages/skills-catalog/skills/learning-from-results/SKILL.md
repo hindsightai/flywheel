@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
-description: "How a team reads the result of each deliverable it sends out, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
-version: 6
+description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
+version: 7
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]

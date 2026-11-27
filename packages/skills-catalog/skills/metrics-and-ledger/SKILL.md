@@ -1,7 +1,7 @@
 ---
 name: metrics-and-ledger
-description: "How to read a number the work reports, how to record one reading of it with record_reading, and where a number lives."
-version: 3
+description: "Open this when you read a number the work reports, or when you record a reading of one. Read here how to read the number, how to record one reading of it with record_reading, and where a number lives."
+version: 4
 tags: [doctrine, numbers]
 builtIn: true
 requires: [starting-and-ending-a-task]

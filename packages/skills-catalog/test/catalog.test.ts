@@ -17,6 +17,17 @@ describe("the shipped skills", () => {
   });
 
   /** A skill that requires another names one that exists; a dangling requirement is a prompt with a hole in it. */
+  it("each description says when an agent opens the skill", () => {
+    const others = [...shippedSkills(), ...allSolutionSkills()].filter((skill) => !skill.frontmatter.description.startsWith("Open this when ")).map((skill) => skill.slug);
+    expect(others).toEqual([]);
+  });
+
+  it("the title of handing-work-to-another-agent is the name of the skill, and its text has no idiom", () => {
+    const skill = shippedSkills().find((entry) => entry.slug === "handing-work-to-another-agent")!;
+    expect(skill.files[0]!.body).toMatch(/^# Handing work to another agent$/m);
+    expect(skill.files[0]!.body).not.toMatch(/pair of hands/);
+  });
+
   it("require only skills that are also shipped", () => {
     const names = new Set(shippedSkills().map((skill) => skill.slug));
     for (const skill of shippedSkills()) for (const required of skill.frontmatter.requires) expect(names.has(required), `${skill.slug} requires ${required}`).toBe(true);
@@ -93,7 +104,7 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("14");
+    expect(String(skill.frontmatter.version)).toBe("15");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Give each input document by its key, and the task that holds it by its identifier.");
@@ -136,7 +147,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("13");
+    expect(String(skill.frontmatter.version)).toBe("14");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
@@ -406,7 +417,7 @@ describe("the shipped skills", () => {
   /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */
   it("teach that a number lives in a reading, never in a document table", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "metrics-and-ledger")!;
-    expect(String(skill.frontmatter.version)).toBe("3");
+    expect(String(skill.frontmatter.version)).toBe("4");
     const body = skill.files[0]!.body;
     expect(body).toContain("record_reading");
     expect(body).toContain("once per deliverable per read time");
@@ -469,7 +480,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("6");
+      expect(String(skill().frontmatter.version)).toBe("7");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -503,8 +514,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 6", () => {
-      expect(String(skill().frontmatter.version)).toBe("6");
+    it("is version 7", () => {
+      expect(String(skill().frontmatter.version)).toBe("7");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {
@@ -743,8 +754,8 @@ describe("writing-a-comparison-page", () => {
 describe("checking-a-search-page-before-it-goes-out", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "checking-a-search-page-before-it-goes-out")!;
 
-  it("is version 2 and has a section for each rule", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each rule", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Where the search term goes", "The title and the description", "Links inside the site", "Links out", "Pages that compare", "Check before you pass"]) {
       expect(body, heading).toContain(`## ${heading}`);

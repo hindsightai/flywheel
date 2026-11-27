@@ -167,7 +167,7 @@ These lessons came from reviews of your work, from what people said about it and
 
 ## Skills
 Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it.
-- starting-and-ending-a-task: Open this before you start work on a task. Read /run/skills/starting-and-ending-a-task/SKILL.md before you do that work.
+- starting-and-ending-a-task: Open this when you start work on a task. Read /run/skills/starting-and-ending-a-task/SKILL.md before you do that work.
 
 ### Skill: writing-for-a-reader
 Open this when you write a message, a comment, a document or a summary.
@@ -203,8 +203,8 @@ Plain words.
 ```
 === held
 memory:f9fd96cfc42e2cba
-skill:5b3eadfb5eed3cd2
+skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":4422,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":4420,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

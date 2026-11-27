@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
-description: "How the lead compares the goals with the north star, finds the measure with the largest gap, chooses changes of the right size, and records each one as a hypothesis with a goal."
-version: 2
+description: "Open this when you lead a team and the review of its strategy is due. Read here how to compare the goals with the north star, find the measure with the largest gap, choose changes of the right size, and record each one as a hypothesis with a goal."
+version: 3
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---

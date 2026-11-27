@@ -1,7 +1,7 @@
 ---
 name: keeping-team-pages
-description: "How the lead reads the team's pages, and when it makes, changes and retires a team page that the memory writes from the team's facts."
-version: 1
+description: "Open this when you lead a team and you read, make, change or retire a team page. Read here how to read the team's pages, and when to make, change and retire a team page that the memory writes from the team's facts."
+version: 2
 tags: [doctrine, memory]
 requires: [starting-and-ending-a-task, memory-protocol]
 ---

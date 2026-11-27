@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
-description: "How a team writes down what it believes moves a measure, tests each belief with a goal or a test, decides it from the evidence, and keeps every result, failed ones too."
-version: 2
+description: "Open this when your team writes down, tests or decides what it believes moves a measure. Read here how to write down each belief, test it with a goal or a test, decide it from the evidence, and keep every result, failed ones too."
+version: 3
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---

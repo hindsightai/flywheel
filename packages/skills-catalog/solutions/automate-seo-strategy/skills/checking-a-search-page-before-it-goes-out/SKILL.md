@@ -1,7 +1,7 @@
 ---
 name: checking-a-search-page-before-it-goes-out
-description: "Open this before a search page goes out, when you write the page or review it. Read here each rule that the page must meet, and how to check each rule."
-version: 2
+description: "Open this when you write or review a search page, before the page goes out. Read here each rule that the page must meet, and how to check each rule."
+version: 3
 tags: [solution, search, review]
 requires: []
 ---

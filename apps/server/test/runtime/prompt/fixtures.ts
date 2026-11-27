@@ -45,7 +45,7 @@ const stageTaskRun: PromptInput = {
   answers: [],
   documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words.", id: "doc-1", ofFunction: true }],
   skills: [
-    { slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" },
+    { slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" },
     { slug: "writing-for-a-reader", description: "Open this when you write a message, a comment, a document or a summary.", body: "# Writing for a reader\n\nKeep each sentence under 20 words.", path: "/run/skills/writing-for-a-reader/SKILL.md", builtIn: true, always: true },
   ],
   rules: [{ text: "Hold every article for my approval before it goes out.", effect: "hold", tool: null }],
@@ -126,7 +126,7 @@ export const kinds: Record<string, PromptInput> = {
   "task-with-a-plan-of-no-text": with_({ plan: { ...stageTaskRun.plan!, body: "", byLead: true, acceptedAt: null } }),
   "slots-with-no-tool": with_({ connections: [], emptySlots: [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the person pastes." }, { label: "The site", kind: "website", fallback: "" }] }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
-  "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
+  "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
   "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences.", id: "doc-1", ofFunction: true }] }),
   "lead-with-outcome-and-records": with_({

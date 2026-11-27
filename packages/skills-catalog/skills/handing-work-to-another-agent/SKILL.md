@@ -1,17 +1,17 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 14
+version: 15
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 
-# Delegation and handoffs
+# Handing work to another agent
 
 ## When to delegate
 
-Delegate when the work needs a skill you do not have, a credential you cannot reach, or a second pair of hands on something that splits cleanly. Do not delegate to avoid a task you can do. Do not delegate a task you have not understood. A vague task with two owners is still vague.
+Delegate when the work needs a skill you do not have, a credential you cannot reach, or another agent for a part that does not depend on the rest. Do not delegate to avoid a task you can do. Do not delegate a task you have not understood. A vague task with two owners is still vague.
 
 ## How to hand work on
 
