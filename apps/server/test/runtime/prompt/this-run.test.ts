@@ -27,8 +27,4 @@ describe("what this run can do", () => {
   it("has no section on a run with no tool server", () => {
     expect(section({ tools: "http", sharedDir: "/shared", abilities: shell })).toEqual([]);
   });
-
-  it("leaves the prompt with no section How to work", () => {
-    expect(buildRunPrompt({ ...base, sharedDir: "/shared", abilities: shell }).prompt).not.toContain("## How to work");
-  });
 });

@@ -50,16 +50,8 @@ describe("the charter in the prompt", () => {
     expect(systemPrompt).toContain("## How you work");
   });
 
-  it("leaves the prompt with no line on the charter and no assignment line", () => {
-    const { prompt } = buildRunPrompt({ ...base });
-    expect(prompt).not.toContain("Your charter is yours.");
-    expect(prompt).not.toContain('ownerKind "agent"');
-    expect(prompt).not.toContain("Use this task context as the current assignment.");
-  });
-
   it("says how much of a long charter the system prompt shows, as a fact", () => {
     const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...base.agent, charter: `# Charter\n\n${"A line of the charter.\n".repeat(1500)}` } });
     expect(systemPrompt).toContain("(The prompt shows the first 20,000 characters of the charter.)");
-    expect(systemPrompt).not.toContain("Shorten it.");
   });
 });

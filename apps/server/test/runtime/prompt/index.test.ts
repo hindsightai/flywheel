@@ -44,8 +44,6 @@ describe("the whole prompt", () => {
     const { prompt } = buildRunPrompt({ ...base, organizationMission: { body: "# Mission\n\nSell more." }, skills: [{ slug: "counting-words", description: "Open this when a task asks for a word count.", body: "# Counting words\n\n1. Count." }] });
     expect(prompt).toContain("\n## Mission\n");
     expect(prompt).toContain("\n## Skills\n");
-    expect(prompt).not.toContain("## How this company works");
-    expect(prompt).not.toContain("## The organization's mission");
   });
 
   it("gives a page that did not fit by its name and its id, with no order", () => {

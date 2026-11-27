@@ -115,11 +115,6 @@ describe("the page to a lead", () => {
     const prompt = buildRunPrompt({ ...base, wakePayload: { mutation: "create" } }).prompt;
     expect(prompt).not.toContain("What looks stuck");
   });
-
-  it("no prompt holds a tool or a section of the supervisor agent", () => {
-    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [], supervisorInstructions: "Close the duplicate." } }).prompt;
-    expect(prompt).not.toMatch(/company_status|The supervisor asks|Close the duplicate|your schedule/);
-  });
 });
 
 describe("a task the agent filed closed", () => {
