@@ -2,8 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, companies, newId, runEvents, taskComments, tasks, toolInvocations, workProductActivity } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
-import { traceSummaryOf, traceSummaryText } from "../../src/services/trace-summary";
+import { factsDescription } from "../../src/services/triggered-tasks";
+import { traceFacts, traceSummaryOf } from "../../src/services/trace-summary";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -79,26 +81,24 @@ describe("the trace summary", () => {
     expect(summary.reworkRounds.map((round) => round.note)).toEqual(["Fix the first line."]);
     expect(summary.personComments.map((comment) => comment.text)).toEqual(["A note of the person."]);
 
-    const text = traceSummaryText("Piece one", summary);
-    for (const part of ["tool_one", "upstream_error", "The first error.", "tool_two", "2 times", "do-a-thing --flag", "the command failed: no such file", "Fix the first line.", "A note of the person."]) expect(text).toContain(part);
-    expect(text).not.toContain("Not the writer's.");
+    const facts = traceFacts("Piece one", summary);
+    expect(facts).toEqual([
+      ["Work product", '"Piece one"'],
+      ["Trace", "the server read it from its records of your runs on this work product"],
+      ["Tool calls that failed", ["tool_one (arguments: a, b): upstream_error. The first error.", "tool_two (arguments: c): timeout. The tool did not answer in time."]],
+      ["Tool calls made again with the same arguments", ["tool_one (arguments: a, b): 2 times."]],
+      ["Shell commands that failed", ["do-a-thing --flag: the command failed: no such file"]],
+      ["Rework rounds", [`${summary.reworkRounds[0]!.at.slice(0, 10)}: Fix the first line.`]],
+      ["Comments of the person", [`${summary.personComments[0]!.at.slice(0, 10)}: A note of the person.`]],
+    ]);
+    expectFactLines(factsDescription(facts, "learning-from-results"), "learning-from-results");
   });
 
-  it("says so for each part with nothing in it", async () => {
+  it("gives the value none for each part with nothing in it", async () => {
     const { workProduct } = await aPiece();
-    const text = traceSummaryText("Piece one", await traceSummaryOf(ctx.db, companyId, workProduct.id, writer.id));
-    expect(text).toContain("No tool call failed.");
-    // The agent reads what to write in plain words, with no name of a part of the server.
-    expect(text).not.toMatch(/tool lesson|skill input/);
-    expect(text).toContain("One tool, the mistake you made with it, and what to do in its place.");
-  });
-
-  /** Plan Task F1: the items go to record_reflection, so the server reads them. The resolution is not read. */
-  it("asks for the items in record_reflection, then a close with update_task", async () => {
-    const { workProduct } = await aPiece();
-    const text = traceSummaryText("Piece one", await traceSummaryOf(ctx.db, companyId, workProduct.id, writer.id));
-    expect(text).toContain("Record the items with record_reflection.");
-    expect(text).not.toContain("Give the items in the resolution.");
+    const facts = traceFacts("Piece one", await traceSummaryOf(ctx.db, companyId, workProduct.id, writer.id));
+    expect(facts.map(([label]) => label)).toEqual(["Work product", "Trace", "Tool calls that failed", "Tool calls made again with the same arguments", "Shell commands that failed", "Rework rounds", "Comments of the person"]);
+    expect(facts.slice(2).map(([, value]) => value)).toEqual(["none", "none", "none", "none", "none"]);
   });
 });
 
@@ -133,8 +133,9 @@ describe("the reflection tasks", () => {
     expect(rows.map((row) => row.assigneeId).sort()).toEqual([writer.id, reviewer.id].sort());
     for (const row of rows) {
       expect(row).toMatchObject({ reflectsOnWorkProductId: workProduct.id, workProductId: null, businessFunctionId: functionId, status: "todo" });
-      expect(row.description).toContain("No tool call failed.");
-      expect(row.description).toContain("at most three items");
+      expectFactLines(row.description, "learning-from-results");
+      expect(row.description).toContain("- Tool calls that failed: none");
+      expect(row.description).not.toMatch(/What to write|record_reflection|at most three items/);
     }
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.reason, "reflection")));
     expect(wakes).toHaveLength(2);

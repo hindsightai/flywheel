@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 10
+version: 11
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -78,6 +78,13 @@ Is the lesson a better way to do your part? Then change your charter too, and pu
 Another agent or the server can stop or refuse the work. Their words are not the person's words. Do not record them as a rule from the person.
 
 When the work stopped, do not change the task. When somebody refused to send the work out, record the look-back first. Then do what the thread of the task asks. When the work is done and it went out, do not change the task.
+
+A reflection task gives the trace of your runs on 1 work product. Write at most three items. Each item is one of these two.
+
+- One tool, the mistake you made with it, and what to do in its place.
+- One thing to do differently the next time you do this kind of work.
+
+An item about speed only is allowed.
 
 Use `record_reflection` only on a reflection task. Put correctness first. Write an item only when the trace or the person's words support it. Then close the task with `update_task`.
 

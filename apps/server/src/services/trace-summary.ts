@@ -1,10 +1,9 @@
 import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
 import { companies, runEvents, runs, taskComments, tasks, toolInvocations, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { settingsOf } from "../repos/companies";
 import type { TaskService } from "./tasks";
-import type { WakeService } from "./wakes";
+import type { Fact } from "./triggered-tasks";
 
 /**
  * Spec §6.3 and plan Task C3: the trace of one agent's runs on one work product, built from the database with no
@@ -99,40 +98,32 @@ export async function traceSummaryOf(db: Executor, companyId: string, workProduc
   };
 }
 
-/** One part of the summary: its heading, then a line for each row, or the sentence for none. */
-function part<T>(heading: string, rows: readonly T[], none: string, line: (row: T) => string): string[] {
-  if (rows.length === 0) return [`## ${heading}`, "", none, ""];
-  const shown = rows.slice(0, PART_MAX).map((row) => `- ${line(row)}`);
-  const more = rows.length > PART_MAX ? [`- ${rows.length - PART_MAX} more are not shown.`] : [];
-  return [`## ${heading}`, "", ...shown, ...more, ""];
+/** One part of the trace as a fact: its label, and an item for each row. A part with no row has the value `none`. */
+function part<T>(label: string, rows: readonly T[], item: (row: T) => string): Fact {
+  if (rows.length === 0) return [label, "none"];
+  const shown = rows.slice(0, PART_MAX).map(item);
+  const more = rows.length > PART_MAX ? [`${rows.length - PART_MAX} more are not shown.`] : [];
+  return [label, [...shown, ...more]];
 }
 
-/** The description of a reflection task: the trace, then what to write. It gives no example of an item. */
-export function traceSummaryText(workProductTitle: string, summary: TraceSummary): string {
+/** The facts of a reflection task: the work product, where the trace comes from, and the 5 parts of the trace. */
+export function traceFacts(workProductTitle: string, summary: TraceSummary): Fact[] {
   const keys = (list: string[]) => (list.length > 0 ? ` (arguments: ${list.join(", ")})` : "");
   return [
-    `Look back on your work on ${workProductTitle}. The server read the trace of your runs on it from its records.`,
-    "",
-    ...part("Tool calls that failed", summary.toolErrors, "No tool call failed.", (row) => `${row.tool}${keys(row.argumentKeys)}: ${row.errorCode}.${row.errorText ? ` ${cut(row.errorText.replace(/\s+/g, " "))}` : ""}`),
-    ...part("Tool calls made again with the same arguments", summary.repeatedCalls, "No tool call was made again with the same arguments.", (row) => `${row.tool}${keys(row.argumentKeys)}: ${row.times} times.`),
-    ...part("Shell commands that failed", summary.shellFailures, "No shell command failed.", (row) => `${row.command}: ${row.errorLine}`),
-    ...part("Rework rounds", summary.reworkRounds, "The work was not sent back.", (row) => `${row.at.slice(0, 10)}: ${row.note ? cut(row.note.replace(/\s+/g, " ")) : "sent back with no note."}`),
-    ...part("Comments of the person", summary.personComments, "The person wrote no comment on this work.", (row) => `${row.at.slice(0, 10)}: ${cut(row.text.replace(/\s+/g, " "))}`),
-    "## What to write",
-    "",
-    "Write at most three items. Each item is one of these two:",
-    "- One tool, the mistake you made with it, and what to do in its place.",
-    "- One thing to do differently the next time you do this kind of work.",
-    "Put correctness first. An item about speed only is allowed. Write an item only when the trace or the person's words support it.",
-    "Record the items with record_reflection. Then close this task with update_task.",
-  ].join("\n");
+    ["Work product", JSON.stringify(workProductTitle)],
+    ["Trace", "the server read it from its records of your runs on this work product"],
+    part("Tool calls that failed", summary.toolErrors, (row) => `${row.tool}${keys(row.argumentKeys)}: ${row.errorCode}.${row.errorText ? ` ${cut(row.errorText.replace(/\s+/g, " "))}` : ""}`),
+    part("Tool calls made again with the same arguments", summary.repeatedCalls, (row) => `${row.tool}${keys(row.argumentKeys)}: ${row.times} times.`),
+    part("Shell commands that failed", summary.shellFailures, (row) => `${row.command}: ${row.errorLine}`),
+    part("Rework rounds", summary.reworkRounds, (row) => `${row.at.slice(0, 10)}: ${row.note ? cut(row.note.replace(/\s+/g, " ")) : "sent back with no note."}`),
+    part("Comments of the person", summary.personComments, (row) => `${row.at.slice(0, 10)}: ${cut(row.text.replace(/\s+/g, " "))}`),
+  ];
 }
 
 export interface ReflectionDeps {
   db: Database;
   log: Logger;
-  tasks: Pick<TaskService, "createWithin">;
-  wakes: Pick<WakeService, "enqueue">;
+  tasks: Pick<TaskService, "openTriggered">;
 }
 
 /** The task statuses that close a task. A closed reflection lets a later trigger open a new one. */
@@ -154,7 +145,7 @@ export function createReflectionService(deps: ReflectionDeps) {
     const agentIds = [...new Set((await tasksOf(db, companyId, workProductId)).filter((row) => row.assigneeKind === "agent" && row.assigneeId).map((row) => row.assigneeId!))];
     let opened = 0;
     for (const agentId of agentIds) {
-      const description = traceSummaryText(work.title, await traceSummaryOf(db, companyId, workProductId, agentId));
+      const facts = traceFacts(work.title, await traceSummaryOf(db, companyId, workProductId, agentId));
       const made = await db.transaction(async (tx) => {
         const [busy] = await tx
           .select({ id: tasks.id })
@@ -162,14 +153,16 @@ export function createReflectionService(deps: ReflectionDeps) {
           .where(and(eq(tasks.companyId, companyId), eq(tasks.reflectsOnWorkProductId, workProductId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), eq(tasks.openedWith, "reflection"), notInArray(tasks.status, [...CLOSED])))
           .limit(1);
         if (busy) return false;
-        const task = await deps.tasks.createWithin(
-          tx,
+        await deps.tasks.openTriggered(tx, {
           companyId,
-          { title: `Look back on your work on ${work.title}`.slice(0, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: work.businessFunctionId },
-          null,
-          { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: "reflection", reflectsOnWorkProductId: workProductId },
-        );
-        await deps.wakes.enqueue(tx, { companyId, agentId, taskId: task.id, reason: "reflection", detail: task.id, requestedBy: SYSTEM_ACTOR, payload: { mutation: "reflection", trigger } });
+          businessFunctionId: work.businessFunctionId,
+          agentId,
+          title: `Look back on your work on ${work.title}`.slice(0, 200),
+          start: { wake: "reflection" },
+          facts,
+          skill: "learning-from-results",
+          links: { reflectsOnWorkProductId: workProductId },
+        });
         return true;
       });
       if (made) opened += 1;
