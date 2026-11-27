@@ -4,6 +4,7 @@ import {
   agents,
   businessFunctions,
   newId,
+  pipelineStages,
   routineSkills,
   runs,
   skillComments,
@@ -110,6 +111,8 @@ export interface PromptSkill {
   body: string;
   /** The other files of the current version. `SKILL.md` is not among them. */
   files: { path: string; body: string }[];
+  /** True for the skill of the task's stage. The prompt names that skill by this mark, because 2 skills can have 1 slug. */
+  ofStage?: true;
 }
 
 /**
@@ -542,6 +545,17 @@ export function createSkillService(deps: SkillServiceDeps) {
     return skillId;
   }
 
+  /**
+   * A stage gives its skill to each run of its tasks. A skill that is off or gone leaves the stage with no method, and
+   * nothing would say so. So the person gives the stage another skill first.
+   */
+  async function refuseWhileAStageUsesIt(companyId: string, skillId: string, act: string): Promise<void> {
+    const used = await db.select({ name: pipelineStages.name }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.skillId, skillId))).orderBy(asc(pipelineStages.position)).limit(5);
+    if (used.length === 0) return;
+    const stages = used.map((stage) => JSON.stringify(stage.name)).join(", ");
+    throw new ConflictError(`${used.length === 1 ? `The stage ${stages} uses` : `The stages ${stages} use`} this skill. Give ${used.length === 1 ? "the stage" : "each stage"} another skill, or none. Then ${act}.`, { code: "skill_of_a_stage", skillId });
+  }
+
   /** Part C1: the team of the agent. An agent on no team has no team skills to read or write. */
   async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
     await requireAgent(companyId, agentId);
@@ -622,16 +636,18 @@ export function createSkillService(deps: SkillServiceDeps) {
         );
       }
       // The skill of the task's stage. The run reads it from the stage each time, so an open task gets the skill that
-      // the stage has today. The scope is the agent's team, as for a routine's skill.
-      if (run?.stageSkillId) {
-        given.push(...(await db.select({ skill: skills }).from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)))));
-      }
+      // the stage has today. It follows the stage: the route that sets it accepts a skill of the function's team or of
+      // the organization, and the run then has it, whichever team the agent on the task is in.
+      const [ofStage] = run?.stageSkillId ? await db.select().from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
+      if (ofStage) given.push({ skill: ofStage });
       if (given.length === 0) return [];
       // A testing skill needs a function of the agent's team with testing on.
       const tests = teamId
         ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
         : false;
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
+      // A skill of the stage's team can require another skill of that team. The agent's own team wins on a slug that both have.
+      if (ofStage?.teamId && ofStage.teamId !== teamId) all.push(...(await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), eq(skills.teamId, ofStage.teamId)))).filter((row) => !all.some((have) => have.slug === row.slug && have.teamId !== null)));
       const bySlug = bySlugFor(all);
       // Part D: the lines that the person's rules changed. An amendment of another function does not reach this agent.
       // Plan Part E, Task E1: the run's stage too, so a note names only a rule that the run's Rules section shows.
@@ -667,7 +683,10 @@ export function createSkillService(deps: SkillServiceDeps) {
         }
         ordered.push(row);
       };
-      for (const skill of [...bySlugFor(given.map((entry) => entry.skill)).values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
+      const roots = bySlugFor(given.map((entry) => entry.skill));
+      // The stage's skill is the skill of its slug in this run, also when the agent holds another skill of that slug.
+      if (ofStage) roots.set(ofStage.slug, ofStage);
+      for (const skill of [...roots.values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
         await visit(skill, 0);
       }
@@ -678,7 +697,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const body = (await read(row)).body;
         const section = lessonsSection(lessonsOf.get(row.id) ?? []);
         const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
-        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files });
+        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}) });
       }
       return out;
     },
@@ -847,6 +866,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     async patch(companyId: string, skillId: string, input: { enabled?: boolean | undefined }, userId: string | null): Promise<Skill> {
       await loadRow(companyId, skillId);
+      if (input.enabled === false) await refuseWhileAStageUsesIt(companyId, skillId, "turn it off");
       if (input.enabled !== undefined) await db.update(skills).set({ enabled: input.enabled, updatedAt: now() }).where(eq(skills.id, skillId));
       return one(companyId, skillId, userId);
     },
@@ -871,6 +891,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     async remove(companyId: string, skillId: string): Promise<void> {
+      await refuseWhileAStageUsesIt(companyId, skillId, "delete it");
       const deleted = await db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, skillId))).returning({ id: skills.id });
       if (deleted.length === 0) throw new NotFoundError("Skill not found", { skillId });
     },

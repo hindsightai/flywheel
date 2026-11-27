@@ -11,13 +11,13 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { stageOfRun, functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
 import { lessonsForReviewer } from "../services/reviews";
 import { libraryListFor, ownLessonsOf, teamInstructionsOf, toolLessonsFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
-import { keyOfRule, listActiveRules, stageOfRun } from "../repos/rules";
+import { keyOfRule, listActiveRules } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -540,6 +540,8 @@ export function createExecutor(deps: ExecutorDeps) {
     ]);
     // Plan Part A, Task A4: a harness that reads files gets each skill as a file of this run. The `finally` of
     // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
+    // A stage has a skill, and this run does not hold it: the skill is off. The stage section of the prompt says so too.
+    if (stage?.skillId && !givenSkills.some((skill) => skill.ofStage)) log.warn("the run of a stage task did not get the skill of its stage", { runId: run.id, taskId: task?.id, stageKey: stage.key, skillId: stage.skillId });
     let skills: (PromptSkill & { path?: string })[] = givenSkills;
     let skillsDir: string | null = null;
     if (givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {

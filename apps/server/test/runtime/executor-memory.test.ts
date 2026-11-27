@@ -243,7 +243,8 @@ describe("the skill of the stage of a task", () => {
       const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${made.pipelineId}/stages/${stageId}`, { skillId });
       expect(res.status, await res.clone().text()).toBe(200);
     };
-    await setSkill(await aTeamSkill(made.teamId, "watching-a-source"));
+    const first = await aTeamSkill(made.teamId, "watching-a-source");
+    await setSkill(first);
     const inStage = await createTask(ctx, companyId, { title: "Watch Mem0", workProductId: workProduct.id, assignee: { kind: "agent", id: lead }, status: "todo" });
     const spy = vi.spyOn(ctx.services.skills, "forAgent");
     try {
@@ -252,7 +253,7 @@ describe("the skill of the stage of a task", () => {
       expect(listed, "the skill is 1 line of the skills section").not.toBeNull();
       expect(prompt).toContain("## Your stage");
       expect(prompt).toContain(`- Skill of this stage: watching-a-source. File: ${listed![1]}`);
-      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: expect.any(String) }));
+      expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: first }));
 
       // A task with no stage gets no stage skill.
       const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: lead }, status: "todo" });
@@ -260,12 +261,14 @@ describe("the skill of the stage of a task", () => {
       expect(spy).toHaveBeenLastCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: null }));
 
       // The person changes the skill of the stage. The open task gets the new skill on its next run.
-      await setSkill(await aTeamSkill(made.teamId, "reading-a-changelog"));
+      const second = await aTeamSkill(made.teamId, "reading-a-changelog");
+      await setSkill(second);
       const comment = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${inStage.id}/comments`, { body: "Go on." });
       expect(comment.status, await comment.clone().text()).toBeLessThan(300);
       const next = await promptOfTask(inStage.id);
       expect(next).toContain("- Skill of this stage: reading-a-changelog.");
       expect(next).not.toContain("watching-a-source");
+      expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: second }));
     } finally {
       spy.mockRestore();
     }

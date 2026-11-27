@@ -1,5 +1,5 @@
 import type { AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, PacingSettings, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
-import type { TeamOpenTask } from "../../repos/function-of-task";
+import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -26,8 +26,8 @@ export interface TaskWorkProduct {
   fields: Record<string, unknown>;
   /** The stage it is in now. */
   stage: string | null;
-  /** The stage this task was opened for: its key, its owner, what done means, and the slug of its skill. Null for a task with no stage. */
-  taskStage: { key: string; name: string; owner: string | null; description: string; skill: string | null } | null;
+  /** The stage this task was opened for. Null for a task with no stage. */
+  taskStage: TaskStage | null;
   stages: Array<{ name: string; owner: string | null }>;
   done: TaskDone;
   resolution: string | null;
@@ -85,7 +85,7 @@ export interface PromptInput {
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
    * them does not know it. They sit above the task, so the agent reads them before what the task asks.
    */
-  skills: { slug: string; description: string; body: string; path?: string | undefined }[];
+  skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
   /** Plan Task F3: what earlier runs learned about the tools this agent can reach, the most written first. */

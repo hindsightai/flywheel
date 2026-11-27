@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, lessonSets, newId, skills } from "@hindsight-os/db";
+import { and, asc, eq } from "drizzle-orm";
+import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skills } from "@hindsight-os/db";
 import { RoutineCreate } from "@hindsight-os/shared";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
 import { createCompany } from "../support/fixtures";
@@ -312,29 +312,90 @@ describe("the skill of the task's stage", () => {
   /** A skill of the team with its file, so it can require another skill. Answers its id. */
   const aSkillWithFiles = async (teamId: string, slug: string, requires: string[] = []) =>
     (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\nrequires: [${requires.join(", ")}]\n---\n\n# ${slug}\n\nThe method.\n` }] }, actor(), { teamId })).id;
-  const slugsOf = async (agentId: string, run?: { stageKey: string | null; stageSkillId?: string | null }) => (await ctx.services.skills.forAgent(companyId, agentId, run)).map((skill) => skill.slug);
+  /** The skills of a run of the agent, each as its slug. The skill of the stage has a mark. */
+  const skillsOf = async (agentId: string, stageSkillId: string | null) =>
+    (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: "draft", stageSkillId })).map((skill) => (skill.ofStage ? `${skill.slug} (of the stage)` : skill.slug));
+  /** An installed function with stages. Answers its team, its lead with no skill, its pipeline and its first stage. */
+  const aFunctionWithStages = async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch", variables: {} }, actor());
+    const lead = made.agentIds[0]!;
+    await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
+    const [stage] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId)).orderBy(asc(pipelineStages.position)).limit(1);
+    return { teamId: made.teamId, lead, pipelineId: made.pipelineId, stage: stage! };
+  };
 
   it("reaches the run with each skill it requires, and reaches no other run", async () => {
     const { teamId, lead } = await aLeadWithNoSkill("Stage skills");
     await aSkillWithFiles(teamId, "a-required-skill");
     const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill", ["a-required-skill"]);
-    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: stageSkill })).toEqual(["a-required-skill", "a-stage-skill"]);
-    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: null })).toEqual([]);
-    expect(await slugsOf(lead)).toEqual([]);
+    expect(await skillsOf(lead, stageSkill)).toEqual(["a-required-skill", "a-stage-skill (of the stage)"]);
+    expect(await skillsOf(lead, null)).toEqual([]);
+    expect(await ctx.services.skills.forAgent(companyId, lead)).toEqual([]);
   });
 
-  it("is in the list once when the agent also holds it", async () => {
+  it("is in the list once when the agent also holds it, and still brings what it requires", async () => {
     const { teamId, lead } = await aLeadWithNoSkill("Held too");
-    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill");
+    await aSkillWithFiles(teamId, "a-required-skill");
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill", ["a-required-skill"]);
     await ctx.db.insert(agentSkills).values({ agentId: lead, skillId: stageSkill });
-    expect(await slugsOf(lead, { stageKey: "draft", stageSkillId: stageSkill })).toEqual(["a-stage-skill"]);
+    expect(await skillsOf(lead, stageSkill)).toEqual(["a-required-skill", "a-stage-skill (of the stage)"]);
+    // Without the stage, the agent holds the same skill, and it has no mark.
+    expect(await skillsOf(lead, null)).toEqual(["a-required-skill", "a-stage-skill"]);
   });
 
-  it("is left out when it is disabled, and when it belongs to another team", async () => {
+  it("reaches the run when it is a skill of the organization", async () => {
+    const { lead } = await aLeadWithNoSkill("Organization skill");
+    const stageSkill = (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: "---\nname: an-organization-skill\ndescription: Open this when a test needs it.\n---\n\n# It\n\nThe method.\n" }] }, actor())).id;
+    expect(await skillsOf(lead, stageSkill)).toEqual(["an-organization-skill (of the stage)"]);
+  });
+
+  it("follows the stage: an agent of another team on the task gets it, with what it requires in the stage's team", async () => {
+    const { lead } = await aLeadWithNoSkill("The agent's team");
+    const stageTeam = (await aLeadWithNoSkill("The stage's team")).teamId;
+    await aSkillWithFiles(stageTeam, "a-required-skill");
+    const stageSkill = await aSkillWithFiles(stageTeam, "a-stage-skill", ["a-required-skill"]);
+    expect(await skillsOf(lead, stageSkill)).toEqual(["a-required-skill", "a-stage-skill (of the stage)"]);
+  });
+
+  it("is the skill of its slug in the run, when the agent holds another skill of that slug", async () => {
+    const { teamId, lead } = await aLeadWithNoSkill("The agent's team");
+    const own = await aSkillWithFiles(teamId, "one-slug");
+    await ctx.db.insert(agentSkills).values({ agentId: lead, skillId: own });
+    const stageSkill = await aSkillWithFiles((await aLeadWithNoSkill("The stage's team")).teamId, "one-slug");
+    await ctx.db.update(skills).set({ description: "The skill of the stage." }).where(eq(skills.id, stageSkill));
+    const got = await ctx.services.skills.forAgent(companyId, lead, { stageKey: "draft", stageSkillId: stageSkill });
+    expect(got.map((skill) => [skill.slug, skill.description, skill.ofStage])).toEqual([["one-slug", "The skill of the stage.", true]]);
+  });
+
+  it("is left out when it is turned off", async () => {
     const { teamId, lead } = await aLeadWithNoSkill("Left out");
-    const off = await aSkillWithFiles(teamId, "a-disabled-skill");
-    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, off));
-    const other = await aSkillWithFiles((await aLeadWithNoSkill("Another team")).teamId, "a-skill-of-another-team");
-    for (const stageSkillId of [off, other]) expect(await slugsOf(lead, { stageKey: "draft", stageSkillId })).toEqual([]);
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill");
+    expect(await skillsOf(lead, stageSkill)).toEqual(["a-stage-skill (of the stage)"]);
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, stageSkill));
+    expect(await skillsOf(lead, stageSkill)).toEqual([]);
+  });
+
+  it("cannot be turned off or deleted while a stage uses it", async () => {
+    const { teamId, stage } = await aFunctionWithStages();
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill");
+    await ctx.db.update(pipelineStages).set({ skillId: stageSkill }).where(eq(pipelineStages.id, stage.id));
+    const refusal = `The stage ${JSON.stringify(stage.name)} uses this skill. Give the stage another skill, or none.`;
+    await expect(ctx.services.skills.patch(companyId, stageSkill, { enabled: false }, ctx.operator.id)).rejects.toThrow(`${refusal} Then turn it off.`);
+    await expect(ctx.services.skills.remove(companyId, stageSkill)).rejects.toThrow(`${refusal} Then delete it.`);
+    expect((await ctx.db.select({ enabled: skills.enabled }).from(skills).where(eq(skills.id, stageSkill)))[0]).toEqual({ enabled: true });
+
+    // The stage gets no skill. Then the person can turn the skill off, and delete it.
+    await ctx.db.update(pipelineStages).set({ skillId: null }).where(eq(pipelineStages.id, stage.id));
+    expect((await ctx.services.skills.patch(companyId, stageSkill, { enabled: false }, ctx.operator.id)).enabled).toBe(false);
+    await ctx.services.skills.remove(companyId, stageSkill);
+  });
+
+  it("is refused for a stage when it is turned off", async () => {
+    const { teamId, pipelineId, stage } = await aFunctionWithStages();
+    const stageSkill = await aSkillWithFiles(teamId, "a-stage-skill");
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, stageSkill));
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stage.id}`, { skillId: stageSkill });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("This skill is turned off. Turn it on, or give the stage another skill.");
   });
 });

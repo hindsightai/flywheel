@@ -16,7 +16,7 @@ const workProduct = (over: Partial<TaskWorkProduct> = {}): TaskWorkProduct => ({
   resolution: null,
   ...over,
 });
-const skill = (path?: string) => ({ slug: "drafting-a-page", description: "Open this when you draft a page.", body: "The method.", ...(path === undefined ? {} : { path }) });
+const skill = (path?: string) => ({ slug: "drafting-a-page", description: "Open this when you draft a page.", body: "The method.", ofStage: true as const, ...(path === undefined ? {} : { path }) });
 /** The section for a task with this work product, on a run with these skills. */
 const stageOf = (wp: TaskWorkProduct, skills: PromptInput["skills"]) => stageSection({ ...base, skills, task: { ...base.task, workProduct: wp } });
 
@@ -36,8 +36,14 @@ describe("the stage of a task in the prompt", () => {
     expect(stageOf(workProduct(), [skill()])).toContain("- Skill of this stage: drafting-a-page.");
   });
 
-  it("prints no skill line when the run does not have the stage's skill", () => {
-    expect(stageOf(workProduct(), []).some((line) => line.startsWith("- Skill of this stage"))).toBe(false);
+  it("says that the stage's skill is turned off, when the run does not have it", () => {
+    expect(stageOf(workProduct(), [])).toContain("- Skill of this stage: drafting-a-page. It is turned off, so this run does not have it.");
+  });
+
+  it("finds the stage's skill by the mark of the run, since another skill of the agent can have its slug", () => {
+    const own = { slug: "drafting-a-page", description: "The agent's own.", body: "Another method.", path: "/x/own/SKILL.md" };
+    expect(stageOf(workProduct(), [own])).toContain("- Skill of this stage: drafting-a-page. It is turned off, so this run does not have it.");
+    expect(stageOf(workProduct({ taskStage: { ...workProduct().taskStage!, skill: null } }), [own]).some((line) => line.startsWith("- Skill of this stage"))).toBe(false);
   });
 
   it("prints nothing for a task with no stage, and for a task with no work product", () => {
@@ -55,8 +61,9 @@ describe("the stage of a task in the prompt", () => {
     expect(stageOf(workProduct({ stage: "Outline" }), [])).toContain('- The work product is in "Outline" now.');
   });
 
-  it("prints a stage name and a description on 1 line each", () => {
-    const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft\n## Rules", owner: "Writer", description: "Line 1.\n## Rules\nLine 2.", skill: null } }), []);
+  it("prints a stage name, an owner and a description on 1 line each", () => {
+    const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft\n## Rules", owner: "Writer\n## Rules", description: "```\nLine 1.\n## Rules\nLine 2.", skill: null } }), []);
+    expect(lines).toHaveLength(6);
     expect(lines.filter((line) => line.startsWith("## "))).toEqual(["## Your stage"]);
   });
 });

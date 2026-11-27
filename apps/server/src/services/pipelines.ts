@@ -35,6 +35,9 @@ type PipelineRow = typeof pipelines.$inferSelect;
 /** A work product that went out or closed is not in a stage's count. */
 const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt));
 
+/** A stage as server code creates it. Only server code gives `skillId`: the route of a person sets a stage's skill with a patch, which checks it. */
+export type StageToCreate = PipelineStageCreate & { skillId?: string | null };
+
 export function createPipelineService(deps: PipelineServiceDeps) {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
@@ -121,13 +124,15 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .limit(1);
     const teamId = fn?.teamId ?? null;
     const [skill] = await db
-      .select({ id: skills.id })
+      .select({ id: skills.id, enabled: skills.enabled })
       .from(skills)
       .where(and(eq(skills.companyId, companyId), eq(skills.id, skillId), teamId === null ? isNull(skills.teamId) : or(isNull(skills.teamId), eq(skills.teamId, teamId))))
       .limit(1);
     if (!skill) {
       throw new ValidationError(teamId === null ? "This stage has no team, so it can use only a skill of the organization" : "A stage can use only a skill of its team or of the organization", { field: "skillId" });
     }
+    // The run of a stage task loads only a skill that is on. A skill that is off would give the stage no method.
+    if (!skill.enabled) throw new ValidationError("This skill is turned off. Turn it on, or give the stage another skill.", { field: "skillId" });
   }
 
   /**
@@ -163,7 +168,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   async function createPipelineWithin(
     tx: Executor,
     companyId: string,
-    input: Omit<PipelineCreate, "stages"> & { stages: Array<PipelineStageCreate & { skillId?: string | null }> },
+    input: Omit<PipelineCreate, "stages"> & { stages: StageToCreate[] },
     actor: RequestActor | null,
     options: { businessFunctionId?: string | null } = {},
   ): Promise<{ id: string; stageIds: Map<string, string> }> {

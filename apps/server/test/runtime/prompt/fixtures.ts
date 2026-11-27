@@ -89,7 +89,7 @@ export const kinds: Record<string, PromptInput> = {
   "stage-task-other-task-open": stageTask({ kind: "waits", open: 1 }, "Draft"),
   "stage-task-with-a-skill": with_({
     task: { ...stageTaskRun.task!, workProduct: { ...workProduct, taskStage: { ...workProduct.taskStage!, skill: "drafting-a-search-page" } } },
-    skills: [...stageTaskRun.skills, { slug: "drafting-a-search-page", description: "Open this when you draft a page.", body: "# Drafting\nThe method.", path: "/run/skills/drafting-a-search-page/SKILL.md" }],
+    skills: [...stageTaskRun.skills, { slug: "drafting-a-search-page", description: "Open this when you draft a page.", body: "# Drafting\nThe method.", path: "/run/skills/drafting-a-search-page/SKILL.md", ofStage: true }],
   }),
   "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
   "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true }, businessFunction: { ...stageTaskRun.businessFunction!, byLead: true } }),

@@ -116,6 +116,21 @@ export function writtenTaskRefusal(current: string, nextStages: number, next: { 
 }
 
 /** The work product a task is one step of, for the prompt. */
+/** The stage that a task was opened for, as a run reads it: its key, its owner, its description and the slug of its skill. */
+export interface TaskStage {
+  key: string;
+  name: string;
+  owner: string | null;
+  description: string;
+  skill: string | null;
+}
+
+/** The key and the skill of a stage, as a run reads them. Null for no such stage. */
+export async function stageOfRun(db: Executor, companyId: string, stageId: string): Promise<{ key: string; skillId: string | null } | null> {
+  const [row] = await db.select({ key: pipelineStages.key, skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
+  return row ?? null;
+}
+
 export interface WorkProductOfTask {
   id: string;
   title: string;
@@ -126,8 +141,8 @@ export interface WorkProductOfTask {
   fields: Record<string, unknown>;
   /** The stage the work product is in now. */
   stage: string | null;
-  /** The stage the task was opened for: its key, its owner, what done means, and the slug of its skill. */
-  taskStage: { key: string; name: string; owner: string | null; description: string; skill: string | null } | null;
+  /** The stage the task was opened for. Null for a task with no stage. */
+  taskStage: TaskStage | null;
   /** The type's stages in order, each with its owner's name. */
   stages: Array<{ name: string; owner: string | null }>;
   done: DoneOnTask;
@@ -153,7 +168,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     .limit(1);
   if (!row) return null;
   const stages = row.pipelineId
-    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, eq(skills.id, pipelineStages.skillId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, and(eq(skills.id, pipelineStages.skillId), eq(skills.companyId, companyId))).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
     : [];
   const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
   const at = stages.findIndex((stage) => stage.id === row.stageId);
