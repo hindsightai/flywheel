@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { batchEnds, MIGRATIONS_DIR } from "../src/migrate";
 import { createTestDatabase, type TestDatabase } from "../src/testing";
-import { GUARDRAILS_WITH_GITHUB } from "./old-guardrails";
+import { GUARDRAILS_AT_0115 } from "./old-guardrails";
 
 /** The act kinds that 0066 added, and that 0067 and 0070 write for each existing function. */
 const FUNCTION_ACTS = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent"];
@@ -33,7 +33,7 @@ async function textChangesOf0070(): Promise<Array<{ from: string; to: string }>>
 }
 
 describe("0067 and 0070 existing functions keep every stop", () => {
-  const guardrails = [...GUARDRAILS_WITH_GITHUB, ...ORGANIZATION_GUARDRAILS];
+  const guardrails = [...GUARDRAILS_AT_0115, ...ORGANIZATION_GUARDRAILS];
 
   it("0070 writes each new act with the text and setting of its guardrail", async () => {
     const pairs = await pairsOf("0070_guardrails_for_every_function.sql");
@@ -60,7 +60,7 @@ describe("0067 and 0070 existing functions keep every stop", () => {
 
   it("writes create_function as an organization row and the other acts per function", () => {
     expect(ORGANIZATION_GUARDRAILS.map((g) => g.act)).toEqual(["create_function"]);
-    for (const act of FUNCTION_ACTS) expect(GUARDRAILS_WITH_GITHUB.some((g) => g.act === act), act).toBe(true);
+    for (const act of FUNCTION_ACTS) expect(GUARDRAILS_AT_0115.some((g) => g.act === act), act).toBe(true);
   });
 });
 

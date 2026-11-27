@@ -1,16 +1,35 @@
 -- contract: 0.1.2
-DELETE FROM "hindsight_os"."rules" WHERE "act"::text IN ('approve_preview', 'merge_pull_request', 'close_pull_request', 'choose_repository');--> statement-breakpoint
+-- The server's GitHub code went on 2026-11-26. This file removes what only that code used.
+-- Rows: each pending request for a merge, a close, a repository pick or a preview is withdrawn. A task that waits on a
+-- pull request waits on nothing. A task, an agent or a run with 1 of the 3 coding codes loses the code. Each rule whose
+-- current row holds 1 of the 4 GitHub acts goes, with its history. An older row of another rule that held 1 of the 4
+-- acts keeps its text and loses the act. Each GitHub chat endpoint goes, with its connection and its 3 secrets.
+-- The GitHub App stays installed on GitHub: a person removes it there.
+-- Schema: the tables pull_requests, function_deliveries and repositories, 5 columns, and 4 labels of act_kind.
+-- A stage that the server advanced stays as a stage with no flag. Its owner now finishes it with a done.
+UPDATE "hindsight_os"."task_interactions" SET "status" = 'withdrawn', "resolved_at" = now(), "updated_at" = now() WHERE "kind" = 'approve' AND "status" IN ('pending', 'change_requested') AND ("payload"->'effect'->>'kind' IN ('merge_pull_request', 'close_pull_request', 'choose_repository') OR "payload" ? 'previewWorkProductId');--> statement-breakpoint
+UPDATE "hindsight_os"."tasks" SET "waiting_on" = NULL, "waiting_since" = NULL WHERE "waiting_on" = 'The pull request on GitHub';--> statement-breakpoint
+UPDATE "hindsight_os"."tasks" SET "blocked_reason_code" = NULL, "blocked_reason_params" = NULL, "blocked_since" = NULL WHERE "blocked_reason_code" IN ('coding_needs_local', 'coding_needs_work_product', 'coding_other_repository');--> statement-breakpoint
+UPDATE "hindsight_os"."agents" SET "blocked_reason_code" = NULL, "blocked_reason_params" = NULL, "blocked_since" = NULL WHERE "blocked_reason_code" IN ('coding_needs_local', 'coding_needs_work_product', 'coding_other_repository');--> statement-breakpoint
+UPDATE "hindsight_os"."runs" SET "failure_code" = 'configuration' WHERE "failure_code" IN ('coding_needs_local', 'coding_needs_work_product', 'coding_other_repository');--> statement-breakpoint
+UPDATE "hindsight_os"."skills" SET "enabled" = false WHERE "slug" = 'changing-code-through-a-pull-request';--> statement-breakpoint
+WITH RECURSIVE "chain" AS (
+	SELECT "id", "replaces_rule_id" FROM "hindsight_os"."rules" WHERE "retired_at" IS NULL AND "act"::text IN ('approve_preview', 'merge_pull_request', 'close_pull_request', 'choose_repository')
+	UNION ALL
+	SELECT "older"."id", "older"."replaces_rule_id" FROM "hindsight_os"."rules" "older" JOIN "chain" ON "older"."id" = "chain"."replaces_rule_id"
+)
+DELETE FROM "hindsight_os"."rules" WHERE "id" IN (SELECT "id" FROM "chain" WHERE "replaces_rule_id" IS NULL);--> statement-breakpoint
+UPDATE "hindsight_os"."rules" SET "act" = NULL WHERE "act"::text IN ('approve_preview', 'merge_pull_request', 'close_pull_request', 'choose_repository');--> statement-breakpoint
 DELETE FROM "hindsight_os"."act_samples" WHERE "act"::text IN ('approve_preview', 'merge_pull_request', 'close_pull_request', 'choose_repository');--> statement-breakpoint
-ALTER TABLE "hindsight_os"."function_deliveries" DISABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."pull_requests" DISABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."repositories" DISABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TEMPORARY TABLE "github_endpoints_gone" ON COMMIT DROP AS SELECT "company_id", "connection_id", "app_private_key_secret_key", "signing_secret_key", "client_secret_key" FROM "hindsight_os"."chat_endpoints" WHERE "provider" = 'github';--> statement-breakpoint
 ALTER TABLE "hindsight_os"."tasks" DROP CONSTRAINT "tasks_repository_id_repositories_id_fk";--> statement-breakpoint
-DROP TABLE "hindsight_os"."function_deliveries" CASCADE;--> statement-breakpoint
-DROP TABLE "hindsight_os"."pull_requests" CASCADE;--> statement-breakpoint
-DROP TABLE "hindsight_os"."repositories" CASCADE;--> statement-breakpoint
+DROP TABLE "hindsight_os"."function_deliveries";--> statement-breakpoint
+DROP TABLE "hindsight_os"."pull_requests";--> statement-breakpoint
+DROP TABLE "hindsight_os"."repositories";--> statement-breakpoint
 DELETE FROM "hindsight_os"."chat_endpoints" WHERE "provider" = 'github';--> statement-breakpoint
 DELETE FROM "hindsight_os"."chat_external_principals" WHERE "provider" = 'github';--> statement-breakpoint
-DELETE FROM "hindsight_os"."chat_deliveries" WHERE "outcome_code" = 'foreign_installation';--> statement-breakpoint
+DELETE FROM "hindsight_os"."tool_connections" WHERE "id" IN (SELECT "connection_id" FROM "github_endpoints_gone");--> statement-breakpoint
+DELETE FROM "hindsight_os"."company_secrets" "secret" USING "github_endpoints_gone" "gone" WHERE "secret"."company_id" = "gone"."company_id" AND "secret"."key" IN ("gone"."app_private_key_secret_key", "gone"."signing_secret_key", "gone"."client_secret_key");--> statement-breakpoint
 ALTER TABLE "hindsight_os"."chat_deliveries" DROP CONSTRAINT "chat_deliveries_outcome_code";--> statement-breakpoint
 ALTER TABLE "hindsight_os"."chat_endpoints" DROP CONSTRAINT "chat_endpoints_repository_selection";--> statement-breakpoint
 ALTER TABLE "hindsight_os"."chat_endpoints" DROP CONSTRAINT "chat_endpoints_provider";--> statement-breakpoint

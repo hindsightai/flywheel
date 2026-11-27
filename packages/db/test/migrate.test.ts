@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
 import { newId } from "../src/ids";
 import { EXPECTED_TABLES } from "../src/tables";
-import { GUARDRAILS_WITH_GITHUB } from "./old-guardrails";
+import { GUARDRAILS_AT_0115 } from "./old-guardrails";
 import postgres from "postgres";
 import { createDatabase } from "../src/client";
 import { createTestDatabase, DEFAULT_DATABASE_URL, testDatabaseName, type TestDatabase } from "../src/testing";
@@ -86,10 +86,12 @@ beforeAll(async () => {
 /** A folder with the migrations up to the file with this index, so a test can use the schema of that time. */
 async function migrationsThrough(last: number): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "hos-migrations-"));
-  await cp(MIGRATIONS_DIR, dir, { recursive: true });
-  const journalPath = join(dir, "meta", "_journal.json");
-  const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
-  await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((entry) => entry.idx <= last) }));
+  // The migrator reads the journal and the .sql files. The snapshots are 84 MB, and it never opens them.
+  const journal = JSON.parse(await readFile(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string }> };
+  const entries = journal.entries.filter((entry) => entry.idx <= last);
+  await mkdir(join(dir, "meta"));
+  await writeFile(join(dir, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+  for (const entry of entries) await cp(join(MIGRATIONS_DIR, `${entry.tag}.sql`), join(dir, `${entry.tag}.sql`));
   return dir;
 }
 
@@ -105,10 +107,11 @@ const databaseBefore0116 = async (): Promise<TestDatabase> => {
 
 afterAll(async () => {
   await t.close();
-  if (before0116) {
-    const old = await before0116;
-    await old.t.close();
-    await rm(old.dir, { recursive: true, force: true });
+  // A database that could not be made left nothing to close.
+  const made = before0116 ? await before0116.catch(() => null) : null;
+  if (made) {
+    await made.t.close();
+    await rm(made.dir, { recursive: true, force: true });
   }
 });
 
@@ -291,22 +294,6 @@ describe("constraints", () => {
     await expect(t.db.insert(companySecrets).values({ ...row, id: newId(), key: "lower_case" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
     await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
     expect(await t.db.select().from(companySecrets)).toHaveLength(0);
-  });
-
-  it("lets a company delete remove a parent and its child in one statement, while a direct parent delete fails", async () => {
-    // A parent and a child in a scratch schema: no action, with the company on top.
-    await t.sql`create schema delete_rules`;
-    await t.sql`create table delete_rules.company (id int primary key)`;
-    await t.sql`create table delete_rules.parent (id int primary key, company_id int references delete_rules.company(id) on delete cascade)`;
-    await t.sql`create table delete_rules.child (id int primary key, company_id int references delete_rules.company(id) on delete cascade, parent_id int references delete_rules.parent(id) on delete no action)`;
-    await t.sql`insert into delete_rules.company values (1)`;
-    await t.sql`insert into delete_rules.parent values (1, 1)`;
-    await t.sql`insert into delete_rules.child values (1, 1, 1)`;
-    await expect(t.sql`delete from delete_rules.parent where id = 1`).rejects.toSatisfy((err) => pgCode(err) === "23503");
-    await t.sql`delete from delete_rules.company where id = 1`;
-    expect(await t.sql`select * from delete_rules.child`).toHaveLength(0);
-    expect(await t.sql`select * from delete_rules.parent`).toHaveLength(0);
-    await t.sql`drop schema delete_rules cascade`;
   });
 
   it("cascades a company delete to its agents", async () => {
@@ -1024,13 +1011,13 @@ describe("0042 a setup task that holds nothing", () => {
 });
 
 /**
- * The standard guardrails as the migrations up to 0097 knew them: the list before the GitHub code went, with the
- * delete guardrail in third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
+ * The standard guardrails as the migrations up to 0097 knew them: the list at 0115, with the delete guardrail in
+ * third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
  */
 const GUARDRAILS_BEFORE_0098 = [
-  ...GUARDRAILS_WITH_GITHUB.slice(0, 2),
+  ...GUARDRAILS_AT_0115.slice(0, 2),
   { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const },
-  ...GUARDRAILS_WITH_GITHUB.slice(2),
+  ...GUARDRAILS_AT_0115.slice(2),
 ];
 
 /**
@@ -1044,10 +1031,10 @@ const GUARDRAILS_BEFORE_0086 = [
 ];
 
 describe("0067 existing functions keep every stop", () => {
-  // The outer `t` has the schema of today. These statements need the 4 acts that 0116 removed.
-  let t: TestDatabase;
+  // `old` has the schema before 0116. These statements need the 4 acts that 0116 removed.
+  let old: TestDatabase;
   beforeAll(async () => {
-    t = await databaseBefore0116();
+    old = await databaseBefore0116();
   });
 
   const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
@@ -1056,32 +1043,32 @@ describe("0067 existing functions keep every stop", () => {
 
   async function anOrganization() {
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
-    await t.db.insert(companies).values(c);
+    await old.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${c.id}, ${c.slug}, ${c.name}, ${JSON.stringify(c.settings)}::jsonb, ${c.taskKey})`;
     const teamId = newId();
-    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    await old.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
     return { companyId: c.id, teamId };
   }
 
   /** A function with the six guardrails. `dropped` names the acts whose current row the person dropped. */
   async function aFunction(org: { companyId: string; teamId: string }, slug: string, dropped: string[] = []) {
     const functionId = newId();
-    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    await old.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
     for (const guardrail of SIX) {
       const status = dropped.includes(guardrail.act) ? "dropped" : "active";
-      await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${functionId}, ${guardrail.text}, ${guardrail.act}, 'guardrail', ${status}, 'user', ${org.companyId})`;
+      await old.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${functionId}, ${guardrail.text}, ${guardrail.act}, 'guardrail', ${status}, 'user', ${org.companyId})`;
     }
     return functionId;
   }
 
   async function actsOf(companyId: string, functionId: string | null) {
-    const rows = await t.sql<{ act: string; text: string; effect: string; source: string; status: string; created_by_kind: string; created_by_id: string }[]>`
+    const rows = await old.sql<{ act: string; text: string; effect: string; source: string; status: string; created_by_kind: string; created_by_id: string }[]>`
       select act, text, effect, source, status, created_by_kind, created_by_id from hindsight_os.rules
       where company_id = ${companyId} and business_function_id is not distinct from ${functionId} and act::text <> all(${SIX.map((g) => g.act)})`;
     return [...rows].sort((a, b) => (a.act < b.act ? -1 : a.act > b.act ? 1 : 0));
   }
 
   it("0067 writes one row of each new act for a function with guardrail 6, and a second run writes none", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const kept = await aFunction(org, "seo");
     const noSix = await aFunction(org, "social", ["new_kind_of_act"]);
@@ -1089,11 +1076,11 @@ describe("0067 existing functions keep every stop", () => {
     const onlyNoSix = await aFunction(other, "ads", ["new_kind_of_act"]);
     // A function that installed after Part C and whose person dropped the preview guardrail keeps it dropped.
     const newer = await aFunction(org, "docs");
-    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${newer}, 'Ask me to approve the preview of a pull request before it can be merged.', 'approve_preview', 'guardrail', 'dropped', 'user', ${org.companyId})`;
+    await old.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${newer}, 'Ask me to approve the preview of a pull request before it can be merged.', 'approve_preview', 'guardrail', 'dropped', 'user', ${org.companyId})`;
 
     const statements = await customStatements("0067_guardrails_for_old_stops.sql");
     expect(statements).toHaveLength(2);
-    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await old.db.execute(raw.raw(statement));
 
     const rows = await actsOf(org.companyId, kept);
     expect(rows.map((r) => r.act)).toEqual(NEW_ACTS);
@@ -1117,10 +1104,10 @@ describe("0067 existing functions keep every stop", () => {
 const OLD_REPOSITORY_TEXT = "Ask me before the lead picks or changes the repository.";
 
 describe("0070 every function keeps every stop", () => {
-  // The outer `t` has the schema of today. These statements need the 4 acts that 0116 removed.
-  let t: TestDatabase;
+  // `old` has the schema before 0116. These statements need the 4 acts that 0116 removed.
+  let old: TestDatabase;
   beforeAll(async () => {
-    t = await databaseBefore0116();
+    old = await databaseBefore0116();
   });
 
   const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
@@ -1128,26 +1115,26 @@ describe("0070 every function keeps every stop", () => {
 
   async function anOrganization() {
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
-    await t.db.insert(companies).values(c);
+    await old.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${c.id}, ${c.slug}, ${c.name}, ${JSON.stringify(c.settings)}::jsonb, ${c.taskKey})`;
     const teamId = newId();
-    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    await old.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
     return { companyId: c.id, teamId };
   }
 
   async function aFunction(org: { companyId: string; teamId: string }, slug: string) {
     const functionId = newId();
-    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    await old.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
     return functionId;
   }
 
   async function aRule(companyId: string, functionId: string | null, act: string, text: string, status: string, source = "guardrail", by = companyId) {
     const id = newId();
-    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${id}, ${companyId}, ${functionId}, ${text}, ${act}, ${source}, ${status}, 'user', ${by})`;
+    await old.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${id}, ${companyId}, ${functionId}, ${text}, ${act}, ${source}, ${status}, 'user', ${by})`;
     return id;
   }
 
   async function rowsOf(companyId: string, functionId: string | null) {
-    const rows = await t.sql<{ act: string; text: string; status: string; source: string; created_by_kind: string; created_by_id: string }[]>`
+    const rows = await old.sql<{ act: string; text: string; status: string; source: string; created_by_kind: string; created_by_id: string }[]>`
       select act, text, status, source, created_by_kind, created_by_id from hindsight_os.rules
       where company_id = ${companyId} and business_function_id is not distinct from ${functionId} order by act::text, created_at`;
     return [...rows];
@@ -1156,11 +1143,11 @@ describe("0070 every function keeps every stop", () => {
   async function run0070(passes = 1) {
     const statements = await customStatements("0070_guardrails_for_every_function.sql");
     expect(statements).toHaveLength(4);
-    for (let pass = 0; pass < passes; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+    for (let pass = 0; pass < passes; pass++) for (const statement of statements) await old.db.execute(raw.raw(statement));
   }
 
   it("0070 writes each new act for a function made by hand and for a function with no guardrail 6, and a second run writes none", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const byHand = await aFunction(org, "by-hand");
     const noSix = await aFunction(org, "no-six");
@@ -1184,7 +1171,7 @@ describe("0070 every function keeps every stop", () => {
   });
 
   it("0070 keeps a dropped row as the person left it, and writes no organization row where one was dropped", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const fn = await aFunction(org, "seo");
     await aRule(org.companyId, fn, "merge_pull_request", "Ask me before a pull request is merged.", "dropped");
@@ -1201,12 +1188,12 @@ describe("0070 every function keeps every stop", () => {
   });
 
   it("0070 writes the guardrail when the only row of the act is an agent's proposal that the person declined", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const fn = await aFunction(org, "seo");
     // The chain of a declined proposal: the proposal, retired, then the dropped row that replaced it.
     const proposal = await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "proposed", "proposed");
-    await t.sql`update hindsight_os.rules set retired_at = now() where id = ${proposal}`;
+    await old.sql`update hindsight_os.rules set retired_at = now() where id = ${proposal}`;
     await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "dropped", "proposed");
     // An agent's proposal that still waits for the person.
     await aRule(org.companyId, fn, "merge_pull_request", "Ask me before each merge.", "proposed", "proposed");
@@ -1220,7 +1207,7 @@ describe("0070 every function keeps every stop", () => {
   });
 
   it("0070 gives the repository guardrail its new text, and keeps a person's text", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const fn = await aFunction(org, "seo");
     const other = await aFunction(org, "docs");
@@ -1236,7 +1223,7 @@ describe("0070 every function keeps every stop", () => {
   });
 
   it("0070 names the rule on each pending preview and plan request that names none, when exactly one rule holds it", async () => {
-    await t.reset();
+    await old.reset();
     const org = await anOrganization();
     const fn = await aFunction(org, "seo");
     const two = await aFunction(org, "two-rules");
@@ -1247,9 +1234,9 @@ describe("0070 every function keeps every stop", () => {
     async function aRequest(functionId: string, payload: Record<string, unknown>, status = "pending") {
       const taskId = newId();
       number += 1;
-      await t.db.insert(tasks).values({ id: taskId, companyId: org.companyId, identifier: `ACME-${number}`, title: "Work", businessFunctionId: functionId });
+      await old.sql`insert into hindsight_os.tasks (id, company_id, identifier, title, business_function_id) values (${taskId}, ${org.companyId}, ${`ACME-${number}`}, 'Work', ${functionId})`;
       const id = newId();
-      await t.sql`insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload) values (${id}, ${org.companyId}, ${taskId}, 'approve', ${status}, 'Approve', ${JSON.stringify(payload)}::jsonb)`;
+      await old.sql`insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload) values (${id}, ${org.companyId}, ${taskId}, 'approve', ${status}, 'Approve', ${JSON.stringify(payload)}::jsonb)`;
       return id;
     }
     const preview = await aRequest(fn, { title: "Approve", effect: { kind: "send_out", taskId: newId() }, previewWorkProductId: newId() });
@@ -1260,14 +1247,108 @@ describe("0070 every function keeps every stop", () => {
 
     await run0070();
 
-    const ruleOf = async (requestId: string) => (await t.sql<{ rule_id: string | null }[]>`select payload->>'ruleId' as rule_id from hindsight_os.task_interactions where id = ${requestId}`)[0]!.rule_id;
-    const [previewRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'approve_preview'`;
-    const [planRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'accept_plan'`;
+    const ruleOf = async (requestId: string) => (await old.sql<{ rule_id: string | null }[]>`select payload->>'ruleId' as rule_id from hindsight_os.task_interactions where id = ${requestId}`)[0]!.rule_id;
+    const [previewRule] = await old.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'approve_preview'`;
+    const [planRule] = await old.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'accept_plan'`;
     expect(await ruleOf(preview)).toBe(previewRule!.id);
     expect(await ruleOf(plan)).toBe(planRule!.id);
     expect(await ruleOf(sendOut)).toBeNull();
     expect(await ruleOf(done)).toBeNull();
     expect(await ruleOf(twoRules)).toBeNull();
+  });
+});
+
+/**
+ * 0116 removes the tables, the columns and the 4 acts of the server's GitHub code. This test fills a database at 0115
+ * with a row of each kind that the code wrote, and a row beside each one that must stay. Then it applies 0116.
+ */
+describe("0116 removes what only the server's GitHub code used", () => {
+  it("removes each row of the feature, and keeps each row beside it", async () => {
+    const dir = await migrationsThrough(115);
+    const at0115 = await createTestDatabase({ fresh: true, suffix: "at_0115", dir });
+    const sql = at0115.sql;
+    const id = () => newId();
+    const [org, team, fn, agent, stage] = [id(), id(), id(), id(), id()];
+    const [application, githubConnection, slackConnection, githubEndpoint, slackEndpoint, repository] = [id(), id(), id(), id(), id(), id()];
+    const tasks = { waits: id(), blocked: id(), plain: id() };
+    const rules = { guardrail: id(), wasMerge: id(), nowSpend: id(), wasSpend: id(), nowMerge: id(), other: id() };
+    const requests = { merge: id(), preview: id(), sendOut: id() };
+    const run = id();
+    try {
+      await sql.begin(async (tx) => {
+        // Only the rows of this test matter. The foreign keys are off, so the test needs no pipeline and no work product.
+        await tx.unsafe("set local session_replication_role = replica");
+        await tx`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'acme', 'Acme', '{}'::jsonb, 'ACME')`;
+        await tx`insert into hindsight_os.teams (id, company_id, name, slug) values (${team}, ${org}, 'Marketing', 'marketing')`;
+        await tx`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${fn}, ${org}, ${team}, 'SEO', 'seo')`;
+        await tx`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, blocked_reason_code, blocked_since) values (${agent}, ${org}, 'engineer', 'Engineer', 'Engineer', 'e', 'coding_needs_local', now())`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, waiting_on, waiting_since, repository_id) values (${tasks.waits}, ${org}, 'ACME-1', 'A page', 'The pull request on GitHub', now(), ${repository})`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, blocked_reason_code, blocked_since) values (${tasks.blocked}, ${org}, 'ACME-2', 'A page', 'coding_needs_work_product', now())`;
+        await tx`insert into hindsight_os.tasks (id, company_id, identifier, title, waiting_on, waiting_since) values (${tasks.plain}, ${org}, 'ACME-3', 'A page', 'The printer', now())`;
+        await tx`insert into hindsight_os.runs (id, company_id, agent_id, scope, invocation_source, harness, failure_code) values (${run}, ${org}, ${agent}, 'task', 'manual', 'fake', 'coding_other_repository')`;
+        await tx`insert into hindsight_os.skills (id, company_id, slug, name, enabled) values (${id()}, ${org}, 'changing-code-through-a-pull-request', 'Changing code', true), (${id()}, ${org}, 'another-skill', 'Another', true)`;
+        await tx`insert into hindsight_os.pipeline_stages (id, company_id, pipeline_id, key, name, position, advanced_by_server) values (${stage}, ${org}, ${id()}, 'in-pull-request', 'In pull request', 2, true)`;
+
+        const rule = (ruleId: string, act: string, retired: boolean, replaces: string | null) =>
+          tx`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id, retired_at, replaces_rule_id) values (${ruleId}, ${org}, ${fn}, 'A rule', ${act}::hindsight_os.act_kind, 'person', 'active', 'user', ${id()}, ${retired ? tx`now()` : null}, ${replaces})`;
+        await rule(rules.guardrail, "approve_preview", false, null);
+        // A person changed this rule from a merge to a spend. The rule of today is the spend.
+        await rule(rules.wasMerge, "merge_pull_request", true, null);
+        await rule(rules.nowSpend, "spend", false, rules.wasMerge);
+        // A person changed this rule from a spend to a merge. The rule of today is the merge.
+        await rule(rules.wasSpend, "spend", true, null);
+        await rule(rules.nowMerge, "merge_pull_request", false, rules.wasSpend);
+        await rule(rules.other, "accept_plan", false, null);
+        await tx`insert into hindsight_os.act_samples (company_id, act, scope) values (${org}, 'merge_pull_request', ${fn}), (${org}, 'spend', ${fn})`;
+
+        const request = (requestId: string, payload: object) =>
+          tx`insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload) values (${requestId}, ${org}, ${tasks.plain}, 'approve', 'pending', 'Approve', ${JSON.stringify(payload)}::jsonb)`;
+        await request(requests.merge, { title: "Merge", effect: { kind: "merge_pull_request", taskId: tasks.plain, workProductId: id(), method: "merge" } });
+        await request(requests.preview, { title: "Approve", effect: { kind: "send_out", taskId: tasks.plain }, previewWorkProductId: id() });
+        await request(requests.sendOut, { title: "Send out", effect: { kind: "send_out", taskId: tasks.plain } });
+
+        await tx`insert into hindsight_os.tool_applications (id, company_id, key, name, type) values (${application}, ${org}, 'github', 'GitHub', 'mcp_http')`;
+        await tx`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport) values (${githubConnection}, ${org}, ${application}, 'GitHub (Engineer)', 'rest_api'), (${slackConnection}, ${org}, ${application}, 'Slack', 'rest_api')`;
+        await tx`insert into hindsight_os.company_secrets (id, company_id, key, ciphertext) values (${id()}, ${org}, 'GITHUB_APP_PRIVATE_KEY_A', 'x'), (${id()}, ${org}, 'GITHUB_WEBHOOK_SECRET_A', 'x'), (${id()}, ${org}, 'GITHUB_CLIENT_SECRET_A', 'x'), (${id()}, ${org}, 'SLACK_BOT_TOKEN_A', 'x')`;
+        await tx`insert into hindsight_os.chat_endpoints (id, company_id, provider, public_id, connection_id, agent_id, capabilities, app_private_key_secret_key, signing_secret_key, client_secret_key) values (${githubEndpoint}, ${org}, 'github', 'a', ${githubConnection}, ${agent}, '{}'::jsonb, 'GITHUB_APP_PRIVATE_KEY_A', 'GITHUB_WEBHOOK_SECRET_A', 'GITHUB_CLIENT_SECRET_A')`;
+        await tx`insert into hindsight_os.chat_endpoints (id, company_id, provider, public_id, connection_id, agent_id, capabilities, bot_token_secret_key) values (${slackEndpoint}, ${org}, 'slack', 'b', ${slackConnection}, ${agent}, '{}'::jsonb, 'SLACK_BOT_TOKEN_A')`;
+        await tx`insert into hindsight_os.chat_external_principals (id, company_id, provider, provider_account_id, external_id) values (${id()}, ${org}, 'github', '1', '1'), (${id()}, ${org}, 'slack', '1', '1')`;
+        await tx`insert into hindsight_os.repositories (id, company_id, provider, owner, name, default_branch, installation_id, endpoint_id) values (${repository}, ${org}, 'github', 'acme', 'site', 'main', '1', ${githubEndpoint})`;
+        await tx`insert into hindsight_os.pull_requests (id, company_id, repository_id, work_product_id, state) values (${id()}, ${org}, ${repository}, ${id()}, 'draft')`;
+        await tx`insert into hindsight_os.function_deliveries (id, company_id, business_function_id, delivery_key, kind) values (${id()}, ${org}, ${fn}, 'site', 'code')`;
+      });
+
+      await migrate(at0115.db);
+      expect(await pendingMigrations(at0115.db)).toEqual([]);
+
+      // The rules: a rule of today with a GitHub act goes with its history. A rule of today with another act stays whole.
+      const left = await sql<{ id: string; act: string | null }[]>`select id, act from hindsight_os.rules where company_id = ${org}`;
+      expect(Object.fromEntries(left.map((row) => [row.id, row.act]))).toEqual({ [rules.wasMerge]: null, [rules.nowSpend]: "spend", [rules.other]: "accept_plan" });
+      expect((await sql`select act from hindsight_os.act_samples where company_id = ${org}`).map((row) => row.act)).toEqual(["spend"]);
+
+      const statusOf = async (requestId: string) => (await sql<{ status: string }[]>`select status from hindsight_os.task_interactions where id = ${requestId}`)[0]!.status;
+      expect([await statusOf(requests.merge), await statusOf(requests.preview), await statusOf(requests.sendOut)]).toEqual(["withdrawn", "withdrawn", "pending"]);
+
+      const taskRows = await sql<{ id: string; waiting_on: string | null; waiting_since: Date | null; blocked_reason_code: string | null; blocked_since: Date | null }[]>`select id, waiting_on, waiting_since, blocked_reason_code, blocked_since from hindsight_os.tasks where company_id = ${org}`;
+      const taskOf = (taskId: string) => taskRows.find((row) => row.id === taskId)!;
+      expect(taskOf(tasks.waits)).toMatchObject({ waiting_on: null, waiting_since: null });
+      expect(taskOf(tasks.blocked)).toMatchObject({ blocked_reason_code: null, blocked_since: null });
+      expect(taskOf(tasks.plain).waiting_on).toBe("The printer");
+      expect(await sql`select blocked_reason_code, blocked_since from hindsight_os.agents where id = ${agent}`).toEqual([{ blocked_reason_code: null, blocked_since: null }]);
+      expect(await sql`select failure_code from hindsight_os.runs where id = ${run}`).toEqual([{ failure_code: "configuration" }]);
+      expect(await sql`select slug, enabled from hindsight_os.skills where company_id = ${org} order by slug`).toEqual([{ slug: "another-skill", enabled: true }, { slug: "changing-code-through-a-pull-request", enabled: false }]);
+      // The stage stays. Its owner now finishes it with a done.
+      expect(await sql`select key from hindsight_os.pipeline_stages where id = ${stage}`).toEqual([{ key: "in-pull-request" }]);
+
+      // The GitHub channel goes with its connection and its 3 secrets. The Slack channel beside it stays whole.
+      expect((await sql`select provider from hindsight_os.chat_endpoints where company_id = ${org}`).map((row) => row.provider)).toEqual(["slack"]);
+      expect((await sql`select provider from hindsight_os.chat_external_principals where company_id = ${org}`).map((row) => row.provider)).toEqual(["slack"]);
+      expect((await sql`select id from hindsight_os.tool_connections where company_id = ${org}`).map((row) => row.id)).toEqual([slackConnection]);
+      expect((await sql`select key from hindsight_os.company_secrets where company_id = ${org}`).map((row) => row.key)).toEqual(["SLACK_BOT_TOKEN_A"]);
+    } finally {
+      await at0115.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

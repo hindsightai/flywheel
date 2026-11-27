@@ -37,7 +37,11 @@ export interface TestDatabaseOptions {
    * context resets its database.
    */
   suffix?: string;
-  /** A folder of migrations to apply in place of every migration. A test of an old data migration gives the schema of that time. */
+  /**
+   * A folder of migrations to apply in place of every migration. A test of an old data migration gives the schema of
+   * that time. It needs `fresh` and `suffix`: a database that exists is at the schema of today already. `reset` then
+   * empties the tables and seeds nothing, because the seed writes the columns of today.
+   */
   dir?: string;
 }
 
@@ -152,6 +156,9 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
   if (options.fresh && options.suffix === undefined) {
     throw new Error("createTestDatabase({ fresh: true }) needs a suffix: a fresh database is dropped WITH (FORCE), which would disconnect every other suite sharing it");
   }
+  if (options.dir !== undefined && !(options.fresh && options.suffix !== undefined)) {
+    throw new Error("createTestDatabase({ dir }) needs fresh and a suffix: a database that exists is at the schema of today, so the old migrations would apply nothing");
+  }
   // Under the server suite's global setup, each Vitest worker has a database of its own, copied from the template.
   // The files of one worker run one after another, so they share that database the way every file once shared one.
   const template = process.env[TEMPLATE_DATABASE_ENV];
@@ -208,6 +215,7 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
         }
         if (filled.length > 0 && canSkipForeignKeys === false) await sql.unsafe(`TRUNCATE ${tables.join(", ")} CASCADE`);
       }
+      if (options.dir !== undefined) return t.operatorId;
       const { userId } = await seed(db);
       t.operatorId = userId;
       return userId;
