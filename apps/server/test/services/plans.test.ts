@@ -5,6 +5,7 @@ import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
+import { expectFactLines } from "../support/fact-lines";
 import { leadOfInstall, openThePlan } from "../support/open-the-plan";
 import { settleSetup } from "../support/setup-requests";
 import { ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "../../src/services/plans";
@@ -143,86 +144,37 @@ describe("the plan is a document of the business function", () => {
 });
 
 describe("the lead writes the plan first", () => {
-  it("gives the lead one task to write the plan, from the person's first request", async () => {
+  it("gives the lead one task to write the plan: the facts of the function, and the skill", async () => {
     const { lead, planTask } = await aTeamFromNothing();
     expect(planTask).toMatchObject({ assigneeKind: "agent", assigneeId: lead, status: "todo" });
+    expectFactLines(planTask.description, "writing-the-first-plan");
+    expect(planTask.description).toContain(`- businessFunctionId: ${planTask.businessFunctionId}`);
+    expect(planTask.description).toContain('- Answers document: "What the person told the team"');
     expect(planTask.description).toContain(BRIEF);
-    expect(planTask.description).toContain("write_plan");
-    expect(planTask.description).toContain("request_plan_approval");
-    expect(planTask.description).toContain("propose_rule");
-    expect(planTask.description).toContain("writing-the-first-plan");
-    expect(planTask.description).toContain("Write the plan. Follow the skill writing-the-first-plan.");
-    expect(planTask.description).not.toMatch(/seven headings|"Where the work is delivered"/);
+    expect(planTask.description).not.toMatch(/First look|Strategy document|Deliveries/);
+    expect(planTask.description).not.toMatch(/write_plan|request_plan_approval|propose_rule|hire_agent|record_reading|request_access|suggest_connection/);
   });
 
-  /** Part 1, Task 8: before acceptance the lead does the cheap work. It reads first, then builds from what it can reach. */
-  it("tells the lead to do the entry's first look and post it before the plan, and to go on without a tool", async () => {
+  it("gives the first look and the strategy document of the entry as facts", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
-    const text = planTask!.description;
-    const order = [
-      "https://example.com",
-      "Before you write the plan, do the first look below. Post what you found as a comment on this task.",
-      "First look: Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
-      "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
-      "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
-      "Build what the plan needs from what you can reach now. Do not wait for a tool.",
-      "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
-      'Before you write the plan, do the research and write the document "Content strategy" with the skill content-strategy.',
-      "Write the plan. Follow the skill writing-the-first-plan.",
-      "request_plan_approval",
-    ];
-    let last = -1;
-    for (const line of order) {
-      const at = text.indexOf(line);
-      expect(at, line).toBeGreaterThan(last);
-      last = at;
-    }
+    const lines = planTask!.description.split("\n");
+    expectFactLines(planTask!.description, "writing-the-first-plan");
+    expect(lines.find((line) => line.startsWith("- First look: "))).toContain("Read the organization's site.");
+    expect(lines).toContain('- Strategy document: "Content strategy"');
+    expect(lines).toContain("- Skill of the strategy document: content-strategy");
+    expect(planTask!.description).toContain("https://example.com");
   });
 
-  it("gives a team from nothing no first look, and still tells the lead to go on without a tool", async () => {
-    const { planTask } = await aTeamFromNothing();
-    expect(planTask.description).not.toContain("first look");
-    expect(planTask.description).toContain("Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.");
-    expect(planTask.description).toContain("For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.");
-    expect(planTask.description).toContain("Build what the plan needs from what you can reach now. Do not wait for a tool.");
-    expect(planTask.description).toContain("suggest_connection");
-  });
-
-  it("tells the lead to file only the processes that need no other result, and to file the rest later", async () => {
-    const { planTask } = await aTeamFromNothing();
-    expect(planTask.description).toContain("Then file the first task of each process that needs no other result. File the rest when the results come back.");
-    expect(planTask.description).toContain("When new research or a new reading comes back, read your open work against it.");
-  });
-
-  it("names each home the entry's work is delivered to, with its kind, so the lead can look up the tools", async () => {
+  it("lists each delivery of the entry with its kinds", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
-    expect(planTask!.description).toContain("Call list_connections with each kind");
-    expect(planTask!.description).toContain("Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
-  });
-
-  /**
-   * Spec sections 7.1 and 8: make do, and suggest, never ask. A browser walk saw the lead ask the person which
-   * system they publish with. With no tool of a kind, the home is "handed over" and the lead suggests the tool.
-   */
-  it("tells the lead to hand the work over, and to suggest the tool, when no tool of a delivery's kind is connected", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
-    await settleSetup(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
-    const text = planTask!.description;
-    expect(text).toContain("When the organization connects no tool of a kind, do not ask the person which tool they use.");
-    expect(text).toContain('Name that home "handed over".');
-    expect(text).toContain("The team hands over each finished piece with hand_over, as a document the person can paste or publish.");
-    expect(text).toContain("Raise suggest_connection for that kind.");
-    expect(text).not.toMatch(/(?<!do not )ask the person (which|where)/i);
-  });
-
-  it("says nothing about handing over when the entry names no delivery", async () => {
-    const { planTask } = await aTeamFromNothing();
-    expect(planTask.description).not.toContain("handed over");
+    const lines = planTask!.description.split("\n");
+    expect(lines).toContain("- Deliveries:");
+    expect(lines).toContain("  - Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
+    expect(planTask!.description).not.toMatch(/handed over|list_connections/);
   });
 });
 

@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 3
+version: 4
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -11,6 +11,20 @@ requires: [starting-and-ending-a-task]
 Answer each question below in the plan, in your own words. Choose your own headings.
 
 Keep the goals, the hypotheses, the routines and the agents of your team out of the plan. The person sees those records on the Plan page. List in the plan only the agents that the team does not have yet. Put that list under the heading "Agents to hire". The person sees those agents on the approval card.
+
+## Before you write the plan
+
+The task "Write the plan" gives the facts of the function. It gives the person's answers, the first look, the strategy document and the deliveries.
+
+1. Read the document "What the person told the team". It holds every answer that the person gave.
+2. When the task gives a first look, do the first look. Write what you found as a comment on the task.
+3. Read each number that the function reports and that you can reach. Record each one with `record_reading`, with the day that it covers.
+4. For a number that you cannot reach, call `request_access` for its tool. Say what goes unmeasured without that tool.
+5. Build what the plan needs from what you can reach now. Do not wait for a tool.
+6. When a tool would make the work better, say so with `suggest_connection`. Then go on without that tool.
+7. When the task gives a strategy document, do the research and write that document first. Use the skill that the task gives for it. Write every section from figures that you read, and give the source of each figure.
+
+The person reads the strategy document with the plan and accepts the 2 together. The processes of the plan carry out the strategy.
 
 ## 1. The measure
 
@@ -25,6 +39,10 @@ Keep the goals, the hypotheses, the routines and the agents of your team out of 
 - Who reads or uses each work product of the function?
 - What does each reader need from the work product?
 - Where do the readers already read? Choose 1 home for each work product, and write why in 1 sentence.
+
+The task lists each delivery with its kinds. Give 1 home for each delivery. Call `list_connections` with each kind.
+
+When the organization connects no tool of a kind, do not ask the person which tool they use. Give that home the value "handed over". The team hands over each finished piece with `hand_over`, as a document the person can paste or publish. Call `suggest_connection` for that kind. Then go on without that tool.
 
 ## 3. How the measure grows
 
@@ -96,11 +114,13 @@ Propose a rule with `propose_rule` in 2 cases only:
 - The person stated a limit in words. Keep the person's meaning.
 - An act can do harm that the person cannot undo, and no rule covers that act.
 
+Give `businessFunctionId` and a reason with each rule.
+
 Write a preference of the person on the whole approach in the plan. Write a method for 1 stage in the skill of that stage, with `write_skill`. Do not propose a preference or a method as a rule.
 
 ## When the plan is complete
 
-Ask the person to accept the plan with `request_plan_approval`. Give the `businessFunctionId` from the Plan section of your prompt. The rules decide whether a person accepts the plan.
+Save the plan with `write_plan`. Give the `businessFunctionId` of the task and the reason for the change. Ask the person to accept the plan with `request_plan_approval`. Give the `businessFunctionId` from the Plan section of your prompt. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.
 
 ## When the plan is accepted
 
@@ -108,7 +128,7 @@ Ask the person to accept the plan with `request_plan_approval`. Give the `busine
 2. Read the routines of your function with `list_routines`. Each agent that you hire brings the routines of its role. Create a routine only when no routine does that work. Give each routine 1 agent as its owner.
 3. When the function has goals, put the work of each goal on the schedule with `schedule_work`. Follow the skill `planning-the-schedule-of-a-goal`.
 4. For each deliverable, call `create_work_product` with what you know of its subject now. Leave the result to the owner of the stage that makes the result.
-5. For other work, file the first task of each kind of work that needs no other result. File the next task when the result comes back. Give each task an end that an agent can reach.
+5. For other work, file the first task of each kind of work that needs no other result. File the next task when the result comes back. Give each task an end that an agent can reach. Write each task for its subject: what to find out, from which sources, and with which inputs.
 6. When the same work runs on several subjects, file 1 task for each subject. In each task, write what changed in that subject and what is hard to confirm about that subject.
 7. When 2 tasks differ only in the name of the subject, write both tasks again.
 8. When new research or a new reading comes back, read your open work against it. Stop the work that the plan does not support, and say why.

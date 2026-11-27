@@ -126,7 +126,6 @@ describe("accepting the plan of a catalog team opens the work", () => {
     // The lead's first task is the plan, from the draft and the person's answers.
     expect(lead.planTask).toMatchObject({ assigneeId: lead.lead, status: "todo" });
     expect(lead.planTask.description).toContain(ANSWER);
-    expect(lead.planTask.description).toContain("roleKey");
 
     // Before the yes: no hire, and no routine runs.
     const early = await lead.hire({ roleKey: "watcher", rationale: "Research is its own job." });

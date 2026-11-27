@@ -85,6 +85,12 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["learning-from-results", "`list_skills`"],
   ["learning-from-results", "`get_skill`"],
   ["learning-from-results", "`record_reflection`"],
+  ["writing-the-first-plan", "## Before you write the plan"],
+  ["writing-the-first-plan", "`request_access`"],
+  ["writing-the-first-plan", "Do not wait for a tool."],
+  ["writing-the-first-plan", "`list_connections`"],
+  ["writing-the-first-plan", "\"handed over\""],
+  ["writing-the-first-plan", "nobody is hired before the plan is accepted"],
 ];
 
 describe("the methods that left the prompt", () => {

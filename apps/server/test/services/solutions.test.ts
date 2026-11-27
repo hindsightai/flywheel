@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, pacingOf, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../../src/repos/task-comments";
+import { expectFactLines } from "../support/fact-lines";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";
@@ -1333,9 +1334,7 @@ describe("work that reads the answers", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ assigneeKind: "agent", assigneeId: leadAgentId, status: "todo" });
     expect(rows[0]?.description).toContain('"What the person told the team"');
-    expect(rows[0]?.description).toContain("write_plan");
-    expect(rows[0]?.description).toContain("request_plan_approval");
-    expect(rows[0]?.description).toMatch(/reason/i);
+    expectFactLines(rows[0]!.description, "writing-the-first-plan");
     expect(rows[0]?.description).toContain(made.businessFunctionId);
     expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
 

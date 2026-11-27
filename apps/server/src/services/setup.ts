@@ -1,6 +1,6 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, InteractionStatus, SetupAsk, Solution, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
+import type { Actor, InteractionStatus, SetupAsk, Solution, Task, TaskComment, TaskCommentCreate } from "@hindsight-os/shared";
 import { InteractionCreate, NorthStarAnswer, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -11,6 +11,7 @@ import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
 import type { MemoryService } from "./memory";
+import type { TaskService } from "./tasks";
 import { waitsForStage } from "./work-products";
 import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
@@ -43,54 +44,6 @@ export const SETUP_QUESTION_ID = "answer";
 
 /** The most of the person's answers the plan task quotes. The whole document stays on the team. */
 const ANSWERS_QUOTED_MAX_CHARS = 8000;
-
-/**
- * The lead's plan task. An entry that names its deliveries gets one line for each, with its kind, so the lead
- * looks up the tools of that kind with list_connections and names one home for each. With no tool of a kind
- * connected, the home is "handed over": the team hands over each finished piece, and the lead suggests the tool.
- *
- * Part 1, Task 8: before acceptance the lead works alone, hires nobody and fires no routine. So the cheap work comes
- * first: the entry's first look, posted as a comment, then what the plan needs from what the lead can reach now.
- * The text names no domain. The first look is the entry's own. A team from nothing has none.
- */
-function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[], firstLook: string | null, strategy: { key: string; title: string } | null = null): string {
-  const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
-  return [
-    'Read the document "What the person told the team". It holds every answer the person gave.',
-    // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
-    ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
-    ...(firstLook ? ["Before you write the plan, do the first look below. Post what you found as a comment on this task.", `First look: ${firstLook}`] : []),
-    "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
-    "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
-    "Build what the plan needs from what you can reach now. Do not wait for a tool.",
-    "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
-    ...(strategy
-      ? [
-          `Before you write the plan, do the research and write the document "${strategy.title}" with the skill ${strategy.key}. Write every section of it from figures you read, and name the source of each figure.`,
-          `The person reads "${strategy.title}" with the plan and accepts the two together. The plan's processes carry out the strategy.`,
-        ]
-      : []),
-    "Write the plan. Follow the skill writing-the-first-plan.",
-    ...(deliveries.length > 0
-      ? [
-          `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`).join("\n")}`,
-          // Spec sections 7.1 and 8: make do, and suggest, never ask. A missing tool is a suggestion, not a question.
-          [
-            "When the organization connects no tool of a kind, do not ask the person which tool they use.",
-            'Name that home "handed over".',
-            "The team hands over each finished piece with hand_over, as a document the person can paste or publish.",
-            "Raise suggest_connection for that kind. Then go on without it.",
-          ].join(" "),
-        ]
-      : []),
-    `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
-    `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
-    "Then ask to accept the plan with request_plan_approval. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.",
-    "When the plan is accepted, hire the agents the plan lists under Agents to hire, each with a charter you write for this job. Give hire_agent the roleKey of the role that fits the job. The hire then gets that role's skills, stages and routines.",
-    "Then file the first task of each process that needs no other result. File the rest when the results come back. Write each task for its subject: what to find out, from which sources, and which inputs to use.",
-    "When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.",
-  ].join("\n\n");
-}
 
 /** The document the entry names as its strategy, with its title, or null. */
 function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | null | undefined): { key: string; title: string } | null {
@@ -236,7 +189,7 @@ export interface SetupAnswerOutcome {
 export interface SetupServiceDeps {
   log: Logger;
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { silentAssign?: boolean; createdBy?: Actor }): Promise<Task>;
+    openTriggered: TaskService["openTriggered"];
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
     /** backlog -> todo on the caller's transaction, with one wake for the agent that holds it. */
@@ -400,24 +353,26 @@ export function createSetupService(deps: SetupServiceDeps) {
     }
     const answers = await answersBodyWithin(tx, companyId, row.pipelineId);
     const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
-    return deps.tasks.createWithin(
-      tx,
+    const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
+    const strategy = strategyDocumentOf(solution);
+    const deliveries = solution?.deliveries ?? [];
+    const firstLook = solution?.plan?.firstLook ?? null;
+    return deps.tasks.openTriggered(tx, {
       companyId,
-      {
-        title: PLAN_TASK_TITLE,
-        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? [], solution?.plan?.firstLook ?? null, strategyDocumentOf(solution)),
-        status: "todo",
-        priority: 0,
-        assignee: { kind: "agent", id: row.leadAgentId },
-        parentTaskId: null,
-        projectId: null,
-        dueDate: null,
-        businessFunctionId,
-      },
-      null,
-      // The product wrote this task. The person did not, so the system signs it.
-      { createdBy: SYSTEM_ACTOR },
-    );
+      businessFunctionId,
+      agentId: row.leadAgentId,
+      title: PLAN_TASK_TITLE,
+      start: { wake: "assigned" },
+      facts: [
+        ["businessFunctionId", businessFunctionId],
+        ["Answers document", '"What the person told the team"'],
+        ...(quoted ? [["What the person told the team", quoted] as const] : []),
+        ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
+        ...(strategy ? [["Strategy document", JSON.stringify(strategy.title)] as const, ["Skill of the strategy document", strategy.key] as const] : []),
+        ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
+      ],
+      skill: "writing-the-first-plan",
+    });
   }
 
   /**
