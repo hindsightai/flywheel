@@ -56,7 +56,7 @@ import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
-import { findCompanyById } from "../repos/companies";
+import { findCompanyById, listCompanyIds } from "../repos/companies";
 import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
 import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
@@ -233,7 +233,10 @@ export function createSkillService(deps: SkillServiceDeps) {
     for (const row of holders) agentIdsOf.set(row.skillId, [...(agentIdsOf.get(row.skillId) ?? []), row.agentId]);
     return rows.map((row) => {
       const current = row.currentVersionId ? versionById.get(row.currentVersionId) : undefined;
-      const upstream = row.origin === "catalog" ? upstreamEntry(row.originRef ?? row.slug) : undefined;
+      // A built-in row has the shipped file as its upstream, whatever its origin. A row that is not from the catalog
+      // never took a shipped version, so it is a changed copy with an update.
+      const ownCopy = isBuiltIn(row) && row.origin !== "catalog";
+      const upstream = row.origin === "catalog" || isBuiltIn(row) ? upstreamEntry(row.originRef ?? row.slug) : undefined;
       return {
         id: row.id,
         teamId: row.teamId,
@@ -257,9 +260,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         starred: userId !== null && stars.some((star) => star.skillId === row.id && star.userId === userId),
         // An update is a different declared version upstream. Content that changed without a version bump is
         // the author's choice to keep quiet about, and we do not second-guess it by hashing.
-        updateAvailable: upstream !== undefined && (upstream.frontmatter.version ?? null) !== (current?.declaredVersion ?? null),
+        updateAvailable: upstream !== undefined && (ownCopy || (upstream.frontmatter.version ?? null) !== (current?.declaredVersion ?? null)),
         // A version newer than the last one an install or an update wrote. A skill written here has nothing upstream.
-        edited: row.origin !== "authored" && current !== undefined && current.versionNumber > (lastUpstream.get(row.id) ?? 0),
+        edited: ownCopy || (row.origin !== "authored" && current !== undefined && current.versionNumber > (lastUpstream.get(row.id) ?? 0)),
         builtIn: isBuiltIn(row),
         createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
         createdAt: row.createdAt.toISOString(),
@@ -1186,13 +1189,37 @@ export function createSkillService(deps: SkillServiceDeps) {
       return { written, turnedOn };
     },
 
+    /**
+     * The start of the server, for every organization. First the built-in rows. Then each catalog copy that nobody
+     * changed takes the shipped version, for the organization and for each team: the same function as "Update all
+     * unedited". Then 1 log line for each changed copy of a built-in slug, because that copy keeps its text and
+     * does not get what a new version adds. 1 organization that fails does not stop the others.
+     */
+    async bringUpToShippedAll(): Promise<void> {
+      for (const companyId of await listCompanyIds(db)) {
+        try {
+          await service.ensureBuiltIn(companyId);
+          const { updated, failed } = await service.updateUnedited(companyId, null);
+          if (updated.length > 0) log.info("skills took the shipped version", { companyId, slugs: updated.map((skill) => skill.slug) });
+          for (const { skill, reason } of failed) log.warn("a skill could not take the shipped version", { companyId, skillId: skill.id, slug: skill.slug, reason });
+          for (const skill of (await service.list(companyId, null)).filter((row) => row.edited && isBuiltInSlug(catalog, row.slug))) {
+            log.warn("a changed copy of a built-in skill keeps its text", { companyId, skillId: skill.id, slug: skill.slug, teamId: skill.teamId, origin: skill.origin });
+          }
+        } catch (err) {
+          log.error("could not bring the skills of an organization up to the shipped version", { companyId, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    },
+
     /** Bring an installed catalog or source skill up to what upstream has now. Agents keep it; the files change. */
     async installUpdate(companyId: string, skillId: string, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
-      if (row.origin === "authored") throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
+      if (row.origin === "authored" && !isBuiltIn(row)) throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
       const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : upstreamEntry(row.originRef ?? row.slug);
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
-      await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor, { ...options, teamId: row.teamId });
+      // The person takes the shipped version of a built-in skill that was written here. From now on it is a catalog copy.
+      if (row.origin === "authored") await db.update(skills).set({ origin: "catalog", originRef: row.slug, updatedAt: now() }).where(eq(skills.id, row.id));
+      await installEntry(companyId, upstream, row.origin === "source" ? "source" : "catalog", row.sourceId, actor, { ...options, teamId: row.teamId });
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 

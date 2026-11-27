@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
 import { RoutineCreate } from "@hindsight-os/shared";
 import { builtInSkills } from "@hindsight-os/skills-catalog";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
@@ -190,6 +190,48 @@ describe("a built-in skill of an organization", () => {
     const own = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor());
     expect(await ctx.services.skills.ensureBuiltIn(companyId)).toEqual({ written: [], turnedOn: [] });
     expect((await ofOrganization()).filter((skill) => skill.slug === "memory-protocol").map((skill) => [skill.id, skill.origin])).toEqual([[own.id, "authored"]]);
+  });
+
+  /** Makes the current version of a skill look older than the shipped file. */
+  const makeOld = async (skillId: string) => {
+    const [row] = await ctx.db.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId));
+    await ctx.db.update(skillVersions).set({ declaredVersion: "0" }).where(eq(skillVersions.id, row!.versionId!));
+  };
+  const changeText = async (skillId: string) => {
+    const detail = await ctx.services.skills.get(companyId, skillId, null);
+    const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nRead the brief first.\n` } : file));
+    return ctx.services.skills.write(companyId, skillId, { files, summary: "The person asked for it" }, actor());
+  };
+
+  it("takes the shipped version at the start when nobody changed it, and keeps a copy that a person changed", async () => {
+    const unchanged = await one("memory-protocol");
+    const changed = await one("starting-and-ending-a-task");
+    await changeText(changed.id);
+    await makeOld(unchanged.id);
+    await makeOld(changed.id);
+    await ctx.services.skills.bringUpToShippedAll();
+    expect(await one("memory-protocol")).toMatchObject({ currentVersion: unchanged.currentVersion + 1, updateAvailable: false, edited: false });
+    // The write of the person made version 2. The start made no version.
+    expect(await one("starting-and-ending-a-task")).toMatchObject({ currentVersion: 2, updateAvailable: true, edited: true });
+  });
+
+  it("takes the shipped version of a team's unchanged copy of any shipped skill", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "A team" } }, actor());
+    const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "changing-the-plan")));
+    await makeOld(copy!.id);
+    await ctx.services.skills.bringUpToShippedAll();
+    expect(await ctx.services.skills.get(companyId, copy!.id, null)).toMatchObject({ currentVersion: 2, updateAvailable: false, edited: false });
+  });
+
+  it("shows a row of its slug that a person wrote as changed, with an update that the person can take", async () => {
+    await ctx.db.delete(skills).where(eq(skills.id, (await one("memory-protocol")).id));
+    const body = "---\nname: memory-protocol\ndescription: Open this when you use the memory.\n---\n\n# Ours\n\nOur own method.\n";
+    const own = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor());
+    await ctx.services.skills.bringUpToShippedAll();
+    expect(await one("memory-protocol")).toMatchObject({ id: own.id, builtIn: true, origin: "authored", edited: true, updateAvailable: true, currentVersion: 1 });
+    const taken = await ctx.services.skills.installUpdate(companyId, own.id, actor());
+    expect(taken).toMatchObject({ origin: "catalog", edited: false, updateAvailable: false, currentVersion: 2 });
+    expect(taken.files[0]!.body).not.toContain("Our own method.");
   });
 });
 

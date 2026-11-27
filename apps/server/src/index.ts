@@ -136,6 +136,9 @@ export async function main() {
   // browser folders that started before this server is killed, before HTTP listens and before the scheduler starts.
   const bootedAt = Date.now() - Math.ceil(process.uptime() * 1000);
   await app.browsers.reapLeftovers(bootedAt).catch((err: unknown) => log.error("left-over browsers could not be killed", { error: describeError(err) }));
+  // Every agent reads its methods from skills. An organization made before this version gets its built-in rows
+  // here, and each unchanged copy takes the shipped text, before HTTP listens and before the scheduler starts a run.
+  await services.skills.bringUpToShippedAll().catch((err: unknown) => log.error("could not bring the skills up to the shipped version", { error: describeError(err) }));
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });
