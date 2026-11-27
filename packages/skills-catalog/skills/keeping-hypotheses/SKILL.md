@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
-description: "Open this when your team writes down, tests or decides what it believes moves a measure. Read here how to write down each belief, test it with a goal or a test, decide it from the evidence, and keep every result, failed ones too."
-version: 3
+description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
+version: 4
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -49,6 +49,10 @@ Choose the day from the wait of the measure. A measure moves some days after the
 A goal tests one hypothesis. The goal names the hypothesis it tests. Set the status to `testing` with `decide_hypothesis` when a goal or a test starts on it.
 
 A test of one choice can test a hypothesis of scope `piece`. Give its id as `hypothesisId` to `start_experiment`. The decision of the test adds a link to the evidence of the hypothesis.
+
+A team test tests a hypothesis of scope `team`. It compares periods of 1 measure, with the change and without the change. On the review day, the server opens "Decide the team test" for the lead. The task gives each period with its median, its spread and its count.
+
+Look for other causes in the same days: a season, an outside event or other work of the team. Decide with `decide_team_test`: `kept` or `reverted`. Give the other causes that you checked in `otherCausesChecked`. Give the reason with the numbers.
 
 A met goal is evidence for the hypothesis. A missed goal is evidence against it.
 

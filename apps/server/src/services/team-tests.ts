@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { teamTests, newId, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, SYSTEM_ACTOR, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
@@ -87,26 +87,10 @@ function statsWords(stats: { median: number | null; spread: number | null; count
   return `median ${numberWords(stats.median)}, spread ${numberWords(stats.spread ?? 0)}, ${stats.count} ${stats.count === 1 ? "reading" : "readings"}.`;
 }
 
-/** The description of "Decide the team test". */
-export function reviewDescription(test: Pick<TeamTestRow, "id" | "measureKey" | "change" | "alternate">, periods: readonly TeamTestPeriod[], pooled: { with: ReturnType<typeof statsOf>; without: ReturnType<typeof statsOf> } | null): string {
-  return [
-    `The team test ${test.id} reached its review day. Decide it.`,
-    `The change: ${JSON.stringify(test.change)}. The measure: ${test.measureKey}.`,
-    "",
-    "The periods:",
-    ...periods.map((period) => `- ${period.startOn} to ${period.endOn}, ${period.withChange ? "with" : "without"} the change: ${statsWords(period)}`),
-    ...(pooled ? ["", `All periods with the change: ${statsWords(pooled.with)}`, `All periods without the change: ${statsWords(pooled.without)}`] : []),
-    "",
-    OTHER_CAUSES_LIMIT,
-    "Look for other causes in the same days, such as a season, an outside event or other work of the team.",
-    "Decide with decide_team_test: kept or reverted. Name the other causes you checked in otherCausesChecked. Give the reason with the numbers.",
-  ].join("\n");
-}
-
 export interface TeamTestServiceDeps {
   db: Database;
   log: Logger;
-  tasks: Pick<TaskService, "createWithin">;
+  tasks: Pick<TaskService, "openTriggered">;
   now?: () => Date;
   /** PRD 4.15.1: a test that starts or is decided goes to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainTeamTest"> | undefined;
@@ -235,13 +219,22 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
           const made = await db.transaction(async (tx) => {
             const [row] = await tx.select().from(teamTests).where(eq(teamTests.id, due.id)).for("update");
             if (!row || row.status !== "running") return null;
-            const task = await deps.tasks.createWithin(
-              tx,
-              row.companyId,
-              { title: TEAM_TEST_REVIEW_TITLE, description: reviewDescription(row, periods, pooled), status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: row.businessFunctionId },
-              null,
-              { createdBy: SYSTEM_ACTOR },
-            );
+            const task = await deps.tasks.openTriggered(tx, {
+              companyId: row.companyId,
+              businessFunctionId: row.businessFunctionId,
+              agentId: lead,
+              title: TEAM_TEST_REVIEW_TITLE,
+              start: { wake: "assigned" },
+              facts: [
+                ["Team test", row.id],
+                ["Change", JSON.stringify(row.change)],
+                ["Measure", row.measureKey],
+                ["Periods", periods.map((period) => `${period.startOn} to ${period.endOn}, ${period.withChange ? "with" : "without"} the change: ${statsWords(period)}`)],
+                ...(pooled ? [["All periods with the change", statsWords(pooled.with)] as const, ["All periods without the change", statsWords(pooled.without)] as const] : []),
+                ["Limit of the comparison", OTHER_CAUSES_LIMIT],
+              ],
+              skill: "keeping-hypotheses",
+            });
             await tx.update(teamTests).set({ status: "due", reviewTaskId: task.id, result: { periods } }).where(eq(teamTests.id, row.id));
             return task;
           });

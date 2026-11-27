@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { businessFunctions, facts, hypotheses, measures, newId, tasks, teamTests } from "@hindsight-os/db";
 import { MeasureDefine, type TeamTest } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { OTHER_CAUSES_LIMIT, periodStats, spreadOf, TEAM_TEST_REVIEW_TITLE, teamTestPlan } from "../../src/services/team-tests";
 
@@ -145,6 +146,9 @@ describe("team tests on the database", () => {
     expect(task!.description).toContain(OTHER_CAUSES_LIMIT);
     expect(OTHER_CAUSES_LIMIT).toBe("A comparison of periods cannot rule out other causes, such as a season or an outside event.");
     expect(task!.description).toContain(test.id);
+    expectFactLines(task!.description, "keeping-hypotheses");
+    expect(task!.description).toContain(`- Team test: ${test.id}`);
+    expect(task!.description).not.toMatch(/decide_team_test|Look for other causes|Decide it/);
     expect(task!.description).toContain("without the change: median 101, spread 0, 7 readings.");
     expect(task!.description).toContain("with the change: median 140, spread 0, 7 readings.");
     const [row] = await ctx.db.select().from(teamTests).where(eq(teamTests.id, test.id));
