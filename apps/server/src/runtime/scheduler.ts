@@ -15,7 +15,7 @@ import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
-import { waitsForStage } from "../services/work-products";
+import { waitsForStage } from "../services/stage-graph";
 import type { WakeService } from "../services/wakes";
 import { decideAdmission, usageRefusal } from "./admission";
 import type { Executor as RunExecutor } from "./executor";

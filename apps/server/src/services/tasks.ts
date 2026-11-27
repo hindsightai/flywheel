@@ -66,7 +66,8 @@ import type { LibraryResearchSeam } from "./library";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
-import { waitsForStageRefusal, type WorkProductService } from "./work-products";
+import { choiceAfterDoneWithin, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
+import type { WorkProductService } from "./work-products";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -125,8 +126,6 @@ export interface TaskServiceDeps {
 /** What the task service asks of the work product service. Spec 2026-11-03, rules 4, 5 and 7. */
 export interface TaskWorkProductSeam {
   afterTaskDoneWithin: WorkProductService["afterTaskDoneWithin"];
-  choiceAfterDoneWithin: WorkProductService["choiceAfterDoneWithin"];
-  wouldSendOut: WorkProductService["wouldSendOut"];
   sendBackWithin: WorkProductService["sendBackWithin"];
   fileRefusal: WorkProductService["fileRefusal"];
   nextTaskRefusal: WorkProductService["nextTaskRefusal"];
@@ -436,7 +435,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (moved.workProduct.sentOutAt) await wakeForLookBack(tx, companyId, closed, moved.workProduct, actor);
       return;
     }
-    const choice = await deps.workProducts.choiceAfterDoneWithin(tx, closed);
+    const choice = await choiceAfterDoneWithin(tx, closed);
     if (!choice?.stage.ownerAgentId) return;
     await deps.wakes.enqueue(tx, {
       companyId,
@@ -785,7 +784,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
     // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
-    const goesOut = deps.workProducts ? await deps.workProducts.wouldSendOut(tx, current) : true;
+    const goesOut = await wouldSendOut(tx, current);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     // Part 5: the mark counts the times this task went out. The caller retains the send-out after its commit.
@@ -1310,7 +1309,7 @@ export function createTaskService(deps: TaskServiceDeps) {
            * task did not go out, and still passed.
            */
           const data: Record<string, unknown> = { before: current.status, after: patch.status };
-          const goesOut = patch.status === "done" && deps.workProducts !== undefined && (await deps.workProducts.wouldSendOut(tx, current));
+          const goesOut = patch.status === "done" && (await wouldSendOut(tx, current));
           if (goesOut) sentOut = true;
           if (goesOut) data.sentOut = true;
           if ((goesOut || held || checksPassed) && isReviewer(current, actor)) data.review = "pass";

@@ -34,7 +34,8 @@ import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import { waitsForStage, waitsForStageRefusal, type WorkProductService } from "./work-products";
+import { nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
+import type { WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -58,7 +59,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextStageFor" | "nextTaskRefusal">;
+  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch" | "nextTaskRefusal">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -576,7 +577,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * The stage's skill goes onto the task when the work product enters the stage.
          */
         const written = await db.transaction(async (tx) => {
-          const next = await deps.workProducts.nextStageFor(tx, p.companyId, workProductId, stageKey);
+          const next = await nextStageFor(tx, p.companyId, workProductId, stageKey);
           return deps.tasks.createWithin(
             tx,
             p.companyId,

@@ -864,7 +864,6 @@ describe("an agent marking a deliverable task done", () => {
             return real.approveIfStillPending(...args);
           },
         },
-        workProducts: ctx.services.workProducts,
       });
       expect(await racing.sendOutOverdue(new Date())).toBe(0);
       expect(await requestOf(requestId)).toMatchObject({ status: "change_requested", result: { note: "Cut the first ten seconds.", effectState: "pending" } });

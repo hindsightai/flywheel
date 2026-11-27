@@ -4,6 +4,7 @@ import { MeasureDefine, TaskPatch, type PipelineStageCreate } from "@hindsight-o
 import { aWrittenNextTask, aWrittenTask as aTaskWrittenFor, FIRST_TASK, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
+import * as stageGraph from "../../src/services/stage-graph";
 import type { WorkProductOutcome } from "../../src/services/work-products";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";
@@ -135,7 +136,7 @@ const commentsOf = (taskId: string) => ctx.db.select().from(taskComments).where(
 const wouldSendOut = (taskId: string) =>
   ctx.db.transaction(async (tx) => {
     const [row] = await tx.select().from(tasksTable).where(eq(tasksTable.id, taskId));
-    return ctx.services.workProducts.wouldSendOut(tx, row!);
+    return stageGraph.wouldSendOut(tx, row!);
   });
 
 describe("rule 3: entering a stage starts its task", () => {

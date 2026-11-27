@@ -13,7 +13,7 @@ import { findCompanyById } from "../repos/companies";
 import { approvedSinceLastChange, findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
-import type { WorkProductService } from "./work-products";
+import { nextStageOf, wouldSendOut } from "./stage-graph";
 import { assertChangedFile, assertSignOffMediaWithin } from "./version-media";
 import { deliverableMediaOf } from "../repos/work-product-reads";
 import { listRows as listPermissionRows, type ToolPermissionRow } from "../repos/tool-permissions";
@@ -26,8 +26,6 @@ export interface RuleHoldServiceDeps {
   log: Logger;
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
-  /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
-  workProducts: Pick<WorkProductService, "wouldSendOut" | "nextStageOf">;
   /** Task A5: a tool set to Allow lets go the calls that wait for it. The rule service reads each one again. */
   heldCalls?: Pick<RuleService, "releaseCallsOfToolWithin" | "releaseCallsOfToolAfter"> | undefined;
 }
@@ -530,7 +528,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
     if (actor?.kind !== "agent" || !task.workProductId) return null;
     // Only a done that sends a work product out is held. Other work stays inside the organization.
-    if (!(await deps.workProducts.wouldSendOut(tx, task))) return null;
+    if (!(await wouldSendOut(tx, task))) return null;
     const [type] = await tx
       .select({ label: deliverableTypes.label, fields: deliverableTypes.fields })
       .from(workProducts)
@@ -567,7 +565,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
 
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.
-    const next = await deps.workProducts.nextStageOf(tx, task);
+    const next = await nextStageOf(tx, task);
     const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
     const sentence = `${act} waits for a person.${starts} The rule says: ${rule.text}`;
     const refusal = refusalOf(sentence);

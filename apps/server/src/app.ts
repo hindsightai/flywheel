@@ -452,7 +452,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
-  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, fileRefusal: notBuiltYet, nextTaskRefusal: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
+  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, sendBackWithin: notBuiltYet, fileRefusal: notBuiltYet, nextTaskRefusal: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
   // PRD 4.6 and plan 2026-11-24, Task C4: a goal with scheduled work that ends runs the function's routine "Plan the
   // schedule" soon. The routine service needs the task service, so it is built after the tasks. The hook waits for it.
   const routinesRef: { current: Pick<RoutineService, "runSoonWithin"> | null } = { current: null };
@@ -490,7 +490,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
   // Work products carry the stage. A given stage task goes through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, wakes, memory });
-  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, fileRefusal: workProducts.fileRefusal, nextTaskRefusal: workProducts.nextTaskRefusal, askForNextTaskOfTaskWithin: workProducts.askForNextTaskOfTaskWithin });
+  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, sendBackWithin: workProducts.sendBackWithin, fileRefusal: workProducts.fileRefusal, nextTaskRefusal: workProducts.nextTaskRefusal, askForNextTaskOfTaskWithin: workProducts.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -772,7 +772,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks, memory });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
-  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts, heldCalls: rules });
+  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, heldCalls: rules });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   hireHoldsRef.current = createHireHolds({ requests: interactions });
   /**

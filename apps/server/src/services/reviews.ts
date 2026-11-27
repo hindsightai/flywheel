@@ -13,7 +13,7 @@ import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf,
 import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
-import { waitsForStage } from "./work-products";
+import { waitsForStage } from "./stage-graph";
 import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
 import { keyOf, type LessonTarget } from "./lessons";

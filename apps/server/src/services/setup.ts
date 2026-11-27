@@ -12,7 +12,7 @@ import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
 import type { MemoryService } from "./memory";
 import type { TaskService } from "./tasks";
-import { waitsForStage } from "./work-products";
+import { waitsForStage } from "./stage-graph";
 import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
