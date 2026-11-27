@@ -774,7 +774,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_deliverable_types",
     title: "List deliverable types",
     description:
-      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that creates one, with its businessFunctionId. Give these ids to create_work_product.",
+      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that creates one, with its businessFunctionId. The tool create_work_product takes typeId, or typeKey with businessFunctionId.",
     input: {},
     claims: [],
     sideEffect: "read",
@@ -789,7 +789,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a work product is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
@@ -843,7 +843,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_routines",
     title: "List routines",
     description:
-      "Every routine in the organization: its id, name, instructions, the agent it is for, its business function, its schedule, and when it last and next runs. Read your function's routines before you create one, so you do not create a second routine for the same work.",
+      "Every routine in the organization: its id, name, instructions, the agent it is for, its business function, its schedule, and when it last and next runs.",
     input: {},
     claims: [],
     sideEffect: "read",
@@ -885,7 +885,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "delete_routine",
     title: "Delete a routine",
     description:
-      "Delete a routine of your team's function. Only the team lead may do this. Use it for a routine that repeats the work of another routine. To stop work you may want again, call update_routine with enabled false. Give routineId and the reason.",
+      "Delete a routine of your team's function. Only the team lead may do this. To stop a routine and keep it, use update_routine. Give routineId and the reason.",
     input: { routineId: Id, reason: z.string().min(1).max(1000) },
     claims: [],
     sideEffect: "write",
@@ -895,7 +895,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the person asked or what the work needs. Then record each reading with record_reading, and name the key in moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the person asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
@@ -935,7 +935,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "set_cadence",
     title: "Set the cadence",
     description:
-      "Set how often your function delivers its work, from the person's answer. Only the team lead may do this. Give businessFunctionId for your team's function. Give kind: clock_slot for work that goes out at set times of day, rate for a count of pieces in a period, or response_window for an answer within a time. For clock_slot, give times as HH:MM and the timezone. Use the timezone the person named, else the timezone of your function's routines. For rate, give count and periodMinutes. For response_window, give withinMinutes. Give wipCap: how many finished pieces may wait before the team stops starting new ones. Give the reason: what the person said, or the line of the plan. A new call replaces the cadence.",
+      "Set how often your function delivers its work, from the person's answer. Only the team lead may do this. Give businessFunctionId for your team's function. Give kind: clock_slot for work that goes out at set times of day, rate for a count of pieces in a period, or response_window for an answer within a time. For clock_slot, give times as HH:MM and the timezone. Give timezone: the timezone that the person gave, else the timezone of the routines of your function. For rate, give count and periodMinutes. For response_window, give withinMinutes. Give wipCap: how many finished pieces may wait before the team stops starting new ones. Give the reason: what the person said, or the line of the plan. A new call replaces the cadence.",
     input: {
       businessFunctionId: Id,
       kind: z.enum(COMMITMENT_KINDS),
