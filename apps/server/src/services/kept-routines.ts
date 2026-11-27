@@ -49,7 +49,10 @@ export async function keptRoutineOf(tx: Executor, companyId: string, businessFun
   return row ?? null;
 }
 
-/** What the team and the business function services call when a function gets a lead or its lead changes. */
+/**
+ * What the team and the business function services call when a function gets a lead or its lead changes. A change of
+ * the team lead, and a move of a function to another team, also give the lead of the team the skills of a lead.
+ */
 export interface KeptRoutineHook {
   /**
    * Creates each kept routine that the function does not have. Answers how many it created. A routine reads `timeZone`
@@ -61,11 +64,15 @@ export interface KeptRoutineHook {
   /**
    * After a function moves to another team: syncs the lead as `syncKeptRoutinesWithin` does. Then each kept routine
    * reads its skills from the new team. The new lead gets each skill of the entry that the new team does not have.
+   * The lead of the new team gets the skills of a lead.
    */
   teamChangedWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void>;
   /** The lead of each function of the team, before a change of the team lead. */
   leadsOfTeamWithin(tx: Executor, companyId: string, teamId: string): Promise<Map<string, string | null>>;
-  /** After a change of the team lead: syncs each function of the team whose lead is different from `before`. */
+  /**
+   * After a change of the team lead: syncs each function of the team whose lead is different from `before`. The lead
+   * of the team gets the skills of a lead, for each function of the team.
+   */
   syncTeamWithin(tx: Executor, companyId: string, teamId: string, before: Map<string, string | null>): Promise<void>;
 }
 
@@ -73,7 +80,7 @@ export interface KeptRoutineDeps {
   db: Database;
   log: Logger;
   routines: Pick<RoutineService, "createWithin" | "reassignKeptWithin" | "resolveSkillsAgainWithin">;
-  skills: Pick<SkillService, "entryFor" | "installForAgentsWithin">;
+  skills: Pick<SkillService, "entryFor" | "installForAgentsWithin" | "giveLeadSkillsWithin">;
 }
 
 export function createKeptRoutines(deps: KeptRoutineDeps) {
@@ -172,6 +179,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     if (leadId !== oldLeadId) await syncKeptRoutinesWithin(tx, companyId, businessFunctionId, oldLeadId);
     const [fn] = await tx.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
     if (!fn) return;
+    await deps.skills.giveLeadSkillsWithin(tx, companyId, fn.teamId);
     const kept = await tx
       .select({ id: routines.id, keptKey: routines.keptKey })
       .from(routines)
@@ -196,6 +204,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
       const old = before.get(functionId) ?? null;
       if (lead !== old) await syncKeptRoutinesWithin(tx, companyId, functionId, old);
     }
+    await deps.skills.giveLeadSkillsWithin(tx, companyId, teamId);
   }
 
   return {

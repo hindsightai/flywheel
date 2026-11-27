@@ -105,7 +105,7 @@ export interface SolutionServiceDeps {
   facts: Pick<FactService, "defineWithin">;
   kpis: Pick<KpiService, "defineWithin">;
   /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
-  skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
+  skills: Pick<SkillService, "installForAgentsWithin" | "entryFor" | "giveRoleSkillsWithin">;
   /** The rules a team starts with: the standard guardrails, then the entry's own rules. */
   rules: Pick<RuleService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
@@ -1094,14 +1094,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (!solution || !role) return;
     // The hire takes the copies of its team. An agent with no team takes no catalog skill.
     const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
-    const teamId = hired?.teamId ?? null;
-    for (const declared of solution.skills) {
-      if (!teamId) break;
-      if (!declared.roles.includes(role.key)) continue;
-      const entry = deps.skills.entryFor(declared.slug, solution.key);
-      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agentId], null);
-    }
+    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId);
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
     if (prepared.pipelineId && steps.length > 0) {

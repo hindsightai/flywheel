@@ -52,7 +52,7 @@ import type {
   TeamSkillList,
   TeamSkillRead,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { findSolution, START_FROM_NOTHING, SYSTEM_ACTOR, type Solution } from "@hindsight-os/shared";
 import { FrontmatterError, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
@@ -595,6 +595,38 @@ export function createSkillService(deps: SkillServiceDeps) {
     // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
     if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId }))).onConflictDoNothing();
     return skillId;
+  }
+
+  /**
+   * Each skill that the entry gives to the role goes to the agent, as the copy of the team. `installForAgentsWithin`
+   * makes a copy that the team does not have, and the skill policy decides, as for an install.
+   */
+  async function giveRoleSkillsWithin(tx: Executor, companyId: string, teamId: string, solution: Solution, roleKey: string, agentId: string): Promise<void> {
+    for (const declared of solution.skills) {
+      if (!declared.roles.includes(roleKey)) continue;
+      const entry = service.entryFor(declared.slug, solution.key);
+      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
+      await installForAgentsWithin(tx, companyId, teamId, entry, [agentId], null);
+    }
+  }
+
+  /**
+   * The lead of the team gets the skills of a lead, for each function of the team. The catalog entry of the function
+   * says which skills its lead role holds. A function made by hand has no entry. Its lead gets the lead skills of the
+   * entry for a team built by hand, which has general skills only.
+   *
+   * A skill of a team goes only to an agent of that team. So a lead that is an agent of another team, or of no team,
+   * gets nothing. The earlier lead keeps its skills. A skill that the skill policy refuses stops the caller's change.
+   */
+  async function giveLeadSkillsWithin(tx: Executor, companyId: string, teamId: string): Promise<void> {
+    const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    if (!team?.leadAgentId || (await teamOfAgent(tx, companyId, team.leadAgentId)) !== teamId) return;
+    const fns = await tx.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id));
+    const entries = new Map(fns.map((fn) => (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? START_FROM_NOTHING).map((solution) => [solution.key, solution]));
+    for (const solution of entries.values()) {
+      const role = solution.roles.find((candidate) => candidate.lead);
+      if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId);
+    }
   }
 
   /**
@@ -1263,6 +1295,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     installForAgentsWithin,
+    giveRoleSkillsWithin,
+    giveLeadSkillsWithin,
 
     /**
      * The catalog entry one slug names: the general catalog first, then the skills the solution ships.
