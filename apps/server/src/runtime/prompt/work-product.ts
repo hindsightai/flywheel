@@ -10,8 +10,6 @@ export function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"
   const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${oneLine(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
   if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
-  if (wp.stage) lines.push(`- Stage now: ${JSON.stringify(wp.stage)}${wp.servedStage && wp.servedStage !== wp.stage ? `. This task was opened in ${JSON.stringify(wp.servedStage)}.` : ""}`);
-  if (wp.stages.length > 0) lines.push(`- Its stages: ${wp.stages.map((stage) => (stage.owner ? `${oneLine(stage.name)} (${oneLine(stage.owner)})` : oneLine(stage.name))).join(" → ")}`);
   if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);
   lines.push(...deliverableLines(wp, tools));
   const done = wp.done;

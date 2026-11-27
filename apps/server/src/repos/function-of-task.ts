@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
 import { findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -126,8 +126,8 @@ export interface WorkProductOfTask {
   fields: Record<string, unknown>;
   /** The stage the work product is in now. */
   stage: string | null;
-  /** The stage the work product was in when the task was opened. */
-  servedStage: string | null;
+  /** The stage the task was opened for: its key, its owner, what done means, and the slug of its skill. */
+  taskStage: { key: string; name: string; owner: string | null; description: string; skill: string | null } | null;
   /** The type's stages in order, each with its owner's name. */
   stages: Array<{ name: string; owner: string | null }>;
   done: DoneOnTask;
@@ -153,7 +153,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     .limit(1);
   if (!row) return null;
   const stages = row.pipelineId
-    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, isTerminal: pipelineStages.isTerminal, owner: agents.name }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, eq(skills.id, pipelineStages.skillId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
     : [];
   const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
   const at = stages.findIndex((stage) => stage.id === row.stageId);
@@ -187,6 +187,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     }
   }
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
+  const taskStage = stages.find((stage) => stage.id === row.servedStageId);
   const [deliverable] = await db
     .select({ version: documentRevisions.revisionNumber, note: documentRevisions.summary })
     .from(documents)
@@ -201,7 +202,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     sendsOut: row.isDeliverable,
     fields: row.fields as Record<string, unknown>,
     stage: nameOf(row.stageId),
-    servedStage: nameOf(row.servedStageId),
+    taskStage: taskStage ? { key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
     done,
     resolution: row.resolution,

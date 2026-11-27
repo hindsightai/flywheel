@@ -26,8 +26,8 @@ export interface TaskWorkProduct {
   fields: Record<string, unknown>;
   /** The stage it is in now. */
   stage: string | null;
-  /** The stage it was in when the task was opened. */
-  servedStage: string | null;
+  /** The stage this task was opened for: its key, its owner, what done means, and the slug of its skill. Null for a task with no stage. */
+  taskStage: { key: string; name: string; owner: string | null; description: string; skill: string | null } | null;
   stages: Array<{ name: string; owner: string | null }>;
   done: TaskDone;
   resolution: string | null;

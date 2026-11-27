@@ -13,6 +13,7 @@ import { outcomeSection } from "./outcome";
 import { recordsSection } from "./records";
 import { rulesSection } from "./rules";
 import { skillsSection } from "./skills";
+import { stageSection } from "./stage";
 import { taskSection, taskTreeSection } from "./task";
 import { teamRuntimeFaultsSection, teamWorkSection } from "./team-work";
 import { documentsSection, threadSection } from "./thread-and-documents";
@@ -60,6 +61,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...lessonsToCheckSection(input),
     ...knownSection(input, held),
     ...taskSection(input),
+    ...stageSection(input),
     ...functionSection(input),
     ...taskTreeSection(input),
     ...threadSection(input, held),

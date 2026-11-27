@@ -614,7 +614,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // Plan Part E, Task E2: only a task on a work product gets a brief. It waits at most `briefTimeoutMs`.
     const brief =
       task && workProduct && learnedFunctionId && deps.memory?.briefForRun
-        ? await deps.memory.briefForRun({ company, functionId: learnedFunctionId, task: { title: task.title }, workProduct: { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.label }, stage: workProduct.servedStage ?? workProduct.stage, timeoutMs: pacing.briefTimeoutMs })
+        ? await deps.memory.briefForRun({ company, functionId: learnedFunctionId, task: { title: task.title }, workProduct: { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.label }, stage: workProduct.taskStage?.name ?? workProduct.stage, timeoutMs: pacing.briefTimeoutMs })
         : null;
     const input: PromptInput = {
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },

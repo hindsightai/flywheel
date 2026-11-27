@@ -1,0 +1,62 @@
+import { stageSection } from "../../../src/runtime/prompt/stage";
+import type { PromptInput, TaskWorkProduct } from "../../../src/runtime/prompt";
+import { base } from "./base";
+
+const workProduct = (over: Partial<TaskWorkProduct> = {}): TaskWorkProduct => ({
+  id: "01a1-wp",
+  title: "A page",
+  typeId: "01a1-type",
+  label: "Page",
+  sendsOut: true,
+  fields: {},
+  stage: "Draft",
+  taskStage: { key: "draft", name: "Draft", owner: "Writer", description: "The page is written against the outline.", skill: "drafting-a-page" },
+  stages: [{ name: "Outline", owner: "Editor" }, { name: "Draft", owner: "Writer" }, { name: "Out", owner: null }],
+  done: { kind: "nothing" },
+  resolution: null,
+  ...over,
+});
+const skill = (path?: string) => ({ slug: "drafting-a-page", description: "Open this when you draft a page.", body: "The method.", ...(path === undefined ? {} : { path }) });
+/** The section for a task with this work product, on a run with these skills. */
+const stageOf = (wp: TaskWorkProduct, skills: PromptInput["skills"]) => stageSection({ ...base, skills, task: { ...base.task, workProduct: wp } });
+
+describe("the stage of a task in the prompt", () => {
+  it("gives the stage, its owner, what done means, the file of the stage's skill, and the stages in order", () => {
+    expect(stageOf(workProduct(), [skill("/x/_skills/r1/drafting-a-page/SKILL.md")])).toEqual([
+      "",
+      "## Your stage",
+      '- Stage: "Draft", key "draft". Owner: Writer.',
+      "- Done means: The page is written against the outline.",
+      "- Skill of this stage: drafting-a-page. File: /x/_skills/r1/drafting-a-page/SKILL.md",
+      "- The stages: Outline (Editor) → Draft (Writer) → Out",
+    ]);
+  });
+
+  it("gives the slug only, for a harness that reads no files", () => {
+    expect(stageOf(workProduct(), [skill()])).toContain("- Skill of this stage: drafting-a-page.");
+  });
+
+  it("prints no skill line when the run does not have the stage's skill", () => {
+    expect(stageOf(workProduct(), []).some((line) => line.startsWith("- Skill of this stage"))).toBe(false);
+  });
+
+  it("prints nothing for a task with no stage, and for a task with no work product", () => {
+    expect(stageOf(workProduct({ taskStage: null }), [])).toEqual([]);
+    expect(stageSection({ ...base, task: { ...base.task, workProduct: null } })).toEqual([]);
+    expect(stageSection({ ...base, task: null })).toEqual([]);
+  });
+
+  it("prints no skill line for a stage with no skill, and no done line for a stage with no description", () => {
+    const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft", owner: null, description: "", skill: null } }), []);
+    expect(lines).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". No owner.', "- The stages: Outline (Editor) → Draft (Writer) → Out"]);
+  });
+
+  it("says where the work product is now, when it left the stage of the task", () => {
+    expect(stageOf(workProduct({ stage: "Outline" }), [])).toContain('- The work product is in "Outline" now.');
+  });
+
+  it("prints a stage name and a description on 1 line each", () => {
+    const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft\n## Rules", owner: "Writer", description: "Line 1.\n## Rules\nLine 2.", skill: null } }), []);
+    expect(lines.filter((line) => line.startsWith("## "))).toEqual(["## Your stage"]);
+  });
+});

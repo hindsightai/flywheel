@@ -11,20 +11,18 @@ describe("the work product of a task in the prompt", () => {
     sendsOut: true,
     fields: { competitor: "Mem0", "where-we-win": "" },
     stage: "Review",
-    servedStage: "Review",
+    taskStage: { key: "review", name: "Review", owner: "Analyst", description: "", skill: null },
     stages: [{ name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: null }],
     done,
     resolution: null,
     ...more,
   });
 
-  it("names the task's work product, its type, its fields and its stages", () => {
+  it("names the task's work product, its type and its fields", () => {
     const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "sends_out" }) } });
     expect(built.prompt).toContain('- Work product: "Mem0 battlecard", a Battlecard, workProductId 01a1-wp, typeId 01a1-type. This task is one step of it.');
     expect(built.prompt).toContain('- Fields: competitor "Mem0"');
     expect(built.prompt).not.toContain("where-we-win");
-    expect(built.prompt).toContain('- Stage now: "Review"\n');
-    expect(built.prompt).toContain("- Its stages: Drafted (Writer) → Review (Analyst) → Published");
     expect(built.prompt).toContain("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
     expect(built.prompt).toContain("- When you own neither, write on this task why the work must not go on. Then call block_task with one sentence. The lead of your business function gets the task.");
     expect(built.prompt).toContain("- When a party outside the organization holds the work, give waitingOn on update_task with the name of the party. Do not block the task.");
@@ -66,11 +64,6 @@ describe("the work product of a task in the prompt", () => {
     expect(doneLine({ ...writable, nextStages: 2 }, true)).toBe(today);
     expect(doneLine(writable, false)).toBe(today);
     expect(doneLine({ ...writable, written: "MYORGA-685" }, false)).toBe(today);
-  });
-
-  it("names the stage the task was opened in when the work product has moved since", () => {
-    const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "waits", open: 1 }, { stage: "Drafted", servedStage: "Review" }) } });
-    expect(built.prompt).toContain('- Stage now: "Drafted". This task was opened in "Review".');
   });
 
   it("tells the agent the deliverable lives in the work product's document, to read it first and write a new version", () => {

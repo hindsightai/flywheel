@@ -140,8 +140,6 @@ These lessons came from reviews of your work, from what people said about it and
 - Priority: high
 - Work product: "Vector database pricing", a Article, workProductId wp-1, typeId type-1. This task is one step of it.
 - Fields: search-term "vector database pricing"; page-kind "comparison"
-- Stage now: "Draft"
-- Its stages: Brief (Researcher) → Draft (Writer) → Review (Reviewer) → Published (Editor)
 - Deliverable: the work product's own document holds it. The deliverable is at version 2. Its note: "Outline".
 - Read the deliverable with read_deliverable before you start. Start from its current version.
 - Write your stage's result into the deliverable with write_deliverable, as a new version. Send the whole text and a one-line note of what changed. Do not put the result in a task document. A task document holds working notes only.
@@ -155,6 +153,11 @@ Description:
 ```
 Work from version 2, the outline.
 ```
+
+## Your stage
+- Stage: "Draft", key "draft". Owner: Writer.
+- Done means: The page is written against the brief.
+- The stages: Brief (Researcher) → Draft (Writer) → Review (Reviewer) → Published (Editor)
 
 ## Your business function
 - Name: "SEO"
@@ -250,4 +253,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":10355,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":10448,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

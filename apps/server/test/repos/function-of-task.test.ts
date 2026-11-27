@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, newId, pipelineStages, rules, tasks, teams, workProducts } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, pipelineStages, rules, skills, tasks, teams, workProducts } from "@hindsight-os/db";
 import { TaskCreate } from "@hindsight-os/shared";
 import { aWorkProduct, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -112,8 +112,13 @@ describe("the work product a task is a step of", () => {
     const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Check the Mem0 pricing", workProductId: workProduct.id }), operator);
     const [stage] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
     const found2 = await workProductOfTask(ctx.db, companyId, card.id);
-    expect(found2).toMatchObject({ id: workProduct.id, title: "Mem0", typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, servedStage: stage!.name, resolution: null });
+    expect(found2).toMatchObject({ id: workProduct.id, title: "Mem0", typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, taskStage: { key: stage!.key, name: stage!.name, description: stage!.description, skill: null }, resolution: null });
     expect(found2!.stages.map((entry) => entry.name)).toEqual(["Watched", "Drafted", "Review", "Published"]);
+    // The stage of the task carries what a person or the lead wrote on it: what done means, and its skill.
+    const skillId = newId();
+    await ctx.db.insert(skills).values({ id: skillId, companyId, teamId: made.teamId, slug: "watching-a-source", name: "Watching a source", description: "Open this when you watch a source." });
+    await ctx.db.update(pipelineStages).set({ description: "Each change is noted with its source.", skillId }).where(eq(pipelineStages.id, stage!.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.taskStage).toMatchObject({ key: stage!.key, description: "Each change is noted with its source.", skill: "watching-a-source" });
     // The first stage has no hired owner, so it opened no task. This task is the only open one, and done moves it on.
     expect(found2!.done).toMatchObject({ kind: "moves", to: "Drafted" });
 

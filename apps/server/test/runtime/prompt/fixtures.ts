@@ -10,7 +10,7 @@ const workProduct: TaskWorkProduct = {
   sendsOut: true,
   fields: { "search-term": "vector database pricing", "page-kind": "comparison" },
   stage: "Draft",
-  servedStage: "Draft",
+  taskStage: { key: "draft", name: "Draft", owner: "Writer", description: "The page is written against the brief.", skill: null },
   stages: [
     { name: "Brief", owner: "Researcher" },
     { name: "Draft", owner: "Writer" },
@@ -74,7 +74,9 @@ const stageTaskRun: PromptInput = {
 };
 
 const with_ = (change: Partial<PromptInput>): PromptInput => ({ ...stageTaskRun, ...change });
-const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput => with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage, servedStage: stage, done } } });
+/** The stage of a task, from the name of a stage of `workProduct`. */
+const taskStageOf = (stage: string): TaskWorkProduct["taskStage"] => ({ key: stage.toLowerCase(), name: stage, owner: workProduct.stages.find((one) => one.name === stage)?.owner ?? null, description: "", skill: null });
+const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput => with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage, taskStage: taskStageOf(stage), done } } });
 
 /** Each kind of run, by the name of its stored file. */
 export const kinds: Record<string, PromptInput> = {
@@ -85,6 +87,10 @@ export const kinds: Record<string, PromptInput> = {
   "stage-task-last": stageTask({ kind: "closes" }, "Published"),
   "stage-task-choice": stageTask({ kind: "choice", owner: "Editor", options: ["Draft", "Dropped"] }, "Brief"),
   "stage-task-other-task-open": stageTask({ kind: "waits", open: 1 }, "Draft"),
+  "stage-task-with-a-skill": with_({
+    task: { ...stageTaskRun.task!, workProduct: { ...workProduct, taskStage: { ...workProduct.taskStage!, skill: "drafting-a-search-page" } } },
+    skills: [...stageTaskRun.skills, { slug: "drafting-a-search-page", description: "Open this when you draft a page.", body: "# Drafting\nThe method.", path: "/run/skills/drafting-a-search-page/SKILL.md" }],
+  }),
   "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
   "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true }, businessFunction: { ...stageTaskRun.businessFunction!, byLead: true } }),
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: true, onPlanTask: false } }),
@@ -113,7 +119,7 @@ export const kinds: Record<string, PromptInput> = {
   "look-back-stopped-by-the-server": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "stopped", endNote: "The function was removed.", endedBy: { kind: "system" }, notes: [{ kind: "sent_back", note: "Add the source." }] } } }),
   "no-task-member-with-open-tasks": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
   "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
-  "stage-task-moved-on-with-a-resolution": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage: "Review", servedStage: "Draft", resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
+  "stage-task-moved-on-with-a-resolution": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage: "Review", taskStage: taskStageOf("Draft"), resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
   "task-with-a-plan-of-no-text": with_({ plan: { ...stageTaskRun.plan!, body: "", byLead: true, accepted: false, onPlanTask: true } }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
