@@ -248,11 +248,27 @@ describe("the skill of the stage of a task", () => {
     const inStage = await createTask(ctx, companyId, { title: "Watch Mem0", workProductId: workProduct.id, assignee: { kind: "agent", id: lead }, status: "todo" });
     const spy = vi.spyOn(ctx.services.skills, "forAgent");
     try {
-      const prompt = await promptOfTask(inStage.id);
+      // The run sleeps inside the fake, so the test reads the file while the adapter has the run.
+      ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+      await ctx.runtime.tick();
+      const live = await vi.waitFor(() => {
+        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === inStage.id);
+        if (!found) throw new Error("no run on the task yet");
+        return found;
+      });
+      const prompt = live.prompt;
       const listed = /^- watching-a-source: Open this when you do watching-a-source\. Read (\S+) before you do that work\.$/m.exec(prompt);
       expect(listed, "the skill is 1 line of the skills section").not.toBeNull();
       expect(prompt).toContain("## Your stage");
       expect(prompt).toContain(`- Skill of this stage: watching-a-source. File: ${listed![1]}`);
+      const skillsDir = runSkillsDir({ instanceDir, companyId, runId: live.runId });
+      expect(listed![1]).toBe(join(skillsDir, "watching-a-source", "SKILL.md"));
+      expect(readFileSync(listed![1]!, "utf8")).toContain("# watching-a-source\n\nThe method.");
+      // The run ends, and the executor deletes the skill files of the run.
+      ctx.fakeAdapter.behave({});
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+      expect(existsSync(skillsDir)).toBe(false);
       expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: first }));
 
       // A task with no stage gets no stage skill.
@@ -272,6 +288,8 @@ describe("the skill of the stage of a task", () => {
       expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ stageSkillId: second }));
     } finally {
       spy.mockRestore();
+      ctx.fakeAdapter.behave({});
+      await ctx.fakeAdapter.releaseAll();
     }
   });
 });
