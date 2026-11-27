@@ -8,7 +8,7 @@ const NOT_YET: readonly string[] = [
  
   "hire_agent", "retire_agent",
  
-  "propose_rule", "decide_team_test", "change_scheduled_work",
+  "decide_team_test", "change_scheduled_work",
   "read_team_page", "search_team_pages", "keep_team_page", "record_reading", "record_lookback",
   "recall", "record_reflection", "list_deliverable_types", "declare_deliverable_type", "list_routines",
   "delete_routine", "declare_measure", "set_cadence", "start_experiment", "list_skills",

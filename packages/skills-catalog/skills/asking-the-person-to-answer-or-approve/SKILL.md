@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
-description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first. Read here which tool to call and what to read before you ask."
-version: 8
+description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
+version: 9
 tags: [doctrine]
 builtIn: true
 ---
@@ -41,6 +41,14 @@ Put all your questions into one `ask_user_questions` call.
 Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`. Send what you will do: the text, the change, or the tool call with its values. Do the act only after the person approves.
 
 The server stops some of these acts itself. When the server stops your call, the server tells you what to do next. Do that.
+
+## A rule that you propose
+
+A rule that you propose with `propose_rule` waits on the person. Only the person makes it a rule.
+
+Propose a limit or a permission only when the person stated it in words. Propose a check only when the work needs it and no rule or guardrail covers it.
+
+Do not propose a rule that repeats a guardrail or a rule of the team. Write the rule as 1 sentence.
 
 ## Do not
 

@@ -486,10 +486,10 @@ describe("tool catalog", () => {
     const propose = CATALOG.find((t) => t.name === "propose_rule")!;
     expect(propose.sideEffect).toBe("write");
     expect(propose.description).toContain("Only the person makes it a rule.");
-    expect(propose.description).toMatch(/limit or a permission the person stated/);
-    expect(propose.description).toMatch(/guardrail/);
-    expect(propose.description).toContain("Use effect allow when the rule lets the team do something without asking.");
-    expect(propose.description).toContain("The server cannot read code, so a condition in the sentence is yours to obey.");
+    expect(propose.description).toContain("Give text: the rule as 1 sentence.");
+    expect(propose.description).not.toMatch(/guardrail/);
+    expect(propose.description).toContain("Give effect: allow when the rule lets the team act without asking, or hold when the team asks first.");
+    expect(propose.description).toContain("The server cannot read a condition in the sentence, so the server does not enforce the condition.");
     const shape = z.object(propose.input);
     // The reason and the effect are required, and the act is one of the act kinds the server holds.
     expect(shape.safeParse({ text: "Send nothing before 09:00." }).success).toBe(false);

@@ -390,12 +390,13 @@ describe("the shipped skills", () => {
   });
 
   /**
-   * Skill 2 of the 2026-11-25 rewrite. The tool descriptions and the server's reply on a stopped call carry the rest,
-   * and their own tests check them (agent-mcp catalog.test.ts, shared held-request.test.ts).
+   * The skill holds what to ask and which tool to call. A tool description says what each argument is, and the server's
+   * reply on a stopped call says what to do next. Their own tests check them (agent-mcp descriptions.test.ts, shared
+   * held-request.test.ts).
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("8");
+    expect(String(asking.frontmatter.version)).toBe("9");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
