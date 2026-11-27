@@ -173,7 +173,7 @@ import { createApprovalEffects, type RequestEffectsSeam } from "./services/appro
 import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
 import { createRoutineService, type RoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillService } from "./services/skills";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
@@ -323,6 +323,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const tagLog = createTagLog({ db: deps.db, log: deps.log });
   const banks = withTagLog(createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" }), tagLog);
   const currentActor = createActorResolver(principal);
+  /** The shipped skills. A test passes its own. Each reader of the built-in set gets this 1 function. */
+  const skillCatalog = deps.skillCatalog ?? shippedSkills;
   const keys = createAgentKeyService({ db: deps.db });
   /**
    * The instance itself: settings, the drain, backups. Backups land under the instance directory the CLI
@@ -725,7 +727,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // A function's stages and the moves between them. A task holds its stage.
-  const pipelines = createPipelineService({ db: deps.db });
+  const pipelines = createPipelineService({ db: deps.db, skillCatalog });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);
@@ -795,7 +797,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
     memory,
-    ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
+    catalog: skillCatalog,
     ...(deps.skillSolutionCatalog ? { solutionCatalog: deps.skillSolutionCatalog } : {}),
   });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.

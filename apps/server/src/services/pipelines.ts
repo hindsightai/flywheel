@@ -16,6 +16,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
+import { isBuiltInSlug, type SkillCatalog } from "../repos/skill-scope";
 
 /**
  * A function's stages and the moves between them.
@@ -27,6 +28,8 @@ import { findCompanyById } from "../repos/companies";
 
 export interface PipelineServiceDeps {
   db: Database;
+  /** The shipped skills. A stage takes no skill with the slug of a built-in skill. */
+  skillCatalog: SkillCatalog;
   now?: () => Date;
 }
 
@@ -39,7 +42,7 @@ const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.
 export type StageToCreate = PipelineStageCreate & { skillId?: string | null };
 
 export function createPipelineService(deps: PipelineServiceDeps) {
-  const { db } = deps;
+  const { db, skillCatalog } = deps;
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(companyId: string): Promise<void> {
@@ -124,13 +127,15 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .limit(1);
     const teamId = fn?.teamId ?? null;
     const [skill] = await db
-      .select({ id: skills.id, enabled: skills.enabled })
+      .select({ id: skills.id, slug: skills.slug, enabled: skills.enabled })
       .from(skills)
       .where(and(eq(skills.companyId, companyId), eq(skills.id, skillId), teamId === null ? isNull(skills.teamId) : or(isNull(skills.teamId), eq(skills.teamId, teamId))))
       .limit(1);
     if (!skill) {
       throw new ValidationError(teamId === null ? "This stage has no team, so it can use only a skill of the organization" : "A stage can use only a skill of its team or of the organization", { field: "skillId" });
     }
+    // Every agent reads each built-in skill in every run. A stage with one gives its tasks no method of their own.
+    if (isBuiltInSlug(skillCatalog, skill.slug)) throw new ValidationError(`${skill.slug} is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.`, { field: "skillId" });
     // The run of a stage task loads only a skill that is on. A skill that is off would give the stage no method.
     if (!skill.enabled) throw new ValidationError("This skill is turned off. Turn it on, or give the stage another skill.", { field: "skillId" });
   }

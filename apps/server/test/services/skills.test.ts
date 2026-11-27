@@ -428,4 +428,17 @@ describe("the skill of the task's stage", () => {
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("This skill is turned off. Turn it on, or give the stage another skill.");
   });
+
+  it("is refused for a stage when it is built in, for the organization's copy and for a team's copy", async () => {
+    const { teamId, pipelineId, stage } = await aFunctionWithStages();
+    const own = (await ctx.services.skills.install(companyId, "memory-protocol", null, [], actor())).id;
+    const body = "---\nname: memory-protocol\ndescription: The copy of the team.\n---\n\n# It\n\nThe method.\n";
+    const [have] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, "memory-protocol")));
+    const copy = have?.id ?? (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor(), { teamId })).id;
+    for (const skillId of [own, copy]) {
+      const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stage.id}`, { skillId });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain("memory-protocol is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.");
+    }
+  });
 });
