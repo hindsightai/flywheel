@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { supervisorActions } from "@hindsight-os/db";
+import { desc, eq, sql } from "drizzle-orm";
 import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -17,7 +18,8 @@ async function scene(title = "Stuck", slug = "acme") {
 }
 
 const blocked = async (companyId: string, taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()).blockedReason;
-const actions = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/supervisor-actions`)).json()).items as { cause: string; action: string; code: string; params: Record<string, unknown> }[]);
+const actions = async (companyId: string) =>
+  (await ctx.db.select().from(supervisorActions).where(eq(supervisorActions.companyId, companyId)).orderBy(desc(supervisorActions.createdAt), desc(supervisorActions.id))) as { cause: string; action: string; code: string; params: Record<string, unknown> }[];
 
 describe("the supervisor", () => {
   it("retries an exhausted run once after the cool-down and rewrites the sentence to what it did", async () => {
@@ -66,6 +68,18 @@ describe("the supervisor", () => {
     // The web renders `blockedFallback.detail` ("no reason was given"); an empty string would read as a dangling colon.
     expect(reason.params).not.toHaveProperty("detail");
     expect((await actions(companyId))[0]!.params).not.toHaveProperty("detail");
+  });
+
+  it("retries a run that a restart stopped, once, under its own cause", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "stopped by a restart", result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "restart_stopped", params: { agent: "Writer" }, runId: run.id });
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("restart_stopped");
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 11 * 60_000));
+    expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_retried", params: { agent: "Writer" } });
+    expect(await actions(companyId)).toEqual([expect.objectContaining({ cause: "restart_stopped", action: "retried", code: "supervisor_retried" })]);
   });
 
   it("reconciles an orphan whose run row says running but no process is in this server", async () => {
@@ -227,6 +241,70 @@ describe("P7: the rules page the supervisor agent", () => {
     await ctx.runtime.supervisor.sweep(now);
     expect(await page(companyId, editor)).toHaveLength(0);
     expect(await stallsOf(supervisor.id)).toHaveLength(1);
+  });
+
+  // A team of a lead and a writer. `hireAgent` gives the slug, which the chat route needs.
+  const teamOfTwo = async (slug: string) => {
+    const company = (await createCompany(ctx, { name: slug, slug })) as { id: string };
+    const lead = (await hireAgent(ctx, company.id, { role: "pm", name: "Editor" })) as { id: string; slug: string };
+    const writer = (await hireAgent(ctx, company.id, { role: "pm", name: "Writer" })) as { id: string };
+    await createTeam(ctx, company.id, { name: "Marketing", slug: "marketing", leadAgentId: lead.id, agentIds: [lead.id, writer.id] });
+    return { companyId: company.id, lead, writer: writer.id };
+  };
+  // A stop that is 31 minutes old, with no activity of a person since.
+  const aged = async (companyId: string, taskId: string, now: Date) => {
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "awaiting_reply", params: { agent: "x" } });
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${taskId} and resolved_at is null`);
+    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${taskId}`);
+  };
+
+  it("pages a lead for 3 runs with no progress, and writes no sentence on the task", async () => {
+    const { companyId, lead, writer } = await teamOfTwo("streak");
+    const task = (await createTask(ctx, companyId, { title: "Loops", assignee: { kind: "agent", id: writer } })) as { id: string };
+    for (let i = 0; i < 3; i += 1) {
+      const run = await startRun(ctx, companyId, writer, task.id);
+      await ctx.runtime.runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: null, outcome: "no_progress", effects: null, failureCode: null, failureMessage: null, result: {} });
+    }
+    await ctx.db.execute(sql`update hindsight_os.tasks set blocked_reason_code = null, blocked_reason_params = null, blocked_since = null where id = ${task.id}`);
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${task.id} and resolved_at is null`);
+    await ctx.runtime.supervisor.sweep(new Date());
+    const pages = await page(companyId, lead.id);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.payload).toMatchObject({ stalls: [{ cause: "unproductive_streak" }] });
+    expect(await blocked(companyId, task.id)).toBeNull();
+  });
+
+  it("pages a lead at most once in 15 minutes, and lists a task once in an hour", async () => {
+    const { companyId, lead, writer } = await teamOfTwo("bounds");
+    const now = new Date();
+    const first = (await createTask(ctx, companyId, { title: "First", assignee: { kind: "agent", id: writer } })) as { id: string; identifier: string };
+    const second = (await createTask(ctx, companyId, { title: "Second", assignee: { kind: "agent", id: writer } })) as { id: string; identifier: string };
+    await aged(companyId, first.id, now);
+    await ctx.runtime.supervisor.sweep(now);
+    const listed = async () => (await page(companyId, lead.id)).map((w) => (w.payload as { stalls: Array<{ taskIdentifier: string }> }).stalls.map((s) => s.taskIdentifier).sort());
+    expect(await listed()).toEqual([[first.identifier]]);
+    // 5 minutes later the second task is old enough too. The lead had a page less than 15 minutes ago.
+    await aged(companyId, second.id, now);
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 5 * 60_000));
+    expect(await listed()).toHaveLength(1);
+    // After 16 minutes the lead gets a page with the second task only.
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 16 * 60_000));
+    expect((await listed()).filter((stalls) => stalls.includes(second.identifier))).toEqual([[second.identifier]]);
+    expect(await listed()).toHaveLength(2);
+    // After 62 minutes the first task is listed again, and the second is not.
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 62 * 60_000));
+    expect((await listed()).filter((stalls) => stalls.includes(first.identifier))).toHaveLength(2);
+    expect((await listed()).filter((stalls) => stalls.includes(second.identifier))).toHaveLength(1);
+  });
+
+  it("never pages a lead about a conversation with a person", async () => {
+    const { companyId, lead } = await teamOfTwo("talk");
+    await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableAgentChat: true });
+    const conversation = (await (await ctx.request("POST", `/api/v1/companies/${companyId}/chats/${lead.slug}`)).json()) as { id: string };
+    const now = new Date();
+    await aged(companyId, conversation.id, now);
+    await ctx.runtime.supervisor.sweep(now);
+    expect(await page(companyId, lead.id)).toHaveLength(0);
   });
 
   it("pages for three no-progress runs in a row and marks the task as being looked at, where nothing stronger is said", async () => {
