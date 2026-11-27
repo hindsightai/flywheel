@@ -561,7 +561,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_scheduled_work",
     title: "Move or cancel scheduled work",
     description:
-      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give one of the two. Only a task with status scheduled moves. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give exactly 1 of startsAt and cancel. Only a task with status scheduled moves. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { taskId: Id, startsAt: z.string().min(1).optional(), cancel: z.literal(true).optional() },
     claims: [],
     sideEffect: "write",
@@ -581,7 +581,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({
     name: "read_team_page",
     title: "Read a team page",
-    description: "Read one page of your team with its body, by its id. This also reads a page that no longer refreshes and a retired page. Use it for a page that your prompt lists by name and id.",
+    description: "Read one page of your team with its body, by its id. This also reads a page that no longer refreshes and a retired page.",
     input: { pageId: Id },
     claims: [],
     sideEffect: "read",
@@ -590,7 +590,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({
     name: "search_team_pages",
     title: "Search the team's pages",
-    description: "Search the pages of your business function by words. The answer gives each page that matches, with its id, name, a snippet and a score. Read a whole page with read_team_page.",
+    description: "Search the pages of your business function by words. The answer gives each page that matches, with its id, name, a snippet and a score. To read a whole page, use read_team_page.",
     input: { businessFunctionId: Id, q: z.string().min(1).max(500) },
     claims: [],
     sideEffect: "read",
@@ -601,7 +601,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "keep_team_page",
     title: "Make a team page",
     description:
-      "Make a team page for your business function. Any agent of the function's team may do this. Follow the keeping-team-pages skill. Give a slug, a name of 3 to 80 characters, the source query of 20 to 1,000 characters as a question about the events in the team's memory, the tags of those events, readBy (all, or the ids of the routines whose runs read it), and the reason. The server adds fn:<slug> to the tags. The function keeps a limited number of team pages. Past that limit the answer is 409 and names the pages. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "Make a team page for your business function. Any agent of the function's team may do this. Give a slug, a name of 3 to 80 characters, the source query of 20 to 1,000 characters as a question about the events in the team's memory, the tags of those events, readBy (all, or the ids of the routines whose runs read it), and the reason. The server adds fn:<slug> to the tags. The function keeps a limited number of team pages. Past that limit the answer is 409 and names the pages. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       businessFunctionId: Id,
       slug: z.string().min(2).max(64),
