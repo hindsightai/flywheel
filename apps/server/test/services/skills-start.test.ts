@@ -1,10 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { skillAmendments, skillVersions, skills } from "@hindsight-os/db";
-import { AgentSkillWrite, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
+import { agentSkills, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
+import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
 import { createCompany, hireAgent } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
 /**
  * The start of the server gives each unchanged copy of a shipped skill the shipped text. Each test here changes what
@@ -44,8 +44,8 @@ function shipNext(slug = SLUG, change: (body: string) => string = (body) => with
 }
 const start = () => ctx.services.skills.bringUpToShippedAll();
 /** A team with 1 agent. */
-async function aTeam(name: string) {
-  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, person());
+async function aTeam(name: string, entry = "start-from-nothing") {
+  const made = await ctx.services.solutions.instantiate(companyId, entry, { name: "", variables: {}, team: { kind: "new", name } }, person());
   return { teamId: made.teamId, functionId: made.businessFunctionId, agent: made.agentIds[0]! };
 }
 /** The body of the skill as the run of the agent reads it, with no marker of an amendment. */
@@ -55,6 +55,12 @@ async function reads(agentId: string, slug = SLUG, organizationId = companyId): 
 }
 const ofOrganization = async (slug = SLUG, organizationId = companyId) => (await ctx.services.skills.list(organizationId, null)).find((skill) => skill.teamId === null && skill.slug === slug)!;
 const versionsOf = async (skillId: string) => (await ctx.db.select({ n: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId))).length;
+const quote = (text: string): RuleQuote => ({ sourceId: "comment:1", taskId: null, quote: text, at: "2026-11-20T10:00:00.000Z" });
+/** An amendment of a rule of the person. It replaces `SHIPPED_LINE` in 1 skill. */
+async function anAmendment(functionId: string, skillId: string, text: string, replacement: string): Promise<string> {
+  const rule = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: null }, person());
+  return createAmendmentWithin(ctx.db, { companyId, skillId, ruleKey: rule.id, quote: SHIPPED_LINE, replacement });
+}
 const mainOf = (detail: SkillDetail) => detail.files.find((file) => file.path === "SKILL.md")!.body;
 
 describe("the start keeps each change of a skill", () => {
@@ -128,11 +134,7 @@ describe("the start keeps each change of a skill", () => {
   describe("an amendment from a rule of the person", () => {
     const RULE = "Record no number by hand.";
     const REPLACEMENT = "The rule of the person replaced this line.";
-    const quote = (text: string): RuleQuote => ({ sourceId: "comment:1", taskId: null, quote: text, at: "2026-11-20T10:00:00.000Z" });
-    async function amended(functionId: string, skillId: string): Promise<string> {
-      const rule = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: RULE, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote(RULE)], supersedesRuleKey: null }, person());
-      return createAmendmentWithin(ctx.db, { companyId, skillId, ruleKey: rule.id, quote: SHIPPED_LINE, replacement: REPLACEMENT });
-    }
+    const amended = (functionId: string, skillId: string) => anAmendment(functionId, skillId, RULE, REPLACEMENT);
 
     it("replaces a line, the server starts with a version that still has the line, and the agent still reads the replacement", async () => {
       const { agent, functionId } = await aTeam("Amended");
@@ -215,5 +217,124 @@ describe("the start keeps each change of a skill", () => {
     expect(await reads(agent, OTHER)).toBe(before);
     expect(((await ctx.services.skills.get(companyId, installed.id, null)) satisfies Skill).currentVersion).toBe(1);
     expect(mainOf(await ctx.services.skills.get(companyId, installed.id, null))).not.toContain(NEXT_LINE);
+  });
+});
+
+/** The log lines of 1 start, as the message and the fields of each. */
+async function logOfStart(): Promise<{ level: "info" | "warn"; msg: string; meta: Record<string, unknown> }[]> {
+  const lines: { level: "info" | "warn"; msg: string; meta: Record<string, unknown> }[] = [];
+  const info = vi.spyOn(silentLog, "info").mockImplementation((msg, meta) => void lines.push({ level: "info", msg, meta: meta ?? {} }));
+  const warn = vi.spyOn(silentLog, "warn").mockImplementation((msg, meta) => void lines.push({ level: "warn", msg, meta: meta ?? {} }));
+  try {
+    await start();
+  } finally {
+    info.mockRestore();
+    warn.mockRestore();
+  }
+  return lines;
+}
+
+describe("at the start, a team's unchanged copy of a built-in skill goes", () => {
+  const DELETED = "the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill";
+  const CHANGED = "a changed copy of a built-in skill keeps its text";
+  const USED = "a team's unchanged copy of a built-in skill stays, because a stage, a routine or a task uses it";
+  /** A team's copy as an install wrote it before the built-in skills: a catalog copy at version 1, held by the agents. */
+  async function anOldCopy(teamId: string, agentIds: string[]): Promise<string> {
+    const entry = shippedSkills().find((candidate) => candidate.slug === SLUG)!;
+    const id = newId();
+    const versionId = newId();
+    await ctx.db.insert(skills).values({ id, companyId, teamId, slug: SLUG, name: entry.frontmatter.name, description: entry.frontmatter.description, origin: "catalog", originRef: SLUG, tags: entry.frontmatter.tags });
+    await ctx.db.insert(skillVersions).values({ id: versionId, companyId, skillId: id, versionNumber: 1, declaredVersion: entry.frontmatter.version ?? null, summary: "Installed from catalog" });
+    await ctx.db.insert(skillFiles).values(entry.files.map((file) => ({ id: newId(), companyId, versionId, path: file.path, body: file.body })));
+    await ctx.db.update(skills).set({ currentVersionId: versionId }).where(eq(skills.id, id));
+    if (agentIds.length > 0) await ctx.db.insert(agentSkills).values(agentIds.map((agentId) => ({ agentId, skillId: id })));
+    return id;
+  }
+  const addLine = async (skillId: string, line: string) => {
+    const detail = await ctx.services.skills.get(companyId, skillId, null);
+    await ctx.services.skills.write(companyId, skillId, { files: detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withLine(file.body, line) } : file)) }, person());
+  };
+  const teamCopies = async () => (await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, SLUG)))).map((row) => row.id).sort();
+
+  it("deletes the unchanged copy with its lesson and its amendment, keeps the changed copy, and a second start changes nothing", async () => {
+    const first = await aTeam("Unchanged copy");
+    const second = await aTeam("Changed copy");
+    const third = await aTeam("No copy");
+    const own = await ofOrganization();
+    await addLine(own.id, "The organization wrote this line.");
+    const unchanged = await anOldCopy(first.teamId, [first.agent]);
+    const set = await ctx.services.lessons.propose(companyId, { skillId: unchanged }, [{ text: "A placeholder lesson of the test.", authority: "agent" }], "inputs");
+    await ctx.services.lessons.activate(companyId, set.setId);
+    await anAmendment(first.functionId, unchanged, "Record no number by hand.", "The rule of the person replaced this line.");
+    const changed = await anOldCopy(second.teamId, [second.agent]);
+    await addLine(changed, "The second team wrote this line.");
+    expect(await reads(first.agent)).not.toContain("The organization wrote this line.");
+
+    const lines = await logOfStart();
+
+    expect(await reads(first.agent)).toContain("The organization wrote this line.");
+    expect(await reads(first.agent)).not.toContain("#### Lessons");
+    expect(await reads(second.agent)).toContain("The second team wrote this line.");
+    expect(await reads(second.agent)).not.toContain("The organization wrote this line.");
+    expect(await reads(third.agent)).toContain("The organization wrote this line.");
+    expect(await teamCopies()).toEqual([own.id, changed].sort());
+    expect(await ctx.db.select({ id: lessons.id }).from(lessons).where(eq(lessons.skillId, unchanged))).toEqual([]);
+    expect(await ctx.db.select({ id: lessonSets.id }).from(lessonSets).where(eq(lessonSets.skillId, unchanged))).toEqual([]);
+    expect(await ctx.db.select({ id: skillAmendments.id }).from(skillAmendments).where(eq(skillAmendments.skillId, unchanged))).toEqual([]);
+    expect(await ctx.db.select({ id: agentSkills.skillId }).from(agentSkills).where(eq(agentSkills.skillId, unchanged))).toEqual([]);
+    expect(lines.filter((line) => line.msg === DELETED)).toEqual([{ level: "info", msg: DELETED, meta: { companyId, teamId: first.teamId, skillId: unchanged, slug: SLUG, lessons: 1, lessonInputs: 0, amendments: 1 } }]);
+    expect(lines.filter((line) => line.msg === CHANGED).map((line) => [line.level, line.meta.skillId, line.meta.teamId])).toEqual([["warn", changed, second.teamId], ["warn", own.id, null]]);
+
+    const again = await logOfStart();
+    expect(again.filter((line) => line.msg === DELETED)).toEqual([]);
+    expect(again.filter((line) => line.msg === CHANGED)).toHaveLength(2);
+    expect(await teamCopies()).toEqual([own.id, changed].sort());
+    expect(await versionsOf(changed)).toBe(2);
+    expect(await versionsOf(own.id)).toBe(2);
+  });
+
+  it("keeps a copy that a team wrote itself under the slug", async () => {
+    const { teamId, agent } = await aTeam("Own skill");
+    const body = `---\nname: ${SLUG}\ndescription: The skill of the team.\n---\n\n# It\n\nThe method of the team.\n`;
+    const written = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, person(), { teamId });
+    const lines = await logOfStart();
+    expect(await reads(agent)).toContain("The method of the team.");
+    expect(lines.filter((line) => line.msg === CHANGED).map((line) => line.meta)).toEqual([{ companyId, teamId, skillId: written.id, slug: SLUG, origin: "authored" }]);
+  });
+
+  it.each(["stage", "routine", "task"] as const)("keeps an unchanged copy that a %s points at, and says so in the log", async (user) => {
+    const { teamId, agent, functionId } = await aTeam("In use", "watch-competitors");
+    const copy = await anOldCopy(teamId, [agent]);
+    if (user === "stage") {
+      const [stage] = await ctx.db.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.companyId, companyId)).limit(1);
+      await ctx.db.update(pipelineStages).set({ skillId: copy }).where(eq(pipelineStages.id, stage!.id));
+    } else if (user === "routine") {
+      const routine = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "A routine of the test", taskTitle: "The work of the routine", businessFunctionId: functionId }), person());
+      await ctx.db.insert(routineSkills).values({ routineId: routine.routine.id, skillId: copy });
+    } else {
+      const [task] = await ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.companyId, companyId)).limit(1);
+      await ctx.db.update(tasks).set({ skillId: copy }).where(eq(tasks.id, task!.id));
+    }
+    const lines = await logOfStart();
+    expect(await teamCopies()).toContain(copy);
+    expect(lines.filter((line) => line.msg === USED).map((line) => line.meta)).toEqual([{ companyId, teamId, skillId: copy, slug: SLUG, stages: user === "stage" ? 1 : 0, routines: user === "routine" ? 1 : 0, tasks: user === "task" ? 1 : 0 }]);
+    expect(lines.filter((line) => line.msg === DELETED)).toEqual([]);
+  });
+
+  it("writes 1 log line for each row it writes, each copy it turns on and each copy it updates", async () => {
+    const written = await ofOrganization("memory-protocol");
+    const off = await ofOrganization("learning-from-results");
+    const updated = await ofOrganization();
+    await ctx.db.delete(skills).where(eq(skills.id, written.id));
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, off.id));
+    shipNext();
+    const lines = await logOfStart();
+    expect(lines.map((line) => [line.level, line.msg, line.meta.slug, line.meta.teamId ?? null])).toEqual([
+      ["info", "a built-in skill was off, and the server turned it on", "learning-from-results", null],
+      ["info", "the start wrote a built-in skill that the organization did not have", "memory-protocol", null],
+      ["info", "a skill took the shipped version", SLUG, null],
+    ]);
+    expect(lines.at(-1)!.meta).toMatchObject({ companyId, skillId: updated.id, declaredVersion: String(Number(updated.declaredVersion) + 1) });
+    expect(await logOfStart()).toEqual([]);
   });
 });

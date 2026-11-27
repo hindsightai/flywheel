@@ -1,12 +1,14 @@
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
   businessFunctions,
+  lessonInputs,
   newId,
   pipelineStages,
   routineSkills,
   runs,
+  skillAmendments,
   skillComments,
   skillFiles,
   skillPolicies,
@@ -631,6 +633,40 @@ export function createSkillService(deps: SkillServiceDeps) {
     return { skillId, versionNumber };
   }
 
+  const CHANGED_COPY_KEEPS_ITS_TEXT = "a changed copy of a built-in skill keeps its text";
+
+  /**
+   * At the start: a team's copy of a built-in slug that nobody changed goes, so the team reads the organization's
+   * skill. Such a copy is from an install before the built-in skills. It wins for its team, so a person's change of
+   * the organization's skill did not reach that team.
+   *
+   * A changed copy stays: an agent or a person wrote a version after the install, or the team wrote the skill itself.
+   * An unchanged copy that a stage, a routine or a task points at stays too. The lessons, the lesson inputs and the
+   * amendments of a deleted copy go with it, and the log line gives their counts. `ensureBuiltIn` runs first, so the
+   * organization's row is there and is on.
+   */
+  async function removeUnchangedTeamCopies(companyId: string): Promise<void> {
+    const slugs = builtInOf(catalog).map((entry) => entry.slug);
+    if (slugs.length === 0) return;
+    const copies = await db.select().from(skills).where(and(eq(skills.companyId, companyId), isNotNull(skills.teamId), inArray(skills.slug, slugs))).orderBy(asc(skills.slug), asc(skills.id));
+    const countOf = async (tx: Executor, table: typeof pipelineStages | typeof routineSkills | typeof tasks | typeof lessonInputs | typeof skillAmendments, skillId: string) => Number((await tx.select({ n: count() }).from(table).where(eq(table.skillId, skillId)))[0]?.n ?? 0);
+    for (const copy of copies) {
+      const meta = { companyId, teamId: copy.teamId, skillId: copy.id, slug: copy.slug };
+      const outcome = await db.transaction(async (tx) => {
+        // `editedNow` locks the row, so a write that comes now waits for this delete.
+        if (copy.origin !== "catalog" || (await editedNow(tx, copy.id))) return { kind: "changed" as const };
+        const uses = { stages: await countOf(tx, pipelineStages, copy.id), routines: await countOf(tx, routineSkills, copy.id), tasks: await countOf(tx, tasks, copy.id) };
+        if (uses.stages + uses.routines + uses.tasks > 0) return { kind: "used" as const, uses };
+        const gone = { lessons: (await activeLessonsOfSkills(tx, companyId, [copy.id])).get(copy.id)?.length ?? 0, lessonInputs: await countOf(tx, lessonInputs, copy.id), amendments: await countOf(tx, skillAmendments, copy.id) };
+        await tx.delete(skills).where(eq(skills.id, copy.id));
+        return { kind: "deleted" as const, gone };
+      });
+      if (outcome.kind === "changed") log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { ...meta, origin: copy.origin });
+      else if (outcome.kind === "used") log.warn("a team's unchanged copy of a built-in skill stays, because a stage, a routine or a task uses it", { ...meta, ...outcome.uses });
+      else log.info("the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill", { ...meta, ...outcome.gone });
+    }
+  }
+
   const service = {
     // ---- the skills an agent reads ----
 
@@ -1218,20 +1254,24 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /**
-     * The start of the server, for every organization. First the built-in rows. Then each catalog copy that nobody
-     * changed takes the shipped version, for the organization and for each team: the same function as "Update all
-     * unedited". Then 1 log line for each changed copy of a built-in slug, because that copy keeps its text and
-     * does not get what a new version adds. 1 organization that fails does not stop the others.
+     * The start of the server, for every organization. First the built-in rows. Then each team's unchanged copy of a
+     * built-in slug goes. Then each catalog copy that nobody changed takes the shipped version, for the organization
+     * and for each team: the same function as "Update all unedited". The log gets 1 line for each row written, each
+     * copy turned on, each copy deleted, each copy updated and each changed copy of a built-in slug, because a
+     * changed copy keeps its text and does not get what a new version adds. 1 organization that fails does not stop
+     * the others.
      */
     async bringUpToShippedAll(): Promise<void> {
       for (const companyId of await listCompanyIds(db)) {
         try {
-          await service.ensureBuiltIn(companyId);
+          const { written } = await service.ensureBuiltIn(companyId);
+          for (const slug of written) log.info("the start wrote a built-in skill that the organization did not have", { companyId, slug });
+          await removeUnchangedTeamCopies(companyId);
           const { updated, failed } = await service.updateUnedited(companyId, null);
-          if (updated.length > 0) log.info("skills took the shipped version", { companyId, slugs: updated.map((skill) => skill.slug) });
+          for (const skill of updated) log.info("a skill took the shipped version", { companyId, teamId: skill.teamId, skillId: skill.id, slug: skill.slug, declaredVersion: skill.declaredVersion });
           for (const { skill, reason } of failed) log.warn("a skill could not take the shipped version", { companyId, skillId: skill.id, slug: skill.slug, reason });
-          for (const skill of (await service.list(companyId, null)).filter((row) => row.edited && isBuiltInSlug(catalog, row.slug))) {
-            log.warn("a changed copy of a built-in skill keeps its text", { companyId, skillId: skill.id, slug: skill.slug, teamId: skill.teamId, origin: skill.origin });
+          for (const skill of (await service.list(companyId, null)).filter((row) => row.builtIn && row.edited)) {
+            log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { companyId, teamId: null, skillId: skill.id, slug: skill.slug, origin: skill.origin });
           }
         } catch (err) {
           log.error("could not bring the skills of an organization up to the shipped version", { companyId, error: err instanceof Error ? err.message : String(err) });
