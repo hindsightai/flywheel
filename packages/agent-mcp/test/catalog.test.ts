@@ -708,6 +708,14 @@ describe("work products and their tasks", () => {
   };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
 
+  /** What to hand over, and that a person gets no path, is in the skill handing-work-to-another-agent. */
+  it("hand_over and attach_file say what the call does, and leave what to hand over to the skill", () => {
+    expect(tool("hand_over").description).not.toContain("working notes");
+    expect(tool("hand_over").description).toContain("Give exactly 1 of path, documentId or body.");
+    expect(tool("attach_file").description).not.toContain("Never");
+    expect(tool("attach_file").description).toContain("A person cannot open a path on the server.");
+  });
+
   it("names no tool after a case", () => {
     for (const t of CATALOG) expect(t.name, t.name).not.toMatch(/case/);
     for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bcases?\b|_case\b|work item/i);
