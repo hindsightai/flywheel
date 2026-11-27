@@ -173,7 +173,7 @@ import { createApprovalEffects, type RequestEffectsSeam } from "./services/appro
 import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
 import { createRoutineService, type RoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
-import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { allSolutionSkills, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillService, type SkillService } from "./services/skills";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
@@ -801,7 +801,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     requests: interactions,
     memory,
     catalog: skillCatalog,
-    ...(deps.skillSolutionCatalog ? { solutionCatalog: deps.skillSolutionCatalog } : {}),
+    solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,
   });
   skillsRef.current = skillsService;
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.

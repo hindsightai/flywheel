@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { agents, skillFiles, skills, type Executor } from "@hindsight-os/db";
-import { parseSkillMarkdown, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { builtInOf, parseSkillMarkdown, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import type { Logger } from "../log";
 
 /**
@@ -29,9 +29,6 @@ export async function skillTeamOfAgent(exec: Executor, companyId: string, agentI
 
 /** The shipped catalog, as a function. The server passes 1 function to each reader, so all of them see 1 set. */
 export type SkillCatalog = () => readonly CatalogSkill[];
-
-/** The built-in skills of a catalog: the entries whose own file says `builtIn: true`. */
-export const builtInOf = (catalog: SkillCatalog): CatalogSkill[] => catalog().filter((entry) => entry.frontmatter.builtIn === true);
 
 /** True when the slug is the slug of a built-in skill. */
 export const isBuiltInSlug = (catalog: SkillCatalog, slug: string): boolean => builtInOf(catalog).some((entry) => entry.slug === slug);

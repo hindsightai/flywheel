@@ -1,4 +1,4 @@
-import { builtInSkills } from "@hindsight-os/skills-catalog";
+import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -22,7 +22,7 @@ describe("the prompt of an agent that a person hired by hand", () => {
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     const prompt = ctx.fakeAdapter.calls[0]?.prompt ?? "";
-    const listed = builtInSkills().filter((entry) => entry.frontmatter.always !== true);
+    const listed = builtInOf(shippedSkills).filter((entry) => entry.frontmatter.always !== true);
     expect(listed.length).toBeGreaterThan(0);
     for (const skill of listed) expect(prompt, skill.slug).toContain(`- ${skill.slug}: `);
   });

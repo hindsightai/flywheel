@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { pipelineStages, agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
-import { builtInSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { CHANGE_THE_PLAN, keepOnce, sweepQuery } from "../../src/services/rule-sweep";
@@ -201,7 +201,7 @@ describe("the sweep of a skill", () => {
     ctx.hindsight.setReflectError(BANK, new Error("Hindsight timed out."));
     const result = await ctx.services.personRules.sweepRule(companyId, key);
     // 1 reflect for the skill that the writer holds, and 1 for each built-in skill.
-    expect(result).toMatchObject({ amendments: 0, failed: 1 + builtInSkills().length });
+    expect(result).toMatchObject({ amendments: 0, failed: 1 + builtInOf(shippedSkills).length });
     const [rule] = await ctx.db.select().from(rules).where(eq(rules.id, key));
     expect(rule).toMatchObject({ status: "active", retiredAt: null });
     expect(await amendmentsOf()).toEqual([]);

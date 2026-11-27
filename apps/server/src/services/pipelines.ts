@@ -135,7 +135,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       throw new ValidationError(teamId === null ? "This stage has no team, so it can use only a skill of the organization" : "A stage can use only a skill of its team or of the organization", { field: "skillId" });
     }
     // Every agent reads each built-in skill in every run. A stage with one gives its tasks no method of their own.
-    if (isBuiltInSlug(skillCatalog, skill.slug)) throw new ValidationError(`${skill.slug} is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.`, { field: "skillId" });
+    if (isBuiltInSlug(skillCatalog, skill.slug)) throw new ConflictError(`${skill.slug} is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.`, { code: "built_in_skill", field: "skillId", skillId: skill.id });
     // The run of a stage task loads only a skill that is on. A skill that is off would give the stage no method.
     if (!skill.enabled) throw new ValidationError("This skill is turned off. Turn it on, or give the stage another skill.", { field: "skillId" });
   }

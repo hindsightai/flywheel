@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
-import { builtInSkills } from "@hindsight-os/skills-catalog";
+import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -161,7 +161,7 @@ describe("a built-in skill of an organization", () => {
     await ctx.services.skills.remove(companyId, copy);
   });
 
-  const slugs = () => builtInSkills().map((skill) => skill.slug);
+  const slugs = () => builtInOf(shippedSkills).map((skill) => skill.slug);
   const ofOrganization = async () => (await ctx.services.skills.list(companyId, null)).filter((skill) => skill.teamId === null);
   const one = async (slug: string) => (await ofOrganization()).find((skill) => skill.slug === slug)!;
 
@@ -237,7 +237,7 @@ describe("a built-in skill of an organization", () => {
 
 describe("the skills that every agent reads", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const slugs = () => builtInSkills().map((skill) => skill.slug).sort();
+  const slugs = () => builtInOf(shippedSkills).map((skill) => skill.slug).sort();
   const organizationSkill = async (slug: string, extra = "") =>
     (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\n${extra}---\n\n# ${slug}\n\nThe method of ${slug}.\n` }] }, actor())).id;
   /** A team with 1 agent that holds no skill. */
@@ -511,7 +511,7 @@ describe("the skills a routine gives to the run of its task (plan 2026-11-24, Pa
 
     // An agent with no skills of its own still reads the routine's skills.
     await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
-    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
+    const builtIn = new Set(builtInOf(shippedSkills).map((skill) => skill.slug));
     expect((await slugsOf(lead)).filter((slug) => !builtIn.has(slug))).toEqual([]);
     expect((await slugsOf(lead, routineId)).filter((slug) => !builtIn.has(slug)).sort()).toEqual(["organization-routine-skill", "routine-only-skill"]);
   });
@@ -645,8 +645,8 @@ describe("the skill of the task's stage", () => {
     const copy = have?.id ?? (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor(), { teamId })).id;
     for (const skillId of [own, copy]) {
       const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stage.id}`, { skillId });
-      expect(res.status).toBe(400);
-      expect(await res.text()).toContain("memory-protocol is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.");
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "built_in_skill", message: "memory-protocol is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage." });
     }
   });
 });

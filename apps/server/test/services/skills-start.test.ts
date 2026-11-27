@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentSkills, companies, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
-import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
-import { builtInOf } from "../../src/repos/skill-scope";
+import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
 import { createSkillService } from "../../src/services/skills";
 import { createCompany, hireAgent } from "../support/fixtures";
@@ -338,6 +337,17 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     ]);
     expect(lines.at(-1)!.meta).toMatchObject({ companyId, skillId: updated.id, declaredVersion: String(Number(updated.declaredVersion) + 1) });
     expect(await logOfStart()).toEqual([]);
+  });
+});
+
+describe("the update of a built-in skill that the organization wrote itself", () => {
+  it("leaves the skill as it was when the shipped file cannot be written", async () => {
+    await ctx.db.delete(skills).where(eq(skills.id, (await ofOrganization()).id));
+    const body = `---\nname: ${SLUG}\ndescription: The skill of the organization.\n---\n\n# Ours\n\nThe method of the organization.\n`;
+    const own = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, person());
+    shipped = shipped.map((entry) => (entry.slug === SLUG ? { ...entry, files: [{ path: "SKILL.md", body: "A file with no frontmatter." }] } : entry));
+    await expect(ctx.services.skills.installUpdate(companyId, own.id, person())).rejects.toThrow();
+    expect(await ctx.db.select({ origin: skills.origin, originRef: skills.originRef }).from(skills).where(eq(skills.id, own.id))).toEqual([{ origin: "authored", originRef: null }]);
   });
 });
 

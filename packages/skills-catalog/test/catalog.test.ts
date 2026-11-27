@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOLUTIONS } from "@hindsight-os/shared";
 import { describe, expect, it } from "vitest";
-import { allSolutionSkills, builtInSkills, readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "../src/catalog";
+import { allSolutionSkills, builtInOf, readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "../src/catalog";
 
 describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
@@ -24,13 +24,13 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInSkills().map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "handing-work-to-another-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
   it("mark as built in each skill that a built-in skill requires", () => {
-    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
-    for (const skill of builtInSkills()) for (const required of skill.frontmatter.requires) expect(builtIn.has(required), `${skill.slug} requires ${required}`).toBe(true);
+    const builtIn = new Set(builtInOf(shippedSkills).map((skill) => skill.slug));
+    for (const skill of builtInOf(shippedSkills)) for (const required of skill.frontmatter.requires) expect(builtIn.has(required), `${skill.slug} requires ${required}`).toBe(true);
   });
 
   it("mark no skill of a solution as built in", () => {
@@ -494,7 +494,7 @@ describe("the shipped skills", () => {
 
   /** Every agent gets each built-in skill from the organization. An entry that lists one makes a copy that hides it. */
   it("no entry gives a built-in skill to a role", () => {
-    const builtIn = new Set(builtInSkills().map((skill) => skill.slug));
+    const builtIn = new Set(builtInOf(shippedSkills).map((skill) => skill.slug));
     for (const solution of Object.values(SOLUTIONS)) expect(solution.skills.filter((skill) => builtIn.has(skill.slug)).map((skill) => skill.slug), solution.key).toEqual([]);
   });
 

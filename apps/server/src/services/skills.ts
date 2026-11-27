@@ -53,7 +53,7 @@ import type {
   TeamSkillRead,
 } from "@hindsight-os/shared";
 import { SYSTEM_ACTOR } from "@hindsight-os/shared";
-import { FrontmatterError, allSolutionSkills, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { FrontmatterError, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -69,7 +69,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
-import { builtInOf, bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
+import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -85,8 +85,8 @@ export interface SkillServiceDeps {
   tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
   catalog: SkillCatalog;
-  /** The skills every solution ships. A team's copy of one is updated from here. */
-  solutionCatalog?: () => CatalogSkill[];
+  /** The skills every solution ships. A team's copy of one is updated from here. A test passes its own. */
+  solutionCatalog: () => CatalogSkill[];
   now?: () => Date;
   /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
   requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
@@ -194,8 +194,7 @@ export async function skillChangeRule(exec: Executor, companyId: string, teamId:
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
-  const { catalog } = deps;
-  const solutionCatalog = deps.solutionCatalog ?? allSolutionSkills;
+  const { catalog, solutionCatalog } = deps;
   /** Where a catalog skill came from: the general catalog first, then the skills of every solution. */
   const upstreamEntry = (slug: string): CatalogSkill | undefined => catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
 
@@ -219,8 +218,6 @@ export function createSkillService(deps: SkillServiceDeps) {
     const rows = await db.select({ id: agents.id, teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
     if (rows.some((agent) => agent.teamId !== row.teamId)) throw new ConflictError(`${row.slug} belongs to another team. Give it only to the agents of its team.`, { field: "agentIds" });
   }
-
-  /** The skills by slug, with a team skill in place of an organization skill of the same slug. */
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -403,7 +400,6 @@ export function createSkillService(deps: SkillServiceDeps) {
     return row;
   }
 
-  /** Install or update from a catalog entry: a new version on an existing row, or a new row. */
   /** True when the current version is newer than the last one an install or an update wrote. */
   async function editedNow(tx: Executor, skillId: string): Promise<boolean> {
     // The lock holds off a write until this update commits. A write that came first is seen here.
@@ -1012,8 +1008,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     async remove(companyId: string, skillId: string): Promise<void> {
       refuseForABuiltInSkill(await loadRow(companyId, skillId), "delete it");
       await refuseWhileAStageUsesIt(companyId, skillId, "delete it");
-      const deleted = await db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, skillId))).returning({ id: skills.id });
-      if (deleted.length === 0) throw new NotFoundError("Skill not found", { skillId });
+      await db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, skillId)));
     },
 
     /** Put a version's files back as a new version: the history stays a record of what happened. */
@@ -1346,9 +1341,12 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (row.origin === "authored" && !isBuiltIn(row)) throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
       const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : upstreamEntry(row.originRef ?? row.slug);
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
-      // The person takes the shipped version of a built-in skill that was written here. From now on it is a catalog copy.
-      if (row.origin === "authored") await db.update(skills).set({ origin: "catalog", originRef: row.slug, updatedAt: now() }).where(eq(skills.id, row.id));
-      await installEntry(companyId, upstream, row.origin === "source" ? "source" : "catalog", row.sourceId, actor, { ...options, teamId: row.teamId });
+      await db.transaction(async (tx) => {
+        // The person takes the shipped version of a built-in skill that was written here. From now on it is a catalog
+        // copy. The change of the origin and the version are 1 write, so a version that fails leaves the skill as it was.
+        if (row.origin === "authored") await tx.update(skills).set({ origin: "catalog", originRef: row.slug, updatedAt: now() }).where(eq(skills.id, row.id));
+        await installEntryWithin(tx, companyId, upstream, row.origin === "source" ? "source" : "catalog", row.sourceId, actor, { ...options, teamId: row.teamId });
+      });
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 
