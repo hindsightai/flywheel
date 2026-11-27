@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, SYSTEM_ACTOR, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, typesOfFunctions } from "../repos/business-functions";
@@ -18,7 +18,7 @@ export interface ExperimentServiceDeps {
   db: Database;
   log: Logger;
   progress: Pick<ProgressService, "read">;
-  tasks: Pick<TaskService, "createWithin">;
+  tasks: Pick<TaskService, "openTriggered">;
   /** Part E2: a decided test goes to the team's memory. */
   memory?: Pick<MemoryService, "retainExperiment" | "syncLabelsOf">;
   now?: () => Date;
@@ -72,21 +72,6 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       reads.push({ ...repo.toExperiment(row), measureKey: keyOf.get(row.measureId) ?? "", readout });
     }
     return reads;
-  }
-
-  /** The task text for the lead. It gives the readout and names the tool that ends the test. */
-  function reviewDescription(read: ExperimentRead): string {
-    const lines = read.readout.map((entry) => `- ${entry.value}: ${entry.median === null ? "no median yet" : `median ${entry.median}`}, ${entry.sampleSize} ${entry.sampleSize === 1 ? "piece" : "pieces"}`);
-    return [
-      `The test started on ${read.startedAt}. Its review day is ${read.reviewOn}.`,
-      `Question: ${read.question}`,
-      `Expected: ${read.expected}`,
-      `Number: ${read.measureKey}. Choice: ${read.choiceField}.`,
-      "Readout to today:",
-      ...lines,
-      `Test id: ${read.id}`,
-      "Decide the test with decide_experiment: kept with the value that won, dropped when neither won, or extended with a new review day. Write the result with the medians and the sample sizes.",
-    ].join("\n");
   }
 
   return {
@@ -231,23 +216,24 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
             const row = await repo.lockExperiment(tx, due.id);
             if (!row || row.status !== "running" || row.reviewOn > today) return null;
             if (row.reviewTaskId && (await repo.isTaskOpen(tx, row.companyId, row.reviewTaskId))) return null;
-            const task = await tasks.createWithin(
-              tx,
-              row.companyId,
-              {
-                title: `Decide the test: ${row.question}`,
-                description: reviewDescription(read!),
-                status: "todo",
-                priority: 0,
-                assignee: { kind: "agent", id: lead },
-                parentTaskId: null,
-                projectId: null,
-                dueDate: null,
-                businessFunctionId: row.businessFunctionId,
-              },
-              null,
-              { createdBy: SYSTEM_ACTOR },
-            );
+            const task = await tasks.openTriggered(tx, {
+              companyId: row.companyId,
+              businessFunctionId: row.businessFunctionId,
+              agentId: lead,
+              title: `Decide the test: ${row.question}`,
+              start: { wake: "assigned" },
+              facts: [
+                ["Test id", read!.id],
+                ["Question", read!.question],
+                ["Expected", read!.expected],
+                ["Measure", read!.measureKey],
+                ["Choice field", read!.choiceField],
+                ["Started on", read!.startedAt],
+                ["Review day", read!.reviewOn],
+                ["Readout to today", read!.readout.map((entry) => `${entry.value}: ${entry.median === null ? "no median yet" : `median ${entry.median}`}, ${entry.sampleSize} ${entry.sampleSize === 1 ? "piece" : "pieces"}`)],
+              ],
+              skill: "testing-two-values-of-a-choice",
+            });
             await repo.updateExperiment(tx, row.id, { reviewTaskId: task.id });
             return task;
           });

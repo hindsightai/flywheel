@@ -1,6 +1,7 @@
 import { businessFunctions, experiments, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, ReadingRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
+import { expectFactLines } from "../support/fact-lines";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -253,7 +254,9 @@ describe("the review of a test", () => {
     const found = await reviewTasks(fn.id);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ assigneeKind: "agent", assigneeId: agentId, status: "todo" });
-    expect(found[0]!.description).toContain("decide_experiment");
+    expectFactLines(found[0]!.description, "testing-two-values-of-a-choice");
+    expect(found[0]!.description).toContain(`- Test id: ${e.id}`);
+    expect(found[0]!.description).not.toContain("decide_experiment");
     expect(found[0]!.description).toContain(e.id);
     expect(found[0]!.description).toContain("comparison: no median yet");
     const [row] = await ctx.db.select().from(experiments).where(eq(experiments.id, e.id));
