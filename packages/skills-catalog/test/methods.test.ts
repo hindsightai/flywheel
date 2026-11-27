@@ -148,6 +148,22 @@ describe("the methods that left the prompt", () => {
     expect(everySkill().find((skill) => skill.slug === slug)!.files[0]!.body).toContain(phrase);
   });
 
+  /** In a walk of 1 article, the owners called the done before they wrote the next task, 5 times of 6. */
+  it("the skill for a hand-over gives the task of the next stage first, and the order of the 2 calls", () => {
+    const skill = shippedSkills().find((entry) => entry.slug === "handing-work-to-another-agent")!;
+    const body = skill.files[0]!.body;
+    expect(String(skill.frontmatter.description)).toContain("when your task is a stage of a work product");
+    expect(body.indexOf("\n## ")).toBe(body.indexOf("\n## The task of the next stage"));
+    expect(body.indexOf("1. Write the task of the next stage with `create_task`.")).toBeLessThan(body.indexOf("2. Mark your own task done."));
+    expect(body.indexOf("2. Mark your own task done.")).toBeLessThan(body.indexOf("\n## When to delegate"));
+  });
+
+  it.each(["briefing-a-search-page", "outlining-a-search-page", "drafting-a-search-page", "reviewing-a-search-page"])("%s puts the task of the next stage before the done", (slug) => {
+    const body = allSolutionSkills().find((entry) => entry.slug === slug)!.files[0]!.body;
+    expect(body).toContain("Write the task of the next stage before you mark your own task done.");
+    expect(body.indexOf("Write the task of the next stage before you mark your own task done.")).toBeLessThan(body.indexOf("Mark your task done") === -1 ? body.length : body.indexOf("Mark your task done"));
+  });
+
   it("the skill of the search terms holds no method of the Brief stage", () => {
     expect(everySkill().find((skill) => skill.slug === "choosing-search-terms-from-evidence")!.files[0]!.body).not.toContain("## Brief one article");
   });

@@ -16,8 +16,8 @@
     "sha256": "c8629df0b6966dd2c03322808a6d142ba94fc27a4567bd4546e085cc22c3b649"
   },
   "briefing-a-search-page": {
-    "version": "1",
-    "sha256": "2bf7ab8131493fc3d390a073bde1653b529cbc3ee8755533eb7e64782e0ce2df"
+    "version": "2",
+    "sha256": "83d5f289b441a8cf4cecc7092807ec349dc9d558bf8f5a2b73efd3b00e782e84"
   },
   "changing-the-plan": {
     "version": "6",
@@ -40,16 +40,16 @@
     "sha256": "9c74c3d1b1b2a311ce4e4e56e3a4eafeb4a8564bbfae1b86904f8d3743370a3a"
   },
   "drafting-a-search-page": {
-    "version": "1",
-    "sha256": "a0cd025098939fc1cbcc4cc815ac6e2e3988c7ad180e6336a6675203902f7eb6"
+    "version": "2",
+    "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
   },
   "getting-stopped-work-moving-again": {
     "version": "1",
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "21",
-    "sha256": "7faaaa9fbfad364ad2426fdaa8ef7b305f557758be57c1b50d8b406e992e8967"
+    "version": "22",
+    "sha256": "c164bbae36fa1f1cf6edf7cc0e306192a885971fd94ab537f2d119fe1b0f362c"
   },
   "hiring-an-agent": {
     "version": "8",
@@ -80,8 +80,8 @@
     "sha256": "658fd430c1cc427bf314f88b79432b56296bf835fa226a8ccd33e61b227285a7"
   },
   "outlining-a-search-page": {
-    "version": "1",
-    "sha256": "72374f7005441a4496acb6abbb30c325f69f22814ab07993363741ba90a84c59"
+    "version": "2",
+    "sha256": "07fd60b6bcd2f2d0c305e11a47e393bec8889230e51ef608d4bef7cdabeebe15"
   },
   "planning-the-schedule-of-a-goal": {
     "version": "7",
@@ -92,8 +92,8 @@
     "sha256": "68d54f01e70a82a2af863dea4fcdf0088a7ad423544f5a0a9d5112616d974f1e"
   },
   "reviewing-a-search-page": {
-    "version": "1",
-    "sha256": "df9bd8f3455a336b88dff966da8e9bfa8fdb1a54fc964511f9e2e4c58f3746cf"
+    "version": "2",
+    "sha256": "6ed499e478952412460590f42f6fc5117b90d1f3932aeb3a6d0240bbc2bd0eb2"
   },
   "reviewing-the-strategy": {
     "version": "5",

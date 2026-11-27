@@ -1,6 +1,7 @@
 import { artifacts, tasks as taskTable, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
+import { findAgent } from "../repos/agents";
 import { writtenTaskRefusal } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import * as repo from "../repos/work-products";
@@ -10,8 +11,11 @@ import { graphOf, isOut, nextAfterDone, typeOf, waitsForStage } from "./stage-gr
 
 const { forwardOf, isTerminal } = repo;
 
-/** What the server says when a stage with an owner has no task: the stage, and the 2 values that `create_task` needs. */
-export const noTaskYet = (workProduct: repo.WorkProductRow, stage: repo.StageRow) => `${stage.name} has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey ${JSON.stringify(stage.key)}.`;
+/** What the server says when a stage with an owner has no task: the stage, its owner, and the 2 values that `create_task` takes. */
+export async function noTaskYet(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow): Promise<string> {
+  const owner = stage.ownerAgentId ? ((await findAgent(tx, workProduct.companyId, stage.ownerAgentId))?.name ?? "an agent") : "an agent";
+  return `${stage.name} has an owner, ${owner}, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey ${JSON.stringify(stage.key)}.`;
+}
 
 /** What a person reads when no agent can write the task of the next stage. The stage has no open task, or no agent holds one. */
 export const noOpenTask = (from: repo.StageRow, next: repo.StageRow, open: number) =>
@@ -35,7 +39,7 @@ export async function nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "
   if (noOwner) return { ...about, sentence: noOwner };
   const written = (await repo.openTasksOf(tx, task.companyId, workProduct.id)).some((open) => open.workProductStageId === next.id && waitsForStage(open));
   if (written) return null;
-  return { ...about, sentence: noTaskYet(workProduct, next) };
+  return { ...about, sentence: await noTaskYet(tx, workProduct, next) };
 }
 
 /**
@@ -59,5 +63,5 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
     .where(and(eq(artifacts.companyId, task.companyId), or(eq(artifacts.workProductId, workProduct.id), inArray(artifacts.taskId, tx.select({ id: taskTable.id }).from(taskTable).where(eq(taskTable.workProductId, workProduct.id))))))
     .limit(1);
   if (shown) return null;
-  return `Hand over the ${type.label.toLowerCase()} before you mark this task done. Call hand_over with the path of the file you built and workProductId ${workProduct.id}. The person sees the work product only through what was handed over. Hand over each new build the same way.`;
+  return `The server did not mark the task done. No file of the ${type.label.toLowerCase()} is handed over, and the person sees the work product only through a handed-over file. workProductId ${workProduct.id}.`;
 }

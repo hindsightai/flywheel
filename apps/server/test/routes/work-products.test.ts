@@ -234,7 +234,7 @@ describe("POST /work-products", () => {
   it("refuses a work product with no task when the first stage has an owner", async () => {
     const res = await ctx.request("POST", `${base()}/work-products`, { functionId, typeId: articleTypeId, title: "Memory for agents", fields: { term: "memory" } });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Give task for Draft: a title and a description.");
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("The server created no work product. The call gave no title and description of the task of Draft.");
   });
 
   it("refuses a field the type does not declare", async () => {

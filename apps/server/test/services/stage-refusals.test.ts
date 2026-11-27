@@ -20,7 +20,7 @@ describe("a done waits for the task of the next stage", () => {
     await expect(patchDone(openedTask!.id)).rejects.toMatchObject({
       status: 409,
       code: "next_task_not_written",
-      message: `Review has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "review".`,
+      message: `Review has an owner, Editor, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey "review".`,
       details: expect.objectContaining({ workProductId: workProduct.id, stageKey: "review", stageName: "Review" }),
     });
     const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, openedTask!.id));
@@ -85,7 +85,7 @@ describe("a done waits for the task of the next stage", () => {
   it("refuses with the sentence for a next stage with no owner that is not the last stage", async () => {
     await stagesFor(articleTypeId, "no-owner", [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "check", name: "Fact check" }, { key: "published", name: "Published", isTerminal: true }], [["draft", "check"], ["check", "published"]]);
     const { openedTask } = await anArticle();
-    await expect(patchDone(openedTask!.id)).rejects.toMatchObject({ code: "next_task_not_written", message: "Fact check has no owner. Ask the lead of the team to give it an owner." });
+    await expect(patchDone(openedTask!.id)).rejects.toMatchObject({ code: "next_task_not_written", message: "Fact check has no owner, so it takes no task." });
   });
 
   it("asks nothing while another task of the work product is open", async () => {

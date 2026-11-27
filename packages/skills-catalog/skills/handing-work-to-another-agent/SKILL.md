@@ -1,13 +1,42 @@
 ---
 name: handing-work-to-another-agent
-description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 21
+description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
+version: 22
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
 ---
 
 # Handing work to another agent
+
+## The task of the next stage
+
+When your task is a stage of a work product, end it with 2 calls, in this order:
+
+1. Write the task of the next stage with `create_task`.
+2. Mark your own task done.
+
+The done moves the work product into the next stage. The owner of that stage starts from the task that you wrote.
+
+The section "The work product" of your prompt gives the next stage. It says whether the task of that stage is written.
+
+When the task is not written, write it before you mark your own task done. Call `create_task` with the `workProductId` and the `stageKey` of the next stage. The task waits until the work product enters that stage.
+
+The server refuses the done of your task while the task of the next stage is not written. It refuses `request_review` in the same way. The refusal gives the stage, its owner, the `workProductId` and the `stageKey`. Write the task. Then make the same call again.
+
+The last stage has no next stage. Mark its task done with no new task.
+
+When the refusal says that the next stage has no owner, you cannot write its task. Say so in a comment on your task. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
+
+A person can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
+
+In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
+
+Do not file a child task for work that a later stage does.
+
+A new work product starts in its first stage. Write the task of that stage in `task` of `create_work_product`.
+
+When your stage has 1 next stage, do not move the work product forward with `move_work_product`. The done on your task moves it.
 
 ## When to delegate
 
@@ -34,28 +63,6 @@ The description lists the inputs. Give each input document by its key, and the t
 A review is a stage of the work product. Do not file a child task to review a deliverable. When the work of your stage is done, write the task of the review stage, as for each next stage. Then mark your task done. The done moves the work product to the review stage.
 
 An item on the schedule creates its work product. A task of such an item has its work product already. Create a new work product only when your task has none, and your task or your role starts that work. Call `create_work_product` with the `businessFunctionId`, the `typeId` and the required fields of the type. The section "Your business function" of your prompt gives them. Write the other fields with `update_work_product` when the task reaches your stage.
-
-## The task of the next stage
-
-The section "The work product" of your prompt gives the next stage. It says whether the task of that stage is written.
-
-When the task is not written, write it before you mark your own task done. Call `create_task` with the `workProductId` and the `stageKey` of the next stage. The task waits until the work product enters that stage.
-
-The server refuses the done of your task while the task of the next stage is not written. It refuses `request_review` in the same way. The refusal gives the `workProductId` and the `stageKey`. Write the task. Then make the same call again.
-
-The last stage has no next stage. Mark its task done with no new task.
-
-When the refusal says that the next stage has no owner, you cannot write its task. Say so in a comment on your task. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
-
-A person can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
-
-In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
-
-Do not file a child task for work that a later stage does.
-
-A new work product starts in its first stage. Write the task of that stage in `task` of `create_work_product`.
-
-When your stage has 1 next stage, do not move the work product forward with `move_work_product`. The done on your task moves it.
 
 ## The result of a child task
 

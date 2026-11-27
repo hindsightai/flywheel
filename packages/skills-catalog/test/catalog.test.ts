@@ -104,7 +104,7 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("21");
+    expect(String(skill.frontmatter.version)).toBe("22");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Give each input document by its key, and the task that holds it by its identifier.");

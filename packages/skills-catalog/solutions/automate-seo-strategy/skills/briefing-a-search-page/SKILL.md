@@ -1,7 +1,7 @@
 ---
 name: briefing-a-search-page
 description: "Open this when your task is the Brief stage of a page for a search term. Read here how to read what ranks for the term, and what the brief must say."
-version: 1
+version: 2
 tags: [solution, search, stage]
 requires: []
 ---
@@ -45,8 +45,8 @@ Write the changed brief as the next version. Say in the note of the version what
 
 ## What the owner of Outline needs to know
 
-The skill `handing-work-to-another-agent` says how to write the task of the next stage. Put these facts of this
-article in that task:
+Write the task of the next stage before you mark your own task done. The skill `handing-work-to-another-agent`
+says how. Put these facts of this article in that task:
 
 - the gap, in your own words for this term;
 - each thing that the brief could not find, such as a demand figure.

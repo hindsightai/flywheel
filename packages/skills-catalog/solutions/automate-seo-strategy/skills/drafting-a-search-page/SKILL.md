@@ -1,7 +1,7 @@
 ---
 name: drafting-a-search-page
 description: "Open this when your task is the Draft stage of a page for a search term. Read here which skills and documents the page follows, and what to record before the review."
-version: 1
+version: 2
 tags: [solution, search, stage]
 requires: [writing-a-search-page, writing-a-comparison-page, checking-a-search-page-before-it-goes-out]
 ---
@@ -41,8 +41,8 @@ Run the page checks again on the changed page. Write it as the next version, and
 
 ## What the owner of Review needs to know
 
-The skill `handing-work-to-another-agent` says how to write the task of the next stage. Put these facts of this
-article in that task:
+Write the task of the next stage before you mark your own task done. The skill `handing-work-to-another-agent`
+says how. Put these facts of this article in that task:
 
 - each place where the page leaves the outline, and why;
 - each fault that your own score of the page still shows.

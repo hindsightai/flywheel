@@ -134,7 +134,7 @@ describe("create_work_product", () => {
     const { key } = await watcherOnItsRoutine();
     const res = await createCard(key, "Mem0", null);
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Give task for Watched: a title and a description.");
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("The server created no work product. The call gave no title and description of the task of Watched.");
     expect(await ctx.db.select().from(workProducts).where(eq(workProducts.companyId, companyId))).toHaveLength(0);
   });
 
@@ -194,7 +194,7 @@ describe("move_work_product", () => {
     const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
     const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Cite the pricing page." }, key);
     expect(res.status).toBe(400);
-    expect(await messageOf(res)).toBe("Give task for Drafted: a title and a description.");
+    expect(await messageOf(res)).toBe("The server did not move the work. Drafted has an owner and no task, and the call gave no title and description of a task.");
     expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("review");
   });
 
@@ -351,7 +351,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
     const noOwner = await writeTask(analystKey, { workProductId: inReview.id, stageKey: "published" });
     expect(noOwner.status).toBe(400);
-    expect(await messageOf(noOwner)).toBe("Published has no owner. Ask the lead of the team to give it an owner.");
+    expect(await messageOf(noOwner)).toBe("Published has no owner, so it takes no task.");
 
     const { card, key } = await aCardInWatched("Zep");
     const refusal = async (body: Record<string, unknown>) => {
@@ -387,7 +387,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const { card } = await aCardInWatched();
     const first = card.tasks.items.find((task) => task.status === "todo")!;
     const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, first.id)).id);
-    const sentence = `Drafted has no task yet. Write it with create_task: workProductId ${card.id}, stageKey "drafted".`;
+    const sentence = `Drafted has an owner, Writer, and no task, so the work does not move to it. workProductId ${card.id}, stageKey "drafted".`;
     const done = await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done", resolution: "Watched." }, key);
     expect(done.status).toBe(409);
     expect(((await done.json()) as { error: unknown }).error).toMatchObject({ code: "next_task_not_written", message: sentence, details: { workProductId: card.id, stageKey: "drafted", stageName: "Drafted" } });

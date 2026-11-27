@@ -1,7 +1,7 @@
 ---
 name: outlining-a-search-page
 description: "Open this when your task is the Outline stage of a page for a search term. Read here how to plan the page from the brief, and what the outline decides for the writer."
-version: 1
+version: 2
 tags: [solution, search, stage]
 requires: [writing-a-search-page, writing-a-comparison-page]
 ---
@@ -39,8 +39,8 @@ Write the changed outline as the next version. Say in the note of the version wh
 
 ## What the owner of Draft needs to know
 
-The skill `handing-work-to-another-agent` says how to write the task of the next stage. Put these facts of this
-article in that task:
+Write the task of the next stage before you mark your own task done. The skill `handing-work-to-another-agent`
+says how. Put these facts of this article in that task:
 
 - each choice of the outline that the brief did not decide, with your reason;
 - each part of the brief that the outline leaves out, with your reason.

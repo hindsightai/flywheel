@@ -46,7 +46,7 @@ describe("entering a stage starts its task", () => {
 
   it("refuses a new work product with no task when the first stage has an owner", async () => {
     await articleStages();
-    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "Agent memory", fields: { term: "agent memory" }, source: "person", by: by(), task: null, scheduled: null }))).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
+    await expect(ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "Agent memory", fields: { term: "agent memory" }, source: "person", by: by(), task: null, scheduled: null }))).rejects.toMatchObject({ status: 400, message: "The server created no work product. The call gave no title and description of the task of Draft." });
     expect(await ctx.db.select().from(workProducts).where(eq(workProducts.companyId, companyId))).toHaveLength(0);
   });
 
@@ -147,7 +147,7 @@ describe("entering a stage starts its task", () => {
   it("refuses the entry to a stage with an owner and no task, and the work product stays", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
-    await expect(doneWithNoNextTask(openedTask!.id)).rejects.toMatchObject({ status: 409, message: `Review has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "review".`, details: { code: "next_task_not_written", workProductId: workProduct.id, stageKey: "review", stageName: "Review" } });
+    await expect(doneWithNoNextTask(openedTask!.id)).rejects.toMatchObject({ status: 409, message: `Review has an owner, Editor, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey "review".`, details: { code: "next_task_not_written", workProductId: workProduct.id, stageKey: "review", stageName: "Review" } });
     expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.id).toBe(stages.get("draft"));
     expect(await tasksOf(workProduct.id)).toHaveLength(1);
   });
@@ -374,7 +374,7 @@ describe("a person asks for a move, and the next stage has no task", () => {
   it("refuses a done by a person with the sentence for a next stage with no owner", async () => {
     await stagesFor(articleTypeId, "no-owner-person", [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "check", name: "Fact check" }, { key: "published", name: "Published", isTerminal: true }], [["draft", "check"], ["check", "published"]]);
     const { openedTask } = await anArticle();
-    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by())).rejects.toMatchObject({ code: "next_task_not_written", message: "Fact check has no owner. Ask the lead of the team to give it an owner." });
+    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by())).rejects.toMatchObject({ code: "next_task_not_written", message: "Fact check has no owner, so it takes no task." });
     expect(await commentsOf(openedTask!.id)).toHaveLength(0);
   });
 });
@@ -827,7 +827,7 @@ describe("the task of the next stage after a send-back and a move", () => {
   it("an agent's move forward with no task is refused, and the work stays", async () => {
     const stages = await articleStages();
     const { workProduct } = await anArticle();
-    await expect(agentMove(workProduct.id, "review")).rejects.toMatchObject({ status: 400, message: "Give task for Review: a title and a description." });
+    await expect(agentMove(workProduct.id, "review")).rejects.toMatchObject({ status: 400, message: "The server did not move the work. Review has an owner and no task, and the call gave no title and description of a task." });
     const [row] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id));
     expect(row!.stageId).toBe(stages.get("draft"));
   });
@@ -838,7 +838,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const review = (await done(openedTask!.id))!.openedTask!;
     const back = () => ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id }));
-    await expect(back()).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
+    await expect(back()).rejects.toMatchObject({ status: 400, message: "The server did not move the work. Draft has an owner and no task, and the call gave no title and description of a task." });
     expect((await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id)))[0]!.stageId).toBe(stages.get("review"));
   });
 
@@ -865,7 +865,7 @@ describe("the task of the next stage after a send-back and a move", () => {
 
   it("an agent's send-back inside the stage with no task is refused, and nothing is written", async () => {
     const { workProduct, own } = await aReviewInDraft();
-    await expect(agentMove(workProduct.id, "draft", { note: "The title is wrong.", taskId: own.id })).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
+    await expect(agentMove(workProduct.id, "draft", { note: "The title is wrong.", taskId: own.id })).rejects.toMatchObject({ status: 400, message: "The server did not move the work. Draft has an owner and no task, and the call gave no title and description of a task." });
     expect((await activityOf(workProduct.id)).filter((row) => row.kind === "sent_back")).toHaveLength(0);
     expect((await tasksOf(workProduct.id)).filter((row) => row.status === "todo").map((row) => row.id)).toEqual([own.id]);
   });

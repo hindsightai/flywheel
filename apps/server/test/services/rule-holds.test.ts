@@ -1485,7 +1485,7 @@ describe("a video with an Upload stage", () => {
     await aNamedFile(workProduct.id);
     const refused = await done(task!.id, key);
     expect(refused.status).toBe(409);
-    expect((await refused.json()).error).toMatchObject({ code: "next_task_not_written", message: `Upload has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "upload".` });
+    expect((await refused.json()).error).toMatchObject({ code: "next_task_not_written", message: `Upload has an owner, Uploader, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey "upload".` });
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).toHaveLength(0);
 
     await aWrittenTask(ctx, companyId, workProduct.id, "upload");
@@ -1506,7 +1506,7 @@ describe("a video with an Upload stage", () => {
 
     const yes = await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
     expect(yes.status, await yes.clone().text()).toBe(200);
-    expect(await yes.json()).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `Upload has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey "upload".` } });
+    expect(await yes.json()).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `Upload has an owner, Uploader, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey "upload".` } });
     expect(((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()) as Task).status).toBe("in_review");
     expect((await ctx.services.workProducts.get(companyId, workProduct.id)).stage?.key).not.toBe("upload");
   });

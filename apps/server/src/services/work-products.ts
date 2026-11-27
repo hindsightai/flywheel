@@ -341,7 +341,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const first = graph?.stages[0] ?? null;
       const task = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
       // The item on the schedule is the first task, so a scheduled create needs the task for every type.
-      if ((first?.ownerAgentId || input.scheduled) && !(task?.title && task.description)) throw new ValidationError(`Give task for ${first?.name ?? type.label}: a title and a description.`, { field: "task", ...(first ? { stage: first.name } : {}) });
+      if ((first?.ownerAgentId || input.scheduled) && !(task?.title && task.description)) throw new ValidationError(`The server created no work product. The call gave no title and description of the task of ${first?.name ?? type.label}.`, { field: "task", ...(first ? { stage: first.name } : {}) });
       if (!first?.ownerAgentId && !input.scheduled && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
       const by = actorOf(input.by);
       const workProduct = await repo.insertWorkProduct(tx, {

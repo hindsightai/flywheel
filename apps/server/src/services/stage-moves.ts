@@ -140,7 +140,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (!stage.ownerAgentId) return { workProduct, openedTask: null };
     if (given) return { workProduct, openedTask: await openGivenTask(tx, workProduct, stage, by, given, null) };
     // No path may leave a stage that has an owner with no task. The agent that finishes the stage before writes it.
-    throw new ConflictError(noTaskYet(workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
+    throw new ConflictError(await noTaskYet(tx, workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
   }
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
@@ -217,7 +217,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       return null;
     }
     if (given && given.title && given.description) return given;
-    if (input.by?.kind === "agent") throw new ValidationError(`Give task for ${to.name}: a title and a description.`, { field: "task", stage: to.name });
+    if (input.by?.kind === "agent") throw new ValidationError(`The server did not move the work. ${to.name} has an owner and no task, and the call gave no title and description of a task.`, { field: "task", stage: to.name });
     if (!backward) return null;
     const note = input.note?.trim() ?? "";
     if (!note) throw new ValidationError("Say what must change.", { field: "note" });

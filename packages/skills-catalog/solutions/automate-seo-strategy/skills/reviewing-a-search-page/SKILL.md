@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-search-page
 description: "Open this when your task is the Review stage of a page for a search term. Read here what to read the page against, and what a pass or a send-back must say."
-version: 1
+version: 2
 tags: [solution, search, stage]
 requires: [checking-a-search-page-before-it-goes-out, asking-for-and-doing-a-review]
 ---
@@ -26,7 +26,8 @@ checks. Answer for the current version only.
 
 ## A pass
 
-Mark your task done with a resolution. A rule can hold the done until the person approves the page.
+Write the task of the next stage before you mark your own task done. The skill `handing-work-to-another-agent`
+says how. Then mark your task done with a resolution. A rule can hold the done until the person approves the page.
 
 ## A send-back
 
