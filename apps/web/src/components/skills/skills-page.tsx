@@ -145,15 +145,16 @@ function SkillCard({ skill }: { skill: Skill }) {
               {skill.slug}
             </Link>
             <Badge variant="neutral">{t(`origin.${skill.origin}`)}</Badge>
+            {skill.builtIn ? <Badge variant="neutral">{t("builtIn")}</Badge> : null}
             {skill.updateAvailable ? <Badge variant="warning">{t("updateAvailable")}</Badge> : null}
             {skill.edited ? <Badge variant="neutral">{t("changedHere")}</Badge> : null}
           </div>
           <p className="text-[13px] text-muted-foreground">{skill.description}</p>
         </div>
-        <Switch checked={skill.enabled} aria-label={skill.enabled ? t("off") : t("on")} onCheckedChange={(enabled) => patch.mutate({ skillId: skill.id, enabled })} />
+        {skill.builtIn ? null : <Switch checked={skill.enabled} aria-label={skill.enabled ? t("off") : t("on")} onCheckedChange={(enabled) => patch.mutate({ skillId: skill.id, enabled })} />}
       </div>
       <div className="flex flex-wrap items-center gap-3 pl-11 text-[12px] text-muted-foreground">
-        <span data-testid="skill-agents">{t("enabledFor", { count: skill.agentCount })}</span>
+        <span data-testid="skill-agents">{skill.builtIn ? t("everyAgent") : t("enabledFor", { count: skill.agentCount })}</span>
         <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={skill.starred ? t("unstar") : t("star")} onClick={() => star.mutate({ skillId: skill.id, on: !skill.starred })}>
           <Star className={skill.starred ? "size-3.5 fill-current" : "size-3.5"} aria-hidden />
           {/*

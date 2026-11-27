@@ -71,6 +71,32 @@ describe("SkillsPage", () => {
     expect(within(card).getByText("Changed here")).toBeInTheDocument();
   });
 
+  /** Every agent reads a built-in skill. The card says so, and it has no switch. */
+  it("marks a built-in skill, says who reads it, and has no switch for it", async () => {
+    mockFetch(routes([skill({ builtIn: true, agentCount: 0 })]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const card = await screen.findByTestId(`skill-${skillId}`);
+    expect(within(card).getByText("Built in")).toBeInTheDocument();
+    expect(within(card).getByTestId("skill-agents")).toHaveTextContent("Every agent reads it");
+    expect(within(card).queryByRole("switch")).toBeNull();
+  });
+
+  /** A changed copy does not get what a new version of Hindsight OS adds. The person sees both marks, and can take the shipped version. */
+  it("shows a changed built-in skill with both marks and the update", async () => {
+    mockFetch(routes([skill({ builtIn: true, edited: true, updateAvailable: true })]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const card = await screen.findByTestId(`skill-${skillId}`);
+    expect(within(card).getByText("Built in")).toBeInTheDocument();
+    expect(within(card).getByText("Changed here")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Update" })).toBeInTheDocument();
+  });
+
+  it("keeps the switch for a skill that is not built in", async () => {
+    mockFetch(routes([skill({ builtIn: false })]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    expect(within(await screen.findByTestId(`skill-${skillId}`)).getByRole("switch")).toBeInTheDocument();
+  });
+
   it("offers no update on a skill that is current", async () => {
     mockFetch(routes());
     renderWithProviders(<SkillsPage />, { company: company() });

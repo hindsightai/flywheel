@@ -128,9 +128,11 @@ function Files({ skill }: { skill: SkillDetail }) {
             <Label htmlFor="rename-slug">{t("forkName")}</Label>
             <Input id="rename-slug" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="my-review" maxLength={64} />
           </div>
-          <Button variant="outline" disabled={!newName.trim() || rename.isPending} onClick={() => rename.mutate({ skillId: skill.id, slug: newName.trim() }, { onSuccess: () => toast.success(t("renamed")) })}>
-            {t("rename")}
-          </Button>
+          {skill.builtIn ? null : (
+            <Button variant="outline" disabled={!newName.trim() || rename.isPending} onClick={() => rename.mutate({ skillId: skill.id, slug: newName.trim() }, { onSuccess: () => toast.success(t("renamed")) })}>
+              {t("rename")}
+            </Button>
+          )}
           <Button variant="outline" disabled={!newName.trim() || fork.isPending} onClick={() => fork.mutate({ skillId: skill.id, slug: newName.trim() }, { onSuccess: () => toast.success(t("forked")) })}>
             {t("fork")}
           </Button>

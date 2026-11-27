@@ -1023,11 +1023,15 @@ export function createSkillService(deps: SkillServiceDeps) {
         };
         await walk(root, 0);
       }
-      const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
+      // The skills that every agent reads. A skill that the agent also holds stays in `items`.
+      const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog)).filter((skill) => !givenIds.has(skill.id));
+      const everyIds = new Set(every.map((skill) => skill.id));
+      const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id) && !everyIds.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
       const assembledRequired = await assemble(companyId, required, userId);
       return {
         items: await assemble(companyId, given, userId),
         required: assembledRequired.map((skill) => ({ skill, requiredBy: [...(requiredBy.get(skill.id) ?? [])].sort() })),
+        everyAgent: await assemble(companyId, every, userId),
       };
     },
 

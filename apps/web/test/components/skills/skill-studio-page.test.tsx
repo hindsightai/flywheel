@@ -92,6 +92,14 @@ describe("SkillStudioPage", () => {
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/versions/1/reset"))).toBe(true));
   });
 
+  /** A rename takes a built-in skill out of the set that every agent reads. A fork is a new skill, so it stays. */
+  it("has no rename for a built-in skill, and keeps the fork", async () => {
+    mockFetch(routes(detail({ builtIn: true })));
+    renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
+    expect(await screen.findByRole("button", { name: "Fork" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+  });
+
   it("renames and forks under a new name", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });

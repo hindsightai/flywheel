@@ -263,6 +263,14 @@ describe("the skills that every agent reads", () => {
     expect((await run(agent)).find((skill) => skill.slug === "memory-protocol")?.description).toBe("The copy of the team.");
   });
 
+  it("are on the agent's page, apart from the skills given to the agent", async () => {
+    const { agent } = await aTeam("The page");
+    const page = await ctx.services.skills.forAgentList(companyId, agent, null);
+    expect(page.items).toEqual([]);
+    expect(page.everyAgent.map((skill) => skill.slug)).toEqual(slugs());
+    expect(page.required).toEqual([]);
+  });
+
   it("are each organization skill that always prints, marked, and no other organization skill", async () => {
     const { agent } = await aTeam("Always");
     await organizationSkill("the-house-rules", "always: true\n");

@@ -30,7 +30,7 @@ export function AgentSkills({ companyId, slug, agent }: { companyId: string; slu
   if (mine.error) return <ErrorState error={mine.error} onRetry={() => void mine.refetch()} />;
 
   const held = new Set(mine.data.items.map((skill) => skill.id));
-  const addable = (all.data?.items ?? []).filter((skill) => !held.has(skill.id));
+  const addable = (all.data?.items ?? []).filter((skill) => !held.has(skill.id) && !skill.builtIn);
   const locked = agent.status === "retired" || give.isPending || take.isPending;
 
   const add = (
@@ -55,7 +55,7 @@ export function AgentSkills({ companyId, slug, agent }: { companyId: string; slu
     </Select>
   );
 
-  if (mine.data.items.length === 0) return <EmptyState icon={GraduationCap} title={t("empty", { name: agent.name })} description={t("emptyHint", { name: agent.name })} action={add} />;
+  if (mine.data.items.length === 0 && mine.data.everyAgent.length === 0) return <EmptyState icon={GraduationCap} title={t("empty", { name: agent.name })} description={t("emptyHint", { name: agent.name })} action={add} />;
 
   const row = (skill: Skill, end: React.ReactNode) => (
     <li key={skill.id} className={ROW}>
@@ -83,31 +83,39 @@ export function AgentSkills({ companyId, slug, agent }: { companyId: string; slu
         <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hint", { name: agent.name })}</p>
         {add}
       </div>
-      <section className="flex flex-col gap-2">
-        <h3 className={HEADING}>{t("given", { name: agent.name })}</h3>
-        <ul className={LIST}>
-          {mine.data.items.map((skill) =>
-            row(
-              skill,
-              <button
-                type="button"
-                disabled={locked}
-                aria-label={t("remove", { skill: skill.slug })}
-                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-                onClick={() => take.mutate(skill.id, { onSuccess: () => toast.success(t("removed", { skill: skill.slug, name: agent.name })) })}
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>,
-            ),
-          )}
-        </ul>
-      </section>
+      {mine.data.items.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={HEADING}>{t("given", { name: agent.name })}</h3>
+          <ul className={LIST}>
+            {mine.data.items.map((skill) =>
+              row(
+                skill,
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={t("remove", { skill: skill.slug })}
+                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                  onClick={() => take.mutate(skill.id, { onSuccess: () => toast.success(t("removed", { skill: skill.slug, name: agent.name })) })}
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>,
+              ),
+            )}
+          </ul>
+        </section>
+      ) : null}
       {mine.data.required.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 className={HEADING}>{t("required")}</h3>
           <ul className={LIST}>
             {mine.data.required.map(({ skill, requiredBy }) => row(skill, <span className="text-[12px] text-muted-foreground">{t("requiredBy", { skills: requiredBy.join(", ") })}</span>))}
           </ul>
+        </section>
+      ) : null}
+      {mine.data.everyAgent.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={HEADING}>{t("everyAgent")}</h3>
+          <ul className={LIST}>{mine.data.everyAgent.map((skill) => row(skill, null))}</ul>
         </section>
       ) : null}
     </div>

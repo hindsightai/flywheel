@@ -106,6 +106,8 @@ export const AgentSkillList = z
   .object({
     items: z.array(Skill),
     required: z.array(z.object({ skill: Skill, requiredBy: z.array(Slug) })),
+    /** The skills that every agent reads and that this agent does not hold: the built-in skills, and the organization skills that always print. */
+    everyAgent: z.array(Skill),
   })
   .meta({ id: "AgentSkillList" });
 export type AgentSkillList = z.infer<typeof AgentSkillList>;
