@@ -490,7 +490,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
   // Work products carry the stage. A given stage task goes through the task create path.
-  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory });
+  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory, runs });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, memory });
   Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;

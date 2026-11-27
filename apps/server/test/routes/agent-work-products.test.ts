@@ -717,6 +717,15 @@ describe("stop_work_product", () => {
     expect(stopped.tasks.items.find((task) => task.id === review.id)?.status).toBe("cancelled");
   });
 
+  it("leaves the run that stops the work product to end by itself", async () => {
+    const { card, review } = await aCardInReview();
+    const run = await startRun(ctx, companyId, analyst.id, review.id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/stop`, { reason: "Our card for Mem0 already wins the deals." }, boundAgent(analyst.apiKey.token, run.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const [own] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
+    expect(own!.cancelRequestedAt).toBeNull();
+  });
+
   it("refuses an agent that is neither the owner of its stage nor the lead, and names the owner", async () => {
     const { card } = await aCardInReview();
     const task = (await createTask(ctx, companyId, { title: "Draft", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
@@ -744,5 +753,19 @@ describe("a person stops a work product", () => {
     expect(stopped.activity[0]).toMatchObject({ kind: "closed", actor: { kind: "user" } });
     const again = await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "Again." });
     expect(again.status).toBe(409);
+  });
+
+  /** On 2026-11-27 a person stopped an article. The run of its task went on, and wrote version 3 of it 4 minutes later. */
+  it("asks the live run of each task that the stop closes to end, and refuses a new version of the stopped work", async () => {
+    const { card, review } = await aCardInReview();
+    const run = await startRun(ctx, companyId, analyst.id, review.id);
+    const key = boundAgent(analyst.apiKey.token, run.id);
+    expect((await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "We dropped Mem0 from the list." })).status).toBe(200);
+    const [asked] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
+    expect(asked!.cancelRequestedAt).not.toBeNull();
+    const write = await ctx.request("PUT", "/api/v1/agents/me/deliverable", { workProductId: card.id, body: "A new version.", note: "After the stop." }, key);
+    expect(write.status).toBe(409);
+    expect(await messageOf(write)).toBe("The server wrote no version. That work product is stopped.");
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).deliverable).toBeNull();
   });
 });

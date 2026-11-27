@@ -10,6 +10,7 @@ import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { recountFunctionWithin } from "./facts";
+import type { RunService } from "../runtime/runs";
 import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
@@ -29,6 +30,8 @@ interface StageMoveDeps {
   wakes: Pick<WakeService, "enqueue">;
   /** The send-out to memory. It cannot fail the write. */
   memory?: Pick<MemoryService, "retainPublished"> | undefined;
+  /** The end of each run of a task that a stop closed. */
+  runs: Pick<RunService, "cancelActiveForTask">;
   now?: () => Date;
 }
 
@@ -280,13 +283,13 @@ export function createStageMoves(deps: StageMoveDeps) {
   /**
    * The work product closes before its last stage, and the reason stays on it. Its open tasks are cancelled, so no
    * agent works on it and no person is asked about it. It does not go out, so it reaches no milestone and gets no
-   * result check.
+   * result check. Answers the tasks that it closed, for `afterStop`.
    *
    * On 2026-11-20 the Editor decided at Outline to write no page for "graphiti vs mem0", because a page of ours
    * already ranked 1. A done would have moved it to Draft. The person cancelled the Outline task, and the work
    * product stayed open at Outline with no task, shown as in progress.
    */
-  async function stopWithin(tx: Executor, input: { companyId: string; workProductId: string; reason: string; by: RequestActor | null; taskId: string | null }): Promise<WorkProductOutcome> {
+  async function stopWithin(tx: Executor, input: { companyId: string; workProductId: string; reason: string; by: RequestActor | null; taskId: string | null }): Promise<WorkProductOutcome & { closedTaskIds: string[] }> {
     const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
     if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
     if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not stop.", { workProductId: workProduct.id });
@@ -295,14 +298,25 @@ export function createStageMoves(deps: StageMoveDeps) {
     const by = actorOf(input.by) ?? SYSTEM_ACTOR;
     // A work product whose every task waits on the schedule never started. It holds no lesson.
     const started = (await reads.tasksOfWorkProducts(tx, input.companyId, [workProduct.id])).some((task) => task.status !== "scheduled");
-    for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) await deps.tasks.cancelWithin(tx, input.companyId, task.id, by);
+    const closedTaskIds = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).map((task) => task.id);
+    for (const taskId of closedTaskIds) await deps.tasks.cancelWithin(tx, input.companyId, taskId, by);
     const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
     // A stop holds a lesson. The agent that wrote the current version looks back, with the reason.
     if (started) await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
-    return { workProduct: updated, openedTask: null };
+    return { workProduct: updated, openedTask: null, closedTaskIds };
+  }
+
+  /**
+   * After the commit of a stop, each live run of a task that the stop closed is asked to end. The run that made the
+   * stop ends by itself. On 2026-11-27 a person stopped an article, and the run of its task wrote a new version of
+   * it 4 minutes later.
+   */
+  async function afterStop(companyId: string, closedTaskIds: readonly string[], by: RequestActor | null): Promise<void> {
+    const own = by?.kind === "agent" ? (by.runId ?? null) : null;
+    for (const taskId of closedTaskIds) await deps.runs.cancelActiveForTask(companyId, taskId, "The work product of this task was stopped", own);
   }
 
   /**
@@ -407,7 +421,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     return askForNextTaskWithin(tx, step.workProduct, step.stage, next, step.forward.length, by);
   }
 
-  return { openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterMove, askForNextTaskOfTaskWithin };
+  return { openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, afterMove, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

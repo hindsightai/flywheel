@@ -27,7 +27,7 @@ interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
-  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterMove">;
+  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "afterMove">;
   /** The model of an identity value. It cannot fail the write. */
   memory?: Pick<MemoryService, "createEntityModel"> | undefined;
   now?: () => Date;
@@ -292,10 +292,12 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /** A person stops the work product before its last stage. */
     async stop(companyId: string, id: string, input: WorkProductStop, by: RequestActor): Promise<WorkProductDetail> {
-      return deps.db.transaction(async (tx) => {
-        await deps.moves.stopWithin(tx, { companyId, workProductId: id, reason: input.reason, by, taskId: null });
-        return detailWithin(tx, companyId, id);
+      const { detail, closedTaskIds } = await deps.db.transaction(async (tx) => {
+        const stopped = await deps.moves.stopWithin(tx, { companyId, workProductId: id, reason: input.reason, by, taskId: null });
+        return { detail: await detailWithin(tx, companyId, id), closedTaskIds: stopped.closedTaskIds };
       });
+      await deps.moves.afterStop(companyId, closedTaskIds, by);
+      return detail;
     },
 
     /**

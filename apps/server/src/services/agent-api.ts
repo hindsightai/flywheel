@@ -62,7 +62,7 @@ export interface AgentApiServiceDeps {
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "list" | "get" | "patch">;
-  moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterMove">;
+  moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop" | "afterMove">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -337,7 +337,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string; sameFile?: boolean | undefined }, mediaArtifactId?: string): Promise<{ documentId: string; revised: boolean }> {
     const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
     // Plan Part F: a version is written under the lock of the work product, as a done reads the current version.
-    await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
+    const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
+    // A stop cancels the tasks. A run that was live at the stop can still call this.
+    if (locked?.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
     const { row, revised } = await deps.documents.upsertWithin(
       tx,
@@ -773,7 +775,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner} or the team lead stops this work product.` : "Only the team lead stops this work product.", { code: "forbidden", workProductId: id });
       }
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      await db.transaction((tx) => deps.moves.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
+      const { closedTaskIds } = await db.transaction((tx) => deps.moves.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
+      await deps.moves.afterStop(p.companyId, closedTaskIds, actor);
       return deps.workProducts.get(p.companyId, id);
     },
 

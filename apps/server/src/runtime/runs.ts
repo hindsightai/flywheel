@@ -289,6 +289,13 @@ export function createRunService(deps: RunServiceDeps) {
       return { wake: null, run: null, refused: null };
     },
 
+    /** Asks each run of the task to end. `exceptRunId` is the run that closed the task: it ends by itself. */
+    async cancelActiveForTask(companyId: string, taskId: string, reason: string, exceptRunId: string | null): Promise<void> {
+      for (const run of await repo.listActiveForTask(db, companyId, taskId)) {
+        if (run.id !== exceptRunId) await this.requestCancel(companyId, run.id, reason);
+      }
+    },
+
     async cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> {
       let n = 0;
       for (const run of await repo.listActiveForAgent(db, companyId, agentId)) {

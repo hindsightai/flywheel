@@ -269,6 +269,10 @@ export async function listActiveForAgent(db: Executor, companyId: string, agentI
   return db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.agentId, agentId), inArray(runs.status, ["queued", "running", "scheduled_retry"])));
 }
 
+export async function listActiveForTask(db: Executor, companyId: string, taskId: string): Promise<RunRow[]> {
+  return db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), inArray(runs.status, ["queued", "running", "scheduled_retry"])));
+}
+
 /** Part 5: whether the agent ever ran on the task. A look-back is for a task the agent worked. */
 export async function agentRanOnTask(db: Executor, companyId: string, taskId: string, agentId: string): Promise<boolean> {
   const [row] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, agentId))).limit(1);
