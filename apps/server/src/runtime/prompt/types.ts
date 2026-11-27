@@ -91,7 +91,7 @@ export interface PromptInput {
    * P6b W12: the skills this agent has been given, requirements first.
    *
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
-   * them does not know it. They sit above the task, so the agent reads them before what the task asks.
+   * them does not know it. They sit below the task and the memory sections.
    */
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */

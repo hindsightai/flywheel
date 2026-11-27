@@ -1,6 +1,6 @@
 import { PACING_DEFAULTS } from "@hindsight-os/shared";
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { base } from "./base";
+import { base, sectionNamed } from "./base";
 
 describe("what the team learned in the prompt", () => {
   const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, acceptedAt: "2026-11-20" };
@@ -9,13 +9,13 @@ describe("what the team learned in the prompt", () => {
     { name: "What we know about Mem0", content: "Mem0 raised its price in October.", lastRefreshedAt: "2026-10-30T12:00:00.000Z" },
     { name: "What Chris sends back, and why", content: "Chris sends back cards with no source.", lastRefreshedAt: null },
   ];
-  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you run"));
+  const sectionOf = (prompt: string) => sectionNamed(prompt, "## What the team learned\n");
 
-  it("comes after the Plan and before why the agent was woken", () => {
+  it("comes after the Plan and before the thread", () => {
     const { prompt } = buildRunPrompt({ ...base, plan, learned });
     expect(prompt.indexOf("## Plan\n")).toBeGreaterThan(-1);
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned"));
-    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Thread"));
     // Nothing else sits between the Plan and this section.
     const between = prompt.slice(prompt.indexOf("## Plan\n") + 1, prompt.indexOf("## What the team learned"));
     expect(between).not.toMatch(/^## /m);
@@ -72,9 +72,9 @@ describe("what the team learned in the prompt", () => {
     expect(buildRunPrompt({ ...base, plan, learned: [{ name: "What works", content: "  ", lastRefreshedAt: null }] }).prompt).not.toContain("## What the team learned");
   });
 
-  it("still comes before why the agent was woken when the function has no plan", () => {
+  it("comes after the task and before the thread when the function has no plan", () => {
     const { prompt } = buildRunPrompt({ ...base, learned });
-    expect(prompt.indexOf("## What the team learned")).toBeGreaterThan(-1);
-    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf("## What the team learned")).toBeGreaterThan(prompt.indexOf("## Your task"));
+    expect(prompt.indexOf("## What the team learned")).toBeLessThan(prompt.indexOf("## Thread"));
   });
 });

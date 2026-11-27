@@ -5,8 +5,7 @@ describe("what this run can do", () => {
   const shell = { runsCommands: true, readsWeb: true, fetchesFiles: true };
   const section = (over: Partial<Parameters<typeof buildRunPrompt>[0]>) => {
     const { prompt } = buildRunPrompt({ ...base, ...over });
-    // No heading follows the section, so it ends at its first empty line.
-    return prompt.includes("## This run") ? sectionNamed(prompt, "## This run").split("\n\n")[0]!.split("\n") : [];
+    return prompt.includes("## This run") ? sectionNamed(prompt, "## This run").trimEnd().split("\n") : [];
   };
 
   it("gives the shared directory of a run with a shell", () => {

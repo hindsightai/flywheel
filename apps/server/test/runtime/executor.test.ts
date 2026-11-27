@@ -6,6 +6,7 @@ import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
+import { sectionNamed } from "./prompt/base";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
@@ -474,13 +475,12 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === parent.id);
     expect(call, "a run on the parent").toBeDefined();
-    const children = call!.prompt.slice(call!.prompt.indexOf("## What the finished subtasks produced"));
+    const children = sectionNamed(call!.prompt, "## What the finished subtasks produced");
     expect(children).toContain(`- ${child.identifier}: "Research the first subject"`);
     expect(children).toContain('Summary: "Found nine facts, each with a source."');
     expect(children).toContain(`"Evidence one" (key: evidence-one, id: ${evidence.id})`);
-    expect(children.split("## What the tasks this task depends on produced")[0]).not.toContain(open.identifier + ":");
-    const inputs = call!.prompt.slice(call!.prompt.indexOf("## What the tasks this task depends on produced"));
-    expect(call!.prompt).toContain("## What the tasks this task depends on produced");
+    expect(children).not.toContain(open.identifier + ":");
+    const inputs = sectionNamed(call!.prompt, "## What the tasks this task depends on produced");
     expect(inputs).toContain(`- ${input.identifier}: "Collect the sources"`);
     expect(inputs).toContain('Summary: "Twelve sources, ranked by trust."');
     expect(inputs).toContain("(key: sources,");
@@ -553,7 +553,7 @@ describe("result contract", () => {
    *
    * It sits right after the rules, as the team's own text, and the Documents section does not repeat it.
    */
-  it("the prompt of a function's task carries the plan after the rules, and not again under Documents", async () => {
+  it("the prompt of a function's task carries the plan after the rules and the task, and not again under Documents", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
     // The lead's prompt before the person's yes: the plan task is still open, so the lead reads that it waits.
     await ctx.db.update(businessFunctions).set({ planAcceptedAt: null }).where(eq(businessFunctions.id, made.businessFunctionId));
@@ -571,9 +571,11 @@ describe("result contract", () => {
     const prompt = byLead!.prompt;
     expect(prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: not accepted.\n`);
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf("## Your task")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt).toContain("#### The measures that multiply into it");
-    const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## Tools you can reach"));
+    // The documents are the last section. A body can hold a heading inside its fence.
+    const documents = prompt.slice(prompt.indexOf("\n## Documents\n"));
+    expect(documents.startsWith("\n## Documents\n")).toBe(true);
     expect(documents).toContain("What the person told the team");
     expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("The measures that multiply into it");
@@ -593,7 +595,7 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
     const slots = findSolution("run-a-youtube-channel")!.startingWork.connections;
     expect(slots.length).toBeGreaterThan(0);
-    const section = call!.prompt.slice(call!.prompt.indexOf("## Tools you can reach"));
+    const section = sectionNamed(call!.prompt, "## Tools you can reach");
     for (const slot of slots) expect(section).toContain(`- No tool for: ${JSON.stringify(slot.label)} (kind ${slot.kind}).`);
   });
   it("builds the prompt without the tools section when the connections cannot be read", async () => {
@@ -645,7 +647,7 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("- The audience grew when each piece named one question.");
   });
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
-  it("the prompt of a function's task carries the organization's mission after the rules and before the team's plan", async () => {
+  it("the prompt of a function's task carries the organization's mission before the rules and the team's plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     await anOpenedTeam("One subject, one video each.");
     const org = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
@@ -659,8 +661,8 @@ describe("result contract", () => {
     const prompt = byLead!.prompt;
     expect(prompt).toContain("## Mission\n- A team lead may change this text.");
     expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
-    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Plan\n"));
+    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Rules"));
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(byOther!.prompt).toContain("## Mission\n- A team lead may change this text.");
   });
   it("an organization with no mission document runs with no organization's mission section", async () => {
@@ -888,7 +890,7 @@ describe("what the team learned in the run prompt", () => {
   /** Part A: the bank of the team whose run it is. Each test sets it. */
   let bankId = "";
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you run"));
+  const sectionOf = (prompt: string) => sectionNamed(prompt, "## What the team learned\n");
   /** Model creation runs after the commit, so wait for it, bounded. */
   async function modelAs(id: string) {
     const deadline = Date.now() + 2000;
@@ -910,7 +912,7 @@ describe("what the team learned in the run prompt", () => {
     expect(call, "a run on a task of the team").toBeDefined();
     const prompt = call!.prompt;
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned\n"));
-    expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Skills"));
     const section = sectionOf(prompt);
     expect(section).toContain(`### "What works" (last refreshed ${refreshed})`);
     expect(section).toContain("Short hooks keep viewers.");
@@ -1018,7 +1020,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
     const prompt = await promptOf(leadId, t.id);
     expect(prompt).toContain(heading);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
+    const section = sectionNamed(prompt, heading);
     expect(section).toContain('North star: "More people read the site each day."');
     expect(section).toContain("- Measure: readers (Readers: count, read from An agent of the team)");
     expect(section).toContain("Done value: 1000");
@@ -1033,7 +1035,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
     await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
     const prompt = await promptOf(agentId, t.id);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
+    const section = sectionNamed(prompt, heading);
     expect(section).toContain("North star: More people read the site each day. (readers: no settled reading yet, done at 1000).");
     expect(section).toContain(`Your task serves goal ${goalId}: readers from 100 to 200`);
     expect(section).not.toContain("Write a long page");
@@ -1046,7 +1048,7 @@ describe("the north star and the goals in the run prompt", () => {
     const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
     await ctx.db.update(tasks).set({ goalId: otherGoal }).where(eq(tasks.id, t.id));
     const prompt = await promptOf(agentId, t.id);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
+    const section = sectionNamed(prompt, heading);
     expect(section).toContain("North star: More people read the site each day.");
     expect(section).not.toContain(otherGoal);
   });
@@ -1060,7 +1062,7 @@ describe("the north star and the goals in the run prompt", () => {
   /** Plan Task M5, PRD 4.15.5 and AC 27: each run reads the pages its row of the table names, in that order. */
   describe("the pages of the run", () => {
     const BANK = "hos-acme-site-team";
-    const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you run"));
+    const sectionOf = (prompt: string) => sectionNamed(prompt, heading);
     /** The north star page is made after the commit of the north star. This waits for its row, then gives it a body. */
     async function northStarPage(): Promise<string> {
       const deadline = Date.now() + 5000;

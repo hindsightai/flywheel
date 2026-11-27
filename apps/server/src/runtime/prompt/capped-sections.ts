@@ -72,7 +72,7 @@ export function ownLessonsFit(texts: readonly string[]): { lines: string[]; show
   return cappedSection(OWN_LESSONS_HEAD, texts.map((text) => `- ${lessonLine(text)}`), OWN_LESSONS_MAX_CHARS, leftOut("more lesson", "more lessons"));
 }
 
-/** `## Your lessons`, after the skills. Each lesson is one line, so none can open a section. */
+/** `## Your lessons`, before the skills. Each lesson is one line, so none can open a section. */
 export const ownLessonsSection = (input: PromptInput): string[] => ownLessonsFit(input.ownLessons ?? []).lines;
 
 const TEAM_INSTRUCTIONS_HEAD = ["## How this team works", "A person wrote these lines about how this team works. Follow them. A rule wins over them."];

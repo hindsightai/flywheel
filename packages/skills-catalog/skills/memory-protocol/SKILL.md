@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "How to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 5
+version: 6
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -17,7 +17,7 @@ Two sections of your brief come from the memory.
 
 "What the team learned" comes after the Plan. It holds the team's summaries: what works, what the team knows about the subject of your work, and what a person sends back.
 
-"What you and your team already know" comes after the skills. It holds the memories that match your task.
+"What you and your team already know" comes before the skills. It holds the memories that match your task.
 
 Follow a line from either section, or say in your comment why it does not apply to this work. A rule and the Plan win over the memory.
 

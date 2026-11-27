@@ -30,11 +30,11 @@ function sectionOf(prompt: string, heading: string): string {
 }
 
 describe("## Your lessons", () => {
-  it("renders the agent's own lessons in order, after the skills", () => {
+  it("renders the agent's own lessons in order, before the skills", () => {
     const { prompt } = buildRunPrompt({ ...base, ownLessons: ["Lesson one.", "Lesson two."] });
     const section = sectionOf(prompt, "## Your lessons");
     expect(section).toContain("- Lesson one.\n- Lesson two.");
-    expect(prompt.indexOf("## Your lessons")).toBeGreaterThan(prompt.indexOf("### Skill: doing-a"));
+    expect(prompt.indexOf("## Your lessons")).toBeLessThan(prompt.indexOf("### Skill: doing-a"));
   });
 
   it("has no section with no lessons", () => {

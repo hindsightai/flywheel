@@ -33,7 +33,7 @@ describe("the north star and the goals in the prompt", () => {
   it("a run of the lead has the section after the Plan, with every value of PRD 4.7", () => {
     const { prompt } = buildRunPrompt({ ...base, plan, outcome });
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf(heading));
-    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Thread"));
     const section = sectionNamed(prompt, heading);
     for (const needle of [
       '"More people read the site each day."',
@@ -227,7 +227,7 @@ describe("the team's records in the prompt", () => {
     );
     // The goals are in the outcome section already. The records section does not repeat them.
     expect(section).not.toContain("Two videos a day.");
-    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Why you run"));
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Thread"));
   });
 
   it("comes after the north star and the goals", () => {

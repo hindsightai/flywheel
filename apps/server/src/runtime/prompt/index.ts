@@ -32,22 +32,16 @@ export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } fro
  * The prompt of 1 run. This list is the order of the prompt. Each section is in its own file, takes the input of the
  * run, and decides by itself whether it prints.
  *
- * `held` records what a resumed session holds. The 4 sections that take it must run in this order, because each one
- * adds to it.
+ * `held` records what a resumed session holds. Each of the 4 sections that take it reads what the session held before
+ * this prompt, and adds what it sends. So their order is free.
  */
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const held = createHeld(input.held);
   const prompt = [
     ...titleLines(input),
-    ...rulesSection(input),
     ...missionSection(input),
-    ...planSection(input),
-    ...teamInstructionsSection(input),
-    ...outcomeSection(input),
-    ...recordsSection(input),
-    ...briefSection(input),
-    ...learnedSection(input),
-    // Why the run exists comes before the task: the wake, a change that a person asked for, a choice, the look-back.
+    ...rulesSection(input),
+    // Why the run exists: the wake, the team's stopped work, a change that a person asked for, a choice, the look-back, the answers.
     ...wakeSection(input),
     ...teamWorkSection(input),
     ...teamRuntimeFaultsSection(input),
@@ -56,21 +50,29 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...lookBackSection(input),
     ...wakeCommentLines(input),
     ...answersSection(input),
-    ...skillsSection(input, held),
+    // The work: the function, the task, the work product, its stage and the plan.
+    ...functionSection(input),
+    ...taskSection(input),
+    ...taskTreeSection(input),
+    ...workProductSection(input),
+    ...stageSection(input),
+    ...planSection(input),
+    // What the team knows. The memory work decides these sections.
+    ...teamInstructionsSection(input),
+    ...outcomeSection(input),
+    ...recordsSection(input),
+    ...briefSection(input),
+    ...learnedSection(input),
     ...ownLessonsSection(input),
     ...lessonsToCheckSection(input),
     ...knownSection(input, held),
-    ...taskSection(input),
-    ...workProductSection(input),
-    ...stageSection(input),
-    ...functionSection(input),
-    ...taskTreeSection(input),
-    ...threadSection(input, held),
     ...librarySection(input),
-    ...documentsSection(input, held),
+    ...skillsSection(input, held),
     ...toolsSection(input),
     ...thisRunSection(input),
     ...apiSection(input),
+    ...threadSection(input, held),
+    ...documentsSection(input, held),
   ].join("\n");
   return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };
 }

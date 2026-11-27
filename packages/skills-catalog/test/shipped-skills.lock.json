@@ -64,8 +64,8 @@
     "sha256": "eac64752ec1c0afeea4e0cd1b426d14fd0ee43a69795589552730eedf5159bc1"
   },
   "memory-protocol": {
-    "version": "5",
-    "sha256": "c86e90c48d442d4d370b054fa55a4447b8bfab867d072ea62125fc3e2b8e4b2a"
+    "version": "6",
+    "sha256": "e05756d96982e4c77a00269fe33ca0c5b44fd9dae15ec7a82609bf3bfe123031"
   },
   "metrics-and-ledger": {
     "version": "3",

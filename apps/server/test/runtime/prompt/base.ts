@@ -22,3 +22,19 @@ export function sectionNamed(prompt: string, heading: string): string {
 }
 
 export const hold = (text: string) => ({ text, effect: "hold" as const, tool: null });
+
+/** The lines of a prompt that are outside every fence. A fence opens and closes on a line of 3 or more backticks. */
+export function outsideFences(prompt: string): string[] {
+  const out: string[] = [];
+  let open: string | null = null;
+  for (const line of prompt.split("\n")) {
+    const mark = /^(`{3,})\s*$/.exec(line)?.[1] ?? null;
+    if (open) {
+      if (mark && mark.length >= open.length) open = null;
+      continue;
+    }
+    if (mark) open = mark;
+    else out.push(line);
+  }
+  return out;
+}

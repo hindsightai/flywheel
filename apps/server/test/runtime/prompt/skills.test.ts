@@ -2,13 +2,13 @@ import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 
 describe("skills in the prompt", () => {
-  it("renders each skill under an instructions heading, above the task, named by its slug", () => {
+  it("renders each skill under an instructions heading, below the task, named by its slug", () => {
     const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "asking-for-and-doing-a-review", description: "How a review is done.", body: "# Review protocol\n\nRead the description first." }] });
     expect(prompt).toContain("## Skills");
     expect(prompt).toContain("These skills are part of your instructions.");
     expect(prompt).toContain("### Skill: asking-for-and-doing-a-review");
     expect(prompt).toContain("Read the description first.");
-    expect(prompt.indexOf("### Skill: asking-for-and-doing-a-review")).toBeLessThan(prompt.indexOf("## Your task"));
+    expect(prompt.indexOf("### Skill: asking-for-and-doing-a-review")).toBeGreaterThan(prompt.indexOf("## Your task"));
     expect(metrics.skills).toBe(1);
     // Plan Part F, Task F2: the run records the skills of its prompt, so a failed check names them.
     expect(metrics.skillSlugs).toEqual(["asking-for-and-doing-a-review"]);
