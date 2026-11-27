@@ -38,8 +38,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     behavesLike: "artifact",
     tests: false,
     steps: [
-      { key: "script", name: "Script", description: "", ownerRole: "producer", next: ["build"] },
-      { key: "build", name: "Build", description: "", ownerRole: "editor", next: [] },
+      { key: "script", name: "Script", description: "", ownerRole: "producer", next: ["build"], skill: null },
+      { key: "build", name: "Build", description: "", ownerRole: "editor", next: [], skill: null },
     ],
     promises: { kind: "clock_slot", times: ["08:00", "18:00"], timezone: null, count: null, periodMinutes: null, withinMinutes: null, wipCap: 4 },
     reports: [

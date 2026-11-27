@@ -340,7 +340,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     produces: [],
     behavesLike: "artifact",
     tests: false,
-    steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [] }],
+    steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [], skill: null }],
     promises: null,
     reports: [
       { name: "Video views", does: "", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count", better: "higher" },

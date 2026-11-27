@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "../../src/api/business-functions";
-import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, composeRoleCharter, declaredTypesOf, draftPlanOf, emptyPlanSections, fillVariables, instanceName, missingPlanHeadings, traitsOfPreset } from "../../src/api/solutions";
+import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, draftPlanOf, emptyPlanSections, fillVariables, instanceName, missingPlanHeadings, traitsOfPreset } from "../../src/api/solutions";
 import { SOLUTIONS, WATCH_COMPETITORS } from "../../src/solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel";
 
@@ -270,5 +270,35 @@ describe("the seventh heading", () => {
     expect(draft.trimEnd().endsWith("## Where the work is delivered")).toBe(true);
     expect(missingPlanHeadings(draft)).toEqual([]);
     expect(emptyPlanSections(draft)).toEqual(["Where the work is delivered"]);
+  });
+});
+
+describe("the skill of a step", () => {
+  /** The entry with a skill on its first step. `listed` says whether the entry also lists that skill, for no role. */
+  const withStepSkill = (listed: boolean) => {
+    const entry = base();
+    (entry.steps as { skill?: string }[])[0]!.skill = "drafting-a-page";
+    if (listed) (entry.skills as unknown[]).push({ slug: "drafting-a-page", roles: [] });
+    return entry;
+  };
+
+  it("is null when the step gives none", () => {
+    expect(Solution.parse(base()).steps[0]!.skill).toBeNull();
+  });
+
+  it("parses when the entry lists the skill", () => {
+    expect(Solution.safeParse(withStepSkill(true)).success).toBe(true);
+  });
+
+  it("is refused when the entry does not list the skill, and the message gives the slug", () => {
+    const parsed = Solution.safeParse(withStepSkill(false));
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toContainEqual(["steps.0.skill", "No skill called drafting-a-page"]);
+  });
+});
+
+describe("a skill that no role holds", () => {
+  it("parses, so a skill can belong to a stage only", () => {
+    expect(SolutionSkill.safeParse({ slug: "drafting-a-page", roles: [] }).success).toBe(true);
   });
 });

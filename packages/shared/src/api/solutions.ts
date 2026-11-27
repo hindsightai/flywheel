@@ -177,6 +177,8 @@ export const SolutionStep = z
     ownerRole: Slug,
     /** The steps that may follow this one. Empty means the work finishes here. */
     next: z.array(Slug).max(10).default([]),
+    /** The skill that says how the owner does the work of this step. Null: the step has none. */
+    skill: Slug.nullable().default(null),
   })
   .meta({ id: "SolutionStep" });
 export type SolutionStep = z.infer<typeof SolutionStep>;
@@ -432,9 +434,12 @@ export type SolutionRole = z.infer<typeof SolutionRole>;
 
 // ---- SKILLS ----
 
-/** One skill, and which roles get it. Skills are not uniform: two of the six roles never judge a video. */
+/**
+ * One skill, and which roles get it. Skills are not uniform: two of the six roles never judge a video. A skill with
+ * no role is given to no agent. A step gives it to its stage, and the run of that stage's task reads it.
+ */
 export const SolutionSkill = z
-  .object({ slug: Slug, roles: z.array(Slug).min(1).max(20) })
+  .object({ slug: Slug, roles: z.array(Slug).max(20) })
   .meta({ id: "SolutionSkill" });
 export type SolutionSkill = z.infer<typeof SolutionSkill>;
 
@@ -991,6 +996,7 @@ export const Solution = z
     solution.steps.forEach((step, index) => {
       if (!roleKeys.has(step.ownerRole)) at(["steps", index, "ownerRole"], `No role called ${step.ownerRole}`);
       for (const next of step.next) if (!stepKeys.has(next)) at(["steps", index, "next"], `No step called ${next}`);
+      if (step.skill !== null && !solution.skills.some((skill) => skill.slug === step.skill)) at(["steps", index, "skill"], `No skill called ${step.skill}`);
     });
     solution.skills.forEach((skill, index) => {
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
