@@ -248,6 +248,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "distribution-lead",
       instruction: "Take the counts from your prompt. Open each post of the week in the hosted browser and read its engagement. In the post record, name the slots we skipped and why. Say what you change next week.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

@@ -238,8 +238,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * 5",
       ownerRole: "ai-lead",
       instruction: "Open ChatGPT in the hosted browser. Ask each tracked question in a new chat. Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.",
-      /** The number read on a page. The server records `browser` only while the agent is on that origin. */
-      reads: ["questions-that-cite-us"],
     },
     {
       key: "weekly-review",
@@ -247,6 +245,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "ai-lead",
       instruction: "Take the counts from your prompt. Score the week against the two numbers. Update the tracked questions with what you learned. Name the pages to rewrite and the questions to stop tracking.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

@@ -131,12 +131,6 @@ describe("the solution schema", () => {
     }
   });
 
-  it("refuses a routine that reads a number no REPORTS line declares", () => {
-    const solution = base();
-    (solution.routines as { key: string; reads: string[] }[]).find((routine) => routine.key === "studio-reading")!.reads = ["a-number-nothing-declares"];
-    expect(Solution.safeParse(solution).success).toBe(false);
-  });
-
   it("refuses two roles with the same key, and two steps with the same key", () => {
     const roles = base();
     (roles.roles as { key: string }[])[1]!.key = (roles.roles as { key: string }[])[0]!.key;

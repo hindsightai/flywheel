@@ -241,6 +241,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "analyst",
       instruction: "Take the counts from your prompt. Do not count by hand, and write no count into a document. Say what the week shows and what the team changes next.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

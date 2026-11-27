@@ -89,10 +89,10 @@ describe("the entries with deliverables and the outcome loop", () => {
     }
   });
 
-  it("offer no north star only when no routine reads a measure", () => {
-    for (const key of Object.keys(NO_NORTH_STAR)) {
-      for (const routine of findSolution(key)!.routines) expect(routine.reads ?? [], `${key}/${routine.key}`).toEqual([]);
-    }
+  it("give the skill for the plan to each weekly review", () => {
+    const reviews = Object.values(SOLUTIONS).flatMap((solution) => solution.routines.filter((candidate) => candidate.key === "weekly-review").map((routine) => ({ entry: solution.key, routine })));
+    expect(reviews).toHaveLength(11);
+    for (const { entry, routine } of reviews) expect(routine.skills, entry).toEqual(["changing-the-plan"]);
   });
 
   it("each set a result wait on each deliverable type", () => {
@@ -246,24 +246,6 @@ describe("the twelve solutions", () => {
       .flatMap((solution) => solution.reports.map((report) => slugify(report.name)))
       .filter((key) => UNCOUNTABLE.includes(key));
     expect(uncounted.sort()).toEqual(["amount-approved-this-month", "amount-committed", "open-rate"]);
-  });
-
-  /**
-   * Rule: a routine reads only what something can fetch.
-   *
-   * A `count` number is counted by the server from its own rows, so a routine that named one would tell an
-   * agent to post a number the server already holds. A routine reads a `browser` number or a `connector`
-   * number, and nothing else.
-   */
-  it("let a routine read only a browser number or a connector number", () => {
-    for (const solution of twelve()) {
-      const sourceOf = new Map(solution.reports.map((report) => [slugify(report.name), report.source]));
-      for (const routine of solution.routines) {
-        for (const key of routine.reads) {
-          expect(sourceOf.get(key), `${solution.key}/${routine.key}/${key}`).toMatch(/^(browser|connector)$/);
-        }
-      }
-    }
   });
 
   /**

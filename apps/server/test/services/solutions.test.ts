@@ -9,7 +9,7 @@ import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
 import { requireSite, withEntry } from "../support/required-site";
-import { DEFAULT_DELIVERABLE_HOLD, ROUTINE_DECISION, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "../../src/services/solutions";
+import { DEFAULT_DELIVERABLE_HOLD, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "../../src/services/solutions";
 
 let ctx: TestContext;
 let companyId: string;
@@ -548,13 +548,8 @@ describe("picking a solution", () => {
     expect(await ctx.db.select().from(facts).where(eq(facts.companyId, companyId))).toHaveLength(0);
   });
 
-  /**
-   * P3 Task 3.1: the routine that reads the numbers.
-   *
-   * `studio-reading` runs at the times the Producer sets. Its task has to say which numbers to read, the page to read them
-   * on, and where to post each one, or the Publisher reads three numbers and writes nothing down.
-   */
-  it("gives the studio reading routine a task that names all three numbers and the page", async () => {
+  /** `studio-reading` runs at the times the Producer sets. Its task holds the instruction of the entry, and setup adds no text. */
+  it("gives the studio reading routine a task with the instruction of the entry", async () => {
     // The routines wait for setup and for the plan, so this reads the task one makes once the Publisher is hired.
     await open(made);
     const built = await ctx.services.routines.list(companyId);
@@ -562,15 +557,9 @@ describe("picking a solution", () => {
     const run = await ctx.services.routines.runNow(companyId, studio.id, { kind: "user", id: operatorId });
     expect(run.outcome).toBe("materialised");
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!));
-    for (const key of ["video-views", "watch-time", "video-engagement"]) expect(task!.description).toContain(key);
-    expect(task!.description).toContain("https://studio.youtube.com");
-    expect(task!.description).toContain(`business-functions/${made.businessFunctionId}/measures`);
-    expect(task!.description).toContain("POST /api/v1/companies/{companyId}/facts");
+    expect(task!.description).toBe(RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "studio-reading")!.instruction);
     // The Publisher owns the reading, so the task it makes is the Publisher's.
     expect(task!.assigneeKind).toBe("agent");
-    // Every other routine's instruction is the one the solution wrote, with no numbers added.
-    const daily = built.find((routine) => routine.name === "Comment replies")!;
-    expect(daily.instructions).not.toContain("video-views");
   });
 
   /** A second company, because one company may pick one solution once. See the test below. */
@@ -661,14 +650,15 @@ describe("the skills a solution routine names", () => {
     const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "daily-report" ? { ...routine, skills: [slug] } : routine)) });
     await withEntry(entry, () => pick());
     const built = await solutionRoutines();
-    const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : []);
+    const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : name === "Weekly review" ? ["changing-the-plan"] : []);
     for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(expected(routine.name));
   });
 
   it("reads a routine with no skills as a routine that names none", () => {
     const routines = Solution.parse(RUN_A_YOUTUBE_CHANNEL).routines;
     expect(routines.find((routine) => routine.key === "results-review")?.skills).toEqual(["learning-from-results"]);
-    expect(routines.filter((routine) => routine.key !== "results-review").every((routine) => routine.skills.length === 0)).toBe(true);
+    expect(routines.find((routine) => routine.key === "weekly-review")?.skills).toEqual(["changing-the-plan"]);
+    expect(routines.filter((routine) => routine.key !== "results-review" && routine.key !== "weekly-review").every((routine) => routine.skills.length === 0)).toBe(true);
   });
 });
 
@@ -1273,11 +1263,16 @@ describe("work that reads the answers", () => {
     for (const fn of fns) await settleSetup(ctx, companyId, fn.id);
   };
 
-  /** The weekly review ends with a decision on each routine. No other routine is told to change routines. */
-  it("ends the weekly review, and only the weekly review, with the decision on each routine", async () => {
+  /** Setup adds no text to a routine. The method of the weekly review is in the skill that the routine gives. */
+  it("writes the instruction of each routine as the entry has it, and gives the weekly review the skill for the plan", async () => {
     await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
-    const installed = await ctx.db.select({ name: routines.name, instructions: routines.instructions }).from(routines).where(eq(routines.companyId, companyId));
-    for (const routine of installed) expect(routine.instructions.endsWith(ROUTINE_DECISION), routine.name).toBe(routine.name === "Weekly review");
+    const installed = await ctx.services.routines.list(companyId);
+    const entry = findSolution("watch-competitors")!;
+    for (const routine of installed.filter((row) => row.name !== "Plan the schedule")) {
+      const declared = entry.routines.find((candidate) => candidate.name === routine.name)!;
+      expect(routine.instructions, routine.name).toBe(declared.instruction);
+    }
+    expect(installed.find((routine) => routine.name === "Weekly review")!.skills.map((skill) => skill.slug)).toEqual(["changing-the-plan"]);
   });
 
   /** Part E: a task written for the next stage waits for that stage. The end of setup does not start it. */

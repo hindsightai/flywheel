@@ -241,8 +241,6 @@ const definition: SolutionInput = {
       cron: "0 8 * * *",
       ownerRole: "analyst",
       instruction: "Read the rate and the signup count through the connector and record each one. Say which running test is ahead and whether its window has closed.",
-      /** The two numbers a connector serves. Nothing else can fetch them, so the routine names them. */
-      reads: ["visitor-to-signup-rate", "signups"],
     },
     {
       key: "weekly-test-plan",

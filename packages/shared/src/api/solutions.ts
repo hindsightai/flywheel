@@ -466,13 +466,6 @@ export const SolutionRoutine = z
     /** What one run does. It becomes the routine's instructions. */
     instruction: z.string().min(1).max(50_000),
     /**
-     * The measure keys this run reads, if any. A key is the slug of a REPORTS line's name.
-     *
-     * The run's task names each key and the page to read it on, so the agent posts one fact per key. A routine
-     * that reads no number leaves this empty.
-     */
-    reads: z.array(Slug).max(20).default([]),
-    /**
      * Plan 2026-11-24, Part B: the slugs of the skills the routine gives to the run of its task.
      * Each is a skill the solution ships or an organization skill. The install installs the solution's skills first.
      */
@@ -1060,7 +1053,6 @@ export const Solution = z
     });
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
-      for (const key of routine.reads) if (!reportKeys.has(key)) at(["routines", index, "reads"], `No number called ${key}`);
     });
     solution.documents.forEach((doc, index) => {
       if (doc.key === PLAN_DOCUMENT.key || doc.key === "mission") at(["documents", index, "key"], "The plan is its own part, not a document");

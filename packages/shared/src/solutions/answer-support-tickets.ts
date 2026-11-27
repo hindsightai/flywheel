@@ -239,8 +239,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       ownerRole: "lead",
       instruction: "Read how many tickets the help desk opened and record it with record_reading. Name the busiest topic since yesterday.",
-      /** The one number a connector serves. The other three are counts the server takes from our own rows. */
-      reads: ["tickets-opened"],
     },
     {
       key: "weekly-topics",

@@ -107,6 +107,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["learning-from-results", "When a reading is above or below the middle half"],
   ["learning-from-results", "Write at most three items."],
   ["learning-from-results", "An item about speed only is allowed."],
+  ["changing-the-plan", "`list_routines`"],
+  ["changing-the-plan", "Give each task an end that an agent can reach."],
 ];
 
 describe("the methods that left the prompt", () => {

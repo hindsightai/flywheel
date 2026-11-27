@@ -287,6 +287,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "principal",
       instruction: "Read the numbers in your prompt, and write none of them into a document. In the pass record, write what we passed on and why. Name the sources that keep producing good ones and the ones to stop reading.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

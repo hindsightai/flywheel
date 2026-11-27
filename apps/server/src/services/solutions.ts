@@ -22,7 +22,6 @@ import {
   type AgentHarness,
   type AgentRole,
   type DeliverableTypeCreate,
-  type Measure,
   type MeasureDefine,
   measureKeyOf,
   type PipelineTransition,
@@ -363,44 +362,6 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
     timezone,
     settleDays: 0,
   }));
-}
-
-/**
- * What a routine that reads numbers tells its agent to do.
- *
- * The solution's instruction names the numbers in words. This adds what the agent needs to write them down:
- * each measure key, the page it is read on, and where to post the reading. A routine that reads no number
- * gets its instruction unchanged.
- *
- * The keys come from the measures this pick just wrote, so a task never names a number the function does not
- * report. The agent reads the measure ids from the measures route, because the ids are new on every pick.
- */
-/**
- * The end of every weekly review: the lead decides what each routine of the function does next. Without it the review
- * wrote a comment, the routines stayed as the install made them, and the lead added routines that repeated them.
- */
-export const ROUTINE_DECISION =
-  "Then decide on each routine of your function. Read them with list_routines. Keep it, change it with update_routine, or stop it with update_routine and enabled false. Delete a routine that repeats another one with delete_routine. Give the numbers as the reason for each change. File a task for each new chance the numbers show. Give each task an end that an agent can reach.";
-
-export function withRoutineDecision(key: string, instruction: string): string {
-  return key === "weekly-review" ? `${instruction}\n\n${ROUTINE_DECISION}` : instruction;
-}
-
-export function readingInstruction(instruction: string, functionId: string, measures: Array<{ key: string; name: string; origin: string | null }>): string {
-  if (measures.length === 0) return instruction;
-  const lines = measures.map((measure) => `- ${measure.key} (${measure.name})${measure.origin ? `, on ${measure.origin}` : ""}`);
-  return [
-    instruction,
-    "",
-    "Read these numbers, one fact each:",
-    ...lines,
-    "",
-    `Read the measure ids from GET /api/v1/companies/{companyId}/business-functions/${functionId}/measures.`,
-    "Then post each reading to POST /api/v1/companies/{companyId}/facts.",
-    "Give the measure id, the value and the time you read the number.",
-    "Open the page in the browser this product runs.",
-    "The server records a page read only while that browser is open on the page.",
-  ].join("\n");
 }
 
 export { kpiOf } from "./kpis";
@@ -845,11 +806,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // reaches a tile when something reads it, so a new function reports three numbers nobody has read yet.
     const measureIds: string[] = [];
     const kpiIds: string[] = [];
-    const measureOfKey = new Map<string, Measure>();
     for (const [index, input] of measuresOf(solution, zone).entries()) {
       const measure = await deps.facts.defineWithin(tx, companyId, businessFunctionId, input);
       measureIds.push(measure.id);
-      measureOfKey.set(measure.key, measure);
       const kpi = await deps.kpis.defineWithin(tx, companyId, businessFunctionId, kpiOf(measure, index));
       kpiIds.push(kpi.id);
     }
@@ -864,15 +823,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     for (const routine of solution.routines) {
       const runs = routine.enabled && (liveRoutines === null || liveRoutines.has(routine.key));
       const owner = agentOfRole.get(routine.ownerRole) ?? null;
-      // P3.3: a routine that reads numbers carries the keys and the page into every task it materialises.
-      const reads = routine.reads.map((key) => measureOfKey.get(key)).filter((measure): measure is Measure => measure !== undefined);
       const created = await deps.routines.createWithin(
         tx,
         companyId,
         {
           name: fillVariables(routine.name, values),
           description: `Runs for ${name}.`,
-          instructions: readingInstruction(withRoutineDecision(routine.key, fillVariables(routine.instruction, values)), businessFunctionId, reads),
+          instructions: fillVariables(routine.instruction, values),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,
           projectId: null,

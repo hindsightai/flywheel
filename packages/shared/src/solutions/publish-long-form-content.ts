@@ -260,8 +260,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * 1",
       ownerRole: "content-lead",
       instruction: "Open Google Analytics in the hosted browser. Read the visits to each long-form page. Record the total with record_reading while Google Analytics is open. Name the pieces that gained and the pieces that lost since last week.",
-      /** The number read on a page. The server records `browser` only while the agent is on that origin. */
-      reads: ["visits-to-long-form-pages"],
     },
     {
       key: "weekly-review",
@@ -269,6 +267,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "content-lead",
       instruction: "Take the counts from your prompt. Score the week against the two numbers. Update the topic list with what you learned. Name the pieces to update and the topics to stop.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

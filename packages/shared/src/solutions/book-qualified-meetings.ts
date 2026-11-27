@@ -235,8 +235,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       ownerRole: "representative",
       instruction: "Read how many meetings are booked and record it with record_reading. Name the meetings booked since yesterday and the leads they came from.",
-      /** The one number a connector serves. The other two are counts the server takes from our own rows. */
-      reads: ["meetings-booked"],
     },
     {
       key: "weekly-review",
@@ -244,6 +242,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "representative",
       instruction: "Read the three numbers in your prompt, and write none of them into a document. In the outreach record, name the kinds of organization that replied and the kinds that did not.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

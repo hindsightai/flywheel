@@ -242,8 +242,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * 1-5",
       ownerRole: "coordinator",
       instruction: "Read how many interviews are on the calendar and record it with record_reading. Name the interviews in the next two days and whether the panel has confirmed each one.",
-      /** The one number a connector serves. The other two are counts the server takes from our own rows. */
-      reads: ["interviews-on-the-calendar"],
     },
     {
       key: "weekly-bar-review",

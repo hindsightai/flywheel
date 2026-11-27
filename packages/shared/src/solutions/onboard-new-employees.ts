@@ -233,6 +233,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "lead",
       instruction: "Take the three counts from your prompt. Do not count by hand, and write no count into a document. Name the items that were late twice, and say what the team changes next.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

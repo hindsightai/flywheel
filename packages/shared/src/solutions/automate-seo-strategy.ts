@@ -300,8 +300,6 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       ownerRole: "editor",
       instruction: "Read the three search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Name the pages that gained and the pages that lost since yesterday.",
-      /** The three numbers read on a page. The server records `browser` only while the agent is on that origin. */
-      reads: ["clicks-from-search", "non-brand-clicks-from-search", "average-position-in-search"],
     },
     /*
      * Part E4: the loop on results. The Editor records a number on each test page's work product, so the lead
@@ -323,6 +321,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "editor",
       instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages the content strategy says to change, and the terms to stop writing for.",
+      skills: ["changing-the-plan"],
     },
   ],
   documents: [

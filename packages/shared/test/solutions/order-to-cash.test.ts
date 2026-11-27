@@ -86,7 +86,6 @@ describe("order to cash", () => {
       expect(report.origin).toBeNull();
       expect(report.readAt).toBeNull();
     }
-    for (const routine of ORDER_TO_CASH.routines) expect(routine.reads).toEqual([]);
   });
 
   /** The three acts section 9 names. Order to cash sends out no deliverable, so each rule is in the prompt only. */

@@ -251,6 +251,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       ownerRole: "planner",
       instruction: "Read the three numbers in your prompt, and write none of them into a document. In the post record, name the slots we skipped and why. Say what you are changing next week.",
+      skills: ["changing-the-plan"],
     },
     {
       key: "comment-sweep",

@@ -237,8 +237,6 @@ const definition: SolutionInput = {
       cron: "30 7 * * 1",
       ownerRole: "lead",
       instruction: "Read how many documentation issues are open and record it with record_reading. Name the ones a reader reported twice.",
-      /** The one number a connector serves. The other two are counts the server takes from our own rows. */
-      reads: ["open-documentation-issues"],
     },
     {
       key: "weekly-order",

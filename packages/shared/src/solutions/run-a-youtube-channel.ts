@@ -372,6 +372,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 1",
       ownerRole: "producer",
       instruction: "Score the week against the three numbers. Read the goals with list_goals and the schedule in your prompt. Revise the plan with write_plan: what you learned and what you test next, with the reason. Change the schedule where the numbers say, with schedule_work or change_scheduled_work.",
+      skills: ["changing-the-plan"],
     },
     /*
      * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
@@ -407,8 +408,6 @@ const definition: SolutionInput = {
       cron: "0 8 * * *",
       ownerRole: "publisher",
       instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
-      /** The three numbers this run reads. The task names each key and the page, so the Publisher posts three facts. */
-      reads: ["video-views", "watch-time", "video-engagement"],
     },
     {
       key: "comment-replies",

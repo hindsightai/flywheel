@@ -71,9 +71,6 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("topic-backlog")).toMatchObject({ ownerRole: "researcher" });
     expect(byKey.get("channel-scouting")).toMatchObject({ ownerRole: "researcher" });
     expect(byKey.get("studio-reading")).toMatchObject({ ownerRole: "publisher" });
-    // The only routine that reads numbers. Its task names these three keys and the page they are read on.
-    expect(byKey.get("studio-reading")?.reads).toEqual(["video-views", "watch-time", "video-engagement"]);
-    for (const routine of RUN_A_YOUTUBE_CHANNEL.routines.filter((r) => r.key !== "studio-reading")) expect(routine.reads).toEqual([]);
     expect(byKey.get("comment-replies")).toMatchObject({ ownerRole: "publisher" });
     expect(byKey.get("weekly-explainer")).toBeUndefined();
   });

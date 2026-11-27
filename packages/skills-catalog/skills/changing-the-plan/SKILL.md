@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
 description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
-version: 5
+version: 6
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -43,11 +43,15 @@ A team lead may change the mission. Call `upsert_document` with `ownerKind` "com
 
 ## Changing the routines
 
+At each weekly review, decide on each routine of your function. Read the routines with `list_routines`. Keep each routine, change it or stop it.
+
 Change the routines that do the work of the plan. Give the numbers as the reason for each change.
 
 - When a routine works and the plan needs more of its work, change its schedule with `update_routine`.
 - When a routine fails, change its instructions with `update_routine`, or set `enabled` to false.
 - When 2 routines do the same work, delete 1 routine with `delete_routine`.
+
+Create a task for each new chance that the numbers show. Give each task an end that an agent can reach.
 
 ## A change to how the team works
 
