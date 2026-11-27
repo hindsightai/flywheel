@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+
+/** One fingerprint per item. It changes when the item's text changes, so a changed skill or document goes again. */
+export const fingerprint = (kind: string, ...parts: string[]): string => `${kind}:${createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 16)}`;
+
 /**
  * What a resumed session holds already, and what this prompt adds to it.
  *

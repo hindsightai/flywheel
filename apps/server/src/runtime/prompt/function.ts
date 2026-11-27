@@ -1,17 +1,18 @@
-import type { PromptInput } from "./input";
+import { initiativeLine, planIsShown } from "./mission-and-plan";
+import { oneLine } from "./safe-text";
+import type { PromptInput } from "./types";
 
 /** The business function section. It prints only on a run with a task. */
-export function functionSection(input: PromptInput, plan: { planShown: boolean; initiative: string }): string[] {
+export function functionSection(input: PromptInput): string[] {
   const lines: string[] = [];
   if (!input.task) return lines;
-  const { planShown, initiative } = plan;
   const fn = input.businessFunction;
   if (fn) {
     lines.push("", "## Your business function", `- Name: ${JSON.stringify(fn.name)}`);
     lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
     if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
     // Part 4: the Plan section carries this line. A function with no plan still needs it.
-    if (!planShown) lines.push(`- ${initiative}`);
+    if (!planIsShown(input)) lines.push(`- ${initiativeLine(input.tools)}`);
     // Task 6.6: the server's own counts. An agent that counted lines in its own document reported 0 after 3.
     const counts = fn.counts ?? [];
     if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
@@ -19,9 +20,7 @@ export function functionSection(input: PromptInput, plan: { planShown: boolean; 
     // cards for review and was refused: it had no claim to assign, and nothing told it that a move hands work on.
     const stages = fn.stages ?? [];
     if (stages.length > 0) {
-      // One line: a name with a line break in it cannot open a section.
-      const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-      lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
+      lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${oneLine(stage.name)} (${oneLine(stage.owner)})` : oneLine(stage.name))).join(" → ")}`);
       // Spec 2026-11-03: a work product moves through the stages. A task is one step of it.
       lines.push("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.");
       lines.push("- A new work product starts in the first stage. The owner of that stage gets its task.");

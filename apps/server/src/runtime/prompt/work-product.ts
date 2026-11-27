@@ -1,17 +1,17 @@
 import { writtenTaskRefusal } from "../../repos/function-of-task";
-import type { PromptInput, TaskWorkProduct } from "./input";
+import { oneLine } from "./safe-text";
+import type { PromptInput, TaskWorkProduct } from "./types";
 
 /**
  * Spec 2026-11-03: the work product a task is one step of. The task has a status and no stage. The work product has
  * the stage, and done on the last open task of a stage moves it on. So the prompt says what done does.
  */
 export function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"], canCreateTasks: boolean): string[] {
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${flat(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
+  const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${oneLine(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
   if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
   if (wp.stage) lines.push(`- Stage now: ${JSON.stringify(wp.stage)}${wp.servedStage && wp.servedStage !== wp.stage ? `. This task was opened in ${JSON.stringify(wp.servedStage)}.` : ""}`);
-  if (wp.stages.length > 0) lines.push(`- Its stages: ${wp.stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
+  if (wp.stages.length > 0) lines.push(`- Its stages: ${wp.stages.map((stage) => (stage.owner ? `${oneLine(stage.name)} (${oneLine(stage.owner)})` : oneLine(stage.name))).join(" → ")}`);
   if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);
   lines.push(...deliverableLines(wp, tools));
   const done = wp.done;
@@ -20,12 +20,12 @@ export function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"
     // Part E: the agent writes the next stage's task only when it sees create_task and the server accepts the task.
     const writes = canCreateTasks && done.toKey !== undefined && done.nextStages !== undefined && writtenTaskRefusal(wp.stage ?? "", done.nextStages, { name: done.to, owned: Boolean(done.owner) }) === null;
     if (writes && done.written) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Its task is written: ${done.written}.`);
-    else if (writes) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Before you mark it done, write the task of ${JSON.stringify(done.to)} with create_task: workProductId ${wp.id}, stageKey ${JSON.stringify(done.toKey)}. Write numbered steps for ${flat(done.owner ?? "")}. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage's description only.`);
+    else if (writes) lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. Before you mark it done, write the task of ${JSON.stringify(done.to)} with create_task: workProductId ${wp.id}, stageKey ${JSON.stringify(done.toKey)}. Write numbered steps for ${oneLine(done.owner ?? "")}. Say what to do, what to read, which skills to use, and what done means. If you write none, the server opens a task with the stage's description only.`);
     else lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);
   }
   if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
-  if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}. The move gives the task of that stage in task.`);
+  if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${oneLine(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(oneLine).join(" or ")}. The move gives the task of that stage in task.`);
   if (done.kind === "out") lines.push("- It is out. Done on this task does not move it.");
   if (done.kind !== "out") lines.push("- When a party outside the organization holds the work, give waitingOn on update_task with the name of the party. Do not block the task.");
   if (done.kind !== "out" && wp.stages.length > 0) {

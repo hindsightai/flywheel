@@ -1,5 +1,6 @@
-import type { PromptInput } from "./input";
-import { arr, fence } from "./safe-text";
+import { arr, payloadOf } from "./payload";
+import { fence } from "./safe-text";
+import type { PromptInput } from "./types";
 
 /**
  * Part 5, Task 5.3: the look-back. The agent says what went wrong, why, and what it will do differently.
@@ -7,7 +8,10 @@ import { arr, fence } from "./safe-text";
  * The notes are quoted, because a person or a reviewer wrote them. The section asks for a charter change only
  * when the lesson is a better way to do the agent's part.
  */
-export function lookBackSection(input: PromptInput, payload: Record<string, unknown>): string[] {
+export function lookBackSection(input: PromptInput): string[] {
+  // A deliverable closed after a bad outcome. The look-back is why the run exists.
+  if (input.wakeReason !== "look_back") return [];
+  const payload = payloadOf(input);
   const lookBack = typeof payload.lookBack === "object" && payload.lookBack !== null ? (payload.lookBack as Record<string, unknown>) : {};
   const identifier = typeof lookBack.identifier === "string" && lookBack.identifier ? lookBack.identifier : (input.task?.identifier ?? "This deliverable");
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);

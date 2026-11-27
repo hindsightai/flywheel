@@ -1,13 +1,11 @@
-import type { Held } from "./held";
-import type { PromptInput } from "./input";
-import { fingerprint } from "./safe-text";
+import { fingerprint, type Held } from "./held";
+import type { PromptInput } from "./types";
 
 /** The skills section. A harness that reads files gets 1 line for each skill. Another harness gets each body. */
 export function skillsSection(input: PromptInput, held: Held): string[] {
   const lines: string[] = [];
-  const fresh = held.fresh;
   // The path is part of the fingerprint. Each run has new paths, so a resumed session gets the list again.
-  const skills = fresh(input.skills, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body, ...(skill.path === undefined ? [] : [skill.path])));
+  const skills = held.fresh(input.skills, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body, ...(skill.path === undefined ? [] : [skill.path])));
   const heldSkills = input.skills.filter((skill) => !skills.includes(skill));
   // Plan Part A, Task A4: the executor sets a path on every skill or on none. A harness that reads files gets one line per skill.
   const asFiles = input.skills.length > 0 && input.skills.every((skill) => skill.path !== undefined);

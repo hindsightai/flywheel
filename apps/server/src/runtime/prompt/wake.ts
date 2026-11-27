@@ -1,9 +1,7 @@
 import type { WakeReason } from "@hindsight-os/shared";
-import type { AnsweredInteraction, PromptInput } from "./input";
-import { PLAN_OPENS_THE_WORK } from "./mission-and-plan";
-import { arr, fence, str } from "./safe-text";
-
-type Payload = Record<string, unknown>;
+import { payloadOf } from "./payload";
+import { fence } from "./safe-text";
+import type { PromptInput } from "./types";
 
 /** A continuation after a run that moved the work: the agent stopped with nothing scheduled and asked nobody anything. */
 const CARRY_ON_WORDS = "Your last run moved this task forward, then stopped with nothing scheduled. Do the next step you named in the thread. When only a person can decide something, ask with ask_user_questions or request_approval. A comment does not reach them.";
@@ -41,81 +39,9 @@ const WAKE_WORDS: Record<WakeReason, string> = {
 const LEAD_PAGE_WORDS =
   "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.";
 
-/** The label the asking agent wrote for an id, quoted; an id whose option the payload no longer carries shows as the id. */
-function labelFor(options: unknown, id: string): string {
-  const hit = arr(options).find((o) => typeof o === "object" && o !== null && str((o as { id?: unknown }).id) === id) as { label?: unknown } | undefined;
-  return JSON.stringify(hit ? str(hit.label) : id);
-}
-
-/**
- * Rendered the way this file already renders people's text: our labels on the outside, and every sentence a person typed
- * in its own `fence`. Titles, names and the labels the asking agent wrote are `JSON.stringify`d on their label line, so
- * none of them can open a section of its own.
- */
-function renderAnswer(a: AnsweredInteraction): string[] {
-  const out: string[] = ["", `### ${JSON.stringify(a.title)} — ${a.status} by ${JSON.stringify(a.answeredBy)} (${a.answeredAt})`];
-  switch (a.kind) {
-    case "questions": {
-      for (const raw of arr(a.payload.questions)) {
-        const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
-        const given = arr(a.result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
-        out.push("", `You asked: ${JSON.stringify(str(q.prompt))}`);
-        const chosen = arr(given?.optionIds).map((id) => labelFor(q.options, str(id)));
-        out.push(chosen.length > 0 ? `They chose: ${chosen.join(", ")}` : "They chose none of the options.");
-        const other = str(given?.otherText).trim();
-        if (other) out.push("They typed this instead:", fence(other));
-      }
-      break;
-    }
-    case "confirmation":
-    case "checkbox_confirmation": {
-      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`, a.status === "rejected" ? "They declined." : "They approved.");
-      if (a.kind === "checkbox_confirmation") {
-        const ticked = arr(a.result.selectedOptionIds).map((id) => labelFor(a.payload.options, str(id)));
-        out.push(ticked.length > 0 ? `They ticked: ${ticked.join(", ")}` : "They ticked nothing.");
-      }
-      break;
-    }
-    case "item_verdicts": {
-      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`);
-      for (const raw of arr(a.result.verdicts)) {
-        const v = raw as { id?: unknown; verdict?: unknown; reason?: unknown };
-        const label = labelFor(a.payload.items, str(v.id));
-        out.push(`- ${label}: ${str(v.verdict)}`);
-        const why = str(v.reason).trim();
-        // The fence opens at column 0, never indented under the bullet, so the backtick run is the only thing that ends it.
-        if (why) out.push(`Why they said that about ${label}:`, fence(why));
-      }
-      break;
-    }
-    case "suggested_tasks": {
-      // `accept` with no `selectedClientKeys` created every suggestion (the service's `selected ?? payload.tasks`).
-      const keys = a.result.selectedClientKeys === undefined ? null : arr(a.result.selectedClientKeys).map((k) => str(k));
-      const taken = arr(a.payload.tasks)
-        .filter((t) => keys === null || keys.includes(str((t as { clientKey?: unknown }).clientKey)))
-        .map((t) => JSON.stringify(str((t as { title?: unknown }).title)));
-      out.push("", a.status === "rejected" || taken.length === 0 ? "They created none of the tasks you suggested." : `They created these as subtasks of this task: ${taken.join(", ")}`);
-      break;
-    }
-    case "approve": {
-      out.push("", `You asked for approval: ${JSON.stringify(str(a.payload.title))}`, a.status === "rejected" ? "They refused it. The act did not happen." : "They approved it.");
-      if (a.result.effectState === "failed" && a.status !== "rejected") out.push(`The act failed: ${str(a.result.effectError)}`);
-      // Part 9, Task 9.3: a yes on the plan opens the work.
-      const effect = a.payload.effect as { kind?: unknown } | undefined;
-      if (effect?.kind === "accept_plan" && a.status === "accepted" && a.result.effectState !== "failed") out.push(PLAN_OPENS_THE_WORK);
-      const note = str(a.result.note).trim();
-      if (note) out.push("They wrote:", fence(note));
-      break;
-    }
-  }
-  // Every verb but `verdicts` can carry one reason, and a decline usually does; `item_verdicts` carries one per item instead.
-  const reason = str(a.result.reason).trim();
-  if (reason) out.push("Their reason, in their words:", fence(reason));
-  return out;
-}
-
 /** Why the run started, the supervisor's words, and what looks stuck. */
-export function wakeSection(input: PromptInput, payload: Payload): string[] {
+export function wakeSection(input: PromptInput): string[] {
+  const payload = payloadOf(input);
   const lines: string[] = [];
   // A lead is paged with its team's stalls. It has no company_status, so the supervisor's words would send it to a tool it cannot call.
   const leadPage = input.wakeReason === "supervision" && typeof payload.teamId === "string";
@@ -144,7 +70,8 @@ export function wakeSection(input: PromptInput, payload: Payload): string[] {
 }
 
 /** A person asked for a change. */
-export function sentBackSection(input: PromptInput, payload: Payload): string[] {
+export function sentBackSection(input: PromptInput): string[] {
+  const payload = payloadOf(input);
   const lines: string[] = [];
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
@@ -161,7 +88,8 @@ export function sentBackSection(input: PromptInput, payload: Payload): string[] 
 }
 
 /** A work product waits for the stage owner to choose its next stage. */
-export function choiceSection(payload: Payload): string[] {
+export function choiceSection(input: PromptInput): string[] {
+  const payload = payloadOf(input);
   const lines: string[] = [];
   // Spec 2026-11-03, rule 4: the last task of a stage with two or more next stages is done. The stage owner chooses.
   const choice = typeof payload.workProductChoice === "object" && payload.workProductChoice !== null ? (payload.workProductChoice as Record<string, unknown>) : null;
@@ -181,16 +109,5 @@ export function choiceSection(payload: Payload): string[] {
 export function wakeCommentLines(input: PromptInput): string[] {
   const lines: string[] = [];
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
-  return lines;
-}
-
-/** What the person answered. */
-export function answersSection(input: PromptInput): string[] {
-  const lines: string[] = [];
-  if (input.answers.length > 0) {
-    // Directly under the wake reason, above everything older: for a `question_answered` run this is why the run exists.
-    lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
-    for (const a of input.answers) lines.push(...renderAnswer(a));
-  }
   return lines;
 }

@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { LESSONS_TO_CHECK_MAX_CHARS, LIBRARY_LIST_MAX_CHARS, OWN_LESSONS_MAX_CHARS, TEAM_INSTRUCTIONS_MAX_CHARS, TOOL_LESSONS_MAX_CHARS, teamInstructionsFit } from "../../../src/runtime/prompt/memory";
+import { LESSONS_TO_CHECK_MAX_CHARS, LIBRARY_LIST_MAX_CHARS, OWN_LESSONS_MAX_CHARS, TEAM_INSTRUCTIONS_MAX_CHARS, TOOL_LESSONS_MAX_CHARS, teamInstructionsFit } from "../../../src/runtime/prompt/capped-sections";
 
 /**
  * Plan Task F3: the run prompt reads the agent's own lessons, the team's instructions, the tool lessons, the library

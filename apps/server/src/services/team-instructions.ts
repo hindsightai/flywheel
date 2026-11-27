@@ -4,7 +4,7 @@ import type { SetupChange, TeamInstruction } from "@hindsight-os/shared";
 import type { PersonRules } from "./person-rules";
 import { NotFoundError } from "../errors";
 import { findTeam } from "../repos/teams";
-import { teamInstructionsFit } from "../runtime/prompt/memory";
+import { teamInstructionsFit } from "../runtime/prompt";
 import { teamInstructionsOf } from "./run-reads";
 
 /**

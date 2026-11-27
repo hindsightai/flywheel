@@ -1,42 +1,10 @@
-import { CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS } from "@hindsight-os/shared";
-import { createHash } from "node:crypto";
-
-/** One fingerprint per item. It changes when the item's text changes, so a changed skill or document goes again. */
-export const fingerprint = (kind: string, ...parts: string[]): string => `${kind}:${createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 16)}`;
+import { MISSION_MAX_CHARS } from "@hindsight-os/shared";
 
 /** Fences user content with a backtick run longer than any inside it. */
 export function fence(text: string): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
   const ticks = "`".repeat(longest + 1);
   return `${ticks}\n${text}\n${ticks}`;
-}
-
-export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-
-export const str = (v: unknown): string => (typeof v === "string" ? v : "");
-
-/**
- * The agent's own charter, with the company's working rules as they read today.
- *
- * `composeCharter` baked `HOW_YOU_WORK` into the charter at hire and the row never changed again, so fixing a
- * rule fixed it only for companies created afterwards. A rule that told agents to wait for a person stopped
- * three companies, and after it was corrected every agent already hired went on waiting, because each carried
- * its own frozen copy. Rules are the company's, not the hire's.
- *
- * The agent-specific part above the rules is kept exactly as it is, including any edit the Boss made to it.
- */
-export function withCurrentRules(charter: string): string {
-  const own = charter.split(RULES_HEADING)[0] ?? charter;
-  // The agent writes its own charter. So it gets the plan's safety: a limit, low headings and closed fences.
-  return `${charterBody(own)}\n\n${HOW_YOU_WORK}`.trim();
-}
-
-/** The line that ends a charter the prompt had to cut. */
-export const CHARTER_CUT_NOTE = "(The rest of the charter is cut. Shorten it.)";
-
-/** The charter's body, made safe the same way as a plan. The title line stays, as a low heading. */
-export function charterBody(body: string): string {
-  return missionBody(body, { cutNote: CHARTER_CUT_NOTE, keepTitle: true, maxChars: CHARTER_MAX_CHARS });
 }
 
 /**
@@ -47,9 +15,6 @@ export function charterBody(body: string): string {
 export function hasText(body: string): boolean {
   return body.split("\n").some((line) => line.trim().length > 0 && !/^ {0,3}#{1,6}(\s|$)/.test(line) && !/^ {0,3}(=+|-+)\s*$/.test(line));
 }
-
-/** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
-const RULES_HEADING = "## How you work";
 
 /** The line that ends a mission the prompt had to cut. */
 export const MISSION_CUT_NOTE = "(The rest of the mission is cut. Shorten it.)";
@@ -111,6 +76,15 @@ export function quotedWhole(content: string): string {
   return fence(missionBody(content, { keepTitle: true, maxChars: Math.max(content.length, 1) }));
 }
 
-/** Plan Part E, Task E2: "## Before you start". Hindsight wrote the brief from memory, so it is quoted as data. */
 /** One line of a record. A name or a text with a line break cannot open a section of its own. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
+ * One lesson as one line of the prompt. The text is data. It must not open a block, so it cannot end the skill it
+ * belongs to: a run of three backticks or tildes is escaped, and so is a heading or a quote mark at the start.
+ */
+export function lessonLine(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  const fenced = one.replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, (ch) => `\\${ch}`));
+  return /^[#>]/.test(fenced) ? `\\${fenced}` : fenced;
+}

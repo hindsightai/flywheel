@@ -1,6 +1,5 @@
 import type { AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, PacingSettings, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TeamOpenTask } from "../../repos/function-of-task";
-import type { LibraryListItem, ToolLessonsOfTool } from "./memory";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -321,4 +320,19 @@ export interface PlanOfRun {
   accepted: boolean;
   /** True when the run is on the function's plan task. Only that run can ask to accept the plan. */
   onPlanTask: boolean;
+}
+
+/** The tool lessons of one tool, the most written first, and its most common error code of the last 30 days. */
+export interface ToolLessonsOfTool {
+  tool: string;
+  lessons: ReadonlyArray<{ mistake: string; fix: string; timesWritten: number }>;
+  commonError: { code: string; times: number } | null;
+}
+
+/** One document of the library list: its title, its kind, its day and the slug of the team that wrote it. */
+export interface LibraryListItem {
+  title: string;
+  kind: string;
+  createdAt: string;
+  team: string;
 }

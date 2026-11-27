@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, skills, taskComments, tasks, users, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
-import { ownLessonsFit } from "../runtime/prompt/memory";
+import { lessonLine, ownLessonsFit } from "../runtime/prompt";
 import { ownLessonsOf } from "./run-reads";
 import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
@@ -64,16 +64,6 @@ export const WORK_LIST_LIMIT = 20;
 export const LESSON_TOKEN_BUDGET = 500;
 /** A token is about four characters of English. The prompt has no tokenizer, so the budget uses this estimate. */
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
-
-/**
- * One lesson as one line of the prompt. The text is data. It must not open a block, so it cannot end the skill it
- * belongs to: a run of three backticks or tildes is escaped, and so is a heading or a quote mark at the start.
- */
-export function lessonLine(text: string): string {
-  const one = text.replace(/\s+/g, " ").trim();
-  const fenced = one.replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, (ch) => `\\${ch}`));
-  return /^[#>]/.test(fenced) ? `\\${fenced}` : fenced;
-}
 
 /**
  * The `#### Lessons` section under a skill's body. The prompt heads each skill `### Skill: <slug>`, so the lessons

@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { lessonSets, lessons, teamInstructions, toolInvocations, toolLessons, type Executor } from "@hindsight-os/db";
 import type { ReachedConnection } from "@hindsight-os/shared";
-import type { LibraryListItem, ToolLessonsOfTool } from "../runtime/prompt/memory";
-import { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL } from "../runtime/prompt/memory";
+import type { LibraryListItem, ToolLessonsOfTool } from "../runtime/prompt";
+import { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL } from "../runtime/prompt";
 import type { LibraryService } from "./library";
 
 /**

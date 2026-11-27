@@ -1,4 +1,4 @@
-import type { PromptInput, PromptRule } from "./input";
+import type { PromptInput, PromptRule } from "./types";
 
 /**
  * The line of one rule. A person rule gives how many times the person said it, when that is more than once, and its
