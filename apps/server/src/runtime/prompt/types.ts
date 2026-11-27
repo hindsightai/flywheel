@@ -157,8 +157,6 @@ export interface PromptInput {
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
   tools: "mcp" | "http";
-  /** Part E: true when the run's claims hold `delegation:tasks:create`, so the agent can call create_task. */
-  canCreateTasks?: boolean | undefined;
   /**
    * The one directory in the company that every task can read and write, where work product crosses.
    *

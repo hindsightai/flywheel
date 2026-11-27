@@ -130,21 +130,17 @@ These lessons came from reviews of your work, from what people said about it and
 - Title: "Write the page"
 - Status: in_progress
 - Priority: high
-- Work product: "Vector database pricing", a Article, workProductId wp-1, typeId type-1. This task is one step of it.
-- Fields: search-term "vector database pricing"; page-kind "comparison"
-- Deliverable: the work product's own document holds it. The deliverable is at version 2. Its note: "Outline".
-- Read the deliverable with read_deliverable before you start. Start from its current version.
-- Write your stage's result into the deliverable with write_deliverable, as a new version. Send the whole text and a one-line note of what changed. Do not put the result in a task document. A task document holds working notes only.
-- When this task is done: it does not move by itself. Editor chooses the next stage with move_work_product: Draft or Dropped. The move gives the task of that stage in task.
-- When a party outside the organization holds the work, give waitingOn on update_task with the name of the party. Do not block the task.
-- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.
-- To stop it, when the work must not go on, call stop_work_product with the reason. Only the owner of its stage or the team lead stops it. Do not mark this task done after that.
-- When you own neither, write on this task why the work must not go on. Then call block_task with one sentence. The lead of your business function gets the task.
 
 Description:
 ```
 Work from version 2, the outline.
 ```
+
+## The work product
+- Work product: "Vector database pricing", a Article, workProductId wp-1, typeId type-1. This task is one step of it.
+- Fields: search-term "vector database pricing"; page-kind "comparison"
+- Deliverable: version 2. Its note: "Outline".
+- When this task is done: it does not move by itself. Editor chooses the next stage: Draft or Dropped.
 
 ## Your stage
 - Stage: "Brief", key "brief". Owner: Researcher.
@@ -243,4 +239,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":9544,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":8429,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

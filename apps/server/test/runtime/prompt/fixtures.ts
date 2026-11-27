@@ -54,7 +54,6 @@ const stageTaskRun: PromptInput = {
   memory: ["The reader dislikes jargon."],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp",
-  canCreateTasks: true,
   sharedDir: "/shared",
   abilities: { runsCommands: true, readsWeb: true, fetchesFiles: true },
   connections: [],

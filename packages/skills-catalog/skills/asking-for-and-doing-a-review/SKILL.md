@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 7
+version: 8
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -11,9 +11,9 @@ requires: [starting-and-ending-a-task]
 
 ## Asking for review
 
-Use `request_review` when the task is done as you understand it and a rule or the person asks to see it before it closes. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. Its owner gets the review task. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
+Use `request_review` when the task is done as you understand it and a rule or the person asks to see it before it closes. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. The task of the review stage starts then. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
 
-Ask when the task is done as you understand it. Do not ask because you are tired of it. The comment that goes with it names what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
+Ask when the task is done as you understand it. Do not ask because you are tired of it. In the comment, say what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
 
 A check that found nothing to do needs no review. A routine's run that filed no work and changed nothing gives the person nothing to decide. Say in one comment what you checked and what you found. Then mark the task done with `update_task`.
 
@@ -27,7 +27,7 @@ A verdict is one of: approved, changes requested. "Looks mostly fine" is not a v
 
 ## Reviewing a work product in your stage
 
-A work product reaches you when it enters your review stage. The stage opens a task for you, and you are woken at once. Read the work product with `get_work_product`, then the resolution of the task before yours, then the work.
+A work product reaches you when it enters your review stage. Your task of that stage starts, and the server wakes you. Read the work product with `get_work_product`, then the resolution of the task before yours, then the work.
 
 The work is the deliverable document. Read it with `read_deliverable`. Review the current version. Read the notes of the versions to learn what changed since the last review. Do not copy the text into a task document or a comment to review it.
 
@@ -37,7 +37,7 @@ Decide in the same run. Each decision carries a note.
 
 To approve it, mark your task done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The done moves the work product to its next stage.
 
-To send it back, move it with `move_work_product` to the earlier stage that must change it. The note names each change as a sentence the owner can act on. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. Then mark your own task done, with a resolution that says what you sent back. Send it back before you mark your task done. A done first moves the work product on.
+To send it back, move it with `move_work_product` to the earlier stage that must change it. In the note, give each change as a sentence that the owner can act on. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. Then mark your own task done, with a resolution that says what you sent back. Send it back before you mark your task done. A done first moves the work product on.
 
 A work product that comes back three times has the wrong brief. Say so in a comment, and ask the team lead for a new brief.
 

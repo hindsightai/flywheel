@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 10
+version: 11
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -25,11 +25,21 @@ A step that another agent does on its own inputs is a child task. The child has 
 
 A step of a work product belongs to that work product. Give `workProductId` when you create it. The work product waits for that step before it moves on. Choose an assignee whose job the step is. A child for the wrong agent is work nobody does.
 
-The work of a stage is the stage's own task. Do not file a child task for the work a later stage does. The stage opens its task for its owner when the work product gets there.
-
 The description lists the inputs. Give each input document by its key, and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
 
-A review is a stage of the work product. Do not file a child task to review a deliverable. When your stage's work is done, mark your task done. The done moves the work product to the review stage, and its owner gets the review task.
+A review is a stage of the work product. Do not file a child task to review a deliverable. When the work of your stage is done, write the task of the review stage, as for each next stage. Then mark your task done. The done moves the work product to the review stage.
+
+## The task of the next stage
+
+The section "The work product" of your prompt gives the next stage. It says whether the task of that stage is written.
+
+When the task is not written, write it before you mark your own task done. Call `create_task` with the `workProductId` and the `stageKey` of the next stage. The task waits until the work product enters that stage.
+
+In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
+
+When your tool list has no `create_task`, mark your task done. The server opens the task of the next stage.
+
+Do not file a child task for work that a later stage does.
 
 ## The result of a child task
 

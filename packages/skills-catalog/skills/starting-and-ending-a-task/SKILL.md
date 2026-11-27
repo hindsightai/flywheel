@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this before you start work on a task. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 10
+version: 11
 tags: [doctrine]
 builtIn: true
 ---
@@ -15,6 +15,7 @@ builtIn: true
 3. Read the section "Why you run". When your last run ended early or failed, read the thread. Go on from the last step. When you cannot go on, write what blocks you.
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
 5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
+6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
 
 ## The steps of the task
 
@@ -50,6 +51,16 @@ The person decides 3 kinds of things:
 Ask about these with `ask_user_questions`, in the person's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
 
 Do not make one of these choices yourself.
+
+## A task of a work product
+
+Write the result of your stage into the deliverable with `write_deliverable`, as a new version. Send the whole text, and 1 line on what changed. Do not put the result in a task document. A task document holds working notes only.
+
+When a party outside the organization holds the work, give `waitingOn` on `update_task` with the name of the party. Do not block the task.
+
+When the work must not go on, call `stop_work_product` with the reason. Only the owner of the stage or the team lead stops a work product. Do not mark your task done after the stop.
+
+When you are neither of them, write on your task why the work must not go on. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
 ## Before your run ends
 

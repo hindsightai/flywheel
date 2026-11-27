@@ -1,6 +1,5 @@
 import type { PromptInput, TaskResults } from "./types";
 import { fence } from "./safe-text";
-import { workProductLines } from "./work-product";
 
 /** At most this many finished tasks in each results section. */
 export const RESULTS_MAX_TASKS = 20;
@@ -34,14 +33,12 @@ function renderResults(lines: string[], heading: string, results: TaskResults | 
   if (left > 0) lines.push(`${left} more ${noun} are not shown.`);
 }
 
-/** The Task section: its fields, its work product and its description. */
+/** The Task section: its fields and its description. */
 export function taskSection(input: PromptInput): string[] {
   const lines: string[] = [];
   const t = input.task;
   if (!t) return lines;
   lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
-  const wp = t.workProduct;
-  if (wp) lines.push(...workProductLines(wp, input.tools, input.canCreateTasks === true));
   if (t.description.trim()) lines.push("", "Description:", fence(t.description));
   return lines;
 }

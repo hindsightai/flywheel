@@ -22,6 +22,7 @@ import { titleLines } from "./title";
 import { toolsSection } from "./tools";
 import type { BuiltPrompt, PromptInput } from "./types";
 import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from "./wake";
+import { workProductSection } from "./work-product";
 
 export * from "./types";
 export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit, teamInstructionsFit } from "./capped-sections";
@@ -61,6 +62,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...lessonsToCheckSection(input),
     ...knownSection(input, held),
     ...taskSection(input),
+    ...workProductSection(input),
     ...stageSection(input),
     ...functionSection(input),
     ...taskTreeSection(input),
