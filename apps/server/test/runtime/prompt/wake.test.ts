@@ -100,6 +100,11 @@ describe("the page to a lead", () => {
     expect(prompt).toContain("## What looks stuck\nNo task is listed.");
   });
 
+  it("a page lists each agent with a fault, and the fault", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [], agents: [{ agent: "Wren", cause: "agent_error" }] } }).prompt;
+    expect(prompt).toContain('## What looks stuck\nNo task is listed.\n- Agent "Wren": agent_error');
+  });
+
   it("a wake of another reason has no list", () => {
     const prompt = buildRunPrompt({ ...base, wakePayload: { mutation: "create" } }).prompt;
     expect(prompt).not.toContain("What looks stuck");

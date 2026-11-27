@@ -88,6 +88,7 @@ export const FACTS: RegExp[] = [
   fixed("No task is listed."),
   line(`- ${V}: ${V}(?:, stopped \\d+ min)?`),
   line(`  (?:${V}|The agent) blocked it and wrote:`),
+  line(`- Agent ${V}: ${V}`),
   line(`A person asked for a change to (?:${V}|your task)\\.`),
   line(`- The tool that asks again: ${V}\\.`),
   line(`A person asked for a change to (?:${V}|a deliverable) before it goes out\\. Its work product is back in your stage\\.`),

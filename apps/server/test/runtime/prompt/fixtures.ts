@@ -100,7 +100,7 @@ export const kinds: Record<string, PromptInput> = {
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: "2026-11-20" } }),
   "no-task-lead": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "blocked", assignee: "Wren", blockedReasonCode: "agent_blocked", blockedReasonParams: { detail: "I need the login." } }] } }),
   "no-task-member": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [] } }),
-  "supervision": with_({ wakeReason: "supervision", wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "blocked", stoppedForMinutes: 40, agent: "Wren", detail: "I need the login." }] } }),
+  "supervision": with_({ wakeReason: "supervision", wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "blocked", stoppedForMinutes: 40, agent: "Wren", detail: "I need the login." }], agents: [{ agent: "Pax", cause: "agent_error" }] } }),
   "supervision-of-a-team": with_({ wakeReason: "supervision", wakePayload: { stalls: [] } }),
   "person-sent-it-back": with_({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }),
   "person-asked-for-a-change": with_({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }),

@@ -201,7 +201,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
      * when its business function is, or, with no function, when its assignee is. The page lists 4 kinds of stop: a
      * "Needs you" stop older than `PAGE_AFTER_MINUTES` with no activity of a person since, 3 runs in a row with no
      * progress, a live run silent for 10 minutes, and an agent of the team in error that long. A lead gets at most
-     * `MAX_PAGES_PER_HOUR` pages an hour, of at most `PAGE_STALLS` tasks, and a task is listed 1 time an hour. A
+     * `MAX_PAGES_PER_HOUR` pages an hour, of at most `PAGE_STALLS` tasks. A task or an agent is listed 1 time an hour. A
      * conversation task and a request that waits on the person are never listed: only the person answers them.
      * Six battlecards went out while the three tasks that tracked them sat open, and no agent was ever woken to close them.
      */
@@ -237,9 +237,9 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
           stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", stoppedForMinutes: 0 });
         }
         // Agents in error that long, and live runs silent that long.
-        const agentStalls: Array<{ agent: string; cause: string }> = [];
+        const agentStalls: Array<{ agentId: string; agent: string; cause: string }> = [];
         for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), eq(agents.teamId, teamId)))) {
-          if (a.lastError && a.updatedAt < threshold) agentStalls.push({ agent: a.name, cause: "agent_error" });
+          if (a.lastError && a.updatedAt < threshold) agentStalls.push({ agentId: a.id, agent: a.name, cause: "agent_error" });
         }
         for (const r of await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.status, "running")))) {
           const last = r.lastOutputAt ?? r.startedAt ?? r.createdAt;
@@ -248,23 +248,23 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
             if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000) });
           }
         }
-        // The newest time each task was listed, from the pages of the last hour.
-        const lastListed = new Map<string, Date>();
-        for (const row of await db.select({ taskIds: sql<string | null>`${supervisorActions.params}->>'taskIds'`, at: supervisorActions.createdAt }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
-          for (const id of (row.taskIds ?? "").split(",")) if (id && (!lastListed.has(id) || lastListed.get(id)! < row.at)) lastListed.set(id, row.at);
+        // Each task and each agent that a page of the last hour listed.
+        const listedThisHour = new Set<string>();
+        for (const row of await db.select({ taskIds: sql<string | null>`${supervisorActions.params}->>'taskIds'`, agentIds: sql<string | null>`${supervisorActions.params}->>'agentIds'` }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
+          for (const id of [...(row.taskIds ?? "").split(","), ...(row.agentIds ?? "").split(",")]) if (id) listedThisHour.add(id);
         }
-        const listedThisHour = (taskId: string) => (lastListed.get(taskId) ?? new Date(0)) >= new Date(now.getTime() - 3_600_000);
         const inTeam = await tasksInTeam(companyId, teamId, stalls.map((s) => s.taskId));
         // Only the person answers a request. A page to the lead about one wakes a lead that can do nothing.
-        const fresh = stalls.filter((s) => inTeam.has(s.taskId) && !isRequestWait(s.cause as BlockedReasonCode) && !listedThisHour(s.taskId)).slice(0, PAGE_STALLS);
-        if (fresh.length === 0 && agentStalls.length === 0) continue;
-        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls };
+        const fresh = stalls.filter((s) => inTeam.has(s.taskId) && !isRequestWait(s.cause as BlockedReasonCode) && !listedThisHour.has(s.taskId)).slice(0, PAGE_STALLS);
+        const freshAgents = agentStalls.filter((a) => !listedThisHour.has(a.agentId));
+        if (fresh.length === 0 && freshAgents.length === 0) continue;
+        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: freshAgents.map((a) => ({ agent: a.agent, cause: a.cause })) };
         const outcome = await deps.wakes.enqueue(null, { companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
         if (outcome.kind === "refused") {
           deps.log.info("supervisor could not page a lead", { companyId, lead: lead.id, code: outcome.code });
           continue;
         }
-        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: lead.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: lead.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") }, createdAt: now });
+        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: lead.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: lead.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(","), agentIds: freshAgents.map((a) => a.agentId).join(",") }, createdAt: now });
         paged += 1;
         deps.log.info("supervisor paged", { companyId, lead: lead.id, stalls: fresh.length });
       }

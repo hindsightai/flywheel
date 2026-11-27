@@ -176,7 +176,8 @@ export interface PromptInput {
    */
   abilities?: AgentAbilities | undefined;
   /**
-   * The payload of the wake, read with care. A `supervision` wake carries `stalls`: the tasks that the page to a lead lists.
+   * The payload of the wake, read with care. A `supervision` wake carries `stalls` and `agents`: the tasks and the agents that the
+   * page to a lead lists.
    */
   wakePayload?: Record<string, unknown> | undefined;
   /**

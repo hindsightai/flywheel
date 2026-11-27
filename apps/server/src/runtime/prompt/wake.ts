@@ -75,6 +75,9 @@ export function wakeSection(input: PromptInput): string[] {
       // An agent that blocked its task for the lead says what it needs. The lead does that, or tells it how.
       if (typeof stall.detail === "string" && stall.detail.trim()) lines.push(`  ${String(stall.agent ?? "The agent")} blocked it and wrote:`, fence(stall.detail));
     }
+    for (const agent of Array.isArray(payload.agents) ? (payload.agents as Array<Record<string, unknown>>) : []) {
+      lines.push(`- Agent ${JSON.stringify(String(agent.agent ?? "?"))}: ${String(agent.cause ?? "unknown")}`);
+    }
   }
   return lines;
 }

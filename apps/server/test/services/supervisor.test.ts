@@ -244,6 +244,21 @@ describe("the job pages the lead of a team", () => {
     expect((await listed()).filter((stalls) => stalls.includes(second.identifier))).toHaveLength(1);
   });
 
+  it("pages a lead about an agent in error, and lists the agent once in an hour", async () => {
+    const { companyId, lead, writer } = await teamOfTwo("fault");
+    const now = new Date();
+    await ctx.db.execute(sql`update hindsight_os.agents set last_error = 'The harness did not start.', updated_at = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where id = ${writer}`);
+    await ctx.runtime.supervisor.sweep(now);
+    const listed = async () => (await page(companyId, lead.id)).map((w) => (w.payload as { agents: Array<{ agent: string; cause: string }> }).agents);
+    expect(await listed()).toEqual([[{ agent: "Writer", cause: "agent_error" }]]);
+    // After 16 minutes the lead may get a page. The agent was listed less than 1 hour ago, so no page goes out.
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 16 * 60_000));
+    expect(await listed()).toHaveLength(1);
+    // After 62 minutes the agent is listed again.
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 62 * 60_000));
+    expect(await listed()).toHaveLength(2);
+  });
+
   it("never pages a lead about a conversation with a person", async () => {
     const { companyId, lead } = await teamOfTwo("talk");
     await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableAgentChat: true });
