@@ -5,7 +5,6 @@ import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
 import { commitmentsOfFunctions, findFunction, type BusinessFunctionRow } from "../repos/business-functions";
-import { listMeasures } from "../repos/facts";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
@@ -212,20 +211,6 @@ export async function backlogWorkOfClosedGoalsWithin(tx: Executor, companyId: st
 export const resultCheckTitle = (workProductTitle: string, offsetHours: number | null = null): string =>
   (offsetHours === null ? `Read the result of ${workProductTitle}` : `Read the result of ${workProductTitle} at ${offsetWords(offsetHours)}`).slice(0, 500);
 
-/** What the reader of a result check does: the numbers to record on the work product, and when to look back. */
-export function resultCheckDescription(workProduct: { id: string; title: string }, measures: ReadonlyArray<{ key: string; name: string }>, offsetHours: number | null = null): string {
-  const numbers = measures.length > 0 ? measures.map((measure) => `- ${measure.key}: ${measure.name}`) : ["- The function declares no number yet. Record the numbers its plan names."];
-  return [
-    `The result of "${workProduct.title}" can be read now. The work product id is ${workProduct.id}.`,
-    ...(offsetHours === null ? [] : [`This check reads it ${offsetHours} hours after it went out (${offsetWords(offsetHours)}).`]),
-    "Record one reading for each measure, with the workProductId.",
-    "Read each number of the function that applies to this work product. Record each one with record_reading. Give workProductId " + workProduct.id + " and readAt, the time the number was true.",
-    "The numbers of the function:",
-    ...numbers,
-    "The server compares each reading with the readings of the type's other work products at the same offset. The memory of the reading gives the verdict. When a reading is above or below the middle half, record a look-back with record_lookback and workProductId " + workProduct.id + ".",
-  ].join("\n");
-}
-
 /**
  * PRD 4.5 and Task G1: the work product went out, so its result checks go on the schedule. Each offset of the type gets
  * one check, which starts at `sentOutAt` plus the offset. Its reader is the function's `resultReaderAgentId` while that
@@ -237,7 +222,7 @@ export function resultCheckDescription(workProduct: { id: string; title: string 
  */
 export async function putResultCheckWithin(
   tx: Executor,
-  taskService: Pick<TaskService, "createWithin">,
+  taskService: Pick<TaskService, "openTriggered">,
   log: Logger,
   workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; sentOutAt: Date | null; createdByTaskId: string | null },
   type: { resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null },
@@ -256,18 +241,24 @@ export async function putResultCheckWithin(
     return [];
   }
   const goalId = await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId]);
-  const numbers = (await listMeasures(tx, workProduct.companyId, workProduct.businessFunctionId)).map((measure) => ({ key: measure.key, name: measure.name }));
   const made: Task[] = [];
   for (const offset of missing) {
     const named = offsets.length > 1 ? offset : null;
     made.push(
-      await taskService.createWithin(
-        tx,
-        workProduct.companyId,
-        { title: resultCheckTitle(workProduct.title, named), description: resultCheckDescription(workProduct, numbers, offset), status: "scheduled", priority: 0, assignee: { kind: "agent", id: reader }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
-        null,
-        { silentAssign: true, createdBy: SYSTEM_ACTOR, startsAt: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS), goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
-      ),
+      await taskService.openTriggered(tx, {
+        companyId: workProduct.companyId,
+        businessFunctionId: workProduct.businessFunctionId,
+        agentId: reader,
+        title: resultCheckTitle(workProduct.title, named),
+        start: { at: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS) },
+        facts: [
+          ["Work product", JSON.stringify(workProduct.title)],
+          ["workProductId", workProduct.id],
+          ["Offset", `${offset} hours after it went out (${offsetWords(offset)})`],
+        ],
+        skill: "learning-from-results",
+        links: { goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
+      }),
     );
   }
   return made;

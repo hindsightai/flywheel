@@ -102,6 +102,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["changing-the-plan", "Change each of those lines."],
   ["changing-the-plan", "## A change to how the team works"],
   ["changing-the-plan", "When no setting fits, say so in the resolution."],
+  ["learning-from-results", "Record one reading for each measure, with the `workProductId`."],
+  ["learning-from-results", "record the numbers its plan names"],
+  ["learning-from-results", "When a reading is above or below the middle half"],
 ];
 
 describe("the methods that left the prompt", () => {

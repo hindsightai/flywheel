@@ -34,7 +34,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackOnEndWithin">;
+  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackOnEndWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   now?: () => Date;

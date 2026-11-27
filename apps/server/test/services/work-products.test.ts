@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, taskActivity, taskComments, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { WorkProductOutcome } from "../../src/services/work-products";
 import { skillOfTask } from "../../src/repos/function-of-task";
@@ -659,9 +660,9 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     const [check] = checks;
     expect(check).toMatchObject({ title: "Read the result of Long page", status: "scheduled", goalId, assigneeKind: "agent", assigneeId: editor.id, businessFunctionId: functionId, workProductId: null });
     expect(check!.startsAt!.getTime()).toBe(out.sentOutAt!.getTime() + 72 * HOUR_MS);
-    expect(check!.description).toContain("record_reading");
-    expect(check!.description).toContain(workProduct.id);
-    expect(check!.description).toContain("record_lookback");
+    expectFactLines(check!.description, "learning-from-results");
+    expect(check!.description.split("\n")).toEqual(['- Work product: "Long page"', `- workProductId: ${workProduct.id}`, "- Offset: 72 hours after it went out (day 3)", "- Skill: learning-from-results"]);
+    expect(check!.description).not.toMatch(/record_reading|record_lookback|The numbers of the function/);
     // A scheduled task wakes nobody. The start wakes the reader.
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, check!.id))).toEqual([]);
   });
@@ -728,7 +729,6 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     expect(checks.map((check) => check.resultOffsetHours)).toEqual([24, 72, 168]);
     expect(checks.map((check) => check.startsAt!.getTime() - out.sentOutAt!.getTime())).toEqual([24 * HOUR_MS, 72 * HOUR_MS, 168 * HOUR_MS]);
     expect(checks[1]!.description).toContain("72 hours");
-    expect(checks[1]!.description).toContain("Record one reading for each measure, with the workProductId.");
   });
 
   it("a second send-out of a type with 3 offsets puts no duplicate check on the schedule", async () => {
