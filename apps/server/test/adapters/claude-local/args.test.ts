@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { AGENT_MCP_SERVER_NAME, claudeMcpConfigJson, writeClaudeMcpConfig } from "../../../src/adapters/mcp-config";
-import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "../../../src/adapters/claude-local/args";
+import { agentAbilities } from "@hindsight-os/shared";
+import { buildClaudeArgs, type ClaudeConfig, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "../../../src/adapters/claude-local/args";
 
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
 const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
@@ -68,7 +69,7 @@ describe("buildClaudeArgs", () => {
     // The switch is about reading the web and nothing else: it must not quietly widen the permission mode.
     expect(on[on.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(on).not.toContain("--dangerously-skip-permissions");
-    expect(on.join(" ")).not.toContain("Bash");
+    expect(on[on.indexOf("--disallowedTools") + 1]).toBe("Bash");
   });
 
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
@@ -192,9 +193,28 @@ describe("the role harness", () => {
   });
 
   it("passes toolsDenied as --disallowedTools", () => {
-    const args = buildClaudeArgs({ ...base, config: { toolsDenied: ["NotebookEdit", "Agent"] } });
+    const args = buildClaudeArgs({ ...base, config: { codeAccess: true, toolsDenied: ["NotebookEdit", "Agent"] } });
     expect(args[args.indexOf("--disallowedTools") + 1]).toBe("NotebookEdit,Agent");
-    expect(buildClaudeArgs(base)).not.toContain("--disallowedTools");
+    expect(buildClaudeArgs({ ...base, config: { codeAccess: true } })).not.toContain("--disallowedTools");
+  });
+
+  /**
+   * On 2026-11-27 the prompt of 8 runs said "No shell on this run", and 12 of their 22 Bash calls ran. A tool that is
+   * not in --allowedTools is not denied: the CLI runs a command that only reads, such as grep, with no permission.
+   */
+  it.each<[string, ClaudeConfig]>([
+    ["no setting", {}],
+    ["web access", { webAccess: true }],
+    ["code access", { codeAccess: true }],
+    ["every permission bypassed", { permissionMode: "bypassPermissions" }],
+    ["a role that denies other tools", { toolsDenied: ["NotebookEdit"] }],
+    ["a role that denies Bash", { codeAccess: true, toolsDenied: ["Bash"] }],
+  ])("denies Bash exactly when the prompt says that the run has no shell: %s", (_name, config) => {
+    const args = buildClaudeArgs({ ...base, config });
+    const denied = args.includes("--disallowedTools") ? args[args.indexOf("--disallowedTools") + 1]!.split(",") : [];
+    const noShell = !agentAbilities({ kind: "claude_local", config: { ...config } }).runsCommands;
+    expect(denied.includes("Bash")).toBe(noShell || (config.toolsDenied ?? []).includes("Bash"));
+    expect(denied.filter((tool) => tool === "Bash").length).toBeLessThanOrEqual(1);
   });
 
   it("will not let extraArgs add or undo the denied tools", () => {

@@ -95,7 +95,7 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   // decision for the operator to make per agent rather than a default we make for them.
   //
   // Code access is a third switch, for the same reason. It adds `Bash` and the file tools. `acceptEdits` alone
-  // would approve file edits but still deny `Bash` in print mode, so the shell has to be named here.
+  // approves file edits, and it asks for each `Bash` command that writes, so the shell has to be named here.
   //
   // Sub-agents are a fourth switch. A catalog role that splits its work names the model, and the Agent tool comes with it.
   //
@@ -107,8 +107,11 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   // An agent with code access already has `Read` on every file. The extra rule does no harm there.
   const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : []), ...(config.codeAccess ? CODE_TOOLS : []), ...(config.subAgents ? ["Agent"] : []), ...(input.skillsDir ? [`Read(/${input.skillsDir}/**)`] : [])];
   args.push("--allowedTools", allowed.join(","));
-  // The tools the role may never call. The CLI then never offers them, and a denied tool wins over an allowed one.
-  if (config.toolsDenied && config.toolsDenied.length > 0) args.push("--disallowedTools", config.toolsDenied.join(","));
+  // The tools the run may never call. The CLI then never offers them, and a denied tool wins over an allowed one.
+  // An agent with no code access has no shell, and its prompt says so. A tool that is only left out of the allowed
+  // list is not denied: Claude Code 2.1 ran `grep`, `sed` and `wc` for such an agent, because they only read.
+  const denied = [...new Set([...(config.codeAccess ? [] : ["Bash"]), ...(config.toolsDenied ?? [])])];
+  if (denied.length > 0) args.push("--disallowedTools", denied.join(","));
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
   // `--strict-mcp-config` only covers MCP servers. The operator's own `~/.claude/settings.json` carries
   // `enabledPlugins` and `hooks`, and those loaded on every run: an agent hired to write marketing copy was running
