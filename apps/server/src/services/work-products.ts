@@ -150,8 +150,11 @@ const changeTask = (workProduct: repo.WorkProductRow, note: string): WrittenStag
 /** What the server says when a stage with an owner has no task: the stage, and the 2 values that `create_task` needs. */
 const noTaskYet = (workProduct: repo.WorkProductRow, stage: repo.StageRow) => `${stage.name} has no task yet. Write it with create_task: workProductId ${workProduct.id}, stageKey ${JSON.stringify(stage.key)}.`;
 
-/** What a person reads when nobody can write the task of the next stage: the stage has no open task of an agent. */
-const noOpenTask = (from: repo.StageRow, next: repo.StageRow) => `${from.name} has no open task, and ${next.name} has no task. Reopen the last task of ${from.name}, or stop the work product.`;
+/** What a person reads when no agent can write the task of the next stage. The stage has no open task, or no agent holds one. */
+const noOpenTask = (from: repo.StageRow, next: repo.StageRow, open: number) =>
+  open === 0
+    ? `${from.name} has no open task, and ${next.name} has no task. Reopen the last task of ${from.name}, or stop the work product.`
+    : `No agent holds an open task of ${from.name}, and ${next.name} has no task. Give a task of ${from.name} to an agent, or stop the work product.`;
 
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
@@ -321,21 +324,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
   /**
    * A person asked for a move into a stage that has an owner and no task. The server writes no task. It tells the
-   * agent of an open task of the current stage, on that task. Answers what the person reads, or null when the stage
-   * has no open task of an agent.
+   * agent of an open task of the current stage, on that task. Answers what the person reads. A 409 when no agent holds
+   * an open task of the current stage. `nextStages` is how many next stages the current stage has.
    */
-  async function askForNextTaskWithin(tx: Executor, workProduct: repo.WorkProductRow, from: repo.StageRow, next: repo.StageRow, by: RequestActor): Promise<string | null> {
+  async function askForNextTaskWithin(tx: Executor, workProduct: repo.WorkProductRow, from: repo.StageRow, next: repo.StageRow, nextStages: number, by: RequestActor): Promise<string> {
     const open = (await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)).filter((task) => task.workProductStageId === from.id && !waitsForStage(task));
     const rows = open.length > 0 ? await tx.select().from(taskTable).where(and(eq(taskTable.companyId, workProduct.companyId), inArray(taskTable.id, open.map((task) => task.id)))) : [];
     const ofAgents = rows.filter((row) => row.assigneeKind === "agent" && row.assigneeId !== null);
     const target = ofAgents.find((row) => row.assigneeId === from.ownerAgentId) ?? ofAgents[0];
-    if (!target) return null;
+    if (!target) throw new ConflictError(noOpenTask(from, next, open.length), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: next.key, stageName: next.name });
     const [names, agent] = await Promise.all([reads.actorNames(tx, workProduct.companyId, [{ kind: by.kind, id: by.id }]), findAgent(tx, workProduct.companyId, target.assigneeId!)]);
     const asker = names.get(`${by.kind}:${by.id}`) ?? "A person";
     const comment = await deps.tasks.addCommentInTx(tx, workProduct.companyId, target.id, { body: `${asker} asked to move this work to ${next.name}. ${next.name} has no task yet.` }, null, { silent: true });
     await deps.wakes.enqueue(tx, { companyId: workProduct.companyId, agentId: target.assigneeId!, taskId: target.id, reason: "commented", detail: comment.id, requestedBy: by, payload: { commentIds: [comment.id] } });
     const writer = agent?.name ?? "The agent";
-    return `${next.name} has no task yet. ${writer} was asked to write it on ${target.identifier}. The work moves when ${writer} marks that task done.`;
+    // A done moves the work only along a single next stage. With more, the agent moves it with `move_work_product`.
+    const moves = nextStages === 1 ? `The work moves when ${writer} marks that task done.` : `${from.name} has ${nextStages} next stages, so the work moves when ${writer} moves it to ${next.name}.`;
+    return `${next.name} has no task yet. ${writer} was asked to write it on ${target.identifier}. ${moves}`;
   }
 
   /**
@@ -722,9 +727,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (!backward && from && !given && input.by && input.by.kind !== "agent" && to.ownerAgentId) {
         const written = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).some((task) => task.workProductStageId === to.id && waitsForStage(task));
         if (!written) {
-          const asked = await askForNextTaskWithin(tx, workProduct, from, to, input.by);
-          if (!asked) throw new ConflictError(noOpenTask(from, to), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: to.key, stageName: to.name });
-          return { workProduct, openedTask: null, asked };
+          return { workProduct, openedTask: null, asked: await askForNextTaskWithin(tx, workProduct, from, to, forwardOf(graph, from.id).length, input.by) };
         }
       }
       /*
@@ -872,9 +875,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const step = await afterDone(tx, task);
       const next = step?.forward[0];
       if (!step || !next) throw new NotFoundError("Work product not found", { taskId: task.id });
-      const asked = await askForNextTaskWithin(tx, step.workProduct, step.stage, next, by);
-      if (!asked) throw new ConflictError(noOpenTask(step.stage, next), { code: "next_task_not_written", workProductId: step.workProduct.id, stageKey: next.key, stageName: next.name });
-      return asked;
+      return askForNextTaskWithin(tx, step.workProduct, step.stage, next, step.forward.length, by);
     },
 
     /**

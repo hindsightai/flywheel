@@ -539,6 +539,45 @@ describe("a person asks for a move, and the next stage has no task", () => {
     expect(await stageOf(workProduct.id)).toBe(stages.get("draft"));
   });
 
+  it("a done by a person on a task that no agent holds says that no agent holds a task of the stage", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.update(tasksTable).set({ assigneeKind: "user", assigneeId: ctx.operator.id }).where(eq(tasksTable.id, openedTask!.id));
+    await expect(ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by())).rejects.toMatchObject({
+      status: 409,
+      code: "next_task_not_written",
+      message: "No agent holds an open task of Draft, and Review has no task. Give a task of Draft to an agent, or stop the work product.",
+    });
+    expect((await tasksOf(workProduct.id)).find((row) => row.id === openedTask!.id)!.status).toBe("todo");
+    expect(await stageOf(workProduct.id)).toBe(stages.get("draft"));
+  });
+
+  it("a move forward by a person from a stage with 2 next stages says that the work moves when the agent moves it", async () => {
+    const stages = await stagesFor(
+      articleTypeId,
+      "two-ways-person",
+      [
+        { key: "triage", name: "Triage", ownerAgentId: writer.id },
+        { key: "fix", name: "Fix", ownerAgentId: editor.id },
+        { key: "answer", name: "Answer", ownerAgentId: editor.id },
+        { key: "done", name: "Done", isTerminal: true },
+      ],
+      [
+        ["triage", "fix"],
+        ["triage", "answer"],
+        ["fix", "done"],
+        ["answer", "done"],
+      ],
+    );
+    const { workProduct, openedTask } = await anArticle();
+    await expect(ctx.services.workProducts.move(companyId, workProduct.id, { stageKey: "answer" }, by())).rejects.toMatchObject({
+      status: 409,
+      code: "next_task_asked",
+      message: `Answer has no task yet. Writer was asked to write it on ${openedTask!.identifier}. Triage has 2 next stages, so the work moves when Writer moves it to Answer.`,
+    });
+    expect(await stageOf(workProduct.id)).toBe(stages.get("triage"));
+  });
+
   it("refuses a done by a person with the sentence for a next stage with no owner", async () => {
     await stagesFor(articleTypeId, "no-owner-person", [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "check", name: "Fact check" }, { key: "published", name: "Published", isTerminal: true }], [["draft", "check"], ["check", "published"]]);
     const { openedTask } = await anArticle();
