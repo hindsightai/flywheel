@@ -109,7 +109,7 @@ describe("a person stops the work", () => {
   it("names the agent that stopped the work, and never calls its words the person's", async () => {
     const { workProductId, draftTaskId } = await aCardTheWriterWrote();
     // The Analyst stops the Writer's card, as the stop_work_product tool does for a lead.
-    await ctx.db.transaction((tx) => ctx.services.workProducts.stopWithin(tx, { companyId, workProductId, reason: "Mem0 has no card in our deals.", by: { kind: "agent", id: analyst.id }, taskId: null }));
+    await ctx.db.transaction((tx) => ctx.services.stageMoves.stopWithin(tx, { companyId, workProductId, reason: "Mem0 has no card in our deals.", by: { kind: "agent", id: analyst.id }, taskId: null }));
     const woken = await lookBacks();
     expect(woken.map((w) => [w.agentId, w.taskId])).toEqual([[writer.id, draftTaskId]]);
     expect(woken[0]!.payload).toMatchObject({ lookBack: { ended: "stopped", endedBy: { kind: "agent", name: "Analyst", title: "A" } } });
@@ -125,7 +125,7 @@ describe("a person stops the work", () => {
   it("wakes no look-back when the maker stops its own work", async () => {
     const { workProductId, draftTaskId } = await aCardTheWriterWrote();
     // The Writer leads nothing here, so the server stops the card for it through the service, as the agent tool does.
-    await ctx.db.transaction((tx) => ctx.services.workProducts.stopWithin(tx, { companyId, workProductId, reason: "A page of ours already ranks first.", by: { kind: "agent", id: writer.id }, taskId: draftTaskId }));
+    await ctx.db.transaction((tx) => ctx.services.stageMoves.stopWithin(tx, { companyId, workProductId, reason: "A page of ours already ranks first.", by: { kind: "agent", id: writer.id }, taskId: draftTaskId }));
     expect(await lookBacks()).toHaveLength(0);
   });
 });

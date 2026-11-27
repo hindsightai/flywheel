@@ -36,6 +36,7 @@ import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 import { nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
 import { nextTaskRefusal } from "./stage-refusals";
+import type { StageMoves } from "./stage-moves";
 import type { WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
@@ -60,7 +61,8 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "list" | "get" | "patch">;
+  moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterMove">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -732,7 +734,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
       const { moved, round, failed } = await db.transaction(async (tx) => {
-        const outcome = await deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId, task: input.task ?? null });
+        const outcome = await deps.moves.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId, task: input.task ?? null });
         // Plan Part B, Task B2: a send-back from the agent's own task is a failed review. The move holds the lock on
         // the work product, so the count of the task's send-backs on it, this one included, is the round.
         // Plan Part F: a move forward of a version that failed a check in a send-back waits for a new version.
@@ -745,7 +747,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const round = (await listWorkProductActivity(tx, id)).filter((row) => row.kind === "sent_back" && row.taskId === taskId).length;
         return { moved: outcome, round, failed };
       });
-      deps.workProducts.afterMove(p.companyId, id, moved.workProduct.sentOutAt, taskId);
+      deps.moves.afterMove(p.companyId, id, moved.workProduct.sentOutAt, taskId);
       if (taskId && round !== null) {
         // The agent that reworks it learns from it: the assignee of the task the send-back opened. With no such task, the filer.
         const reworker = moved.openedTask?.assignee?.kind === "agent" ? moved.openedTask.assignee.id : null;
@@ -771,7 +773,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner} or the team lead stops this work product.` : "Only the team lead stops this work product.", { code: "forbidden", workProductId: id });
       }
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      await db.transaction((tx) => deps.workProducts.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
+      await db.transaction((tx) => deps.moves.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
       return deps.workProducts.get(p.companyId, id);
     },
 

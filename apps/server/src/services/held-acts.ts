@@ -60,6 +60,7 @@ import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, g
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
+import type { StageMoves } from "./stage-moves";
 import type { WorkProductService } from "./work-products";
 import { findPageRow, teamRowSlug, toTeamPage, type TeamPageService } from "./team-pages";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
@@ -437,7 +438,8 @@ interface HeldActServiceDeps {
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
-  workProducts: Pick<WorkProductService, "createWithin" | "stopWithin" | "openWithIdentity" | "checkNewWithin">;
+  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNewWithin">;
+  moves: Pick<StageMoves, "stopWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
   /** Part C5b: a new team, a new function and an install go through the person's paths. */
@@ -489,7 +491,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    */
   /** A scheduled item leaves the schedule. An item with a work product stops that work product, and the stop cancels the item. */
   async function offTheSchedule(tx: Executor, companyId: string, task: Pick<TaskRow, "id" | "workProductId">, by: Actor): Promise<void> {
-    if (task.workProductId) await deps.workProducts.stopWithin(tx, { companyId, workProductId: task.workProductId, reason: OFF_THE_SCHEDULE, by, taskId: task.id });
+    if (task.workProductId) await deps.moves.stopWithin(tx, { companyId, workProductId: task.workProductId, reason: OFF_THE_SCHEDULE, by, taskId: task.id });
     else await deps.tasks.cancelWithin(tx, companyId, task.id, by);
   }
 

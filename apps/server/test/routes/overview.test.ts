@@ -217,7 +217,7 @@ describe("GET .../overview", () => {
       let card = { id: "" };
       for (const toStageKey of ["drafted", "review"]) {
         await aWrittenNextTask(ctx, companyId, workProduct.id);
-        card = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey, by: actor }))).openedTask!;
+        card = (await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey, by: actor }))).openedTask!;
       }
       const refused = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, run.id));
       return ((await refused.json()) as { error: { details: { requestId: string } } }).error.details.requestId;

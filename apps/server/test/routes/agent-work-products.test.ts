@@ -436,7 +436,7 @@ describe("create_task with stageKey writes the task of the next stage", () => {
     const held = new Promise<void>((resolve) => (holding = resolve));
     // The done of the Watched task: it locks the card and moves it to Drafted in its own transaction.
     const done = ctx.db.transaction(async (tx) => {
-      await ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.id, toStageKey: "drafted", by: { kind: "agent", id: watcher.id }, note: null, taskId: null, task: { title: "Draft the Mem0 card", description: "1. Read the fact sheet." } });
+      await ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: card.id, toStageKey: "drafted", by: { kind: "agent", id: watcher.id }, note: null, taskId: null, task: { title: "Draft the Mem0 card", description: "1. Read the fact sheet." } });
       holding();
       await released;
     });

@@ -68,7 +68,7 @@ import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 import { choiceAfterDoneWithin, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
 import { fileRefusal, nextTaskRefusal } from "./stage-refusals";
-import type { WorkProductService } from "./work-products";
+import type { StageMoves } from "./stage-moves";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -126,9 +126,9 @@ export interface TaskServiceDeps {
 
 /** What the task service asks of the work product service. Spec 2026-11-03, rules 4, 5 and 7. */
 export interface TaskWorkProductSeam {
-  afterTaskDoneWithin: WorkProductService["afterTaskDoneWithin"];
-  sendBackWithin: WorkProductService["sendBackWithin"];
-  askForNextTaskOfTaskWithin: WorkProductService["askForNextTaskOfTaskWithin"];
+  afterTaskDoneWithin: StageMoves["afterTaskDoneWithin"];
+  sendBackWithin: StageMoves["sendBackWithin"];
+  askForNextTaskOfTaskWithin: StageMoves["askForNextTaskOfTaskWithin"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */

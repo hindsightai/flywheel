@@ -5,7 +5,7 @@ import { aWrittenNextTask, aWrittenTask as aTaskWrittenFor, FIRST_TASK, createBu
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import * as stageGraph from "../../src/services/stage-graph";
-import type { WorkProductOutcome } from "../../src/services/work-products";
+import type { WorkProductOutcome } from "../../src/services/stage-moves";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";
 import { listWorkProductActivity } from "../../src/repos/work-products";
@@ -90,7 +90,7 @@ const articleStages = () =>
 const anArticle = (title = "Agent memory", task: typeof FIRST_TASK | null = FIRST_TASK) =>
   ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title, fields: { term: "agent memory" }, source: "person", by: by(), task, scheduled: null }));
 
-const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
+const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
 
 /** A person moves the work product forward. The task of the stage is written first, as the agent of the stage before writes it. */
 const moveOn = async (workProductId: string, toStageKey: string) => {
@@ -106,7 +106,7 @@ const activityOf = (workProductId: string) => listWorkProductActivity(ctx.db, wo
 async function doneWithNoNextTask(taskId: string): Promise<WorkProductOutcome | null> {
   return ctx.db.transaction(async (tx) => {
     const [row] = await tx.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, taskId)).returning();
-    return ctx.services.workProducts.afterTaskDoneWithin(tx, row!, by());
+    return ctx.services.stageMoves.afterTaskDoneWithin(tx, row!, by());
   });
 }
 
@@ -228,7 +228,7 @@ describe("rule 3: entering a stage starts its task", () => {
     await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stages.get("draft")!));
     const { workProduct } = await anArticle();
     const review = (await moveOn(workProduct.id, "review")).openedTask!;
-    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.sendBackWithin(tx, { companyId, workProductId: workProduct.id, reworkerAgentId: writer.id, by: by(), note: "Cut the second section.", taskId: review.id }));
+    const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.sendBackWithin(tx, { companyId, workProductId: workProduct.id, reworkerAgentId: writer.id, by: by(), note: "Cut the second section.", taskId: review.id }));
     expect(back!.openedTask).toMatchObject({ title: "Change: Agent memory", description: "Cut the second section." });
     expect(await skillOfTask(ctx.db, companyId, back!.openedTask!.id)).toEqual({ id: skillId, ofStage: true });
   });
@@ -295,7 +295,7 @@ describe("rule 3: entering a stage starts its task", () => {
       ctx.services.tasks.createWithin(tx, companyId, { title: "Read the build", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! } }),
     );
     const written = await aWrittenTask(workProduct.id, stages.get("published")!, writer.id);
-    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "review", by: { kind: "agent", id: writer.id }, note: "Fix the title.", taskId: own.id, task: { title: "Fix the title", description: "The title has the wrong year." } }));
+    const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "review", by: { kind: "agent", id: writer.id }, note: "Fix the title.", taskId: own.id, task: { title: "Fix the title", description: "The title has the wrong year." } }));
     expect(back.openedTask).toMatchObject({ title: "Fix the title", assignee: { kind: "agent", id: editor.id } });
     expect(back.openedTask!.id).not.toBe(written.id);
     const [row] = await ctx.db.select().from(tasksTable).where(eq(tasksTable.id, written.id));
@@ -391,7 +391,7 @@ describe("rule 4: a done task can move the work product", () => {
     const { workProduct, openedTask } = await anArticle();
     expect(await done(openedTask!.id)).toBeNull();
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
-    const moved = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "answer", by: { kind: "agent", id: writer.id }, note: null, taskId: openedTask!.id, task: { title: "Answer the question", description: "The question needs no fix." } }));
+    const moved = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "answer", by: { kind: "agent", id: writer.id }, note: null, taskId: openedTask!.id, task: { title: "Answer the question", description: "The question needs no fix." } }));
     expect(moved.workProduct.stageId).toBe(stages.get("answer"));
   });
 });
@@ -716,7 +716,7 @@ describe("rule 6: the last stage means it is out", () => {
 });
 
 describe("a stop closes a work product before its last stage", () => {
-  const stop = (workProductId: string, reason: string) => ctx.db.transaction((tx) => ctx.services.workProducts.stopWithin(tx, { companyId, workProductId, reason, by: by(), taskId: null }));
+  const stop = (workProductId: string, reason: string) => ctx.db.transaction((tx) => ctx.services.stageMoves.stopWithin(tx, { companyId, workProductId, reason, by: by(), taskId: null }));
 
   it("closes it with the reason, cancels its open tasks, and it does not go out", async () => {
     const stages = await articleStages();
@@ -1057,7 +1057,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     );
 
   const agentMove = (workProductId: string, toStageKey: string, extra: { note?: string; taskId?: string; task?: { title: string; description: string } } = {}) =>
-    ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: asProducer(), note: extra.note ?? null, taskId: extra.taskId ?? null, task: extra.task ?? null }));
+    ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId, toStageKey, by: asProducer(), note: extra.note ?? null, taskId: extra.taskId ?? null, task: extra.task ?? null }));
 
   it("a send-back from a task of another agent than the stage owner marks that task done, and the done of the earlier stage moves the work on", async () => {
     const stages = await articleStages();
@@ -1081,7 +1081,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     const { workProduct, openedTask } = await anArticle();
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const review = (await done(openedTask!.id))!.openedTask!;
-    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
+    const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
     expect((await tasksOf(workProduct.id)).find((row) => row.id === review.id)).toMatchObject({ status: "done", resolution: "Sent the work back to Draft. The prices are wrong." });
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const again = await done(back.openedTask!.id);
@@ -1095,7 +1095,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     // A person moves the work on while the Draft task is open. The Review task is the written one.
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const review = (await moveTo(workProduct.id, "review")).openedTask!;
-    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
+    const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again", description: "Read the price page." } }));
     expect(back.openedTask).toMatchObject({ title: "Draft again", description: "Read the price page." });
     expect(back.openedTask!.id).not.toBe(openedTask!.id);
   });
@@ -1140,7 +1140,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     const { workProduct, openedTask } = await anArticle();
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const review = (await done(openedTask!.id))!.openedTask!;
-    const back = () => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id }));
+    const back = () => ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id }));
     await expect(back()).rejects.toMatchObject({ status: 400, message: "Give task for Draft: a title and a description." });
     expect((await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id)))[0]!.stageId).toBe(stages.get("review"));
   });
@@ -1150,7 +1150,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     const { workProduct, openedTask } = await anArticle();
     await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
     const review = (await done(openedTask!.id))!.openedTask!;
-    const back = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again: the prices", description: "1. Read the price page again." } }));
+    const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: editor.id }, note: "The prices are wrong.", taskId: review.id, task: { title: "Draft again: the prices", description: "1. Read the price page again." } }));
     expect(back.openedTask).toMatchObject({ title: "Draft again: the prices", description: "1. Read the price page again.", assignee: { kind: "agent", id: writer.id } });
     expect((await activityOf(workProduct.id)).filter((row) => row.kind === "sent_back").map((row) => row.note)).toEqual(["The prices are wrong."]);
   });

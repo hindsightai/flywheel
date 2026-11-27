@@ -337,9 +337,9 @@ describe("an item with a type creates its work product", () => {
     const task = await scheduledArticle({ goalId: goal.id });
     await ctx.services.schedule.startDue(new Date(Date.parse(task.startsAt!) + 1000));
     const move = (toStageKey: string, by: { id: string }) =>
-      ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey, by: { kind: "agent", id: by.id }, note: null, task: { title: `Do ${toStageKey}`, description: "Read the work product first." } }));
+      ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey, by: { kind: "agent", id: by.id }, note: null, task: { title: `Do ${toStageKey}`, description: "Read the work product first." } }));
     await move("review", writer);
-    await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey: "published", by: person(), note: null }));
+    await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: task.workProductId!, toStageKey: "published", by: person(), note: null }));
     const [check] = await ctx.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, task.workProductId!));
     expect(check).toMatchObject({ status: "scheduled", goalId: goal.id });
   });

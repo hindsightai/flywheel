@@ -227,6 +227,7 @@ import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam, type TaskWorkProductSeam } from "./services/tasks";
+import { createStageMoves } from "./services/stage-moves";
 import { createWorkProductService } from "./services/work-products";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolCatalogStart } from "./services/tool-catalog-start";
@@ -489,8 +490,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
   // Work products carry the stage. A given stage task goes through the task create path.
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, wakes, memory });
-  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, sendBackWithin: workProducts.sendBackWithin, askForNextTaskOfTaskWithin: workProducts.askForNextTaskOfTaskWithin });
+  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, memory });
+  Object.assign(workProductsRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -540,7 +542,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   libraryFilesRef.current = attachments;
   const artifacts = createArtifactService({ db: deps.db });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, reviews });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
   // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
@@ -806,7 +808,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
   // PRD 4.15.4: the pages of a function, and the team pages the team keeps with keep_page.
   const teamPages = createTeamPageService({ db: deps.db, log: deps.log, memory });
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, teamPages, solutions: heldSolutionsRef });
   const northStars = createNorthStarService({ db: deps.db, log: deps.log, memory });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });
@@ -972,7 +974,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, teamInstructions, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

@@ -226,7 +226,7 @@ describe("the organization stream: work products", () => {
     const stream = await openStream();
     const { workProduct } = await firstTaskOf(ctx, typeId).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.id, typeId, title: "Fix the sign-up form", fields: {}, source: "person", by, task, scheduled: null })));
     expect(await stream.until("work_product.stage_changed", (e) => e.change === "created")).toMatchObject({ workProduct: { id: workProduct.id, title: "Fix the sign-up form", businessFunctionId: made.id }, stage: { name: "Open" } });
-    await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "doing", by, note: null }));
+    await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "doing", by, note: null }));
     expect(await stream.until("work_product.stage_changed", (e) => e.change === "moved")).toMatchObject({ stage: { name: "Doing" }, by: { kind: "user" } });
     await stream.close();
   });

@@ -147,7 +147,7 @@ describe("the stdio MCP server against a served app", () => {
     let opened = card.openedTask;
     for (const toStageKey of ["drafted", "review"]) {
       await aWrittenNextTask(ctx, companyId, card.workProduct.id);
-      opened = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.workProduct.id, toStageKey, by }))).openedTask;
+      opened = (await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: card.workProduct.id, toStageKey, by }))).openedTask;
     }
     const cardId = opened!.id;
 

@@ -14,9 +14,11 @@ describe("the files of the work products", () => {
     expect(importsOf("stage-refusals.ts").filter((from) => from.startsWith("./"))).toEqual(["./stage-graph"]);
   });
 
-  it.todo("stage-moves.ts does not import work-products.ts");
+  it("stage-moves.ts does not import work-products.ts", () => {
+    expect(importsOf("stage-moves.ts")).not.toContain("./work-products");
+  });
 
   it("no file gives a function of another file again", () => {
-    for (const file of ["stage-graph.ts", "stage-refusals.ts", "work-products.ts"]) expect(readFileSync(join(services, file), "utf8"), file).not.toMatch(/^export (\*|\{[^}]*\}) from /m);
+    for (const file of ["stage-graph.ts", "stage-refusals.ts", "stage-moves.ts", "work-products.ts"]) expect(readFileSync(join(services, file), "utf8"), file).not.toMatch(/^export (\*|\{[^}]*\}) from /m);
   });
 });
