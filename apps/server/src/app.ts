@@ -681,7 +681,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Plan Task C1: every place where the person writes a note calls this seam. The router sends the note to a rule, a
   // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, wakes, memory, lessonInputs: lessonInputsRef, skillCatalog });
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, memory, lessonInputs: lessonInputsRef, skillCatalog });
   // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
   const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
   lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);

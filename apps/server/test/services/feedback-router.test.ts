@@ -10,6 +10,7 @@ import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgen
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
+import { expectFactLines } from "../support/fact-lines";
 import { createFeedbackRouter, EVERY, NOTE_QUESTION_ID, ONLY_THIS } from "../../src/services/feedback-router";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -107,7 +108,9 @@ describe("D1 sends each note to its path", () => {
     const opened = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.openedWith, "setup_change")));
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, noteSourceId: sourceId, businessFunctionId: functionId });
-    expect(opened[0]!.description).toContain("> Note two.");
+    expectFactLines(opened[0]!.description, "changing-the-plan");
+    expect(opened[0]!.description).toContain("- Note of the person: Note two.");
+    expect(opened[0]!.description).not.toMatch(/Make the change|resolution/);
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "setup_change")));
     expect(wakes).toHaveLength(1);
     expect(await hitsOf(sourceId)).toEqual([]);
@@ -297,7 +300,7 @@ describe("the switch and the fallback", () => {
     const closed = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: "http://decide.test", decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds: { decisions: {} } });
     closed.fake.set("d1", { type: "choice", choice: "lesson", confidence: 0.99 });
     const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide: closed, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory, skillCatalog: shippedSkills });
+    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide: closed, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, memory: ctx.services.memory, skillCatalog: shippedSkills });
     const task = await aTask({ skillId: skillA });
     const sources = [await comment(task.id, "Note twelve."), await comment(task.id, "Note thirteen.")];
     for (const sourceId of sources) await local.route({ companyId, sourceId });
@@ -322,7 +325,7 @@ describe("the switch and the fallback", () => {
     const harness: HarnessDecider = { ask: async () => reply };
     const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, thresholds: { decisions: {} }, harness });
     const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, wakes: ctx.services.wakes, memory: ctx.services.memory, skillCatalog: shippedSkills });
+    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks, memory: ctx.services.memory, skillCatalog: shippedSkills });
     const task = await aTask({ skillId: skillA });
     const lesson = await comment(task.id, "Note of the harness.");
     await local.route({ companyId, sourceId: lesson });

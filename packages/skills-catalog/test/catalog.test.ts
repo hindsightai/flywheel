@@ -336,7 +336,7 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Change the plan for these events only:");

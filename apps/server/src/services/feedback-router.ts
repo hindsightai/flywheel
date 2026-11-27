@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { agentSkills, deliverableTypes, lessonInputs, lessons, newId, skills, tasks, teams, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { InteractionCreate, SYSTEM_ACTOR, type LessonAuthority } from "@hindsight-os/shared";
+import { InteractionCreate, type LessonAuthority } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findInteraction } from "../repos/interactions";
 import { skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
@@ -16,7 +16,6 @@ import type { NoteSource, ReadNote } from "./person-rules";
 import { speakerOf } from "./speaker";
 import type { LessonInputSeam } from "./skill-loop";
 import type { TaskService } from "./tasks";
-import type { WakeService } from "./wakes";
 
 /**
  * Spec §6.1 and plan Task C1: each note of the person goes to one path. The decision model (D1) says which path.
@@ -48,8 +47,7 @@ export interface FeedbackRouterDeps {
   decide: Pick<DecideService, "decide" | "canDecide">;
   personRules: { readNote(source: NoteSource): Promise<ReadNote | null>; fromNote(source: NoteSource): Promise<unknown> };
   interactions: Pick<InteractionService, "askAboutNoteWithin">;
-  tasks: Pick<TaskService, "createWithin">;
-  wakes: Pick<WakeService, "enqueue">;
+  tasks: Pick<TaskService, "openTriggered">;
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
   memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
@@ -131,24 +129,22 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     const { note } = c;
     const lead = await leadOfFunction(db, note.companyId, note.businessFunctionId);
     if (!lead) return false;
-    const description = [
-      `${note.sent.speaker} wrote on ${c.task.identifier} (${c.task.title}):`,
-      "",
-      ...note.sent.note.split("\n").map((line) => `> ${line}`),
-      "",
-      "This note asks for a change to how the team works. Make the change in the team's setup: a routine, a connector or a deliverable type.",
-      "When you close this task, give a resolution that says what you changed. When no setting fits, say so in the resolution. The person can then add the line on the team's settings, under Instructions.",
-    ].join("\n");
-    await db.transaction(async (tx) => {
-      const made = await deps.tasks.createWithin(
-        tx,
-        note.companyId,
-        { title: cut(`Change how the team works: ${note.sent.note.replace(/\s+/g, " ")}`, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: note.businessFunctionId },
-        null,
-        { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: "setup_change", noteSourceId: note.sourceId },
-      );
-      await deps.wakes.enqueue(tx, { companyId: note.companyId, agentId: lead, taskId: made.id, reason: "setup_change", detail: made.id, requestedBy: SYSTEM_ACTOR, payload: { mutation: "setup_change" } });
-    });
+    await db.transaction((tx) =>
+      deps.tasks.openTriggered(tx, {
+        companyId: note.companyId,
+        businessFunctionId: note.businessFunctionId,
+        agentId: lead,
+        title: cut(`Change how the team works: ${note.sent.note.replace(/\s+/g, " ")}`, 200),
+        start: { wake: "setup_change" },
+        facts: [
+          ["From", note.sent.speaker],
+          ["Written on", `${c.task.identifier} (${c.task.title})`],
+          ["Note of the person", note.sent.note],
+        ],
+        skill: "changing-the-plan",
+        links: { noteSourceId: note.sourceId },
+      }),
+    );
     return true;
   }
 

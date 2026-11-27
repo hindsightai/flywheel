@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
-description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
-version: 4
+description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
+version: 5
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -48,6 +48,14 @@ Change the routines that do the work of the plan. Give the numbers as the reason
 - When a routine works and the plan needs more of its work, change its schedule with `update_routine`.
 - When a routine fails, change its instructions with `update_routine`, or set `enabled` to false.
 - When 2 routines do the same work, delete 1 routine with `delete_routine`.
+
+## A change to how the team works
+
+The person can ask in a note for a change to how the team works. The server then gives the lead a task with that note.
+
+1. Make the change in the setup of the team: a routine, a connector or a deliverable type.
+2. When you close the task, give a resolution that says what you changed. The person reads the resolution.
+3. When no setting fits, say so in the resolution. The person can then add the line in the settings of the team, under Instructions.
 
 ## A rule's line is gone from a skill
 
