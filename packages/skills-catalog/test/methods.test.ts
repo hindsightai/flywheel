@@ -43,6 +43,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-the-person-to-connect-a-tool", "Give only a tool that you can reach"],
   ["asking-the-person-to-connect-a-tool", "what goes unmeasured"],
   ["asking-the-person-to-connect-a-tool", "until the person connects the tool"],
+  ["learning-from-results", "Your charter is yours."],
+  ["learning-from-results", "title \"Charter\""],
+  ["learning-from-results", "When the prompt cuts your charter, shorten it."],
 ];
 
 describe("the methods that left the prompt", () => {

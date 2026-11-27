@@ -41,29 +41,25 @@ describe("the charter in the prompt", () => {
     expect(before.split("\n").filter((line) => line.trim().startsWith("```")).length % 2).toBe(0);
   });
 
-  it("cuts a charter over 20,000 characters, and says so", () => {
+  it("cuts a charter over 20,000 characters", () => {
     const long = Array.from({ length: 500 }, (_, i) => `Line ${i} of a charter that has grown far too long.`).join("\n");
     const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...agent, charter: long } });
     const own = systemPrompt.slice(0, systemPrompt.indexOf("## How you work"));
     expect(own.length).toBeLessThanOrEqual(20_000 + 200);
-    expect(own).toContain("(The rest of the charter is cut. Shorten it.)");
+    expect(own).toContain("(The prompt shows the first 20,000 characters of the charter.)");
     expect(systemPrompt).toContain("## How you work");
   });
 
-  it("tells the agent its charter is its own, and how to change it with a reason", () => {
-    const { prompt } = buildRunPrompt({ ...base, agent });
-    expect(prompt).toContain("Your charter is yours. When you learn a better way to do your part, change it and give the reason.");
-    expect(prompt).toContain('To change it, call upsert_document with ownerKind "agent", ownerId 01a1-agent, key "charter" and title "Charter".');
-    expect(prompt).toContain("Put the reason in the summary.");
+  it("leaves the prompt with no line on the charter and no assignment line", () => {
+    const { prompt } = buildRunPrompt({ ...base });
+    expect(prompt).not.toContain("Your charter is yours.");
+    expect(prompt).not.toContain('ownerKind "agent"');
+    expect(prompt).not.toContain("Use this task context as the current assignment.");
   });
 
-  it("names the agent route when the agent has no MCP tools", () => {
-    const { prompt } = buildRunPrompt({ ...base, agent, tools: "http" as const });
-    expect(prompt).toContain('POST /api/v1/agents/me/documents with ownerKind "agent", ownerId 01a1-agent, key "charter"');
-  });
-
-  it("says it once", () => {
-    const { prompt } = buildRunPrompt({ ...base, agent });
-    expect(prompt.split("Your charter is yours.")).toHaveLength(2);
+  it("says how much of a long charter the system prompt shows, as a fact", () => {
+    const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...base.agent, charter: `# Charter\n\n${"A line of the charter.\n".repeat(1500)}` } });
+    expect(systemPrompt).toContain("(The prompt shows the first 20,000 characters of the charter.)");
+    expect(systemPrompt).not.toContain("Shorten it.");
   });
 });

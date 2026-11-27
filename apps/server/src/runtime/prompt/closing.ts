@@ -1,6 +1,6 @@
 import { WRITING_STYLE_INSTRUCTION } from "@hindsight-os/shared";
 
-/** The last lines of the prompt: the assignment line and the writing rule. */
+/** The last lines of the prompt: the writing rule. */
 export function closingLines(): string[] {
   /*
    * The writing rule goes in the task prompt as well as the system prompt. The adapters skip the system prompt on a
@@ -8,5 +8,5 @@ export function closingLines(): string[] {
    * again, and the voice drifted back over a conversation. The task prompt is sent on every run, so the rule is here
    * too. It is last because the newest text has the most weight.
    */
-  return ["", "Use this task context as the current assignment.", "", WRITING_STYLE_INSTRUCTION];
+  return ["", WRITING_STYLE_INSTRUCTION];
 }

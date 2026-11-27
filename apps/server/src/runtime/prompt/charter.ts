@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION } from "@hindsight-os/shared";
+import { CHARTER_MAX_CHARS, HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION } from "@hindsight-os/shared";
 import { missionBody } from "./safe-text";
 import type { PromptInput } from "./types";
 
@@ -22,22 +22,11 @@ export function withCurrentRules(charter: string): string {
 }
 
 /** The line that ends a charter the prompt had to cut. */
-export const CHARTER_CUT_NOTE = "(The rest of the charter is cut. Shorten it.)";
+export const CHARTER_CUT_NOTE = `(The prompt shows the first ${CHARTER_MAX_CHARS.toLocaleString("en-US")} characters of the charter.)`;
 
 /** The charter's body, made safe the same way as a plan. The title line stays, as a low heading. */
 export function charterBody(body: string): string {
   return missionBody(body, { cutNote: CHARTER_CUT_NOTE, keepTitle: true, maxChars: CHARTER_MAX_CHARS });
-}
-
-/** Task 2.8: every agent owns its charter, and changes it with a reason. */
-export const CHARTER_OWNED = "Your charter is yours. When you learn a better way to do your part, change it and give the reason.";
-
-/** The agent owns its charter, and here is how it changes it. In the task prompt, because a resumed session gets no system prompt. */
-export function charterLines(input: PromptInput): string[] {
-  // An absent ownerId means the agent itself.
-  const how = input.tools === "mcp" ? "call upsert_document" : "POST /api/v1/agents/me/documents";
-  const owner = input.agent.id ? `, ownerId ${input.agent.id}` : "";
-  return ["", CHARTER_OWNED, `To change it, ${how} with ownerKind "agent"${owner}, key "${CHARTER_DOCUMENT.key}" and title ${JSON.stringify(CHARTER_DOCUMENT.title)}. Send the whole new body. Put the reason in the summary.`];
 }
 
 /** The system prompt: who the agent is, its charter with the rules of today, and the writing rule. */

@@ -1,7 +1,7 @@
 import { answersSection } from "./answers";
 import { apiSection } from "./api";
 import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructionsSection } from "./capped-sections";
-import { charterLines, systemPrompt } from "./charter";
+import { systemPrompt } from "./charter";
 import { closingLines } from "./closing";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
@@ -72,7 +72,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...toolsSection(input),
     ...howToWorkSection(input),
     ...apiSection(input),
-    ...charterLines(input),
     ...closingLines(),
   ].join("\n");
   return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };

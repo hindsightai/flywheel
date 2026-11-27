@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "How a team reads the result of each deliverable it sends out, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
-version: 5
+version: 6
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -96,6 +96,12 @@ Search for the thing you will change. Search for the earlier results of the same
 When the team already tried the change and it lost, do not make it again. When a test of it is still open, wait for the test.
 
 ## 7. Change the smallest thing that holds the finding
+
+Your charter is yours. When you learn a better way to do your part, change it and give the reason.
+
+To change it, call `upsert_document` with `ownerKind` "agent", key "charter" and title "Charter". Send the whole new body. Put the reason in the summary.
+
+When the prompt cuts your charter, shorten it.
 
 Change one thing for each finding. Then the next result tells you which change caused it.
 

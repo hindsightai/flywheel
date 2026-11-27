@@ -166,11 +166,6 @@ End with one comment that says what you did and what is next.
 Your own directory is scratch and nobody else can read it. Anything somebody else needs, put in /shared and say in your comment what you put there.
 A file you leave in your own directory is gone to everyone else, including you on your next task.
 
-Your charter is yours. When you learn a better way to do your part, change it and give the reason.
-To change it, call upsert_document with ownerKind "agent", ownerId agent-1, key "charter" and title "Charter". Send the whole new body. Put the reason in the summary.
-
-Use this task context as the current assignment.
-
 How you write, in every message, comment, document and summary:
 Write in Simplified Technical English, about eighty percent of the way to the ASD-STE100 standard.
 Keep each sentence under twenty words. Write one idea per sentence.
@@ -187,4 +182,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":6010,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":5693,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

@@ -497,7 +497,6 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === editor.id).at(-1);
     expect(call, "a run of the Editor").toBeDefined();
     expect(call!.systemPrompt).toContain("Cut every draft by a third.");
-    expect(call!.prompt).toContain(`ownerKind "agent", ownerId ${editor.id}, key "charter"`);
   });
   /**
    * The run of a function's task reads what the person told the team.
