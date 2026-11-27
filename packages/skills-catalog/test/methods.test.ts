@@ -76,6 +76,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-for-and-doing-a-review", "only when each check of your stage passed"],
   ["asking-for-and-doing-a-review", "of a lesson that failed"],
   ["asking-for-and-doing-a-review", "Do not stop a work product to send it back."],
+  ["writing-the-first-plan", "makes reachable by that day"],
 ];
 
 describe("the methods that left the prompt", () => {

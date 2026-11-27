@@ -311,7 +311,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so: then open the work. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
+      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
     input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), ...ReasonLinkInput },
     claims: [],
     sideEffect: "write",
@@ -321,7 +321,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "request_plan_approval",
     title: "Ask to accept the plan",
     description:
-      "Ask to accept the plan of your business function. Only the team lead may do this. Give businessFunctionId. Write the plan first. The rules decide whether a person accepts the plan. With no rule, the server accepts the plan at once, and the answer says so. Then hire the agents the plan lists under Agents to hire, and put the first work of each goal on the schedule. With a rule, the request waits on your task and shows the current revision. Nobody is hired before the person accepts it. When they accept it, you are woken: open the work the same way. If they ask for a change, you are woken with their note. Revise the plan with write_plan, then call request_plan_approval again.",
+      "Ask to accept the plan of your business function. Only the team lead may do this. Give businessFunctionId. The request shows the current revision of the plan. The rules decide whether a person accepts the plan. With no rule, the server accepts the plan at once, and the answer says so. With a rule, the request waits on your task. Nobody is hired before the person accepts the plan. You are woken when they accept it. If they ask for a change, you are woken with their note.",
     input: { businessFunctionId: Id },
     claims: ["governance:approvals:request"],
     sideEffect: "write",
@@ -441,7 +441,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "set_goal",
     title: "Set a goal",
     description:
-      "Set a goal for your business function. Any agent of the function's team may do this. Give the hypothesisId of an open hypothesis the goal tests, the measureKey of a measure the function declares, the target, startOn and endOn as days, the shape linear or compound, the approach, and the reason in one sentence. The server reads the start value from the measure on startOn. Give startValue only for a measure with no settled reading on that day. The function keeps a limited number of active and proposed goals. Past that limit the answer is 409. The rules decide whether a person approves first. Then the goal is proposed, the answer says so, and you are woken when the person decides. Read warnings in the answer.",
+      "Set a goal for your business function. Any agent of the function's team may do this. Give the hypothesisId of an open hypothesis the goal tests, the measureKey of a measure the function declares, the target, startOn and endOn as days, the shape linear or compound, the approach, and the reason in one sentence. The server reads the start value from the measure on startOn. Give startValue only for a measure with no settled reading on that day. The function keeps a limited number of active and proposed goals. Past that limit the answer is 409. The rules decide whether a person approves first. Then the goal is proposed, the answer says so, and you are woken when the person decides. The answer gives warnings.",
     input: {
       businessFunctionId: Id,
       hypothesisId: Id,
@@ -925,7 +925,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "set_target",
     title: "Set a target",
     description:
-      "Set the target of one number your function reports, and the day you mean to reach it. Read the number first with record_reading. The newest reading is the start value. Choose a target the start value makes reachable by that day. Give the reason the plan gives.",
+      "Set the target of 1 number that your function reports, and the day to reach it. Only the team lead may do this. Give measureKey, target, and targetBy as a day. The newest reading of the number is the start value. The server refuses a number that has no reading. Give reason: the reason that the plan gives.",
     input: { businessFunctionId: Id, measureKey: z.string().min(1).max(80), target: z.number(), targetBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().min(1).max(600) },
     claims: [],
     sideEffect: "write",

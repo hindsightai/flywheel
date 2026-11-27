@@ -156,8 +156,8 @@ describe("tool catalog", () => {
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("The rules decide whether a person accepts the plan.");
     expect(ask.description).not.toMatch(/Ask the person to accept/);
-    expect(ask.description).toContain("Write the plan first.");
-    expect(ask.description).toContain("Then hire the agents the plan lists under Agents to hire, and put the first work of each goal on the schedule.");
+    expect(ask.description).toContain("Nobody is hired before the person accepts the plan.");
+    expect(ask.description).not.toMatch(/Write the plan first|Then hire/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.description).toContain("Write the charter for this job");

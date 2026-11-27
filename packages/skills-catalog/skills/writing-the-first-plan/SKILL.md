@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 2
+version: 3
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -55,7 +55,7 @@ With a north star, set the first goals:
 2. Read the wait for results of each kind of work with `list_deliverable_types`. End each goal after you can read the results of its work.
 3. Choose each target from the start value and the trend. Write why the team can reach the target by the end day.
 
-Without a north star, set the target and its day with `set_target`. Write the day when the team reads the numbers again.
+Without a north star, set the target and its day with `set_target`. Record a reading of the number first. Choose a target that the start value makes reachable by that day. Write the day when the team reads the numbers again.
 
 ## 5. When to change the approach
 
