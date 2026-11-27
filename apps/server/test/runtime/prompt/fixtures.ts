@@ -91,6 +91,7 @@ export const kinds: Record<string, PromptInput> = {
     task: { ...stageTaskRun.task!, workProduct: { ...workProduct, taskStage: { ...workProduct.taskStage!, skill: "drafting-a-search-page" } } },
     skills: [...stageTaskRun.skills, { slug: "drafting-a-search-page", description: "Open this when you draft a page.", body: "# Drafting\nThe method.", path: "/run/skills/drafting-a-search-page/SKILL.md", ofStage: true }],
   }),
+  "a-skill-that-always-prints": with_({ skills: [...stageTaskRun.skills, { slug: "the-house-rules", description: "Open this when you write.", body: "# The house rules\n\n## The sentence\n\nUse short sentences.", path: "/run/skills/the-house-rules/SKILL.md", always: true }] }),
   "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
   "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true }, businessFunction: { ...stageTaskRun.businessFunction!, byLead: true } }),
   "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: true, onPlanTask: false } }),
