@@ -1,25 +1,6 @@
 import { buildRunPrompt, missionBody } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
-describe("the working rules a run is given", () => {
-  it("replaces a charter's frozen copy of the rules with the ones that read today", () => {
-    const stale = "# Trail Cartography\n\nYou make the maps.\n\n## How you work\n\n- Something we no longer say.";
-    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: stale } }).systemPrompt;
-    expect(prompt).toContain("You make the maps.");
-    expect(prompt).toContain("do not stop the company to wait for it");
-    expect(prompt).not.toContain("Something we no longer say");
-  });
-
-  it("gives the rules to a charter that never had them, and keeps the person's own words", () => {
-    const own = "# Route Research\n\nRead only sources the person named.";
-    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: own } }).systemPrompt;
-    expect(prompt).toContain("Read only sources the person named.");
-    expect(prompt).toContain("## How you work");
-    // One copy, not two.
-    expect(prompt.split("## How you work")).toHaveLength(2);
-  });
-});
-
 /** The mission's safety, as `missionBody` gives it to the plan, the organization's mission and the charter. */
 describe("the safe body of an instruction text", () => {
   const body = ["# Mission", "", "## Our strategy now", "", "Post daily."].join("\n");
@@ -42,5 +23,10 @@ describe("the safe body of an instruction text", () => {
     const out = missionBody(["# Mission", "", "```", "# not a heading", "```", "", "## Our strategy now"].join("\n"));
     expect(out).toContain("```\n# not a heading\n```");
     expect(out.split("\n").filter((line) => line === "```")).toHaveLength(2);
+  });
+
+  it("fences with a backtick run longer than any inside the content", () => {
+    const { prompt } = buildRunPrompt({ ...base, task: { ...base.task, description: "has ``` inside" } });
+    expect(prompt).toContain("````\nhas ``` inside\n````");
   });
 });

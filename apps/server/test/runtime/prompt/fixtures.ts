@@ -1,7 +1,7 @@
 import { WakeReason } from "@hindsight-os/shared";
 import { buildRunPrompt, type PromptInput, type TaskWorkProduct } from "../../../src/runtime/prompt";
 
-/** A stage task in the middle of its stages. The fixtures below set the parts that this one leaves out. */
+/** The work product of `stageTaskRun`: a stage task in the middle of its stages. */
 const workProduct: TaskWorkProduct = {
   id: "wp-1",
   title: "Vector database pricing",
@@ -22,7 +22,7 @@ const workProduct: TaskWorkProduct = {
   deliverable: { version: 2, note: "Outline" },
 };
 
-export const base: PromptInput = {
+const stageTaskRun: PromptInput = {
   agent: { id: "agent-1", name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief.", solutionRoleKey: "writer" },
   company: { name: "Acme" },
   task: {
@@ -73,21 +73,21 @@ export const base: PromptInput = {
   },
 };
 
-const with_ = (change: Partial<PromptInput>): PromptInput => ({ ...base, ...change });
-const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput => with_({ task: { ...base.task!, workProduct: { ...workProduct, stage, servedStage: stage, done } } });
+const with_ = (change: Partial<PromptInput>): PromptInput => ({ ...stageTaskRun, ...change });
+const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput => with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage, servedStage: stage, done } } });
 
 /** Each kind of run, by the name of its stored file. */
 export const kinds: Record<string, PromptInput> = {
   "stage-task-first": stageTask({ kind: "moves", to: "Draft", toKey: "draft", owner: "Writer", nextStages: 1, written: null }, "Brief"),
-  "stage-task-middle": base,
+  "stage-task-middle": stageTaskRun,
   "stage-task-middle-next-written": stageTask({ kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: "ACME-12" }, "Draft"),
   "stage-task-before-last": stageTask({ kind: "sends_out" }, "Review"),
   "stage-task-last": stageTask({ kind: "closes" }, "Published"),
   "stage-task-choice": stageTask({ kind: "choice", owner: "Editor", options: ["Draft", "Dropped"] }, "Brief"),
   "stage-task-other-task-open": stageTask({ kind: "waits", open: 1 }, "Draft"),
-  "task-with-no-work-product": with_({ task: { ...base.task!, workProduct: null } }),
-  "lead-with-plan-not-accepted": with_({ plan: { ...base.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: base.organizationMission!.body, byLead: true }, businessFunction: { ...base.businessFunction!, byLead: true } }),
-  "lead-with-plan-accepted": with_({ plan: { ...base.plan!, byLead: true, accepted: true, onPlanTask: false } }),
+  "task-with-no-work-product": with_({ task: { ...stageTaskRun.task!, workProduct: null } }),
+  "lead-with-plan-not-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true }, businessFunction: { ...stageTaskRun.businessFunction!, byLead: true } }),
+  "lead-with-plan-accepted": with_({ plan: { ...stageTaskRun.plan!, byLead: true, accepted: true, onPlanTask: false } }),
   "no-task-lead": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "blocked", assignee: "Wren", blockedReasonCode: "agent_blocked", blockedReasonParams: { detail: "I need the login." } }] } }),
   "no-task-member": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [] } }),
   "supervision": with_({ wakeReason: "supervision", wakePayload: { stalls: [{ taskIdentifier: "ACME-9", cause: "blocked", stoppedForMinutes: 40, agent: "Wren", detail: "I need the login." }] } }),
@@ -113,12 +113,12 @@ export const kinds: Record<string, PromptInput> = {
   "look-back-stopped-by-the-server": with_({ wakeReason: "look_back", wakePayload: { lookBack: { identifier: "ACME-7", ended: "stopped", endNote: "The function was removed.", endedBy: { kind: "system" }, notes: [{ kind: "sent_back", note: "Add the source." }] } } }),
   "no-task-member-with-open-tasks": with_({ task: null, wakeReason: "timer", wakeComments: [], teamWork: { leads: false, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
   "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
-  "stage-task-moved-on-with-a-resolution": with_({ task: { ...base.task!, workProduct: { ...workProduct, stage: "Review", servedStage: "Draft", resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
-  "task-with-a-plan-of-no-text": with_({ plan: { ...base.plan!, body: "", byLead: true, accepted: false, onPlanTask: true } }),
+  "stage-task-moved-on-with-a-resolution": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage: "Review", servedStage: "Draft", resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
+  "task-with-a-plan-of-no-text": with_({ plan: { ...stageTaskRun.plan!, body: "", byLead: true, accepted: false, onPlanTask: true } }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
-  "resumed-session": with_({ held: buildRunPrompt(base).held }),
-  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(base).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences." }] }),
+  "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
+  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences." }] }),
   "lead-with-outcome-and-records": with_({
     outcome: {
       byLead: true,
@@ -150,11 +150,11 @@ export const kinds: Record<string, PromptInput> = {
   "no-shell": with_({ abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false }, sharedDir: null }),
   "no-network": with_({ abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }),
   "http-harness": with_({ tools: "http" }),
-  "http-harness-lead": with_({ tools: "http", plan: { ...base.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: base.organizationMission!.body, byLead: true } }),
+  "http-harness-lead": with_({ tools: "http", plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true } }),
   "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },
 };
 
-/** The sentence of each wake reason, as the wake section prints it for the base task. 1 stored file holds all of them. */
+/** The sentence of each wake reason, as the wake section prints it for the stageTaskRun task. 1 stored file holds all of them. */
 export const wakeSentences = (): string =>
   WakeReason.options
     .map((reason) => {

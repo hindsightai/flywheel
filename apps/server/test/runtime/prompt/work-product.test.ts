@@ -1,7 +1,7 @@
 import { buildRunPrompt, type TaskWorkProduct } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
-describe("the working rules a run is given", () => {
+describe("the work product of a task in the prompt", () => {
   /** Spec 2026-11-03: the prompt names the work product of the task, its stage, and what done on the task does. */
   const workProduct = (done: TaskWorkProduct["done"], more: Partial<TaskWorkProduct> = {}): TaskWorkProduct => ({
     id: "01a1-wp",

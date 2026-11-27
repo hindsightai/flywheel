@@ -1,7 +1,7 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
-describe("the working rules a run is given", () => {
+describe("the business function in the prompt", () => {
   it("names the business function and where its documents are", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", pipelineId: "01a1-pipe" } });
     expect(built.prompt).toContain("## Your business function");
@@ -77,5 +77,20 @@ describe("the working rules a run is given", () => {
   it("says nothing about filing when the function sends nothing out", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [] } });
     expect(built.prompt).not.toContain("create_work_product with businessFunctionId");
+  });
+
+  /** Task 6.6, B14: the Weekly review said "0 published cards" after 3. The server holds the count. */
+  it("gives the counts the server took today", () => {
+    const counts = [
+      { name: "Battlecards published", value: 3, unit: "count" as const },
+      { name: "Battlecards approved with no change", value: 50, unit: "percent" as const },
+    ];
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables: [], counts } });
+    expect(built.prompt).toContain("Counted by the server today: Battlecards published 3; Battlecards approved with no change 50%.");
+  });
+
+  it("gives no count line when the function has no count", () => {
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [], counts: [] } });
+    expect(built.prompt).not.toContain("Counted by the server");
   });
 });

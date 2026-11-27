@@ -1,7 +1,12 @@
 import { buildRunPrompt, RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
-describe("buildRunPrompt", () => {
+describe("the task in the prompt", () => {
+  /**
+   * UX fixes, Task 10 (friction item 7b): 172 of 943 calls read a document on another task, and 155 read another task.
+   * The prompt now carries what each finished
+   * child and each finished task this task depends on produced: its summary and the keys of its documents.
+   */
   describe("what finished tasks produced", () => {
     const result = (n: number, extra: Partial<{ summary: string | null; documents: { id: string; key: string; title: string }[] }> = {}) => ({
       identifier: `ACME-${n}`,
