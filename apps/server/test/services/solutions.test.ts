@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
+import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
 import { ORDER_TO_CASH, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, pacingOf, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { createCompany } from "../support/fixtures";
@@ -889,6 +889,27 @@ describe("the rules a pick writes", () => {
       expect(rules.at(-1)).toMatchObject({ text: DEFAULT_DELIVERABLE_HOLD, act: "send_out_deliverable", status: "active" });
       // The card waits for the person until the person changes or drops the rule.
       expect(await ctx.services.ruleHolds.check(companyId, made.businessFunctionId, null)).toBe("wait");
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
+  });
+
+  /** A step gives the skill of its stage. The entry lists that skill for no role, so no agent holds it. */
+  it("gives a stage the team's copy of the skill of its step, and gives that skill to no agent", async () => {
+    const STEP_SKILL = "writing-down-a-suggestion";
+    // The same entry with a skill on its first step. It keeps its key, because the skills it ships are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({
+      ...WATCH_COMPETITORS,
+      steps: WATCH_COMPETITORS.steps.map((step, index) => (index === 0 ? { ...step, skill: STEP_SKILL } : step)),
+      skills: [...WATCH_COMPETITORS.skills, { slug: STEP_SKILL, roles: [] }],
+    });
+    try {
+      const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+      const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId)).orderBy(pipelineStages.position);
+      const [skill] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, STEP_SKILL)));
+      expect(skill).toBeDefined();
+      expect(stages.map((stage) => stage.skillId)).toEqual([skill!.id, ...WATCH_COMPETITORS.steps.slice(1).map(() => null)]);
+      expect(await ctx.db.select().from(agentSkills).where(eq(agentSkills.skillId, skill!.id))).toEqual([]);
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }

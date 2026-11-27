@@ -157,11 +157,13 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    * P2: picking a solution makes the pipeline, the function, the agents and the first tasks together, and
    * a stage's owner is an agent hired a few lines earlier. So the write takes the caller's transaction and
    * answers the stage ids by key, which is how the transitions and the first tasks name a stage.
+   *
+   * The caller checks a stage's skill. The install gives the id of a skill it wrote for the team in the same transaction.
    */
   async function createPipelineWithin(
     tx: Executor,
     companyId: string,
-    input: PipelineCreate,
+    input: Omit<PipelineCreate, "stages"> & { stages: Array<PipelineStageCreate & { skillId?: string | null }> },
     actor: RequestActor | null,
     options: { businessFunctionId?: string | null } = {},
   ): Promise<{ id: string; stageIds: Map<string, string> }> {
@@ -193,6 +195,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           ownerAgentId: stage.ownerAgentId,
           isTerminal: stage.isTerminal,
           slaMinutes: stage.slaMinutes,
+          skillId: stage.skillId ?? null,
         });
       }
     } catch (err) {

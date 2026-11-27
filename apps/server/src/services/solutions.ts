@@ -520,8 +520,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return solution;
   }
 
-  /** The stages, each owned by the agent that holds that step. */
-  function stagesOf(solution: Solution, agentOfRole: Map<string, string>, values: Record<string, string>): PipelineStageCreate[] {
+  /** The stages, each owned by the agent that holds that step, and each with the team's copy of the skill of its step. */
+  function stagesOf(solution: Solution, agentOfRole: Map<string, string>, values: Record<string, string>, skillIdOf: ReadonlyMap<string, string>): Array<PipelineStageCreate & { skillId: string | null }> {
     return solution.steps.map((step, index) => ({
       key: step.key,
       name: fillVariables(step.name, values),
@@ -530,6 +530,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
       isTerminal: step.next.length === 0,
       slaMinutes: null,
+      skillId: step.skill === null ? null : (skillIdOf.get(step.skill) ?? null),
     }));
   }
 
@@ -773,17 +774,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * ten is an agent that cannot do its job, and the person pressed one button.
      */
     const skillIds: string[] = [];
+    const skillIdOf = new Map<string, string>();
     for (const declared of solution.skills) {
       const entry = deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
       const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
-      skillIds.push(await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor));
+      const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
+      skillIds.push(skillId);
+      skillIdOf.set(declared.slug, skillId);
     }
 
     const pipeline = await deps.pipelines.createPipelineWithin(
       tx,
       companyId,
-      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: stagesOf(solution, agentOfRole, values) },
+      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: stagesOf(solution, agentOfRole, values, skillIdOf) },
       actor,
     );
     await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, transitionsOf(solution, pipeline.stageIds));
