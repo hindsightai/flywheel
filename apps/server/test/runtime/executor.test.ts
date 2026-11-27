@@ -1125,7 +1125,7 @@ describe("the north star and the goals in the run prompt", () => {
       // The routine that the server keeps for the function. Its task names no goal, so it reads each active goal.
       const { routine } = await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Plan the schedule", taskTitle: "Plan the schedule", agentId: leadId, businessFunctionId: functionId }), null);
       await ctx.db.update(routines).set({ keptKey: "plan-the-schedule" }).where(eq(routines.id, routine.id));
-      const id = await leadTask(null, { description: "1. Call read_plan_needs with your business function's id." });
+      const id = await leadTask(null, { description: "Plan the schedule of each goal that needs work." });
       const runId = newId();
       await ctx.db.insert(routineRuns).values({ id: runId, companyId, routineId: routine.id, trigger: "schedule", outcome: "materialised", taskId: id });
       await ctx.db.update(tasks).set({ routineRunId: runId }).where(eq(tasks.id, id));

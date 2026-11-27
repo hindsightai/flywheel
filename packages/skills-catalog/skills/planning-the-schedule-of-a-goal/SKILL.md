@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule-of-a-goal
 description: "Open this when you lead a business function and work on a \"Plan the schedule\" task, or when a goal ends. Read here how to turn each goal into dated work and leave time for results."
-version: 3
+version: 4
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses]
 ---
@@ -10,7 +10,7 @@ requires: [starting-and-ending-a-task, keeping-hypotheses]
 
 The schedule holds the planned work of the team. Each item has a start time, an assignee and the goal it serves.
 
-The routine "Plan the schedule" creates the task for the lead once a day. It also creates the task soon after a goal ends. Read why the team needs a plan with `read_plan_needs`. Each reason names its goal. Any agent of the team may answer a goal.
+The routine "Plan the schedule" creates the task for the lead once a day. It also creates the task soon after a goal ends. Read why the team needs a plan with `read_plan_needs`. Each reason names its goal. Any agent of the team may answer a goal. When `read_plan_needs` gives no reason, write in the task that nothing needs a plan. Then mark the task done.
 
 ## 1. Read what the team knows first
 
@@ -64,7 +64,7 @@ Or call `hold_plan` with the goal and the reason to add no work. Give the reason
 
 Do not leave a goal of the task with no answer. The routine runs again the next day.
 
-Write in the task what you scheduled or held for each goal, and why.
+Write in the task what you scheduled or held for each goal, and why. Give 1 sentence for each goal. Then mark the task done.
 
 Do not copy how-to or rules into a scheduled task. Name the skill that holds it.
 

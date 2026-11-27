@@ -58,7 +58,7 @@ describe("the routines that the server keeps (plan 2026-11-24, Part C)", () => {
       onMissed: "skip",
       instructions: KEPT_ROUTINES[0]!.instructions,
     });
-    expect(routine!.instructions.split("\n")[0]).toBe("1. Call read_plan_needs with your business function's id.");
+    expect(routine!.instructions).toBe("Plan the schedule of each goal that needs work.");
     expect(routine!.skills.map((skill) => skill.slug)).toEqual(["planning-the-schedule-of-a-goal"]);
     expect(routine!.triggers).toEqual([expect.objectContaining({ kind: "schedule", enabled: true, schedule: daily })]);
     // The first run is the next 07:00 in Chicago. The routine does not run at once.

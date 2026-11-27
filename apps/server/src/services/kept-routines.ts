@@ -29,13 +29,7 @@ export const KEPT_ROUTINES: readonly KeptRoutine[] = [
     name: "Plan the schedule",
     cron: "0 7 * * *",
     skills: ["planning-the-schedule-of-a-goal"],
-    instructions: [
-      "1. Call read_plan_needs with your business function's id.",
-      "2. When it returns no reason, write \"Nothing to plan\" on this task and mark it done. Stop here.",
-      "3. Read each reason. Read the readings of each result check it names.",
-      "4. For each goal it names, put the work the goal needs on the schedule with schedule_work. Or call hold_plan with the goal id and the reason to add no work.",
-      "5. Mark this task done. Give one sentence for each goal: what you scheduled, or why you held it.",
-    ].join("\n"),
+    instructions: "Plan the schedule of each goal that needs work.",
   },
 ];
 
