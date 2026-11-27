@@ -7,6 +7,8 @@ export interface FunctionOfTask {
   functionId: string;
   functionName: string;
   pipelineId: string | null;
+  /** The key of the catalog entry that the function came from. Null for a function that a person made by hand. */
+  solutionKey: string | null;
   /** The types this function sends out, as the solution declared them. An agent files a task of one of these. */
   deliverables: FunctionDeliverable[];
   /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
@@ -99,7 +101,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, completedBy: t.completedBy, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
   }
   const counts = await countsOf(db, companyId, functionId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, deliverables, counts };
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts };
 }
 
 /** What done on a task does to its work product, as the prompt says it. */

@@ -395,3 +395,8 @@ export async function openTasksOfFunction(db: Executor, companyId: string, busin
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), eq(tasks.assigneeKind, "agent"), notInArray(tasks.status, ["done", "cancelled"])));
 }
+
+/** The open tasks of a function that ask the person to connect a tool. Each one has a slot key. */
+export async function openConnectTasksOf(db: Executor, companyId: string, businessFunctionId: string): Promise<TaskRow[]> {
+  return db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
+}

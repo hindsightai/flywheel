@@ -1,8 +1,9 @@
 import { findKind } from "@hindsight-os/shared";
 import { toolLessonsLines } from "./capped-sections";
+import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
-/** The tools the agent can reach, so a plan names only tools that are connected. */
+/** The tools that the agent can reach, each slot of the function with no tool, and what the person sets for a tool. */
 export function toolsSection(input: PromptInput): string[] {
   const connections = input.connections;
   if (connections === undefined) return [];
@@ -15,15 +16,13 @@ export function toolsSection(input: PromptInput): string[] {
     const detail = [kinds, suffix].filter((part) => part !== "").join(", ");
     lines.push(detail === "" ? `- ${tool.name}.` : `- ${tool.name}: ${detail}.`);
   }
+  for (const slot of input.emptySlots ?? []) lines.push(`- No tool for: ${JSON.stringify(oneLine(slot.label))} (kind ${slot.kind}). ${slot.fallback.trim() ? `Until then: ${oneLine(slot.fallback)}` : "The function needs it."}`);
   lines.push(
     "",
     "The person sets each tool to Allow, Ask me first or Off.",
     "A call of a tool set to Allow runs, unless a rule holds it.",
     "A call of a tool set to Ask me first waits for the person's approval.",
     "A tool set to Off is not in your tool list. The server refuses each call of it.",
-    "Name only these tools in a plan, a charter or a task.",
-    "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
-    "Then say what the team does until the tool is connected.",
   );
   lines.push(...toolLessonsLines(input.toolLessons ?? []));
   return lines;

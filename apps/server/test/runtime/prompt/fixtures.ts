@@ -121,6 +121,7 @@ export const kinds: Record<string, PromptInput> = {
   "no-task-supervision-with-team-work": with_({ task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [] }, teamWork: { leads: true, tasks: [{ identifier: "ACME-9", title: "Fix the link", status: "todo", assignee: "Wren", blockedReasonCode: null, blockedReasonParams: null }] } }),
   "stage-task-moved-on-with-a-resolution": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage: "Review", taskStage: taskStageOf("Draft"), resolution: "Written from the outline.", deliverable: null, done: { kind: "out" } } } }),
   "task-with-a-plan-of-no-text": with_({ plan: { ...stageTaskRun.plan!, body: "", byLead: true, acceptedAt: null } }),
+  "slots-with-no-tool": with_({ connections: [], emptySlots: [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the person pastes." }, { label: "The site", kind: "website", fallback: "" }] }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this before you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),

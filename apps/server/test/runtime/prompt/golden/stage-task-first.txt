@@ -190,9 +190,6 @@ The person sets each tool to Allow, Ask me first or Off.
 A call of a tool set to Allow runs, unless a rule holds it.
 A call of a tool set to Ask me first waits for the person's approval.
 A tool set to Off is not in your tool list. The server refuses each call of it.
-Name only these tools in a plan, a charter or a task.
-For a tool that is not here, call request_access. Say what goes unmeasured without it.
-Then say what the team does until the tool is connected.
 
 ## How to work
 You have Hindsight OS tools (prefixed hos_). Use them to act; do not just describe what you would do:
@@ -234,4 +231,4 @@ memory:f9fd96cfc42e2cba
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":7729,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":7531,"memories":1,"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

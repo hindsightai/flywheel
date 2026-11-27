@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
-import { MeasureDefine, RoutineCreate, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
+import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
@@ -587,6 +587,15 @@ describe("result contract", () => {
     expect(call, "a run on the task").toBeDefined();
     expect(call!.prompt).toContain("## Tools you can reach");
     expect(call!.prompt).toContain("Notion: docs and wiki.");
+  });
+  it("lists each connection slot of the entry that no reached tool fills", async () => {
+    const { begun } = await anOpenedTeam("One subject, one video each.");
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const slots = findSolution("run-a-youtube-channel")!.startingWork.connections;
+    expect(slots.length).toBeGreaterThan(0);
+    const section = call!.prompt.slice(call!.prompt.indexOf("## Tools you can reach"));
+    for (const slot of slots) expect(section).toContain(`- No tool for: ${JSON.stringify(slot.label)} (kind ${slot.kind}).`);
   });
   it("builds the prompt without the tools section when the connections cannot be read", async () => {
     const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });

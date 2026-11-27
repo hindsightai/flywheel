@@ -40,6 +40,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-the-person-to-answer-or-approve", "What the person told the team"],
   ["starting-and-ending-a-task", "`list_documents`"],
   ["handing-work-to-another-agent", "`create_work_product`"],
+  ["asking-the-person-to-connect-a-tool", "Give only a tool that you can reach"],
+  ["asking-the-person-to-connect-a-tool", "what goes unmeasured"],
+  ["asking-the-person-to-connect-a-tool", "until the person connects the tool"],
 ];
 
 describe("the methods that left the prompt", () => {

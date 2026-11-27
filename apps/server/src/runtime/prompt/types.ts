@@ -186,6 +186,8 @@ export interface PromptInput {
   teamRuntimeFaults?: TeamRuntimeFault[] | undefined;
   /** A run with no task: the open tasks of the agent's team, and whether it leads the team. */
   teamWork?: { leads: boolean; tasks: TeamOpenTask[] } | null | undefined;
+  /** The connection slots of the run's function that no reached tool fills. `fallback` is what the team does until then. It is empty for a required slot. */
+  emptySlots?: ReadonlyArray<{ label: string; kind: string; fallback: string }> | undefined;
   /**
    * The function this run works for, when it works for one.
    *

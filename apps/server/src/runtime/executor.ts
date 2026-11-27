@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, findSolution, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -12,6 +12,7 @@ import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfFunction, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOfAgentRow, teamOfTaskRow, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
+import { slotOfTask } from "../services/connect-tasks";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
 import { lessonsForReviewer } from "../services/reviews";
@@ -22,7 +23,7 @@ import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsFor
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
-import { findRoutineOfRun, findTask, listChildren, listTasksBlockedByCodes, type TaskRow } from "../repos/tasks";
+import { findRoutineOfRun, findTask, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
@@ -536,6 +537,15 @@ export function createExecutor(deps: ExecutorDeps) {
             })
         : undefined,
     ]);
+    // Each connection slot of the function that no reached tool fills. A function has the slots of its entry, and
+    // the slot of each open connect task that its lead raised with suggest_connection.
+    const reachedKinds = new Set((connections ?? []).flatMap((connection) => connection.tools.flatMap((tool) => tool.kinds)));
+    const slots = new Map((fn?.solutionKey ? (findSolution(fn.solutionKey)?.startingWork.connections ?? []) : []).map((slot) => [slot.key, slot]));
+    for (const row of fn ? await openConnectTasksOf(db, run.companyId, fn.functionId) : []) {
+      const slot = await slotOfTask(db, row);
+      if (slot && !slots.has(slot.key)) slots.set(slot.key, slot);
+    }
+    const emptySlots = [...slots.values()].filter((slot) => !reachedKinds.has(slot.kind)).map((slot) => ({ label: slot.label, kind: slot.kind, fallback: slot.fallback }));
     // Plan Part A, Task A4: a harness that reads files gets each skill as a file of this run. The `finally` of
     // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
     // A stage has a skill, and this run does not hold it: the skill is off. The stage section of the prompt says so too.
@@ -645,6 +655,7 @@ export function createExecutor(deps: ExecutorDeps) {
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       connections,
+      emptySlots,
       toolLessons,
       ownLessons,
       teamInstructions: teamLines,
