@@ -51,7 +51,7 @@ import type {
   TeamSkillRead,
 } from "@hindsight-os/shared";
 import { SYSTEM_ACTOR } from "@hindsight-os/shared";
-import { FrontmatterError, allSolutionSkills, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { FrontmatterError, allSolutionSkills, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -67,7 +67,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
-import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent } from "../repos/skill-scope";
+import { builtInOf, bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, type SkillCatalog } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -81,8 +81,8 @@ export interface SkillServiceDeps {
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
   /** The task service's own transactional create, for test runs. */
   tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
-  /** What the shipped catalog holds. Injected so a test can ship two skills and prove an update is seen. */
-  catalog?: () => CatalogSkill[];
+  /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
+  catalog: SkillCatalog;
   /** The skills every solution ships. A team's copy of one is updated from here. */
   solutionCatalog?: () => CatalogSkill[];
   now?: () => Date;
@@ -181,7 +181,7 @@ export async function skillChangeRule(exec: Executor, companyId: string, teamId:
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
-  const catalog = deps.catalog ?? shippedSkills;
+  const { catalog } = deps;
   const solutionCatalog = deps.solutionCatalog ?? allSolutionSkills;
   /** Where a catalog skill came from: the general catalog first, then the skills of every solution. */
   const upstreamEntry = (slug: string): CatalogSkill | undefined => catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
@@ -1148,6 +1148,42 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (!have) await installEntry(companyId, entry, "catalog", null, actor);
       }
       return service.list(companyId, actor?.kind === "user" ? actor.id : null);
+    },
+
+    /** The slugs of the built-in skills, in the order of the catalog. The import of a bundle reads them. */
+    builtInSlugs(): string[] {
+      return builtInOf(catalog).map((entry) => entry.slug);
+    },
+
+    /**
+     * The built-in skills of 1 organization. Writes each one that the organization lacks, as an organization skill
+     * from the catalog. Turns on a copy that is off. A row of the slug that exists keeps its text, whoever wrote it.
+     * Answers the slugs it wrote and the slugs it turned on.
+     */
+    async ensureBuiltIn(companyId: string): Promise<{ written: string[]; turnedOn: string[] }> {
+      const entries = builtInOf(catalog);
+      const written: string[] = [];
+      const turnedOn: string[] = [];
+      if (entries.length === 0) return { written, turnedOn };
+      const rows = await db.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), inArray(skills.slug, entries.map((entry) => entry.slug))));
+      for (const entry of entries) {
+        const own = rows.find((row) => row.slug === entry.slug);
+        if (own?.enabled) continue;
+        if (own) {
+          await db.update(skills).set({ enabled: true, updatedAt: now() }).where(eq(skills.id, own.id));
+          turnedOn.push(entry.slug);
+          log.info("a built-in skill was off, and the server turned it on", { companyId, skillId: own.id, slug: entry.slug });
+          continue;
+        }
+        try {
+          await installEntry(companyId, entry, "catalog", null, null);
+          written.push(entry.slug);
+        } catch (err) {
+          // 2 servers that start at the same time both write the row. The second one finds it.
+          if (!isUniqueViolation(err)) throw err;
+        }
+      }
+      return { written, turnedOn };
     },
 
     /** Bring an installed catalog or source skill up to what upstream has now. Agents keep it; the files change. */

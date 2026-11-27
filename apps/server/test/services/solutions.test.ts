@@ -274,7 +274,8 @@ describe("picking a solution", () => {
   it("installs the eighteen skills it declares and gives each one to every instance of the roles it names", async () => {
     expect(made.skillIds).toHaveLength(18);
     await open(made);
-    const held = await ctx.services.skills.audit(companyId);
+    // The skills of the install. The organization has its built-in skills beside them.
+    const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
@@ -683,7 +684,7 @@ describe("a pick that fails part way through", () => {
     expect(await counts()).toEqual({ teams: 0, functions: 0, agents: 0, routines: 0, tasks: 0 });
     expect(await ctx.db.select().from(pipelines).where(eq(pipelines.companyId, companyId))).toHaveLength(1);
     // The skills are written before the pipeline, so the rollback is what takes them back out.
-    expect(await ctx.services.skills.list(companyId, null)).toEqual([]);
+    expect((await ctx.services.skills.list(companyId, null)).filter((skill) => !skill.builtIn)).toEqual([]);
   });
 
   it("says nothing was created, so the person knows to press it again", async () => {

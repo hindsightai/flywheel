@@ -1,5 +1,5 @@
 import { agentApiKeys } from "@hindsight-os/db";
-import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult } from "@hindsight-os/shared";
+import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -130,9 +130,13 @@ describe("import", () => {
   beforeEach(async () => {
     await ctx.reset();
     companyId = (await richCompany()).companyId;
-    const exported: CompanyExport = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: {}, agents: "all" })).json();
-    bundle = await (await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`)).json();
+    bundle = await exportOf(companyId);
   });
+  /** A new export of an organization. Answers its bundle. */
+  const exportOf = async (id: string): Promise<CompanyBundle> => {
+    const exported: CompanyExport = await (await ctx.request("POST", `/api/v1/companies/${id}/exports`, { include: {}, agents: "all" })).json();
+    return (await ctx.request("GET", `/api/v1/companies/${id}/exports/${exported.id}/content`)).json();
+  };
 
   it("into a new company: previews, then lands every entity, paused, with its links intact", async () => {
     const previewRes = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle }, target: { mode: "new_company", name: "Acme Two", slug: "acme-two" } });
@@ -167,8 +171,8 @@ describe("import", () => {
     const labels = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/labels`)).json();
     expect(labels.items.map((l: { name: string }) => l.name)).toEqual(["Urgent"]);
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${target}/skills`)).json()).items;
-    // The imported skill, and nothing else: a new company hires nobody, so it holds no doctrine of its own.
-    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style"]);
+    // The imported skill, and the built-in skills that every organization has.
+    expect(skills.filter((s: { builtIn: boolean }) => !s.builtIn).map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style"]);
     expect(skills.find((s: { slug: string }) => s.slug === "house-style")).toMatchObject({ agentCount: 1 });
     const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
     // By name, not by position: the order a company's routines are read in is not part of the contract.
@@ -212,7 +216,7 @@ describe("import", () => {
     const projects = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects`)).json()).items;
     expect(projects.map((p: { key: string }) => p.key).sort()).toEqual(["OPS", "OPSB"]);
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/skills`)).json()).items;
-    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "house-style-2"]);
+    expect(skills.filter((s: { builtIn: boolean }) => !s.builtIn).map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "house-style-2"]);
     // The renamed routine names the renamed skill, which the import created for it.
     const routines = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/routines`)).json()).items;
     expect(routines.map((r: { skills: { slug: string }[] }) => r.skills.map((skill) => skill.slug)).sort()).toEqual([["house-style"], ["house-style-2"]]);
@@ -245,5 +249,33 @@ describe("import", () => {
     const jobs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs`)).json();
     expect(jobs.items[0]).toMatchObject({ status: "failed" });
     expect(jobs.items[0].error).toContain("acme");
+  });
+
+  /** Every organization has the built-in skills. A bundle never makes a second row of one. */
+  describe("the built-in skills in a bundle", () => {
+    const builtIn = async (id: string) => ((await (await ctx.request("GET", `/api/v1/companies/${id}/skills`)).json()).items as Skill[]).filter((skill) => skill.builtIn);
+    /** Imports a bundle into a new organization. Answers the id of that organization. */
+    const importInto = async (from: CompanyBundle): Promise<string> => {
+      const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle: from }, target: { mode: "new_company", name: "Acme Two", slug: "acme-two" } });
+      expect(applied.status, await applied.clone().text()).toBe(201);
+      return ((await applied.json()) as ImportResult).company.id;
+    };
+
+    it("leaves out a built-in skill that nobody changed", () => {
+      expect(bundle.skills.map((skill) => skill.slug)).toEqual(["house-style"]);
+    });
+
+    it("carries a built-in skill that a person changed, and writes it as a new version of the row that is there", async () => {
+      const own = (await builtIn(companyId)).find((skill) => skill.slug === "memory-protocol")!;
+      const detail = await ctx.services.skills.get(companyId, own.id, null);
+      const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur own line.\n` } : file));
+      await ctx.services.skills.write(companyId, own.id, { files, summary: "Ours" }, { kind: "user", id: ctx.operator.id });
+      const target = await importInto(await exportOf(companyId));
+      const there = await builtIn(target);
+      expect(there.map((skill) => skill.slug)).toEqual((await builtIn(companyId)).map((skill) => skill.slug));
+      const copy = there.find((skill) => skill.slug === "memory-protocol")!;
+      expect(copy).toMatchObject({ currentVersion: 2, edited: true, enabled: true });
+      expect((await ctx.services.skills.get(target, copy.id, null)).files[0]!.body).toContain("Our own line.");
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skills } from "@hindsight-os/db";
 import { RoutineCreate } from "@hindsight-os/shared";
+import { builtInSkills } from "@hindsight-os/skills-catalog";
 import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -158,6 +159,37 @@ describe("a built-in skill of an organization", () => {
     expect((await ctx.services.skills.get(companyId, copy, null)).builtIn).toBe(false);
     await ctx.db.delete(agentSkills).where(eq(agentSkills.skillId, copy));
     await ctx.services.skills.remove(companyId, copy);
+  });
+
+  const slugs = () => builtInSkills().map((skill) => skill.slug);
+  const ofOrganization = async () => (await ctx.services.skills.list(companyId, null)).filter((skill) => skill.teamId === null);
+  const one = async (slug: string) => (await ofOrganization()).find((skill) => skill.slug === slug)!;
+
+  it("is a skill of a new organization, with no team, from the catalog", async () => {
+    const rows = await ofOrganization();
+    expect(rows.map((skill) => skill.slug)).toEqual(slugs());
+    for (const skill of rows) expect(skill, skill.slug).toMatchObject({ builtIn: true, origin: "catalog", enabled: true, edited: false, agentCount: 0 });
+  });
+
+  it("is written again when it is missing, and nothing is written when none is missing", async () => {
+    await ctx.db.delete(skills).where(eq(skills.id, (await one("memory-protocol")).id));
+    expect(await ctx.services.skills.ensureBuiltIn(companyId)).toEqual({ written: ["memory-protocol"], turnedOn: [] });
+    expect(await ctx.services.skills.ensureBuiltIn(companyId)).toEqual({ written: [], turnedOn: [] });
+    expect((await ofOrganization()).map((skill) => skill.slug)).toEqual(slugs());
+  });
+
+  it("is turned on again when it is off", async () => {
+    await ctx.db.update(skills).set({ enabled: false }).where(eq(skills.id, (await one("memory-protocol")).id));
+    expect(await ctx.services.skills.ensureBuiltIn(companyId)).toEqual({ written: [], turnedOn: ["memory-protocol"] });
+    expect((await one("memory-protocol")).enabled).toBe(true);
+  });
+
+  it("keeps a row of its slug that a person wrote, and writes no second row", async () => {
+    await ctx.db.delete(skills).where(eq(skills.id, (await one("memory-protocol")).id));
+    const body = "---\nname: memory-protocol\ndescription: Open this when you use the memory.\n---\n\n# Ours\n\nOur own method.\n";
+    const own = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor());
+    expect(await ctx.services.skills.ensureBuiltIn(companyId)).toEqual({ written: [], turnedOn: [] });
+    expect((await ofOrganization()).filter((skill) => skill.slug === "memory-protocol").map((skill) => [skill.id, skill.origin])).toEqual([[own.id, "authored"]]);
   });
 });
 

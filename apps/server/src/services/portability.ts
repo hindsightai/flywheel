@@ -69,7 +69,7 @@ export interface PortabilityDeps {
   registry: Pick<AdapterRegistry, "get">;
   companies: Pick<CompanyService, "get" | "create">;
   agents: Pick<AgentService, "list" | "hire" | "patch" | "pause">;
-  skills: Pick<SkillService, "list" | "get" | "create" | "putAgents" | "patch">;
+  skills: Pick<SkillService, "list" | "get" | "create" | "write" | "putAgents" | "patch" | "builtInSlugs">;
   projects: Pick<ProjectService, "list" | "create">;
   tasks: Pick<TaskService, "list" | "create" | "patch" | "thread" | "addComment">;
   routines: Pick<RoutineService, "list" | "create" | "addTrigger">;
@@ -189,6 +189,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
     const skills: Bundle["skills"] = [];
     if (include.skills) {
       for (const skill of await deps.skills.list(companyId, null)) {
+        // Every organization has the built-in skills. A copy that nobody changed is the shipped text, so it stays out.
+        if (skill.builtIn && !skill.edited) continue;
         const detail = await deps.skills.get(companyId, skill.id, null);
         skills.push({ slug: skill.slug, enabled: skill.enabled, files: detail.files.map((f) => ({ path: f.path, body: f.body })) });
         skillSlugById.set(skill.id, skill.slug);
@@ -416,7 +418,9 @@ export function createPortabilityService(deps: PortabilityDeps) {
     const createdAgents = new Set(agentPlans.filter((p) => p.action === "create").map((p) => p.ref));
     for (const a of bundle.agents) if (a.reportsToSlug && !createdAgents.has(a.reportsToSlug) && createdAgents.has(a.slug)) warnings.push(`${a.slug} reported to ${a.reportsToSlug}, who is not coming; it will report to nobody.`);
     const projectPlans = include.projects ? bundle.projects.map((p) => planFor(p.key, taken.projects, 6, "lettered")) : [];
-    const skillPlans = include.skills ? bundle.skills.map((s) => planFor(s.slug, taken.skills)) : [];
+    // A built-in slug is never a second skill. The bundle's files become a new version of the row that is here.
+    const builtInSlugs = new Set(deps.skills.builtInSlugs());
+    const skillPlans = include.skills ? bundle.skills.map((s): ImportPlan => (builtInSlugs.has(s.slug) ? { ref: s.slug, action: "create", plannedRef: s.slug, reason: `${s.slug} is built in; written as a new version` } : planFor(s.slug, taken.skills))) : [];
     const routinePlans = include.routines ? bundle.routines.map((r) => planFor(r.name, taken.routines, 120)) : [];
     const pipelinePlans = include.pipelines ? bundle.pipelines.map((p) => planFor(p.key, taken.pipelines)) : [];
     const labelPlans = include.labels ? bundle.labels.map((l) => (taken.labels.has(l.name.toLowerCase()) ? { ref: l.name, action: "skip" as const, plannedRef: l.name, reason: "already here; reused" } : (taken.labels.add(l.name.toLowerCase()), { ref: l.name, action: "create" as const, plannedRef: l.name, reason: null }))) : [];
@@ -564,10 +568,21 @@ export function createPortabilityService(deps: PortabilityDeps) {
         /** The slug each bundle skill got here. A skill created under a new name keeps its routines. */
         const skillSlugByRef = new Map<string, string>();
         if (include.skills) {
+          const builtInRows = new Map((await deps.skills.list(tid, null)).filter((row) => row.builtIn).map((row) => [row.slug, row.id]));
           for (const skill of bundle.skills) {
             const p = planOf(preview.skills, skill.slug)!;
             if (p.action === "skip") {
               result.skills.push({ ref: skill.slug, id: null, action: "skipped", plannedRef: skill.slug, reason: p.reason });
+              continue;
+            }
+            const own = builtInRows.get(skill.slug);
+            if (own) {
+              await deps.skills.write(tid, own, { files: skill.files, summary: "Imported" }, actor);
+              skillIdBySlug.set(skill.slug, own);
+              skillSlugByRef.set(skill.slug, skill.slug);
+              const readers = bundle.agents.filter((a) => a.skillSlugs.includes(skill.slug)).flatMap((a) => (agentRef(a.slug) ? [agentRef(a.slug)!] : []));
+              if (readers.length > 0) await deps.skills.putAgents(tid, own, readers, user.id);
+              result.skills.push({ ref: skill.slug, id: own, action: "created", plannedRef: skill.slug, reason: p.reason });
               continue;
             }
             const files = p.plannedRef === skill.slug ? skill.files : skill.files.map((f) => (f.path === "SKILL.md" ? { ...f, body: f.body.replace(/^name:\s*.*$/m, `name: ${p.plannedRef}`) } : f));

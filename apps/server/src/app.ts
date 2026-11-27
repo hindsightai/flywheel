@@ -365,8 +365,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
   const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
+  // The skills service is built below. It writes the built-in skills of a new organization through this reference.
+  const afterCompanyCreateRef: { current: ((companyId: string) => Promise<void>) | null } = { current: null };
   const companies = createCompanyService({
     db: deps.db,
+    afterCreate: afterCompanyCreateRef,
     banks,
     tenancy: slots.TENANCY,
     log: deps.log,
@@ -800,6 +803,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     catalog: skillCatalog,
     ...(deps.skillSolutionCatalog ? { solutionCatalog: deps.skillSolutionCatalog } : {}),
   });
+  afterCompanyCreateRef.current = async (companyId) => {
+    await skillsService.ensureBuiltIn(companyId);
+  };
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
