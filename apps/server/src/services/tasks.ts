@@ -67,6 +67,7 @@ import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 import { choiceAfterDoneWithin, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
+import { fileRefusal, nextTaskRefusal } from "./stage-refusals";
 import type { WorkProductService } from "./work-products";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
@@ -127,8 +128,6 @@ export interface TaskServiceDeps {
 export interface TaskWorkProductSeam {
   afterTaskDoneWithin: WorkProductService["afterTaskDoneWithin"];
   sendBackWithin: WorkProductService["sendBackWithin"];
-  fileRefusal: WorkProductService["fileRefusal"];
-  nextTaskRefusal: WorkProductService["nextTaskRefusal"];
   askForNextTaskOfTaskWithin: WorkProductService["askForNextTaskOfTaskWithin"];
 }
 
@@ -1259,13 +1258,13 @@ export function createTaskService(deps: TaskServiceDeps) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
         // A done needs its handed-over file. This comes before any hold.
-        if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
-          const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
+        if (patch.status === "done" && asked.status !== "done") {
+          const noFile = await fileRefusal(tx, asked, actor);
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
         // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
         if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
-          const noNext = await deps.workProducts.nextTaskRefusal(tx, asked);
+          const noNext = await nextTaskRefusal(tx, asked);
           if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
           // A person gets no dialog. The task stays open, and the server asks its agent for the task of the next stage.
           if (noNext) {
