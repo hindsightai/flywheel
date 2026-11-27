@@ -35,7 +35,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "writing-for-a-reader"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -374,7 +374,7 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring-an-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     const body = skill.files[0]!.body;
     // Part F: the plan lists the agents the team does not have yet under one heading.
     expect(body).toContain("Hire the agents the plan lists under Agents to hire.");

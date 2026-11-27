@@ -1,8 +1,9 @@
 ---
 name: hiring-an-agent
 description: "Open this when the plan lists agents to hire, or when the work needs an agent that the plan does not list. Read here how to write the charter, and what to do while a rule holds the hire."
-version: 7
+version: 8
 tags: [doctrine, delegation]
+builtIn: true
 requires: [handing-work-to-another-agent]
 ---
 
@@ -34,7 +35,7 @@ Read the answer of `hire_agent`.
 
 - If the answer has no request, the hire starts at once. Give the new agent its first task.
 - If the answer has a request, a rule from the person holds hires. The hire waits until the person answers. Its message names the task where the person decides.
-- Comment on that task at once, as the answer of `hire_agent` tells you.
+- Comment on that task at once. Explain the hire for a person who is not technical.
 - In your own task, say that you wait, and what you will do when the person says yes.
 
 ## While it waits

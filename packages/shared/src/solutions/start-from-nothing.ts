@@ -17,7 +17,6 @@ const LEAD_SKILLS = [
   "keeping-hypotheses",
   "planning-the-schedule-of-a-goal",
   "reviewing-the-strategy",
-  "hiring-an-agent",
   "testing-two-values-of-a-choice",
 ] as const;
 

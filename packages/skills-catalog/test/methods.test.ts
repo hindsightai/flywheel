@@ -79,6 +79,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["writing-the-first-plan", "makes reachable by that day"],
   ["asking-the-person-to-answer-or-approve", "## A rule that you propose"],
   ["asking-the-person-to-answer-or-approve", "repeats a guardrail or a rule of the team"],
+  ["hiring-an-agent", "for a person who is not technical"],
 ];
 
 describe("the methods that left the prompt", () => {

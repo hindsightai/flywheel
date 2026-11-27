@@ -160,7 +160,7 @@ describe("tool catalog", () => {
     expect(ask.description).not.toMatch(/Write the plan first|Then hire/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
-    expect(hire.description).toContain("Write the charter for this job");
+    expect(hire.description).toContain("Give charter: the charter of the agent for this job, at most 2,000 characters.");
     expect(z.object(hire.input).safeParse({ role: "researcher", charter: "x".repeat(2001) }).success).toBe(false);
     await hire.call(z.object(hire.input).parse({ role: "researcher", rationale: "Parallel work.", charter: "# Researcher" }), api, env);
     expect(calls).toEqual([
