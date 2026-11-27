@@ -4,6 +4,7 @@ import { pipelineStages, agentSkills, agents, businessFunctions, documentRevisio
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { CHANGE_THE_PLAN, keepOnce, sweepQuery } from "../../src/services/rule-sweep";
 import { functionsOfAgents } from "../../src/services/skill-amendments";
@@ -218,6 +219,9 @@ describe("the sweep of the plan", () => {
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({ businessFunctionId: functionId, status: "todo" });
     expect(opened[0]!.description).toContain(RULE);
+    expectFactLines(opened[0]!.description, "changing-the-plan");
+    expect(opened[0]!.description).toContain(`- Rule of the person: ${RULE}`);
+    expect(opened[0]!.description).not.toMatch(/write_plan|Only you write the plan/);
     expect(opened[0]!.description).toContain(PLAN_LINE);
     expect(opened[0]!.description).toContain("Name no competitor in a video.");
     expect(opened[0]!.description).not.toContain("Post on weekdays.");

@@ -99,6 +99,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["keeping-hypotheses", "`decide_team_test`"],
   ["keeping-hypotheses", "`otherCausesChecked`"],
   ["keeping-hypotheses", "Look for other causes in the same days"],
+  ["changing-the-plan", "Change each of those lines."],
 ];
 
 describe("the methods that left the prompt", () => {

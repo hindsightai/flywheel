@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
 import { agentSkills, agents, businessFunctions, newId, pipelineStages, pipelines, ruleTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
-import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -14,7 +14,9 @@ import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import type { MemoryService } from "./memory";
 import { createAmendmentWithin, functionsOfAgents, markWithin, occurrences, scopesOverlap } from "./skill-amendments";
 import { REFLECT_MAX_TOKENS } from "./distill";
+import type { TaskService } from "./tasks";
 import { createTeamBanks } from "./team-banks";
+import { factsDescription, type Fact } from "./triggered-tasks";
 
 /**
  * Plan Part D, Task D2: a new rule amends the skill lines that conflict with it.
@@ -96,22 +98,12 @@ export function planTaskEditComment(ruleText: string, stillConflicts: boolean): 
   return [`The person changed the rule. The rule now says: "${ruleText}"`, stillConflicts ? "The plan still conflicts with it." : "No line of the plan conflicts with it now."].join("\n\n");
 }
 
-/** What the task to change the plan says. */
-export function planTaskDescription(ruleText: string, plans: ReadonlyArray<{ name: string; lines: readonly Conflict[] }>): string {
-  return [
-    `The person gave a rule. Some lines of the plan of ${plans.map((plan) => plan.name).join(" and of ")} conflict with it. Only you write the plan.`,
-    `The rule: ${ruleText}`,
-    "Change each line below with write_plan. Give the rule as the reason.",
-    ...plans.flatMap((plan) => plan.lines.map((line) => [`The plan of ${plan.name}. The line: ${line.quote}`, `A line that follows the rule: ${line.replacement}`].join("\n"))),
-  ].join("\n\n");
-}
-
 export interface RuleSweepDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { createdBy?: Actor }): Promise<Task>;
+    openTriggered: TaskService["openTriggered"];
     cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution?: string | null): Promise<boolean>;
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
@@ -277,7 +269,8 @@ export function createRuleSweep(deps: RuleSweepDeps) {
         if (edit && open) await deps.tasks.cancelWithin(tx, companyId, open.id, SYSTEM_ACTOR, PLAN_FITS_NOW);
         return 0;
       }
-      const description = planTaskDescription(rule.text, plans);
+      const facts: Fact[] = [["Rule of the person", rule.text], ...plans.flatMap((plan) => plan.lines.flatMap((line): Fact[] => [[`Line of the plan of ${JSON.stringify(plan.name)}`, line.quote], ["A line that follows the rule", line.replacement]]))];
+      const description = factsDescription(facts, "changing-the-plan");
       if (open) {
         if (open.description === description) return 0;
         await updateTask(tx, companyId, open.id, { description });
@@ -285,13 +278,7 @@ export function createRuleSweep(deps: RuleSweepDeps) {
       }
       const lead = await leadOfFunction(tx, companyId, plans[0]!.fn.id);
       if (!lead) return 0;
-      const task = await deps.tasks.createWithin(
-        tx,
-        companyId,
-        { title: CHANGE_THE_PLAN, description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: plans.length === 1 ? plans[0]!.fn.id : null },
-        null,
-        { createdBy: SYSTEM_ACTOR },
-      );
+      const task = await deps.tasks.openTriggered(tx, { companyId, businessFunctionId: plans.length === 1 ? plans[0]!.fn.id : null, agentId: lead, title: CHANGE_THE_PLAN, start: { wake: "assigned" }, facts, skill: "changing-the-plan" });
       await tx
         .insert(ruleTasks)
         .values({ id: newId(), companyId, ruleKey: key, teamId, kind: "plan", taskId: task.id })
