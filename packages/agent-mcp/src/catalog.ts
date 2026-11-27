@@ -670,7 +670,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reading",
     title: "Record a reading",
     description:
-      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave both out only for a number about the whole function. Give readAt: the time the number was true. Record one reading per work product per read time. The server copies the work product's choices onto the reading. Record a number read in the browser while your browser is still on its page. Then the server records that the browser read it.",
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. Give readAt: the time the number was true. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
     input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
     claims: [],
     sideEffect: "write",
@@ -689,8 +689,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     description: [
       "Record what you learned, so your team finds it with recall.",
       "On a deliverable that was sent back or failed a review: give whatWentWrong, what the person or the reviewer asked for. Give why, the cause in your own work. Give nextTime, what you will do differently. You can look back only on a task you worked or filed. A second look-back on the same task replaces the first.",
-      "On the result of one piece of your team's work: give workProductId. Give measureKey, the number you explain. You may leave it out when the piece has readings of one number only. Give parts: the parts of the piece that explain the number, and the point in the piece where a number changed. Give nextTime: what the team does next time. The piece must have a reading. Record it first with record_reading. The server adds the readings with their dates and the team's median of that number. It tags the memory result:high when the piece's newest reading is above the median, and result:low when it is below. A second look-back on the same piece and number replaces the first.",
-      "Give the facts and the figures.",
+      "On the result of one piece of your team's work: give workProductId. Give measureKey, the number you explain. You may leave it out when the piece has readings of one number only. Give parts: the parts of the piece that explain the number, and the point in the piece where a number changed. Give nextTime: what the team does next time. The piece must have a reading. The tool record_reading records one. The server adds the readings with their dates and the team's median of that number. It tags the memory result:high when the piece's newest reading is above the median, and result:low when it is below. A second look-back on the same piece and number replaces the first.",
     ].join(" "),
     input: {
       taskId: Id.optional(),
