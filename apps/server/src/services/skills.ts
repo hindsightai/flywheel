@@ -52,7 +52,7 @@ import type {
   TeamSkillList,
   TeamSkillRead,
 } from "@hindsight-os/shared";
-import { findSolution, START_FROM_NOTHING, SYSTEM_ACTOR, type Solution } from "@hindsight-os/shared";
+import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
 import { FrontmatterError, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
@@ -67,7 +67,9 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
-import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, removeOfRulesNotActive, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, removeOfRulesNotActive, settlePlanOf, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import type { TaskService } from "./tasks";
+import type { Fact } from "./triggered-tasks";
 import type { SkillGit } from "./skill-git";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 import { activeLessonsOfSkills, lessonsSection } from "./lessons";
@@ -81,8 +83,8 @@ export interface SkillServiceDeps {
   git: SkillGit;
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
-  /** The task service's own transactional create, for test runs. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  /** The task service's own transactional create, for test runs. And its function for a task that the server starts. */
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; openTriggered: TaskService["openTriggered"]; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
   catalog: SkillCatalog;
   /** The skills every solution ships. A team's copy of one is updated from here. A test passes its own. */
@@ -517,22 +519,25 @@ export function createSkillService(deps: SkillServiceDeps) {
   async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, leads: StaleCheck[], cause: StaleCause): Promise<void> {
     for (const lead of leads) {
       const ruled = await Promise.all(lead.gone.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
-      const description = staleCheckDescription({
-        slug: skill.slug,
-        cause,
-        organizationWide: skill.teamId === null,
-        lines: ruled.map(({ row, rule }) => ({ rule: rule?.text ?? null, quote: row.quote, replacement: row.replacement })),
-      });
+      const by = cause.kind === "catalog" ? "the catalog" : cause.kind === "source" ? `the source ${cause.name ?? "of the skill"}` : cause.kind === "agent" ? `the agent ${cause.name ?? "of the team"}` : "the person";
+      const facts: Fact[] = [
+        ["Changed skill", skill.slug],
+        ["Changed by", by],
+        ["The skill belongs to", skill.teamId === null ? "the organization" : "your team"],
+        ...ruled.flatMap(({ row, rule }): Fact[] => [["Rule", rule?.text ?? "gone"], ["Line that is gone", row.quote], ["Line that the rule put in its place", row.replacement]]),
+      ];
       const functionIds = new Set(ruled.map(({ rule }) => rule?.businessFunctionId).filter((id): id is string => !!id));
       // The task goes to the function of a rule when that function is in the lead's team.
       const [fn] = functionIds.size > 0 ? await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, lead.teamId), inArray(businessFunctions.id, [...functionIds]))).limit(1) : [];
-      await deps.tasks.createWithin(
-        tx,
+      await deps.tasks.openTriggered(tx, {
         companyId,
-        { title: `Check the skill ${skill.slug} against the person's rules`.slice(0, 200), description, status: "todo", priority: 0, assignee: { kind: "agent", id: lead.agentId }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: fn?.id ?? null },
-        null,
-        { createdBy: SYSTEM_ACTOR },
-      );
+        businessFunctionId: fn?.id ?? null,
+        agentId: lead.agentId,
+        title: `Check the skill ${skill.slug} against the person's rules`.slice(0, 200),
+        start: { wake: "assigned" },
+        facts,
+        skill: "changing-the-plan",
+      });
     }
   }
 

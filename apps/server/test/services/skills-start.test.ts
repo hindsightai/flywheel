@@ -4,6 +4,7 @@ import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, typ
 import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
 import { createSkillService } from "../../src/services/skills";
+import { expectFactLines } from "../support/fact-lines";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
@@ -164,8 +165,10 @@ describe("the start keeps each change of a skill", () => {
       const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, teamId));
       const checks = await ctx.db.select({ assigneeId: tasks.assigneeId, description: tasks.description }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, `Check the skill ${SLUG} against the person's rules`)));
       expect(checks.map((task) => task.assigneeId)).toEqual([team!.leadAgentId]);
-      expect(checks[0]!.description).toContain(`The catalog has a new version of the skill ${SLUG}.`);
-      expect(checks[0]!.description).toContain(SHIPPED_LINE);
+      expectFactLines(checks[0]!.description, "changing-the-plan");
+      expect(checks[0]!.description).toContain(`- Changed skill: ${SLUG}`);
+      expect(checks[0]!.description).toContain("- Changed by: the catalog");
+      expect(checks[0]!.description).toContain(`- Line that is gone: ${SHIPPED_LINE}`);
     });
   });
 
@@ -332,9 +335,9 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     expect(await amendmentsOf(own.id)).toEqual([{ id: amendment, status: "stale", businessFunctionId: functionId }]);
     const opened = await checks();
     expect(opened.map((task) => task.assigneeId)).toEqual([await leadOf(teamId)]);
-    expect(opened[0]!.description).toContain(`The person changed the skill ${SLUG}.`);
-    expect(opened[0]!.description).toContain(`The rule: ${RULE}`);
-    expect(opened[0]!.description).toContain(`The line that is gone: ${SHIPPED_LINE}`);
+    expect(opened[0]!.description).toContain("- Changed by: the person");
+    expect(opened[0]!.description).toContain(`- Rule: ${RULE}`);
+    expect(opened[0]!.description).toContain(`- Line that is gone: ${SHIPPED_LINE}`);
     await start();
     expect(await checks()).toHaveLength(1);
   });
@@ -505,7 +508,7 @@ describe("an agent never runs with no method", () => {
   });
 
   it("the start throws a sentence for the log when the shipped skills cannot be read", () => {
-    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tasks: { createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
+    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tasks: { createWithin: ctx.services.tasks.createWithin, openTriggered: ctx.services.tasks.openTriggered }, solutionCatalog: () => [], catalog: () => {
       throw new Error("ENOENT: no such file or directory, scandir 'skills'");
     } });
     expect(() => unreadable.readCatalogAtStart()).toThrow("The server cannot read the shipped skills, so no agent would have a method: ENOENT: no such file or directory, scandir 'skills'");

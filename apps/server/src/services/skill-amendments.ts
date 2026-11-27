@@ -258,27 +258,6 @@ export async function markWithin(tx: Executor, ids: readonly string[], status: "
 /** What changed the line that a rule had changed. */
 export type StaleCause = { kind: "catalog" } | { kind: "source"; name: string | null } | { kind: "agent"; name: string | null } | { kind: "person" };
 
-/**
- * What the task to check stale amendments says. It states facts only: the cause, who has the skill, and for each
- * amendment the rule, the line that is gone and the line that the rule put in its place. The lead decides what to do.
- */
-export function staleCheckDescription(input: { slug: string; cause: StaleCause; organizationWide: boolean; lines: { rule: string | null; quote: string; replacement: string }[] }): string {
-  const { cause, slug } = input;
-  const first =
-    cause.kind === "catalog"
-      ? `The catalog has a new version of the skill ${slug}.`
-      : cause.kind === "source"
-        ? `The source ${cause.name ?? "of the skill"} has a new version of the skill ${slug}.`
-        : cause.kind === "agent"
-          ? `The agent ${cause.name ?? "of the team"} changed the skill ${slug}.`
-          : `The person changed the skill ${slug}.`;
-  return [
-    `${first} A rule of the person changed 1 line of the skill. The skill does not have that line now, so the rule changes nothing in the skill.`,
-    input.organizationWide ? "The skill belongs to the organization." : "The skill belongs to your team.",
-    ...input.lines.map((line) => [`The rule: ${line.rule ?? "The rule is gone."}`, `The line that is gone: ${line.quote}`, `The line that the rule put in its place: ${line.replacement}`].join("\n")),
-  ].join("\n\n");
-}
-
 /** The rule is dropped: each active amendment of the rule becomes `removed`. Answers how many changed. */
 export async function removeForRule(exec: Executor, companyId: string, ruleKey: string): Promise<number> {
   const changed = await exec

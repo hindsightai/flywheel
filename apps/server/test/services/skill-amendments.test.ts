@@ -3,8 +3,9 @@ import { agents, newId, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import type { RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
-import { amendmentNote, createAmendmentWithin, stripNotes, staleCheckDescription, withAmendments } from "../../src/services/skill-amendments";
+import { amendmentNote, createAmendmentWithin, stripNotes, withAmendments } from "../../src/services/skill-amendments";
 
 /** Plan Part D, Task D1: an amendment changes one line of a skill for one organization. */
 const OLD_LINE = "Praise the competitor when the work is good.";
@@ -138,33 +139,6 @@ describe("withAmendments", () => {
   });
 });
 
-describe("the task to check a stale amendment", () => {
-  const lines = [{ rule: RULE, quote: OLD_LINE, replacement: NEW_LINE }];
-  it("states the cause: the catalog, the source, an agent's edit or the person's edit", () => {
-    const catalog = staleCheckDescription({ slug: "hook-craft", cause: { kind: "catalog" }, organizationWide: false, lines });
-    expect(catalog).toContain("The catalog has a new version of the skill hook-craft.");
-    const source = staleCheckDescription({ slug: "hook-craft", cause: { kind: "source", name: "Team playbooks" }, organizationWide: false, lines });
-    expect(source).toContain("The source Team playbooks has a new version of the skill hook-craft.");
-    expect(source).not.toContain("catalog");
-    expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "agent", name: "Writer" }, organizationWide: false, lines })).toContain("The agent Writer changed the skill hook-craft.");
-    expect(staleCheckDescription({ slug: "hook-craft", cause: { kind: "person" }, organizationWide: false, lines })).toContain("The person changed the skill hook-craft.");
-  });
-  it("states the rule, the skill and the line that is gone, and gives no order", () => {
-    const text = staleCheckDescription({ slug: "hook-craft", cause: { kind: "catalog" }, organizationWide: false, lines });
-    expect(text.split("\n\n")).toEqual([
-      "The catalog has a new version of the skill hook-craft. A rule of the person changed 1 line of the skill. The skill does not have that line now, so the rule changes nothing in the skill.",
-      "The skill belongs to your team.",
-      `The rule: ${RULE}\nThe line that is gone: ${OLD_LINE}\nThe line that the rule put in its place: ${NEW_LINE}`,
-    ]);
-    expect(text).not.toMatch(/\b(Read|Check|Ask|Change|Use|Call|Put|Write)\b|write_skill|get_skill|must|should/);
-  });
-  it("says that the skill belongs to the organization", () => {
-    const text = staleCheckDescription({ slug: "post-craft", cause: { kind: "catalog" }, organizationWide: true, lines });
-    expect(text).toContain("The skill belongs to the organization.");
-    expect(text).not.toContain("your team");
-  });
-});
-
 describe("a skill amendment", () => {
   it("changes the line in forAgent and in get_skill, and the skill's own files stay as they are", async () => {
     await anAmendment(await aPersonRule());
@@ -213,8 +187,8 @@ describe("a skill amendment", () => {
     expect(await statusOf(id)).toBe("stale");
     const opened = await checkTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain(RULE);
-    expect(opened[0]!.description).toContain(OLD_LINE);
+    expectFactLines(opened[0]!.description, "changing-the-plan");
+    expect(opened[0]!.description.split("\n")).toEqual(["- Changed skill: hook-craft", "- Changed by: the catalog", "- The skill belongs to: your team", `- Rule: ${RULE}`, `- Line that is gone: ${OLD_LINE}`, `- Line that the rule put in its place: ${NEW_LINE}`, "- Skill: changing-the-plan"]);
     expect(opened[0]!.title).toBe("Check the skill hook-craft against the person's rules");
     expect(await promptOf(writer.id)).toContain("Compare the work with the best in the field.");
   });
@@ -445,7 +419,7 @@ describe("an edit of an amended skill", () => {
     expect(await statusOf(id)).toBe("stale");
     const opened = await checkTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain("The person changed the skill hook-craft.");
+    expect(opened[0]!.description).toContain("- Changed by: the person");
   });
 
   it("goes stale when it was made after the agent's read and the agent's write removes its quote", async () => {
@@ -456,7 +430,7 @@ describe("an edit of an amended skill", () => {
     expect(await statusOf(id)).toBe("stale");
     const opened = await checkTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain("The agent Writer changed the skill hook-craft.");
+    expect(opened[0]!.description).toContain("- Changed by: the agent Writer");
   });
 
   it("strips a marked note from a studio write, and settles it the same as an agent edit", async () => {
@@ -497,7 +471,7 @@ describe("a stale amendment", () => {
     expect(await statusOf(id)).toBe("stale");
     const opened = await checkTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain("The catalog has a new version of the skill hook-craft.");
+    expect(opened[0]!.description).toContain("- Changed by: the catalog");
   });
 
   it("of an organization skill opens one task for the lead of each team whose agent has the skill", async () => {
@@ -543,7 +517,8 @@ describe("a stale amendment", () => {
       const tasksNow = await opened();
       expect(tasksNow.map((task) => task.assigneeId)).toEqual([lead.id]);
       expect(tasksNow[0]!.businessFunctionId).toBe(functionId);
-      expect(tasksNow[0]!.description).toContain(OLD_LINE);
+      expect(tasksNow[0]!.description).toContain(`- Line that is gone: ${OLD_LINE}`);
+      expect(tasksNow[0]!.description).toContain("- The skill belongs to: the organization");
       expect(tasksNow.map((task) => task.assigneeId)).not.toContain(second.leadId);
     });
 
