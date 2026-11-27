@@ -524,7 +524,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_team_test",
     title: "Decide a team test",
     description:
-      "Decide a team test: kept or reverted. Any agent of the function's team may do this. A comparison of periods cannot rule out other causes, such as a season or an outside event. Give otherCausesChecked: the other causes you looked for in the same days, and what you found. Give the reason in one sentence with the numbers of the periods. The decision adds evidence to the hypothesis. Decide the hypothesis itself with decide_hypothesis.",
+      "Decide a team test: kept or reverted. Any agent of the function's team may do this. A comparison of periods cannot rule out other causes, such as a season or an outside event. Give otherCausesChecked: the other causes you looked for in the same days, and what you found. Give the reason in one sentence with the numbers of the periods. The decision adds evidence to the hypothesis. To decide the hypothesis, use decide_hypothesis.",
     input: { teamTestId: Id, decision: z.enum(["kept", "reverted"]), otherCausesChecked: z.string().min(1).max(2000), reason: z.string().min(1).max(1000) },
     claims: [],
     sideEffect: "write",
@@ -960,7 +960,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "start_experiment",
     title: "Start a test",
     description:
-      "Start a test of one choice. Name the question from the plan, the choice field, its two values, the number that decides, what you expect, and the day you read it. Give hypothesisId when the test tests a hypothesis of the function. The decision of the test then adds a link to its evidence. Give half the new work each value. Leave everything else the same.",
+      "Start a test of 1 choice. Give question: the question from the plan. Give choiceField and values: the choice field and its 2 values. Give measureKey: the number that decides. Give expected: what you expect. Give reviewOn: the day you read the result. Give hypothesisId when the test tests a hypothesis of the function. The decision of the test then adds a link to its evidence. The server refuses a test for a function with testing off.",
     input: {
       businessFunctionId: Id,
       question: z.string().min(1).max(600),
