@@ -16,6 +16,7 @@ import { requireOnTeam } from "./team-lead";
 import type { DecisionService } from "./decisions";
 import type { LibraryMatch, LibraryService } from "./library";
 import type { TaskService } from "./tasks";
+import type { Fact } from "./triggered-tasks";
 import type { WakeService } from "./wakes";
 
 /**
@@ -108,7 +109,7 @@ export function reasonWords(reason: PlanReason): string {
 }
 
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
-export type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
+type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
 
 /**
  * Plan Task E3: an open hypothesis of a goal, and the library documents that share words with it. Plan Part W1: the
@@ -121,47 +122,14 @@ export const PAST_REPORTS_MAX = 5;
 
 const LIBRARY_KIND_WORDS: Record<LibraryMatch["kind"], string> = { research: "research", lookback: "look-back", source: "attached file" };
 
-/** The past reports of each hypothesis that has one, each dated in the function's time zone. A hypothesis with no report adds no line. */
-function pastReportLines(past: readonly HypothesisReports[], zone: string): string[] {
+/** 1 fact for each hypothesis that has a past report. Each report has its day in the time zone of the function. */
+export function pastReportFacts(past: readonly HypothesisReports[], zone: string): Fact[] {
   return past
     .filter((entry) => entry.reports.length > 0)
-    .flatMap((entry) => [
-      "",
-      `Past reports in the organization's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug}):`,
-      ...entry.reports.map((doc) => `- ${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]}, team ${doc.teamSlug})`),
+    .map((entry): Fact => [
+      `Past reports in the organization's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug})`,
+      entry.reports.map((doc) => `${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]}, team ${doc.teamSlug})`),
     ]);
-}
-
-/** The description of "Review the goal" (PRD 4.3): the pace, the results of the goal's work and its work not started. */
-export function goalReviewDescription(
-  goal: Pick<Goal, "id" | "measureKey" | "startValue" | "target" | "startOn" | "endOn" | "approach">,
-  pace: GoalPace,
-  results: readonly GoalWorkResult[],
-  notStarted: ReadonlyArray<{ id: string; title: string; day: string }>,
-  past: readonly HypothesisReports[] = [],
-  zone = "UTC",
-): string {
-  return [
-    `Goal ${goal.id} reached its end day, ${goal.endOn}. Review it.`,
-    `The goal: ${goal.measureKey} from ${numberWords(goal.startValue)} to ${numberWords(goal.target)}, ${goal.startOn} to ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`,
-    "",
-    "The pace today:",
-    `- ${paceWords(pace)}`,
-    "",
-    "The work products of the goal and their results:",
-    ...(results.length > 0
-      ? results.map((wp) => `- ${JSON.stringify(wp.title)} (workProductId ${wp.workProductId}): ${wp.readings.length > 0 ? wp.readings.map((r) => `${r.measureKey} ${numberWords(r.value)} on ${r.readAt.toISOString().slice(0, 10)}`).join("; ") : "no reading yet"}`)
-      : ["- No work product of this goal."]),
-    "",
-    "The scheduled work of the goal that has not started:",
-    ...(notStarted.length > 0 ? notStarted.map((task) => `- ${task.day}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : ["- None."]),
-    ...pastReportLines(past, zone),
-    "",
-    "What to do:",
-    "- Mark the goal met or missed with decide_goal. Give the reason with the numbers.",
-    "- Decide the goal's hypothesis with decide_hypothesis.",
-    "- Move or cancel each task that has not started with change_scheduled_work.",
-  ].join("\n");
 }
 
 /** The description of the done-value task (PRD 4.1). */
@@ -286,7 +254,7 @@ export function strategyReviewDescription(
 export interface OutcomeLoopDeps {
   db: Database;
   log: Logger;
-  tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
+  tasks: Pick<TaskService, "createWithin" | "addCommentInTx" | "openTriggered">;
   wakes: Pick<WakeService, "enqueue">;
   now?: () => Date;
   /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
@@ -365,7 +333,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   }
 
   /** PRD 4.3: on its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
-  async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
+  async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, leadId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
     for (const goal of active) {
       if (goal.endOn > today) continue;
       // A review opened on or after the current endOn covers this end. A goal whose endOn moved later gets a new one.
@@ -386,9 +354,35 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
       const pace = paces.get(goal.id)!;
       const past = await pastReportsOf(tx, companyId, goal.hypothesisId);
-      const description = goalReviewDescription(toGoal(goal), pace, results, notStarted.map((task) => ({ id: task.id, title: task.title, day: task.startsAt ? dayIn(zone, task.startsAt) : "no day" })), past, zone);
-      const made = await openForLead(tx, companyId, businessFunctionId, { title: GOAL_REVIEW_TITLE, description, goalId: goal.id }, "goal_ended");
-      if (made) log.info("goal review opened", { companyId, businessFunctionId, goalId: goal.id, taskId: made.id });
+      const review = toGoal(goal);
+      const made = await deps.tasks.openTriggered(tx, {
+        companyId,
+        businessFunctionId,
+        agentId: leadId,
+        title: GOAL_REVIEW_TITLE,
+        start: { wake: "goal_ended" },
+        links: { goalId: goal.id },
+        facts: [
+          ["Goal", goal.id],
+          ["Measure", review.measureKey],
+          ["Start value", numberWords(review.startValue)],
+          ["Target", numberWords(review.target)],
+          ["Start day", review.startOn],
+          ["End day", review.endOn],
+          ["Approach", JSON.stringify(review.approach)],
+          ["Pace today", paceWords(pace)],
+          [
+            "Work products of the goal",
+            results.length > 0
+              ? results.map((wp) => `${JSON.stringify(wp.title)} (workProductId ${wp.workProductId}): ${wp.readings.length > 0 ? wp.readings.map((r) => `${r.measureKey} ${numberWords(r.value)} on ${r.readAt.toISOString().slice(0, 10)}`).join("; ") : "no reading yet"}`)
+              : "none",
+          ],
+          ["Scheduled work that has not started", notStarted.length > 0 ? notStarted.map((task) => `${task.startsAt ? dayIn(zone, task.startsAt) : "no day"}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : "none"],
+          ...pastReportFacts(past, zone),
+        ],
+        skill: "reviewing-the-strategy",
+      });
+      log.info("goal review opened", { companyId, businessFunctionId, goalId: goal.id, taskId: made.id });
     }
   }
 
@@ -527,7 +521,12 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const written = await writeValues(tx, companyId, fn, active, today, now);
     const memory = deps.memory;
     if (memory) for (const change of written.changed) after.push(() => memory.retainPace({ companyId, goalId: change.goalId, from: change.from, pace: change.pace }));
-    await reviewEndedGoals(tx, companyId, fn.id, active, written.paces, today, zone);
+    const lead = await leadOfFunction(tx, companyId, fn.id);
+    if (!lead) {
+      log.warn("no task of the loop: the function has no lead", { companyId, businessFunctionId: fn.id });
+      return;
+    }
+    await reviewEndedGoals(tx, companyId, fn.id, lead, active, written.paces, today, zone);
     if (written.northStar && written.northStar.doneValue !== null && written.values?.current != null) {
       const done = written.northStar.doneValue;
       const from = written.first?.current ?? written.values.current;

@@ -210,6 +210,15 @@ describe("the shipped skills", () => {
     }
   });
 
+  /** The lead gets "Review the strategy" and "Review the goal", so the lead of every entry gets the skill. */
+  it("give reviewing-the-strategy to the lead of every catalog entry, and to nobody else", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const lead = solution.roles.find((role) => role.lead)?.key;
+      const declared = solution.skills.filter((skill) => skill.slug === "reviewing-the-strategy");
+      expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
+    }
+  });
+
   /** PRD 4.6 and 7: the lead answers "Plan the schedule", so the lead of every entry gets the skill. */
   it("give planning-the-schedule-of-a-goal to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {

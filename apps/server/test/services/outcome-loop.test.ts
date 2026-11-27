@@ -2,19 +2,18 @@ import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, goalReviewDescription, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
+import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, needsPlan, pastReportFacts, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
 
-/** Plan Task E3: the date of a past report is a day of the function's time zone, as the other dates of the review. */
+/** The date of a past report is a day of the function's time zone, as the other dates of the review. */
 describe("the past reports in a goal review", () => {
-  const goalOf = { id: "g", measureKey: "readers", startValue: 1, target: 2, startOn: "2026-11-01", endOn: "2026-11-30", approach: "a" };
-  const pace = { goalId: "g", day: "2026-11-30", current: null, expectedNow: 1, neededRate: null, actualRate: null, projected: null, status: "no-data" as const };
   const past = [{ title: "Long pages", slug: "long-pages", reports: [{ kind: "lookback" as const, title: "A report", createdAt: "2026-11-22T12:00:00.000Z", teamSlug: "one" }] }];
 
-  it("names the day of the report in the function's time zone, and the team of the report", () => {
-    expect(goalReviewDescription(goalOf, pace, [], [], past, "Pacific/Kiritimati")).toContain('- 2026-11-23: "A report" (look-back, team one)');
-    expect(goalReviewDescription(goalOf, pace, [], [], past, "UTC")).toContain('- 2026-11-22: "A report" (look-back, team one)');
+  it("gives the day of the report in the function's time zone, and the team of the report", () => {
+    expect(pastReportFacts(past, "Pacific/Kiritimati")).toEqual([["Past reports in the organization's library that share words with the hypothesis \"Long pages\" (long-pages)", ['2026-11-23: "A report" (look-back, team one)']]]);
+    expect(pastReportFacts(past, "UTC")[0]![1]).toEqual(['2026-11-22: "A report" (look-back, team one)']);
   });
 });
 
@@ -496,7 +495,10 @@ describe("the outcome loop on the database", () => {
       expect(review).toMatchObject({ status: "todo", assigneeId: lead.id, openedWith: "goal_ended", goalId });
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, review!.id));
       expect(wakes.map((wake) => wake.reason)).toEqual(["goal_ended"]);
-      for (const needle of [goalId, "Current: 120", "Status:", "Long page", "readers 42", "Write the next long page", "decide_goal"]) expect(review!.description, needle).toContain(needle);
+      for (const needle of [goalId, "Current: 120", "Status:", "Long page", "readers 42", "Write the next long page"]) expect(review!.description, needle).toContain(needle);
+      expectFactLines(review!.description, "reviewing-the-strategy");
+      expect(review!.description).toContain(`- Goal: ${goalId}`);
+      expect(review!.description).not.toMatch(/What to do|decide_goal|decide_hypothesis|change_scheduled_work|Review it/);
       await newDay();
       await ctx.services.outcomeLoop.daily(new Date());
       expect(await reviewTasks()).toHaveLength(1);

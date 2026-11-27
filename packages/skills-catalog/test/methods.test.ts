@@ -91,6 +91,9 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["writing-the-first-plan", "`list_connections`"],
   ["writing-the-first-plan", "\"handed over\""],
   ["writing-the-first-plan", "nobody is hired before the plan is accepted"],
+  ["reviewing-the-strategy", "## When a goal reaches its end day"],
+  ["reviewing-the-strategy", "`change_scheduled_work`"],
+  ["reviewing-the-strategy", "`decide_hypothesis`"],
 ];
 
 describe("the methods that left the prompt", () => {

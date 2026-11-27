@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
-description: "Open this when you lead a team and the review of its strategy is due. Read here how to compare the goals with the north star, find the measure with the largest gap, choose changes of the right size, and record each one as a hypothesis with a goal."
-version: 3
+description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day."
+version: 4
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -69,3 +69,11 @@ Read each team page at the review. Change or retire a page as `keeping-team-page
 Write in the task what changed and why. Give the numbers: the value now, the gap, the measure you chose and the effect you expect.
 
 When no option you can find can reach the done value, say so to the person. Give the evidence: the options you checked, their expected effects and the results so far.
+
+## When a goal reaches its end day
+
+The server opens "Review the goal" for the lead on the end day of a goal. The task gives the goal, its pace, the results of its work products and its scheduled work.
+
+1. Decide the goal with `decide_goal`: met or missed. Give the reason with the numbers.
+2. Decide the hypothesis of the goal with `decide_hypothesis`.
+3. Move or cancel each task that has not started, with `change_scheduled_work`.
