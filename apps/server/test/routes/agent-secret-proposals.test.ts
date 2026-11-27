@@ -92,6 +92,8 @@ describe("the operator decides", () => {
     const read = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()) as { blockedReason: BlockedReason | null };
     expectNothingOwed(read.blockedReason);
     expect((await wakesFor(ctx, company.id, agent.id)).map((w) => w.reason)).toContain("approval_approved");
+    const wake = (await wakesFor(ctx, company.id, agent.id)).find((w) => w.reason === "approval_approved")!;
+    expect(wake.payload).toMatchObject({ secretProposalId: proposal.id, status: "approved", key: "FIGMA_TOKEN" });
   });
 
   it("approving a secret proposal without a value is 400: there is nothing to store", async () => {

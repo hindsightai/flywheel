@@ -80,7 +80,7 @@ export interface InteractionServiceDeps {
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
 export interface HeldCallSeam {
-  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; allowConnection: boolean; note?: string }): Promise<void>;
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; allowConnection: boolean; note?: string; reason?: string }): Promise<void>;
 }
 
 /** What the server writes to open an `approve` request. */
@@ -531,7 +531,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (held?.kind === "run_tool_call") {
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : {}) });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : next === "rejected" && note.trim() ? { reason: note } : {}) });
       const after = await repo.findInteraction(db, companyId, id);
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);

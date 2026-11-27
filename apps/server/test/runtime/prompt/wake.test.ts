@@ -43,6 +43,43 @@ describe("the other texts of a wake", () => {
   });
 });
 
+describe("the decision on a held call", () => {
+  const run = (wakeReason: "approval_approved" | "question_answered", wakePayload: Record<string, unknown>) => sectionNamed(buildRunPrompt({ ...base, wakeReason, wakePayload }).prompt, "## Why you run");
+
+  it("gives the tool, the status of the call and its result, fenced", () => {
+    const section = run("approval_approved", { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "Sent to 3 people." });
+    expect(section).toContain('- Approved: the call of "mail__send". The call ran.');
+    expect(section).toContain(["The call answered:", "```", "Sent to 3 people.", "```"].join("\n"));
+  });
+
+  it("says that an approved call failed, with the answer of the tool", () => {
+    const section = run("approval_approved", { toolActionRequestId: "r-1", toolName: "mail__send", status: "failed", result: "No such list." });
+    expect(section).toContain('- Approved: the call of "mail__send". The call failed.');
+    expect(section).toContain("No such list.");
+  });
+
+  it("says that a change of a rule decided the call, when no person did", () => {
+    expect(run("approval_approved", { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "", byRule: true })).toContain("- A change of a rule decided this. No person did.");
+  });
+
+  it("gives a refused call with the note of the person", () => {
+    const section = run("question_answered", { toolActionRequestId: "r-1", toolName: "mail__send", status: "rejected", note: "Not this list." });
+    expect(section).toContain('- Refused: the call of "mail__send".');
+    expect(section).toContain(["The person wrote:", "```", "Not this list.", "```"].join("\n"));
+  });
+
+  it("gives the key of an approved secret", () => {
+    expect(run("approval_approved", { secretProposalId: "p-1", key: "MAIL_API_KEY", status: "approved" })).toContain('- Approved: the secret "MAIL_API_KEY".');
+  });
+});
+
+describe("a wake that the agent booked", () => {
+  it("gives the note of the agent", () => {
+    const section = sectionNamed(buildRunPrompt({ ...base, wakeReason: "scheduled", wakePayload: { note: "Read the build." } }).prompt, "## Why you run");
+    expect(section).toContain(["Your note:", "```", "Read the build.", "```"].join("\n"));
+  });
+});
+
 describe("a deliverable a person sent back", () => {
   it("gives the deliverable, and quotes the person's note", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { interactionId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });

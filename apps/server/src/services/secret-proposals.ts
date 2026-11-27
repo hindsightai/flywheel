@@ -84,7 +84,7 @@ export function createSecretProposalService(deps: SecretProposalDeps) {
         reason: status === "approved" ? "approval_approved" : "question_answered",
         detail: `secret-proposal:${id}`,
         requestedBy: by,
-        payload: { secretProposalId: id, status },
+        payload: { secretProposalId: id, status, key: row.key },
       });
       const updated = await repo.findProposal(tx, companyId, id);
       return view(updated!);

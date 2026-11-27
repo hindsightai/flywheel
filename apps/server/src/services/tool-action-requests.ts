@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database, type Executor } from "@hindsight-os/db";
-import { ARGUMENT_PREVIEW_CHARS, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolRiskLevel } from "@hindsight-os/shared";
+import { ARGUMENT_PREVIEW_CHARS, SYSTEM_ACTOR, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolRiskLevel } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
@@ -174,6 +174,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     failure: string | null = null,
     note: string | null = null,
     allowsTool = false,
+    result: string | null = null,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       // Task 3.16: the request that holds the call records the same decision, and its task closes.
@@ -203,8 +204,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           taskId: row.taskId,
           reason: status === "rejected" ? "question_answered" : "approval_approved",
           detail: `tool-action-request:${row.id}`,
-          requestedBy: by ?? { kind: "agent", id: v.agentId },
-          payload: { toolActionRequestId: row.id, invocationId: row.invocationId, status },
+          requestedBy: by ?? SYSTEM_ACTOR,
+          payload: { toolActionRequestId: row.id, invocationId: row.invocationId, status, toolName: v.toolName, ...(result !== null ? { result } : {}), ...(status === "rejected" && failure !== null ? { note: failure } : {}), ...(by?.kind === "system" ? { byRule: true } : {}) },
         });
       }
     });
@@ -340,7 +341,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
       // A rule change that released the call carries a note. The request, the timeline and the audit say so.
       const released = body.note !== undefined;
-      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message, released ? (body.note ?? null) : null, prepared.allow !== null);
+      // The wake of the agent carries the answer of the call, cut at 4,000 characters.
+      const answered = result.status === "ok" ? (typeof result.result === "string" ? result.result : JSON.stringify(result.result ?? "")) : result.message;
+      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message, released ? (body.note ?? null) : null, prepared.allow !== null, answered.slice(0, 4000));
       await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status, ...(released ? { releasedByRule: true, note: body.note } : {}) } });
 
       // "Approve and allow this tool": the person's Allow for the call's team. It is written even when the call
@@ -365,8 +368,12 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       return view((await repo.findActionRequest(db, companyId, id))!);
     },
 
-    /** No, and the agent is told so it stops waiting. Nothing is ever sent, and the sealed arguments go with it. */
-    async reject(companyId: string, id: string, by: Actor, note: string | null = null): Promise<ToolActionRequest> {
+    /**
+     * No, and the agent is told so it stops waiting. Nothing is ever sent, and the sealed arguments go with it.
+     * `note` is the note of a rule change that refused the call. `reason` is what the person wrote with the no.
+     * The wake of the agent carries the one that is given.
+     */
+    async reject(companyId: string, id: string, by: Actor, note: string | null = null, reason: string | null = null): Promise<ToolActionRequest> {
       const row = await db.transaction(async (tx) => {
         const locked = await repo.lockActionRequest(tx, companyId, id);
         if (!locked) throw new NotFoundError("No such request", { toolActionRequestId: id });
@@ -377,7 +384,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         return locked;
       });
       const v = (await repo.findActionRequest(db, companyId, id))!;
-      await settle(companyId, row, v, "rejected", by, note, note);
+      await settle(companyId, row, v, "rejected", by, note ?? reason, note);
       await audit({ companyId, type: "approval_resolved", outcome: "denied", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: row.invocationId, details: { toolActionRequestId: id, result: "rejected", ...(note !== null ? { releasedByRule: true, note } : {}) } });
       await updateInvocation(db, companyId, row.invocationId, { status: "denied", errorCode: "approval_rejected", completedAt: new Date() });
       return view((await repo.findActionRequest(db, companyId, id))!);
@@ -387,9 +394,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * Task 3.16: the request door. A person approved or refused the `approve` request a held call made. It
      * reaches the same two methods, so the signature check, the call and the Allow row are the same.
      */
-    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string }): Promise<void> {
+    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string; reason?: string }): Promise<void> {
       if (next === "approved") await service.approve(companyId, toolActionRequestId, by, body);
-      else await service.reject(companyId, toolActionRequestId, by, body.note ?? null);
+      else await service.reject(companyId, toolActionRequestId, by, body.note ?? null, body.reason ?? null);
     },
 
     /**

@@ -158,6 +158,8 @@ export const kinds: Record<string, PromptInput> = {
   "no-network": with_({ abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }),
   "http-harness": with_({ tools: "http" }),
   "http-harness-lead": with_({ tools: "http", plan: { ...stageTaskRun.plan!, byLead: true, accepted: false, onPlanTask: true }, organizationMission: { body: stageTaskRun.organizationMission!.body, byLead: true } }),
+  "held-call-approved": with_({ wakeReason: "approval_approved", wakePayload: { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "Sent to 3 people." } }),
+  "wake-with-a-note": with_({ wakeReason: "scheduled", wakePayload: { note: "Read the build." } }),
   "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },
 };
 

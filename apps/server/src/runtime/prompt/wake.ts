@@ -38,6 +38,24 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   reflection: "A reflection on a piece of work is due.",
 };
 
+/** What the wake row says about a decision on a held call or a secret, or the note of a wake that the agent booked. */
+function decisionLines(reason: WakeReason, payload: Record<string, unknown>): string[] {
+  const lines: string[] = [];
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  if (typeof payload.toolActionRequestId === "string") {
+    const tool = JSON.stringify(text(payload.toolName) || "a tool");
+    if (payload.status === "rejected") lines.push(`- Refused: the call of ${tool}.`);
+    else lines.push(`- Approved: the call of ${tool}. ${payload.status === "failed" ? "The call failed." : "The call ran."}`);
+    if (payload.byRule === true) lines.push("- A change of a rule decided this. No person did.");
+    // The answer of a tool is text from outside the organization. It is data, so it is in a fence.
+    if (text(payload.result)) lines.push("The call answered:", fence(text(payload.result)));
+    if (text(payload.note)) lines.push(payload.byRule === true ? "The reason:" : "The person wrote:", fence(text(payload.note)));
+  }
+  if (typeof payload.secretProposalId === "string" && text(payload.key)) lines.push(`- ${payload.status === "approved" ? "Approved" : "Refused"}: the secret ${JSON.stringify(text(payload.key))}.`);
+  if (reason === "scheduled" && text(payload.note)) lines.push("Your note:", fence(text(payload.note)));
+  return lines;
+}
+
 /** Why the run started, and what looks stuck. */
 export function wakeSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
@@ -48,6 +66,7 @@ export function wakeSection(input: PromptInput): string[] {
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
   lines.push("", "## Why you run", filedWords ?? carryOn ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
+  lines.push(...decisionLines(input.wakeReason, payload));
   if (input.wakeReason === "supervision") {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];
     lines.push("", "## What looks stuck");

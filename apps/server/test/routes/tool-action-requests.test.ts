@@ -115,6 +115,10 @@ describe("a call that needs the operator", () => {
     const invocation = await onlyInvocation(ctx, company.id);
     expect(invocation).toMatchObject({ status: "succeeded" });
     expect((await wakesFor(ctx, company.id, agent.id)).map((w) => w.reason)).toContain("approval_approved");
+    const wake = (await wakesFor(ctx, company.id, agent.id)).find((w) => w.reason === "approval_approved")!;
+    expect(wake.payload).toMatchObject({ status: "executed" });
+    expect(String((wake.payload as { toolName?: unknown }).toolName)).toContain("create_page");
+    expect(String((wake.payload as { result?: unknown }).result)).toContain("page-1");
   });
 
   it("if the arguments changed between the approval and the call, nothing is sent", async () => {
@@ -181,6 +185,8 @@ describe("a call that needs the operator", () => {
     expect((await ctx.db.select().from(tasks).where(eq(tasks.id, own.id)))[0]?.status).toBe("cancelled");
     expect((await ctx.db.select().from(toolActionRequests).where(eq(toolActionRequests.companyId, company.id)))[0]?.status).toBe("rejected");
     expect((await wakesFor(ctx, company.id, agent.id)).map((w) => w.reason)).toContain("question_answered");
+    const refused = (await wakesFor(ctx, company.id, agent.id)).find((w) => w.reason === "question_answered")!;
+    expect(refused.payload).toMatchObject({ status: "rejected", note: "Not that page." });
   });
 
   it("refuses a change asked on a held call", async () => {
