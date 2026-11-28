@@ -6,9 +6,6 @@ import { setupRequestOf } from "../../src/services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
-
 /**
  * Answering a setup task.
  *
@@ -93,23 +90,6 @@ describe("answering the north star in setup", () => {
     const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
     expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", doneValue: 5000, status: "active" })]);
     expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers. The done value: 5000." });
-  });
-
-  /** The setup answer does what the person's PUT does after the commit: it retains the north-star event. */
-  it("retains the north-star event after the commit", async () => {
-    const { request } = await northStarAsk();
-    expect((await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers", doneValue: 5000 })).status).toBe(200);
-    const [set] = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      const retained = ctx.hindsight.retained("hos-acme-media-network").filter((item) => item.tags.includes("kind:north-star"));
-      if (retained.length > 0 || Date.now() > deadline) {
-        expect(retained).toEqual([expect.objectContaining({ documentId: `north-star:${set!.id}` })]);
-        expect(retained[0]!.tags).toEqual(expect.arrayContaining(["measure:readers"]));
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 20));
-    }
   });
 
   it("takes no done value", async () => {

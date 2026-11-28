@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  type CommentReaction,
   QueuedComment,
   Task,
   TaskComment,
@@ -100,11 +99,6 @@ export function patchComment(companyId: string, commentId: string, patch: TaskCo
 
 export function deleteComment(companyId: string, commentId: string): Promise<void> {
   return apiFetch(`/companies/${companyId}/comments/${commentId}`, { method: "DELETE" });
-}
-
-/** P9 W4: thumbs up or down on an agent's comment; the server remembers it in the agent's scope. */
-export function reactToComment(companyId: string, commentId: string, reaction: CommentReaction): Promise<void> {
-  return apiFetch(`/companies/${companyId}/comments/${commentId}/reaction`, { method: "POST", body: reaction });
 }
 
 export function createRelation(companyId: string, taskId: string, input: TaskRelationCreate): Promise<TaskRelation> {
@@ -251,14 +245,6 @@ export function usePatchComment(companyId: string) {
   return useMutation({
     mutationFn: ({ commentId, patch }: { commentId: string; patch: TaskCommentPatch }) => patchComment(companyId, commentId, patch),
     onSuccess: () => void invalidateCompany(queryClient, companyId),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useReactToComment(companyId: string) {
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ commentId, reaction }: { commentId: string; reaction: CommentReaction }) => reactToComment(companyId, commentId, reaction),
     onError: (err) => toastError(err),
   });
 }

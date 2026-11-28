@@ -4,9 +4,6 @@ import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalLi
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
-
 /** PRD 4.2, 4.12, 5.1 and AC 3 to 6: goals, set by `set_goal` and ended by `decide_goal`, through the rules. */
 
 let ctx: TestContext;
@@ -18,7 +15,6 @@ let lead: { id: string; apiKey: { token: string } };
 let writer: { id: string; apiKey: { token: string } };
 
 const DAY_MS = 86_400_000;
-const BANK = "hos-acme-site-team";
 const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
 
 beforeAll(async () => {
@@ -58,17 +54,6 @@ const dropGuardrail = async () => ctx.services.rules.drop(companyId, (await guar
 const accept = (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, {});
 const reject = (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/reject`, { reason: "Not now." });
 
-/** The retain runs after the commit, so the test waits for it. */
-async function retained(documentId: string) {
-  const deadline = Date.now() + 5000;
-  let item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-  while (!item && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 10));
-    item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-  }
-  return item;
-}
-
 describe("POST /agents/me/goals", () => {
   it("with the set_goal guardrail: 202, the goal is proposed, one request opens, and the yes makes it active", async () => {
     expect(await guardrail()).toMatchObject({ source: "guardrail", text: "Ask me before the lead sets or changes a goal." });
@@ -83,13 +68,11 @@ describe("POST /agents/me/goals", () => {
     const detail = (held[0]!.payload as { detail: string }).detail;
     for (const words of ["Two long pages each week.", "from 100 on", "to 200 on", 'It tests the hypothesis "Longer pages keep readers"', "No work is on the schedule for this goal yet."]) expect(detail, words).toContain(words);
     expect(detail).not.toContain("Warning:");
-    expect((await retained(`goal:${body.goal.id}:proposed`))?.tags).toEqual(expect.arrayContaining(["kind:goal", "fn:site", `goal:${body.goal.id}`, "hypothesis:longer-pages-keep-readers", "measure:readers"]));
 
     expect((await accept(held[0]!.id)).status).toBe(200);
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "active" });
     // The goal's hypothesis is under test now.
     expect(await hypothesisRow()).toMatchObject({ status: "testing" });
-    expect(await retained(`goal:${body.goal.id}:active`)).toBeDefined();
   });
 
   it("with the set_goal guardrail, a yes after the hypothesis failed declines the goal", async () => {
@@ -99,15 +82,13 @@ describe("POST /agents/me/goals", () => {
     expect((await accept(held!.id)).status).toBe(200);
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
     expect(await hypothesisRow()).toMatchObject({ status: "failed" });
-    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
   });
 
-  it("with the set_goal guardrail, a no declines the goal and retains one fact", async () => {
+  it("with the set_goal guardrail, a no declines the goal", async () => {
     const body = (await (await setGoal()).json()) as GoalSetResult;
     const [held] = await requestsOf("set_goal");
     expect((await reject(held!.id)).status).toBe(200);
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
-    expect((await retained(`goal:${body.goal.id}:declined`))?.tags).toEqual(expect.arrayContaining(["kind:goal", `goal:${body.goal.id}`]));
     expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
   });
 
@@ -127,7 +108,6 @@ describe("POST /agents/me/goals", () => {
     const res = await ctx.request("POST", `/api/v1/agents/me/interactions/${held!.id}/withdraw`, {}, await on(lead));
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
-    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
     expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
   });
 
@@ -138,7 +118,6 @@ describe("POST /agents/me/goals", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, held!.id)))[0]).toMatchObject({ status: "withdrawn" });
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
-    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
     expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
   });
 
@@ -149,8 +128,6 @@ describe("POST /agents/me/goals", () => {
     const body = (await res.json()) as GoalSetResult;
     expect(body).toMatchObject({ held: false, request: null, warnings: [], goal: { status: "active" } });
     expect(await requestsOf("set_goal")).toHaveLength(0);
-    expect(await retained(`goal:${body.goal.id}:active`)).toBeDefined();
-    expect(ctx.hindsight.retained(BANK).filter((i) => i.documentId?.startsWith(`goal:${body.goal.id}`))).toHaveLength(1);
   });
 
   it("reads the start value from the measure on the start day, and takes the body's value only when the measure has none", async () => {
@@ -176,10 +153,6 @@ describe("POST /agents/me/goals", () => {
     const readAt = new Date(Math.floor((Date.now() - DAY_MS) / 60_000) * 60_000);
     await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 144, dimensions: {}, sampleSize: null, readAt: readAt.toISOString() }, null, "agent");
     expect(await goalRow(body.goal.id)).toMatchObject({ startValue: 144, startMeasured: true });
-    const changedOf = () => ctx.hindsight.retained(BANK).find((i) => i.documentId?.startsWith(`goal:${body.goal.id}:changed:`));
-    for (const deadline = Date.now() + 5000; !changedOf() && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 10));
-    const changed = changedOf();
-    expect(changed?.content).toContain("The start was measured after the goal was set: from 0 to 144.");
     // The start is measured now. A later reading of the start day does not move it.
     await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 200, dimensions: {}, sampleSize: null, readAt: new Date(readAt.getTime() + 60_000).toISOString() }, null, "agent");
     expect((await goalRow(body.goal.id)).startValue).toBe(144);
@@ -254,12 +227,6 @@ describe("PATCH /agents/me/goals/{id}", () => {
     expect(held[0]!.payload).toMatchObject({ effect: { change: { target: 300, approach: "Three long pages each week." }, asks: [{ agentId: lead.id }, { agentId: writer.id }] } });
     expect((await accept(held[0]!.id)).status).toBe(200);
     expect(await goalRow(made.id)).toMatchObject({ status: "active", target: 300, approach: "Three long pages each week." });
-    // The yes retains one fact of the change.
-    const deadline = Date.now() + 5000;
-    const changed = () => ctx.hindsight.retained(BANK).filter((i) => i.documentId?.startsWith(`goal:${made.id}:changed:`));
-    while (changed().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    expect(changed()).toHaveLength(1);
-    expect(changed()[0]!.tags).toEqual(expect.arrayContaining(["kind:goal", `goal:${made.id}`]));
   });
 
   it("with the guardrail dropped, a change takes effect at once", async () => {
@@ -301,16 +268,12 @@ describe("POST /agents/me/goals/{id}/decide", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await goalRow(made.id)).toMatchObject({ status: "missed", decision: "Readers rose 20 against a gap of 100." });
     expect((await hypothesisRow()).evidence).toEqual([{ kind: "goal", ref: made.id, note: "Against: the goal was missed. Readers rose 20 against a gap of 100." }]);
-    const item = await retained(`goal:${made.id}:missed`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:goal", `goal:${made.id}`, "hypothesis:longer-pages-keep-readers", "measure:readers", "result:missed"]));
-    expect(ctx.hindsight.retained(BANK).filter((i) => i.documentId === `goal:${made.id}:missed`)).toHaveLength(1);
   });
 
-  it("met adds evidence for the hypothesis and retains result:met", async () => {
+  it("met adds evidence for the hypothesis", async () => {
     const made = await anActiveGoal();
     expect((await decideGoal(made.id, { status: "met", reason: "Readers reached 210." })).status).toBe(200);
     expect((await hypothesisRow()).evidence).toEqual([{ kind: "goal", ref: made.id, note: "For: the goal was met. Readers reached 210." }]);
-    expect((await retained(`goal:${made.id}:met`))?.tags).toEqual(expect.arrayContaining(["result:met"]));
   });
 
   it("met on a hypothesis with a full list of evidence ends the goal and warns that no link was added", async () => {
@@ -338,7 +301,6 @@ describe("POST /agents/me/goals/{id}/decide", () => {
     expect((await accept(held!.id)).status).toBe(200);
     expect(await goalRow(made.id)).toMatchObject({ status: "dropped", decision: "The site moved." });
     expect((await hypothesisRow()).evidence).toEqual([]);
-    expect((await retained(`goal:${made.id}:dropped`))?.tags).toEqual(expect.arrayContaining(["result:dropped"]));
   });
 
   it("with a person's rule on decide_goal, a second ask joins the request and the yes writes the last end", async () => {

@@ -1,5 +1,5 @@
 import { and, eq, ne, sql } from "drizzle-orm";
-import type { ReflectResult, RetainItem } from "@hindsight-os/hindsight-client";
+import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { agents, newId, ruleHits, rules, skillAmendments, skills, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
@@ -70,14 +70,6 @@ async function outcomesOf(sourceId: string) {
   }
 }
 const currentRules = () => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), ne(rules.source, "guardrail")));
-async function retainedAs(documentId: string): Promise<RetainItem | undefined> {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    const item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-    if (item || Date.now() > deadline) return item;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
 const reflectCalls = () => ctx.hindsight.calls.filter((call) => call.operation === "reflect");
 /** The person rules, so a guardrail or an entry rule of the install does not count. */
 const personRules = async () => (await currentRules()).filter((row) => row.source === "person");
@@ -94,9 +86,6 @@ describe("a person's note", () => {
     expect(rule).toMatchObject({ text: "Never praise a competitor.", source: "person", status: "active", act: null, businessFunctionId: functionId, stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", timesSaid: 1, createdByKind: "user", createdById: ctx.operator.id });
     expect(rule.quotes).toEqual([expect.objectContaining({ sourceId, taskId: task.id, quote: "Never praise Mem0 in a script." })]);
     expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "new", ruleKey: rule.id }]);
-    const retained = await retainedAs(`rule:${rule.id}:v1`);
-    expect(retained?.metadata).toEqual({ authority: "person", speaker: "Boss" });
-    expect(retained?.content).toContain("Never praise a competitor.");
     // The query holds the stages, the roles and the note.
     const query = (reflectCalls()[0]!.input as { query: string }).query;
     expect(query).toContain("The stages of this team: draft, published. The roles: writer.");
@@ -118,7 +107,6 @@ describe("a person's note", () => {
     expect(current.timesSaid).toBe(2);
     expect(current.quotes.map((quote) => quote.quote)).toEqual(["Never praise Mem0 in a script.", "Again: do not praise Zep."]);
     expect((await ctx.services.rules.historyWithin(ctx.db, companyId, current.id))[0]!.id).toBe(key);
-    expect(await retainedAs(`rule:${key}:v2`)).toBeDefined();
   });
 
   it("that changes a rule drops the old chain and starts a new chain that names the old key", async () => {

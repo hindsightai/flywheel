@@ -423,27 +423,24 @@ describe("a person rule", () => {
     const [row] = await ctx.db.select().from(teams).where(eq(teams.id, teamId));
     return ctx.hindsight.banks.get(row!.hindsightBankId!)!;
   };
-  /** A person rule of the function, as a note makes it, with its directive in the bank and its first version retained. */
+  /** A person rule of the function, as a note makes it, with its directive in the bank. */
   async function aPersonRule(text = "Never praise a competitor.", over: { supersedesRuleKey?: string | null } = {}): Promise<string> {
     const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: over.supersedesRuleKey ?? null }, person());
-    await ctx.services.memory.retainRule(companyId, { key: made.id, version: 1, text, checkQuestion: null, stageKey: null, businessFunctionId: functionId, personId: ctx.operator.id, status: "active" });
     await ctx.services.personRules.syncDirective(companyId, made.id);
     return made.id;
   }
   const currentOf = async (key: string) => (await history(key)).at(-1)!;
-  const documentIds = async () => (await bankOfTeam()).retained.map((item) => item.documentId);
   const learned = async (): Promise<LearnedRuleList> => {
     const res = await ctx.request("GET", `${base()}/learned?teamId=${teamId}`);
     expect(res.status, await res.clone().text()).toBe(200);
     return res.json();
   };
 
-  it("takes an edit of the text, the stage, the role and the check, retains the new version and writes the directive", async () => {
+  it("takes an edit of the text, the stage, the role and the check, and writes the directive", async () => {
     const key = await aPersonRule();
     const res = await ctx.request("PATCH", `${base()}/${key}`, { text: "Never praise a rival.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a rival?" });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ text: "Never praise a rival.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a rival?", status: "active", source: "person", replacesRuleId: key });
-    expect(await documentIds()).toContain(`rule:${key}:v2`);
     expect((await bankOfTeam()).directives.get(`rule:${key}`)).toMatchObject({ content: "Never praise a rival. Check: Does the work praise a rival? (Stage: draft.)" });
   });
 
@@ -454,15 +451,13 @@ describe("a person rule", () => {
     expect(await res.json()).toMatchObject({ text: "Never praise a competitor.", checkQuestion: "Does the work praise a competitor?" });
   });
 
-  it("on Remove gets a dropped row, loses its directive and loses every retained version", async () => {
+  it("on Remove gets a dropped row and loses its directive", async () => {
     const key = await aPersonRule();
     const edited = (await (await ctx.request("PATCH", `${base()}/${key}`, { text: "Never praise a rival." })).json()) as RuleBody;
-    expect(await documentIds()).toEqual(expect.arrayContaining([`rule:${key}:v1`, `rule:${key}:v2`]));
     const res = await ctx.request("POST", `${base()}/${edited.id}/drop`);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ status: "dropped", replacesRuleId: edited.id });
     expect((await bankOfTeam()).directives.has(`rule:${key}`)).toBe(false);
-    expect((await documentIds()).filter((id) => id?.startsWith(`rule:${key}:`))).toEqual([]);
   });
 
   it("on Remove brings back the older rule that its chain replaced", async () => {
@@ -478,7 +473,7 @@ describe("a person rule", () => {
     expect((await bankOfTeam()).directives.has(`rule:${newer}`)).toBe(false);
   });
 
-  it("on Restore gets a new active row under the same key, its directive and a retained version, and the old rows stay retired", async () => {
+  it("on Restore gets a new active row under the same key and its directive, and the old rows stay retired", async () => {
     const key = await aPersonRule();
     const dropped = (await (await ctx.request("POST", `${base()}/${key}/drop`)).json()) as RuleBody;
     const res = await ctx.request("POST", `${base()}/${key}/restore`);
@@ -488,7 +483,6 @@ describe("a person rule", () => {
     expect(rows.map((row) => row.status)).toEqual(["active", "dropped", "active"]);
     expect(rows.slice(0, 2).every((row) => row.retiredAt !== null)).toBe(true);
     expect((await bankOfTeam()).directives.get(`rule:${key}`)).toMatchObject({ content: "Never praise a competitor." });
-    expect(await documentIds()).toContain(`rule:${key}:v3`);
   });
 
   it("on Restore of a rule that replaced an older rule drops the older rule again, so one directive is left", async () => {
@@ -506,16 +500,6 @@ describe("a person rule", () => {
     const directives = (await bankOfTeam()).directives;
     expect(directives.has(`rule:${newer}`)).toBe(true);
     expect(directives.has(`rule:${older}`)).toBe(false);
-  });
-
-  it("keeps a version that a Restore retained when the forget of the Remove runs late", async () => {
-    const key = await aPersonRule();
-    await ctx.request("POST", `${base()}/${key}/drop`);
-    expect((await ctx.request("POST", `${base()}/${key}/restore`)).status).toBe(200);
-    expect(await documentIds()).toContain(`rule:${key}:v3`);
-    // The forget of the Remove, for the dropped row at version 2, runs only now.
-    await ctx.services.personRules.forgetRule(companyId, key, 2);
-    expect(await documentIds()).toContain(`rule:${key}:v3`);
   });
 
   it("refuses a Restore of a rule that is not removed", async () => {

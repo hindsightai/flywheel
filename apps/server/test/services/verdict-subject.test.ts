@@ -1,23 +1,17 @@
 import { and, eq } from "drizzle-orm";
-import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { documentAnnotations, documents, newId, tasks as tasksTable } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { verdictSubject } from "../../src/services/verdict-subject";
 
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
-
-/** Plan Part B, Task B1: a retained verdict names the version and the part of the deliverable the note is about. */
+/** Plan Part B, Task B1: a verdict is about one version and one part of the deliverable. */
 
 let ctx: TestContext;
 let companyId: string;
 let functionId: string;
 let cardTypeId: string;
 let writer: { id: string; apiKey: { token: string } };
-
-const BANK = "hos-acme-battlecards-team";
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "verdictsubject" });
@@ -41,14 +35,6 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
-async function retainedAs(documentId: string): Promise<RetainItem | undefined> {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    const item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-    if (item || Date.now() > deadline) return item;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
 
 /** A held card with the bodies written as its versions, in order. It returns the card and the open request. */
 async function aHeldCard(bodies: string[]): Promise<{ card: { id: string }; requestId: string; workProductId: string; key: Record<string, string> }> {
@@ -68,58 +54,30 @@ async function aHeldCard(bodies: string[]): Promise<{ card: { id: string }; requ
 const deliverableOf = async (workProductId: string) =>
   (await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))))[0]!;
 
-describe("a retained verdict", () => {
-  it("names the version and the passage the person marked", async () => {
-    const { card, requestId, workProductId } = await aHeldCard(["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]);
+describe("the part of a deliverable that a verdict is about", () => {
+  const subjectOf = (taskId: string) => verdictSubject(ctx.db, companyId, { taskId, payload: {} }, ctx.operator.id);
+
+  it("is the passage the person marked, with the version", async () => {
+    const { card, workProductId } = await aHeldCard(["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]);
     const doc = await deliverableOf(workProductId);
     await ctx.services.annotations.create(companyId, doc.id, { quote: "Pricing: call us.", body: "Say the price." }, { kind: "user", id: ctx.operator.id });
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
-    const item = await retainedAs(`verdict:${card.id}:r1`);
-    const lines = item!.content.split("\n");
-    expect(lines[0]).toBe("Boss (the person) wrote:");
-    expect(lines[1]).toMatch(/^Sent back for a change ".+" on Mem0, version 2\.$/);
-    expect(lines[2]).toBe("The note: Name the pricing.");
-    expect(lines[3]).toBe("The part the note is about: Pricing: call us.");
+    expect(await subjectOf(card.id)).toEqual({ workProductTitle: "Mem0", revisionNumber: 2, excerpt: "Pricing: call us." });
   });
 
-  it("quotes the first 600 characters of the version when the person marked no passage", async () => {
+  it("is the first 600 characters of the version when the person marked no passage", async () => {
     const long = "Mem0 stores facts. ".repeat(50);
-    const { card, requestId } = await aHeldCard(["A draft.", long]);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Too long." })).status).toBe(200);
-    const item = await retainedAs(`verdict:${card.id}:r1`);
-    expect(item!.content).toContain("on Mem0, version 2.");
-    expect(item!.content).toContain(`The part the note is about: ${long.slice(0, 600)}`);
-    expect(item!.content).not.toContain(long.slice(0, 601));
-  });
-
-  it("keeps the text it had for a card with no work product", async () => {
-    const task = await createTask(ctx, companyId, { title: "Hook", assignee: { kind: "agent", id: writer.id }, status: "in_progress", businessFunctionId: functionId });
-    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
-    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Post it" }, key);
-    expect(asked.status).toBe(201);
-    const requestId = ((await asked.json()) as { id: string }).id;
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Not yet." })).status).toBe(200);
-    const item = await retainedAs(`verdict:${task.id}:r1`);
-    expect(item!.content).toBe('Boss (the person) wrote:\nA person sent back for a change "Post it".\n\nNot yet.');
-  });
-
-  it("names the version alone when the person approves with no note", async () => {
-    const { card, requestId } = await aHeldCard(["A draft.", "The final."]);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
-    const item = await retainedAs(`verdict:${card.id}:r1`);
-    expect(item!.content).toMatch(/^Boss \(the person\) wrote:\nApproved ".+" on Mem0, version 2\.$/);
+    const { card } = await aHeldCard(["A draft.", long]);
+    expect(await subjectOf(card.id)).toEqual({ workProductTitle: "Mem0", revisionNumber: 2, excerpt: long.slice(0, 600) });
   });
 
   it("ignores a passage that another person marked or that is resolved", async () => {
-    const { card, requestId, workProductId } = await aHeldCard(["Mem0 is a memory layer.\n\nPricing: call us."]);
+    const { card, workProductId } = await aHeldCard(["Mem0 is a memory layer.\n\nPricing: call us."]);
     const doc = await deliverableOf(workProductId);
     const mark = (quote: string, createdById: string, resolved: boolean) =>
       ctx.db.insert(documentAnnotations).values({ id: newId(), companyId, documentId: doc.id, revisionId: doc.currentRevisionId, quote, createdByKind: "user", createdById, ...(resolved ? { resolvedAt: new Date(), resolvedByUserId: ctx.operator.id } : {}) });
     await mark("Pricing: call us.", crypto.randomUUID(), false);
     await mark("Pricing: call us.", ctx.operator.id, true);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
-    const item = await retainedAs(`verdict:${card.id}:r1`);
-    expect(item!.content).toContain("The part the note is about: Mem0 is a memory layer.\n\nPricing: call us.");
+    expect((await subjectOf(card.id))?.excerpt).toBe("Mem0 is a memory layer.\n\nPricing: call us.");
   });
 });
 

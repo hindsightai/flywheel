@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 15
+version: 16
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -22,8 +22,6 @@ Your function's routine says how many days a deliverable needs to settle. Read o
 Find the deliverables with `list_work_products`. Each one gives its newest readings. Read all the readings of one deliverable with `get_work_product`.
 
 A settled deliverable with no reading has no result yet. Read its number and record it with `record_reading`. Give the deliverable's work product.
-
-The server compares each reading with the same number of other deliverables of the type at the same age. The memory of the reading gives the baseline, the count of deliverables and the middle half. Use that comparison. Do not work out a median of your own for one deliverable.
 
 When the server gives you a task that starts with "Read the result of", do this.
 

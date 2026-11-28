@@ -19,8 +19,8 @@ export interface ExperimentServiceDeps {
   log: Logger;
   progress: Pick<ProgressService, "read">;
   tasks: Pick<TaskService, "openTriggered">;
-  /** Part E2: a decided test goes to the team's memory. */
-  memory?: Pick<MemoryService, "retainExperiment" | "syncLabelsOf">;
+  /** The label groups of the team bank follow each test. */
+  memory?: Pick<MemoryService, "syncLabelsOf">;
   now?: () => Date;
 }
 
@@ -181,13 +181,6 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       });
       log.info("experiment decided", { companyId, experimentId: id, decision: input.decision, agentId });
       if (input.decision !== "extended") void deps.memory?.syncLabelsOf(companyId, row.businessFunctionId);
-      // Part E2: the result goes to the team's memory after the commit, with the medians the readout gives.
-      if (deps.memory && input.decision !== "extended") {
-        const memory = deps.memory;
-        void withReadout(companyId, row.businessFunctionId, [row])
-          .then(([read]) => (read ? memory.retainExperiment({ companyId, agentId, experiment: read, decidedOn: dayOf(now()) }) : undefined))
-          .catch((err: unknown) => log.warn("the decided test was not retained", { companyId, experimentId: id, error: err instanceof Error ? err.message : String(err) }));
-      }
       return repo.toExperiment(row);
     },
 

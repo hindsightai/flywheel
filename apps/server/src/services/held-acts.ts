@@ -52,7 +52,7 @@ import type { PreparedPick, SolutionService } from "./solutions";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
-import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
+import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { MemoryService } from "./memory";
 import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
@@ -443,8 +443,8 @@ interface HeldActServiceDeps {
   teams: Pick<TeamService, "createWithin" | "ensureBankAfterCreate">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
-  /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf" | "prepareFunctionBank">;
+  /** The bank of a new function, and the label groups of the team bank after a decided hypothesis. */
+  memory?: Pick<MemoryService, "syncLabelsOf" | "prepareFunctionBank">;
   /** PRD 4.6 and Task C4: runs "Plan the schedule" soon when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
@@ -471,12 +471,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
     return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId });
-  }
-
-  /** The retains of a write of a goal, after the commit: the goal event, and the hypothesis that moved to testing. */
-  function retainWritten(companyId: string, agentId: string, written: GoalWritten, reason: string): void {
-    if (written.event) void deps.memory?.retainGoal({ companyId, agentId, goal: written.goal, event: written.event, reason });
-    if (written.testing) void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: written.testing, reason });
   }
 
   /**
@@ -774,7 +768,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
         if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
-        if (!rule) return { kind: "done" as const, set: await setNorthStarWithin(tx, companyId, fn.id, change) };
+        if (!rule) {
+          await setNorthStarWithin(tx, companyId, fn.id, change);
+          return { kind: "done" as const };
+        }
         const waiting = waitingEffectOf(open, "change_north_star");
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
@@ -783,7 +780,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
       if (outcome.kind === "done") {
         log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKey: change.measureKey, reason });
-        if (outcome.set) void deps.memory?.retainNorthStar({ companyId, agentId, northStar: outcome.set, reason });
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -830,10 +826,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: HYPOTHESIS_SAME };
       if (outcome.kind === "done") {
         log.info("an agent decided a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, status: change.status, reason });
-        if (outcome.decided.changed) {
-          void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: outcome.decided.hypothesis, reason });
-          void deps.memory?.syncLabelsOf(companyId, outcome.decided.hypothesis.businessFunctionId);
-        }
+        if (outcome.decided.changed) void deps.memory?.syncLabelsOf(companyId, outcome.decided.hypothesis.businessFunctionId);
         return { held: false, request: null, message: HYPOTHESIS_DECIDED };
       }
       log.info("a rule held a decision on a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -878,11 +871,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       );
       if (outcome.kind === "done") {
         log.info("an agent set a goal", { companyId, businessFunctionId: found.id, agentId, goalId, reason });
-        retainWritten(companyId, agentId, outcome.written, reason);
         return { held: false, request: null, message: GOAL_SET, goal: outcome.written.goal, warnings: outcome.warnings };
       }
       log.info("a rule held a goal", { companyId, businessFunctionId: found.id, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
-      void deps.memory?.retainGoal({ companyId, agentId, goal: outcome.goal, event: "status", reason });
       return { held: true, request: outcome.made, message: heldSentence("The goal", outcome.rule), goal: outcome.goal, warnings: outcome.warnings };
     },
 
@@ -922,7 +913,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: GOAL_SAME, goal: outcome.goal, warnings: await goalWarningsOf(db, companyId, found) };
       if (outcome.kind === "done") {
         log.info("an agent changed a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, reason });
-        retainWritten(companyId, agentId, outcome.written, reason);
         return { held: false, request: null, message: outcome.written.event === "status" ? GOAL_SET : GOAL_CHANGED, goal: outcome.written.goal, warnings: await goalWarningsOf(db, companyId, outcome.written.goal) };
       }
       log.info("a rule held a change of a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -960,7 +950,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       );
       if (outcome.kind === "done") {
         log.info("an agent ended a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, status: input.status, reason });
-        void deps.memory?.retainGoal({ companyId, agentId, goal: outcome.goal, event: "status", reason });
         return { held: false, request: null, message: goalEnded(input.status), goal: outcome.goal, warnings: [] };
       }
       log.info("a rule held the end of a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -990,7 +979,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       });
       if (outcome.kind === "done") {
         log.info("an agent put work on the schedule", { companyId, businessFunctionId: found.id, agentId, count: outcome.made.length });
-        void deps.memory?.retainPlan({ companyId, agentId, businessFunctionId: found.id, at: new Date(), work: items });
         await refreshGoalCards(companyId, items.flatMap((item) => (item.goalId ? [item.goalId] : [])));
         return { held: false, request: null, message: SCHEDULED(outcome.made.length), items: outcome.made };
       }
@@ -1035,14 +1023,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
 
     /**
      * The no to a held act that leaves a record behind. A no to a new goal declines it. A no to a change of an active
-     * goal changes nothing. Null when nothing is left to do after the commit.
+     * goal changes nothing.
      */
-    async declineHeldWithin(tx: Executor, companyId: string, effect: RequestEffect): Promise<AfterCommit | null> {
-      if (effect.kind !== "set_goal") return null;
+    async declineHeldWithin(tx: Executor, companyId: string, effect: RequestEffect): Promise<void> {
+      if (effect.kind !== "set_goal") return;
       await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
-      const declined = await declineGoalWithin(tx, companyId, effect.goalId, deps.plan);
-      const memory = deps.memory;
-      return declined && memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal: declined, event: "status", reason: effect.reason }) : null;
+      await declineGoalWithin(tx, companyId, effect.goalId, deps.plan);
     },
 
     /**
@@ -1113,43 +1099,31 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_north_star": {
           const set = await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change);
           if (!set) throw new Error("That business function no longer exists, so the north star did not change.");
-          const memory = deps.memory;
-          return memory ? () => memory.retainNorthStar({ companyId, agentId: effect.agentId, northStar: set, reason: effect.reason }) : null;
+          return null;
         }
         case "decide_hypothesis": {
           const decided = await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date()));
           if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
           const memory = deps.memory;
-          return decided.changed && memory
-            ? async () => {
-                await memory.retainHypothesis({ companyId, agentId: effect.agentId, hypothesis: decided.hypothesis, reason: effect.reason });
-                await memory.syncLabelsOf(companyId, decided.hypothesis.businessFunctionId);
-              }
-            : null;
+          return decided.changed && memory ? () => memory.syncLabelsOf(companyId, decided.hypothesis.businessFunctionId) : null;
         }
         case "set_goal": {
           // The function lock first, as the agent's path takes it: function, goal, hypothesis.
           if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not change.");
-          const written = await applyGoalWithin(tx, companyId, effect.goalId, effect.change, deps.plan);
-          return () => {
-            retainWritten(companyId, effect.agentId, written, effect.reason);
-            return Promise.resolve();
-          };
+          await applyGoalWithin(tx, companyId, effect.goalId, effect.change, deps.plan);
+          return null;
         }
         case "decide_goal": {
           if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not end.");
-          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason, deps.plan, log);
-          const memory = deps.memory;
-          return memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal, event: "status", reason: effect.reason }) : null;
+          await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason, deps.plan, log);
+          return null;
         }
         case "schedule_work": {
           const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
           if (!fn) throw new Error("That business function no longer exists, so the schedule did not change.");
           const touched: string[] = [];
-          const planned: Array<{ agentId: string; items: ReadonlyArray<{ title: string; startsAt: string; goalId: string | null }> }> = [];
           for (const ask of effect.asks) {
             if ("items" in ask) {
-              planned.push({ agentId: ask.agentId, items: ask.items });
               // The fields and the open work products can differ from the time of the ask.
               await checkWorkProductsOfItems(tx, companyId, fn, ask.items, deps.workProducts);
               const made = await scheduleWithin(tx, deps, companyId, fn, ask.items, ask.agentId, by);
@@ -1166,12 +1140,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
             else await updateTask(tx, companyId, task.id, { startsAt: new Date(ask.startsAt) });
             if (task.goalId) touched.push(task.goalId);
           }
-          const memory = deps.memory;
-          return async () => {
-            await refreshGoalCards(companyId, touched);
-            const at = new Date();
-            for (const ask of planned) await memory?.retainPlan({ companyId, agentId: ask.agentId, businessFunctionId: fn.id, at, work: ask.items });
-          };
+          return () => refreshGoalCards(companyId, touched);
         }
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.

@@ -1,7 +1,7 @@
 ---
 name: inspecting-a-video-before-it-goes-out
 description: "Open this when you must inspect a still or a video before it goes out. Read here how to use `qc`, the checklist, how to report a defect with its region or time, and how to decide."
-version: 5
+version: 6
 tags: [solution, youtube, review]
 ---
 
@@ -84,6 +84,6 @@ Every review ends in a decision, in the same run. `asking-for-and-doing-a-review
 - A missing self-check is not a defect. Run the checks yourself, because they are commands.
 - One round per defect. When the same defect is still open after the maker's revision, send it back once more. Then tell the team lead in a comment on the work product's task: name each open defect, its time or region, and the check that shows it. Ask for a clearer plan or a simpler shot for the next pass.
 - When a voice, a look or a style keeps failing for a reason its rules cannot fix, on two builds, say so in the decision. Tell the team lead, and name the two builds.
-- The decision is the record. Memory keeps it. Make it complete: what you checked, the outcome, each reason, each required change, and, when you approve after a revision, what fixed it.
+- The decision is the record. Make it complete: what you checked, the outcome, each reason, each required change, and, when you approve after a revision, what fixed it.
 
 Your job is to find what is wrong and name it. Whether a video is worth publishing is the team lead's decision.

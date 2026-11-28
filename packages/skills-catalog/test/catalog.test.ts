@@ -458,7 +458,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("15");
+      expect(String(skill().frontmatter.version)).toBe("16");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -487,13 +487,13 @@ describe("the shipped skills", () => {
     for (const solution of Object.values(SOLUTIONS)) expect(solution.skills.filter((skill) => builtIn.has(skill.slug)).map((skill) => skill.slug), solution.key).toEqual([]);
   });
 
-  /** The memory-protocol skill says how an agent writes to memory and reads it. */
+  /** The memory-protocol skill says where an agent reads what the team learned and where it writes what it learns. */
   describe("memory-protocol", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 14", () => {
-      expect(String(skill().frontmatter.version)).toBe("14");
+    it("is version 15", () => {
+      expect(String(skill().frontmatter.version)).toBe("15");
     });
 
     it("says the agent reads what the team tried with the product tools", () => {
@@ -501,9 +501,9 @@ describe("the shipped skills", () => {
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });
 
-    it("says the brief holds no memory section", () => {
-      expect(body()).toContain("Your brief holds no memory section.");
-      expect(body()).not.toContain("What the team learned");
+    it("says that the product holds what the team learned, and that no server memory does", () => {
+      expect(body()).toContain("The product holds what the team learned");
+      expect(body()).not.toMatch(/Your team has a memory|The server writes it/);
     });
   });
 

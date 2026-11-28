@@ -4,9 +4,6 @@ import { MeasureDefine, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
-
 /** PRD 4.1, AC 1 and 2: the north star of a function, set by the person and changed by an agent of the team. */
 
 let ctx: TestContext;

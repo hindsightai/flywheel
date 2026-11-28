@@ -1,7 +1,6 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsight-os/db";
-import type { MemoryService } from "./memory";
 import {
   Slug,
   composeRoleCharter,
@@ -62,7 +61,7 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
-import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
+import { setNorthStarWithin } from "./north-stars";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -120,8 +119,6 @@ export interface SolutionServiceDeps {
    * Absent, an install sets none.
    */
   banks?: OrganizationBanks | undefined;
-  /** The north star an install sets goes to the team's memory. Absent, an install retains none. */
-  memory?: Pick<MemoryService, "retainNorthStar"> | undefined;
   /** Part C: the routines the server keeps for the lead of each function. */
   keptRoutines?: Pick<KeptRoutineHook, "ensureKeptRoutinesWithin"> | undefined;
 }
@@ -977,9 +974,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   /** The steps after a pick commits. Each one reaches Hindsight, and a failure is logged inside, so the install stands. */
   async function afterPick(companyId: string, solution: Solution, installed: SolutionInstantiated): Promise<void> {
     await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
-    // PRD 4.15.1: the north star the install set goes to the team's memory, as a change of it does.
-    const star = deps.memory ? await activeNorthStarOf(db, companyId, installed.businessFunctionId) : null;
-    if (star && deps.memory) await deps.memory.retainNorthStar({ companyId, agentId: null, northStar: star, reason: null });
   }
 
   /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */

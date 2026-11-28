@@ -35,10 +35,6 @@ export interface PersonRuleHooks {
   ruleKeyOf(companyId: string, ruleId: string): Promise<string | null>;
   /** The bank holds the directive of the rule when it is active, and none when it is not. */
   syncDirective(companyId: string, key: string): Promise<void>;
-  /** The current row of a person rule is retained as `rule:<key>:v<n>`. */
-  retainCurrent(companyId: string, key: string, personId: string): Promise<void>;
-  /** The bank deletes each `rule:<key>:v<n>` document up to the version of the dropped row. A rule that is active again keeps them. */
-  forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void>;
   /** Every `removed` skill amendment of the rule whose quote is still in the skill is marked `active` again. */
   restoreSkillAmendments(companyId: string, key: string): Promise<void>;
   /** Plan Part D, Task D2: the sweep checks the rule again, and the caller does not wait for it. The old amendments stay live until the new reflect answers. */
@@ -495,16 +491,15 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * After the commit: a person rule that changed or came back is retained again, and its directive is synced. When
+   * After the commit: the directive of a person rule that changed or came back is synced. When
    * `resweep` is true, the sweep checks the skills and the plan again in the background.
    */
-  async function afterPersonEdit(companyId: string, rule: Rule, actor: Actor, resweep = false): Promise<void> {
+  async function afterPersonEdit(companyId: string, rule: Rule, resweep = false): Promise<void> {
     const hooks = deps.personRules?.current;
     if (!hooks || rule.source !== "person") return;
     try {
       const key = await hooks.ruleKeyOf(companyId, rule.id);
       if (!key) return;
-      if (actor.kind === "user") await hooks.retainCurrent(companyId, key, actor.id);
       await hooks.syncDirective(companyId, key);
       if (resweep) await hooks.resweepRule(companyId, key);
     } catch (err) {
@@ -520,14 +515,14 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (key) await hooks.restoreSkillAmendments(companyId, key);
   }
 
-  /** A person restores a removed person rule. It is retained again, and its directive is synced. */
+  /** A person restores a removed person rule. Its directive is synced. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
     const { rule, droppedKey } = await db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       return restoreWithin(tx, companyId, id, actor);
     });
     log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
-    await afterPersonEdit(companyId, rule, actor);
+    await afterPersonEdit(companyId, rule);
     await afterPersonRestore(companyId, rule);
     // The older rule that the restored rule replaced goes again, and so does its directive.
     if (droppedKey) await deps.personRules?.current?.syncDirective(companyId, droppedKey);
@@ -535,18 +530,15 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * After the commit of a drop: the directive goes, and every retained version goes. When the chain replaced an older
-   * rule, the older rule comes back, as a restore does.
+   * After the commit of a drop: the directive goes. When the chain replaced an older rule, the older rule comes back,
+   * as a restore does.
    */
   async function afterPersonDrop(companyId: string, rule: Rule, actor: Actor): Promise<void> {
     const hooks = deps.personRules?.current;
     if (!hooks || rule.source !== "person") return;
     const key = await hooks.ruleKeyOf(companyId, rule.id).catch(() => null);
     if (!key) return;
-    // The version of the dropped row. A restore after the drop retains a later version, and the forget keeps it.
-    const version = (await historyWithin(db, companyId, rule.id).catch(() => [])).findIndex((row) => row.id === rule.id) + 1;
     await hooks.syncDirective(companyId, key);
-    if (version > 0) await hooks.forgetRule(companyId, key, version);
     if (!rule.supersedesRuleKey) return;
     try {
       const older = (await historyWithin(db, companyId, rule.supersedesRuleKey)).at(-1);
@@ -678,7 +670,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { rule, resweep, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
-      await afterPersonEdit(companyId, rule, actor, resweep);
+      await afterPersonEdit(companyId, rule, resweep);
       return liveRule(db, companyId, rule);
     },
 

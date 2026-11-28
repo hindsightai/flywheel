@@ -1,40 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectOf, fnTag, goalEventTags, measureTag, hypothesisEventTags, paceEventTags, teamTestEventTags, upOf } from "../../src/services/outcome-tags";
-
-const fn = { slug: "growth" };
-const hyp = { slug: "short-titles" };
-const goal = { id: "g1", measureKey: "views" };
-
-describe("the static tags of the outcome events (PRD 4.15.1)", () => {
-  it("a goal event carries the goal, its hypothesis and its measure", () => {
-    expect(goalEventTags(fn, goal, hyp)).toEqual(["fn:growth", "goal:g1", "hypothesis:short-titles", "measure:views"]);
-  });
-
-  it("an ended goal adds its result", () => {
-    expect(goalEventTags(fn, goal, hyp, "missed")).toContain("result:missed");
-    expect(goalEventTags(fn, goal, hyp, "met")).toContain("result:met");
-    expect(goalEventTags(fn, goal, hyp, "dropped")).toContain("result:dropped");
-  });
-
-  it("a hypothesis event carries its slug, and its result once decided", () => {
-    expect(hypothesisEventTags(fn, hyp)).toEqual(["fn:growth", "hypothesis:short-titles"]);
-    expect(hypothesisEventTags(fn, hyp, "held")).toContain("result:held");
-    expect(hypothesisEventTags(fn, hyp, "failed")).toEqual(["fn:growth", "hypothesis:short-titles", "result:failed"]);
-  });
-
-  it("a team test event carries the test, its hypothesis and its measure", () => {
-    expect(teamTestEventTags(fn, { id: "t1", measureKey: "views" }, hyp)).toEqual(["fn:growth", "test:t1", "hypothesis:short-titles", "measure:views"]);
-  });
-
-  it("a pace event carries the goal, its hypothesis, its measure and the pace status", () => {
-    expect(paceEventTags(fn, goal, hyp, "far-behind")).toEqual(["fn:growth", "goal:g1", "hypothesis:short-titles", "measure:views", "pace:far-behind"]);
-  });
-
-  it("a measure key is written in lower case, because Hindsight compares labels in lower case", () => {
-    expect(goalEventTags(fn, { id: "g1", measureKey: "Views" }, hyp)).toContain("measure:views");
-    expect(teamTestEventTags(fn, { id: "t1", measureKey: "Views" }, hyp)).toContain("measure:views");
-  });
-});
+import { effectOf, upOf } from "../../src/services/decision-effect";
 
 describe("effectOf", () => {
   it("effect: helped, hurt or no-change against the spread before", () => {
@@ -69,13 +34,6 @@ describe("effectOf with numbers that give no reliable signal", () => {
   it("is no-change when the spread is below 0", () => {
     expect(effectOf({ before: 100, after: 130, spread: -1, up: true })).toBe("no-change");
     expect(effectOf({ before: 100, after: 70, spread: -1, up: true })).toBe("no-change");
-  });
-});
-
-describe("fnTag and measureTag", () => {
-  it("build the function tag and the measure tag in lower case", () => {
-    expect(fnTag("growth")).toBe("fn:growth");
-    expect(measureTag("Views")).toBe("measure:views");
   });
 });
 

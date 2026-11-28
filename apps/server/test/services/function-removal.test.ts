@@ -91,7 +91,6 @@ describe("delete one business function", () => {
     const agentId = made.agentIds[0]!;
     await ctx.db.update(agents).set({ status: "active" }).where(eq(agents.id, agentId));
     const run = await startRun(ctx, companyId, agentId, made.taskIds[0]!);
-    // The install already retained the north star under the function's tag.
     const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
     const doc = ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
     const removing = remove();
@@ -144,7 +143,6 @@ describe("delete one business function", () => {
   });
 
   it("counts what goes before the delete, and writes nothing", async () => {
-    // The install already retained the north star under the function's tag.
     const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
     ctx.hindsight.addDocument(bankId, [fnTag()]);
     ctx.hindsight.addDocument(bankId, [fnTag()]);

@@ -1,9 +1,8 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, documentRevisions, documents, teams } from "@hindsight-os/db";
-import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { SourceTrust } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 type Hired = { id: string; apiKey: { token: string } };
@@ -236,25 +235,10 @@ describe("edit_document and the documents that have their own rules", () => {
     expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.");
   });
 
-  /** Wait for an item with this document id in a bank, bounded. A retain runs after the commit. */
-  async function retainedAs(bankId: string, documentId: string): Promise<RetainItem | undefined> {
-    const deadline = Date.now() + 2000;
-    for (;;) {
-      const item = ctx.hindsight.retained(bankId).find((i) => i.documentId === documentId);
-      if (item || Date.now() > deadline) return item;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-
-  it("changes the agent's own charter: the agent row holds the new text, and the change goes to Hindsight with its note", async () => {
-    const team = await createTeam(ctx, companyId, { name: "Media Network", slug: "media-network", agentIds: [writer.id] });
-    await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Videos", slug: "videos" });
+  it("changes the agent's own charter: the agent row holds the new text", async () => {
     const charter = (await ctx.services.documents.list(companyId, "agent", writer.id)).find((doc) => doc.key === "charter")!;
     const res = await edit(charter.id, { note: "Drafts that lead with the number got more replies.", append: "Lead with the number." });
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.\n\nLead with the number.");
-    const item = await retainedAs("hos-acme-media-network", `change:${charter.id}:r2`);
-    expect(item?.content).toContain("Reason: Drafts that lead with the number got more replies.");
-    expect(item?.content).toContain("Lead with the number.");
   });
 });

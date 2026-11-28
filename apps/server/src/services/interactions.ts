@@ -30,15 +30,12 @@ import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
-import type { MemoryService } from "./memory";
 import { countDecisionWithin } from "./rule-holds";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 import { answerOutcomeOf } from "./answer-outcome";
-import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
-import { verdictSubject, type VerdictSubject } from "./verdict-subject";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
 
 export interface InteractionServiceDeps {
@@ -68,8 +65,6 @@ export interface InteractionServiceDeps {
    * layer is built after this service, so the seam is filled in late.
    */
   toolCalls?: HeldCallSeam;
-  /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "retainSkillChange" | "retainGoal"> | undefined;
   /** Task C2: a person's verdict or answer with a note becomes a rule after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
 }
@@ -122,7 +117,7 @@ const labelOf = (options: unknown, id: string): string => {
 };
 
 /**
- * Part 5: a person's answer in words, for memory. The question and what the person chose or wrote.
+ * A person's answer in words. The question and what the person chose or wrote.
  *
  * It reads the payload and the result defensively, because both are JSON on the row.
  */
@@ -177,18 +172,6 @@ class DeliverableChanged extends Error {
 }
 const DELIVERABLE_CHANGED = "This work changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
 
-/** The word for a decision on an `approve` request, in a memory. */
-const VERDICT_WORDS = { approved: "approved", rejected: "refused", revision_requested: "sent back for a change" } as const;
-
-/**
- * Plan Part B, Task B1: the words of a verdict in a memory. The speaker line before it names the person.
- * A verdict on a document names the version and the part the note is about. Any other verdict names the card only.
- */
-function verdictInWords(verb: string, title: string, note: string, subject: VerdictSubject | null): string {
-  if (!subject) return [`A person ${verb} "${title}".`, ...(note ? ["", note] : [])].join("\n");
-  const head = `${verb.charAt(0).toUpperCase()}${verb.slice(1)} "${title}" on ${subject.workProductTitle}, version ${subject.revisionNumber}.`;
-  return [head, ...(note ? [`The note: ${note}`, `The part the note is about: ${subject.excerpt}`] : [])].join("\n");
-}
 
 export function createInteractionService(deps: InteractionServiceDeps) {
   const { db } = deps;
@@ -282,14 +265,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     onAccept?: (tx: Executor, row: repo.InteractionRow, by: Actor) => Promise<void>,
   ): Promise<TaskInteraction> {
     let answered: repo.InteractionRow | null = null;
-    let afterCommit: (() => void) | undefined;
     const done = await db.transaction(async (tx) => {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
       const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
       const startedTaskId = setupOutcome ? setupOutcome.startedTaskId : null;
-      afterCommit = setupOutcome ? setupOutcome.afterCommit : undefined;
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
       const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
@@ -310,27 +291,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       answered = row;
       return repo.toTaskInteraction(updated);
     });
-    afterCommit?.();
-    // Part 5: a person's answer, once, as `answer:<request id>`. In the asking agent's scope when an agent asked.
     const asked = answered as repo.InteractionRow | null;
-    if (asked && by.kind === "user" && deps.memory) {
-      const memory = deps.memory;
-      void speakerOf(db, companyId, by)
-        .then((speaker) =>
-          memory.retainTaskEvent({
-            companyId,
-            taskId: asked.taskId,
-            ...(asked.requestedByAgentId ? { agentId: asked.requestedByAgentId } : {}),
-            personId: by.id,
-            documentId: `answer:${asked.id}`,
-            kind: "answer",
-            content: answerInWords(asked, status, result),
-            context: (asked.payload as { setup?: unknown }).setup === true ? "a person answered a setup question" : "a person answered an agent's question",
-            speaker,
-          }),
-        )
-        .catch((err: unknown) => deps.log.warn("the answer was not retained", { companyId, interactionId: asked.id, error: err instanceof Error ? err.message : String(err) }));
-    }
     // Task C2: an answer with the person's own words can become a rule. The distiller reads the answer and skips one with no words.
     if (asked && by.kind === "user" && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `answer:${asked.id}` });
     return done;
@@ -533,7 +494,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // Part C5b: a read that the act needs, such as a harness probe, runs here with no lock held. An agent can
     // write the request again before the lock below. Then the read is dropped, and the act reads what it needs itself.
     const prepared = next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
-    let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
+    let after: { row: repo.InteractionRow; round: number } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and an install sets its memory.
     let afterAct: (() => Promise<void>) | null = null;
     let approvedVersion: { workProductId: string; revisionId: string } | null = null;
@@ -575,12 +536,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}), ...(options.releasedByRule ? { releasedByRule: true } : {}) } });
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
-      after = {
-        row,
-        round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided"),
-        sentOut: next === "approved" && payload.effect?.kind === "send_out" && settled.effectState === "done",
-        skillWritten: next === "approved" && payload.effect?.kind === "write_skill" && settled.effectState === "done",
-      };
+      after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided") };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by, note || null);
       /*
@@ -642,38 +598,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const leftOver = afterAct as (() => Promise<void>) | null;
     if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
     // The work product moves after the decision is written, because the move closes the task that holds the request.
-    const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null;
-    if (decided && outcome && deps.memory) {
-      const { row, round } = outcome;
-      // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
-      if (by.kind === "user") {
-        const memory = deps.memory;
-        // A failed lookup of the subject keeps the verdict. The verdict then names the card only.
-        const subjectRead = verdictSubject(db, companyId, row, by.id).catch((err: unknown) => {
-          deps.log.warn("the verdict subject was not read", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) });
-          return null;
-        });
-        void Promise.all([speakerOf(db, companyId, by), subjectRead])
-          .then(([speaker, subject]) =>
-            memory.retainTaskEvent({
-              companyId,
-              taskId: row.taskId,
-              ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
-              personId: by.id,
-              documentId: `verdict:${row.taskId}:r${round}`,
-              kind: "verdict",
-              content: verdictInWords(VERDICT_WORDS[next], row.title, note.trim(), subject),
-              context: `a person's verdict, round ${round}`,
-              speaker,
-            }),
-          )
-          .catch((err: unknown) => deps.log.warn("the verdict was not retained", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
-      }
-      const effect = (row.payload as unknown as ApprovePayload).effect;
-      if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });
-      // Part C3: the skill change a person approved goes to memory as the agent's change, with the agent's reason.
-      if (outcome.skillWritten && effect?.kind === "write_skill") void deps.memory.retainSkillChange(companyId, { teamId: effect.teamId, slug: effect.slug });
-    }
+    const outcome = after as { row: repo.InteractionRow; round: number } | null;
     // Task C2: a person's verdict with a note can become a rule.
     if (decided && outcome && by.kind === "user" && note.trim() && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
     return decided;
@@ -859,7 +784,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
-      const { interaction, declined } = await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         const row = await load(tx, companyId, id);
         if (row.requestedByAgentId !== agentId) {
           const asker = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
@@ -869,10 +794,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
         const effect = (row.payload as unknown as ApprovePayload).effect ?? null;
-        return { interaction: repo.toTaskInteraction(updated), declined: await declineUndecidedGoalsWithin(tx, companyId, [effect], deps.plan) };
+        await declineUndecidedGoalsWithin(tx, companyId, [effect], deps.plan);
+        return repo.toTaskInteraction(updated);
       });
-      for (const { goal, agentId: asker, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId: asker, goal, event: "status", reason });
-      return interaction;
     },
 
     /** The 60 s phase: an answer whose wake was refused (the agent was paused, say) is delivered again when it can be. */

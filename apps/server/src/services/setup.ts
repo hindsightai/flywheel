@@ -10,10 +10,9 @@ import { findFunction, updateFunction } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
-import type { MemoryService } from "./memory";
 import type { TaskService } from "./tasks";
 import { waitsForStage } from "./stage-graph";
-import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
+import { setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
 /**
@@ -172,15 +171,13 @@ function resolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payloa
 /** What a setup answer did: the plan task it started, or null when it started nothing. */
 export interface SetupAnswerOutcome {
   startedTaskId: string | null;
-  /** What runs after the answer's commit: the memory of a new north star (PRD 4.15.1, 4.15.3). */
-  afterCommit?: () => void;
 }
 
 export interface SetupServiceDeps {
   log: Logger;
   tasks: {
     openTriggered: TaskService["openTriggered"];
-    /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
+    /** The same comment on the caller's transaction. It wakes the assignee and does not publish. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
     /** backlog -> todo on the caller's transaction, with one wake for the agent that holds it. */
     releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void>;
@@ -190,8 +187,6 @@ export interface SetupServiceDeps {
   documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
   /** Closes the setup request a sign-in answered, and lifts the code it put on the task. */
   interactions: { settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> };
-  /** PRD 4.15.1: a north star set by the answer goes to the team's memory after the commit, as the person's PUT does. */
-  memory?: Pick<MemoryService, "retainNorthStar"> | undefined;
   now?: () => Date;
 }
 
@@ -263,8 +258,8 @@ export function createSetupService(deps: SetupServiceDeps) {
    *
    * The agents on the function's first tasks started before the answers existed. One comment per open task wakes
    * each one. A task held in the backlog for the answers moves to todo instead, and that move is its one wake.
-   * The comment carries no author, because the person did not write it. So it goes to no channel and into no
-   * memory. It is on this transaction: the start and the wakes commit together, or neither does.
+   * The comment carries no author, because the person did not write it. So it goes to no channel. It is on this
+   * transaction: the start and the wakes commit together, or neither does.
    */
   async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
     return (await startFunctionWithin(tx, companyId, businessFunctionId)) !== false;
@@ -398,19 +393,13 @@ export function createSetupService(deps: SetupServiceDeps) {
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
     // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
     // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
-    let afterCommit: (() => void) | undefined;
-    if (northStar && task.businessFunctionId) {
-      const before = await activeNorthStarOf(tx, row.companyId, task.businessFunctionId);
-      const set = await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields, "no key update");
-      const memory = deps.memory;
-      if (set && set.id !== before?.id && memory) afterCommit = () => void memory.retainNorthStar({ companyId: row.companyId, agentId: null, personId: by.kind === "user" ? by.id : null, northStar: set, reason: null });
-    }
+    if (northStar && task.businessFunctionId) await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields, "no key update");
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
     // function: a blocking answer at the same moment may hold that lock and wait on this transaction.
     const started = isOptionalRequest(row.payload) ? false : await startFunctionWithin(tx, row.companyId, task.businessFunctionId);
     log.info("setup request answered", { companyId: row.companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, kind: row.kind, started: started !== false });
-    return { startedTaskId: started ? started.id : null, ...(afterCommit ? { afterCommit } : {}) };
+    return { startedTaskId: started ? started.id : null };
   }
 
   /**

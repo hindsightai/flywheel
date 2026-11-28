@@ -419,7 +419,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_hypothesis",
     title: "Decide a hypothesis",
     description:
-      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, findings or changes. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       hypothesisId: Id,
       status: z.enum(HYPOTHESIS_STATUSES),
@@ -486,7 +486,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_goal",
     title: "End a goal",
     description:
-      "End an active goal of your business function: met, missed or dropped. Any agent of the function's team may do this. Give the goalId, the status, and the reason in one sentence with the numbers. A met goal adds evidence for its hypothesis. A missed goal adds evidence against it. The server records the end in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "End an active goal of your business function: met, missed or dropped. Any agent of the function's team may do this. Give the goalId, the status, and the reason in one sentence with the numbers. A met goal adds evidence for its hypothesis. A missed goal adds evidence against it. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { goalId: Id, status: z.enum(["met", "missed", "dropped"]), reason: z.string().min(1).max(1000) },
     claims: [],
     sideEffect: "write",
@@ -855,7 +855,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_experiment",
     title: "Decide a test",
     description:
-      "Decide a test on its review day. Give the medians and the sample sizes in the result. Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces. Give value with kept: the value that won, one of the test's two values. A kept or dropped test goes to your team's memory with the median of each value, the weeks it ran, the winner and your result.",
+      "Decide a test on its review day. Give the medians and the sample sizes in the result. Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces. Give value with kept: the value that won, one of the test's two values.",
     input: {
       experimentId: Id,
       decision: z.enum(["kept", "dropped", "extended"]),

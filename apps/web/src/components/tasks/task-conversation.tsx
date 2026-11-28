@@ -2,7 +2,7 @@
 
 import { CommentAttachments } from "@/components/tasks/task-attachments";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
@@ -31,7 +31,7 @@ import { requestToReadFirst } from "@/lib/requested-documents";
 import { useMe } from "@/lib/api/me";
 import { Link } from "@/i18n/navigation";
 import { isLiveStatus, useRun, useTaskRuns, useTaskRunsElsewhere } from "@/lib/api/runs";
-import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
+import { useDeleteComment, usePatchComment, usePatchTask, useThread } from "@/lib/api/tasks";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { ActorMark, SystemMark, useActorLabel } from "@/components/actor-chip";
@@ -446,13 +446,10 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
   const label = useActorLabel(companyId);
   const patch = usePatchComment(companyId);
   const remove = useDeleteComment(companyId);
-  const react = useReactToComment(companyId);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.body);
-  const [verdict, setVerdict] = useState<"up" | "down" | null>(null);
   // B15: a comment with no author is text the product wrote, so it reads as the product.
   const author = comment.author ? (label(comment.author) ?? tt("someone")) : tt("system");
-  const byAgent = comment.author?.kind === "agent";
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -468,17 +465,6 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
       toast.error(t("copyFailed"));
     }
   };
-  const judge = (next: "up" | "down") => {
-    react.mutate(
-      { commentId: comment.id, reaction: { verdict: next } },
-      {
-        onSuccess: () => {
-          setVerdict(next);
-          toast.success(t("feedbackSaved"));
-        },
-      },
-    );
-  };
 
   return (
     <article aria-label={author} className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
@@ -492,16 +478,6 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
             <IconButton aria-label={t("copyComment")} onClick={() => void copy()}>
               <Copy />
             </IconButton>
-            {byAgent ? (
-              <>
-                <IconButton aria-label={t("helpful")} aria-pressed={verdict === "up"} active={verdict === "up"} disabled={react.isPending} onClick={() => judge("up")}>
-                  <ThumbsUp />
-                </IconButton>
-                <IconButton aria-label={t("notHelpful")} aria-pressed={verdict === "down"} active={verdict === "down"} disabled={react.isPending} onClick={() => judge("down")}>
-                  <ThumbsDown />
-                </IconButton>
-              </>
-            ) : null}
             {own ? (
               <>
                 <IconButton

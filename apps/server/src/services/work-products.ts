@@ -26,7 +26,7 @@ interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
-  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "afterMove">;
+  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop">;
   now?: () => Date;
 }
 
@@ -283,7 +283,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       // The comment and the wake are committed. The refusal comes after, so the throw does not undo them.
       if (asked) throw new ConflictError(asked, { code: "next_task_asked", workProductId: id });
-      deps.moves.afterMove(companyId, detail.id, detail.sentOutAt, null);
       return detail;
     },
 

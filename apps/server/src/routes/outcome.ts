@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, PlanNeeds, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
-import { requireAgentPrincipal, requireRun, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
+import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
 import type { HeldActService } from "../services/held-acts";
@@ -19,8 +19,6 @@ export interface OutcomeRouteDeps {
   outcomeLoop: Pick<OutcomeLoop, "holdPlan" | "planNeedsFor">;
   teamTests: Pick<TeamTestService, "start" | "decide">;
   principal: PrincipalResolver;
-  /** Task A4: the person who sets the north star is its speaker in the memory. */
-  currentActor: CurrentActorResolver;
 }
 
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
@@ -277,8 +275,7 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.set, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = await deps.currentActor(c);
-    return c.json(await deps.northStars.set(companyId, id, c.req.valid("json"), actor.kind === "user" ? actor.id : null), 200);
+    return c.json(await deps.northStars.set(companyId, id, c.req.valid("json")), 200);
   });
   app.openapi(r.read, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

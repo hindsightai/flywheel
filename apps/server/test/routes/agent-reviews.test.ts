@@ -1,6 +1,5 @@
 import { and, eq } from "drizzle-orm";
 import { ruleHits } from "@hindsight-os/db";
-import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -16,7 +15,6 @@ let watcher: Agent;
 let writer: Agent;
 let analyst: Agent;
 let functionId: string;
-const bankId = "hos-acme-battlecards-team";
 const QUESTION = "Does each claim name its source?";
 
 beforeAll(async () => {
@@ -82,16 +80,6 @@ async function aCheck(stageKey: string, question = QUESTION): Promise<string> {
   return made.id;
 }
 
-/** The retain runs after the commit. Wait for an item with this document id, bounded. */
-async function retained(documentId: string): Promise<RetainItem | undefined> {
-  const deadline = Date.now() + 3000;
-  for (;;) {
-    const item = ctx.hindsight.retained(bankId).find((i) => i.documentId === documentId);
-    if (item || Date.now() > deadline) return item;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
 /**
  * A card in Review. The Writer wrote version 1 and marked its own task done, so the Review task names the Writer
  * as its filer, and the Analyst is its reviewer.
@@ -129,15 +117,14 @@ describe("a review answers each check", () => {
     expect(body.error.message).toContain("record_review");
   });
 
-  it("a done after every check passed marks the review passed", async () => {
+  it("a done after every check passed closes the review", async () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     const recorded = await recordReview(card.id, [{ ruleKey, passed: true }], key);
     expect(recorded.status, await recorded.clone().text()).toBe(200);
     const res = await done(review.id, key);
     expect(res.status, await res.clone().text()).toBe(200);
-    const passed = await retained(`review:${review.id}:r1`);
-    expect(passed?.content).toContain("passed");
+    expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
   });
 
   it("a done after a failed check gives 422 and names the failed question", async () => {
@@ -149,16 +136,13 @@ describe("a review answers each check", () => {
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain(QUESTION);
   });
 
-  it("a send-back with a failed check retains check:<key>, writes a check_failed hit and moves the work product back", async () => {
+  it("a send-back with a failed check writes a check_failed hit and moves the work product back", async () => {
     const ruleKey = await aCheck("review");
     const { card, review, key } = await aCardInReview();
     expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
     const res = await move(card.id, { stageKey: "drafted", task: REWORK }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
-    const failed = await retained(`review:${review.id}:r1:fail`);
-    expect(failed?.tags).toEqual(expect.arrayContaining(["review:fail", `check:${ruleKey}`]));
-    expect(failed?.scopes).toEqual([["fn:battlecards"]]);
     const hits = await ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "check_failed")));
     expect(hits.map((hit) => ({ ruleKey: hit.ruleKey, businessFunctionId: hit.businessFunctionId }))).toEqual([{ ruleKey, businessFunctionId: functionId }]);
     // The send-back closed the task of the reviewer.

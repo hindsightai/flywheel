@@ -160,6 +160,17 @@ export function createTeamBanks(deps: TeamBankDeps) {
     return Promise.all(rows.map(async (team) => ({ team, target: await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId }) })));
   }
 
+  /** A plan changed: the team's bank takes the new purpose. A team with no bank yet gets one now. */
+  async function syncMission(company: CompanyRow, teamId: string): Promise<void> {
+    const team = await findTeam(db, company.id, teamId);
+    if (!team) return;
+    if (team.hindsightBankId === null) {
+      await ensure(company, team);
+      return;
+    }
+    await writeBank(await of(company, team), company, team.id);
+  }
+
   return {
     ensure,
     of,
@@ -167,18 +178,28 @@ export function createTeamBanks(deps: TeamBankDeps) {
     existing,
     everyBank,
 
-    /** Every team of the organization, so a caller can retain one event into each team bank. */
+    /** Every team of the organization. */
     teamsOf: (company: CompanyRow) => listTeams(db, company.id),
 
-    /** A plan changed: the team's bank takes the new purpose. A team with no bank yet gets one now. */
-    async syncMission(company: CompanyRow, teamId: string): Promise<void> {
-      const team = await findTeam(db, company.id, teamId);
-      if (!team) return;
-      if (team.hindsightBankId === null) {
-        await ensure(company, team);
-        return;
+    /**
+     * The plan of a pipeline changed: the bank of each team with a function on the pipeline takes the new purpose.
+     * A team that fails is logged, and the next team goes on. This never throws.
+     */
+    async syncMissionOfPlan(companyId: string, pipelineId: string): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        if (!company) return;
+        const fns = await db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.pipelineId, pipelineId)));
+        for (const teamId of new Set(fns.map((fn) => fn.teamId))) {
+          try {
+            await syncMission(company, teamId);
+          } catch (err) {
+            log.warn("the team bank did not take the plan's purpose", { companyId, teamId, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+      } catch (err) {
+        log.warn("the team banks did not take the plan's purpose", { companyId, pipelineId, error: err instanceof Error ? err.message : String(err) });
       }
-      await writeBank(await of(company, team), company, team.id);
     },
 
     /**

@@ -21,18 +21,16 @@ import { createTestContext, type TestContext } from "../../test/support/harness"
 /** A number under this fails the run. */
 export const PASS_MARK = 0.8;
 
-/** One event of a stream. A note of the person has an expected outcome. A review or a reading is context only. */
+/** One event of a stream. A note of the person has an expected outcome. The runner skips a review and a reading. */
 export interface FixtureEvent {
   n: number;
-  /** `comment`, `verdict` and `answer` are notes of the person. `review` and `reading` go into the bank as context. */
+  /** `comment`, `verdict` and `answer` are notes of the person. `review` and `reading` hold a number and do nothing. */
   kind: "comment" | "verdict" | "answer" | "review" | "reading";
   /** The title of the task the event is on. Events with one title share one task. */
   on: string;
   text: string;
   /** For a note: `new`, `none`, or `repeat of <n>`, where `<n>` can be `3 or 7`. */
   expect?: string;
-  /** For a review: the name of the agent that wrote it. */
-  by?: string;
 }
 
 export interface Fixture {
@@ -208,29 +206,21 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
 
   const calls = new Map(counts);
   const before = await llmCalls(url);
-  const person = { kind: "person" as const, name: ctx.operator.displayName };
   const taskOf = new Map<string, string>();
   const sourceOf = new Map<number, string>();
   for (const event of fixture.events) {
+    if (!isNote(event)) continue;
     let taskId = taskOf.get(event.on);
     if (!taskId) {
       const task = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: event.on, assignee: { kind: "agent", id: owner }, status: "in_progress", businessFunctionId: made.id }), { kind: "user", id: ctx.operator.id });
       taskId = task.id;
       taskOf.set(event.on, taskId);
     }
-    if (isNote(event)) {
-      const id = newId();
-      await ctx.db.insert(taskComments).values({ id, companyId, taskId, authorKind: "user", authorId: ctx.operator.id, body: event.text });
-      const sourceId = `comment:${id}`;
-      sourceOf.set(event.n, sourceId);
-      await ctx.services.personRules.fromNote({ companyId, sourceId });
-      // The server retains each note as the person's feedback. Later reflects read it.
-      await ctx.services.memory.retainTaskEvent({ companyId, taskId, documentId: sourceId, kind: "feedback", content: event.text, context: `a note of the person on ${event.on}`, speaker: person, personId: ctx.operator.id });
-    } else if (event.kind === "review") {
-      await ctx.services.memory.retainTaskEvent({ companyId, taskId, documentId: `review:replay:${event.n}`, kind: "review", content: event.text, context: `a review of ${event.on}`, speaker: { kind: "agent", name: event.by ?? "Reviewer" } });
-    } else {
-      await ctx.services.memory.retainTaskEvent({ companyId, taskId, documentId: `result:replay:${event.n}`, kind: "result", content: event.text, context: `a reading of ${event.on}`, speaker: { kind: "system", name: "Hindsight OS" } });
-    }
+    const id = newId();
+    await ctx.db.insert(taskComments).values({ id, companyId, taskId, authorKind: "user", authorId: ctx.operator.id, body: event.text });
+    const sourceId = `comment:${id}`;
+    sourceOf.set(event.n, sourceId);
+    await ctx.services.personRules.fromNote({ companyId, sourceId });
   }
 
   // The outcome hits of each note, and the key of the rule each note made or counted.

@@ -10,7 +10,6 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
 import { addEvidenceWithin, findHypothesis, isOpen } from "./hypotheses";
 import { isSettled, measureValues, type Reading } from "./measure-value";
-import type { MemoryService } from "./memory";
 import { requireDeclaredMeasure } from "./north-stars";
 import { zoneOf } from "./outcome-loop";
 import { numberWords } from "./pace";
@@ -92,8 +91,6 @@ export interface TeamTestServiceDeps {
   log: Logger;
   tasks: Pick<TaskService, "openTriggered">;
   now?: () => Date;
-  /** PRD 4.15.1: a test that starts or is decided goes to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainTeamTest"> | undefined;
 }
 
 export function createTeamTestService(deps: TeamTestServiceDeps) {
@@ -163,9 +160,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
         return inserted!;
       });
       log.info("team test started", { companyId, businessFunctionId: found.id, teamTestId: row.id, agentId, reviewOn: row.reviewOn });
-      const test = await toTeamTest(db, row);
-      void deps.memory?.retainTeamTest({ companyId, agentId, test });
-      return test;
+      return toTeamTest(db, row);
     },
 
     /**
@@ -187,9 +182,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
         return updated!;
       });
       log.info("team test decided", { companyId, businessFunctionId: row.businessFunctionId, teamTestId: row.id, agentId, decision: input.decision });
-      const test = await toTeamTest(db, row);
-      void deps.memory?.retainTeamTest({ companyId, agentId, test });
-      return test;
+      return toTeamTest(db, row);
     },
 
     /**

@@ -1435,14 +1435,6 @@ describe("the north star an install sets", () => {
     expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toEqual([]);
   }));
 
-  /** PRD 4.15.1: the north star the install set reaches the team's memory, as a change of it does. */
-  it("retains the north star in the team's memory after the commit", () => withEntry(withNorthStar, async () => {
-    const made = await install({ answers: { "which-site": "https://example.com" } });
-    const star = await ctx.services.northStars.get(companyId, made.businessFunctionId);
-    const retained = ctx.hindsight.retained(`hos-${made.organizationSlug}-${made.teamSlug}`).filter((item) => item.documentId === `north-star:${star!.id}`);
-    expect(retained).toHaveLength(1);
-  }));
-
   it("sets no north star when the entry names none", async () => {
     const made = await install();
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();

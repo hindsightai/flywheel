@@ -11,7 +11,6 @@ import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { recountFunctionWithin } from "./facts";
 import type { RunService } from "../runtime/runs";
-import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import { afterDone, changeGoesBackTo, graphOf, isOut, nextAfterDone, typeOf, waitsForStage, type Graph } from "./stage-graph";
@@ -28,8 +27,6 @@ interface StageMoveDeps {
   tasks: Pick<TaskService, "createWithin" | "openTriggered" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "addCommentInTx">;
   /** The wake of the agent that the server asks for the task of the next stage. */
   wakes: Pick<WakeService, "enqueue">;
-  /** The send-out to memory. It cannot fail the write. */
-  memory?: Pick<MemoryService, "retainPublished"> | undefined;
   /** The end of each run of a task that a stop closed. */
   runs: Pick<RunService, "cancelActiveForTask">;
   now?: () => Date;
@@ -318,14 +315,6 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /**
-   * After the commit of a move, a work product the move sent out goes to memory. A move into a terminal
-   * stage is the only move that sets `sentOutAt`, so a work product that was out already never moves here.
-   */
-  function afterMove(companyId: string, workProductId: string, sentOutAt: string | Date | null, taskId: string | null): void {
-    if (sentOutAt && deps.memory) void deps.memory.retainPublished(companyId, { workProductId, taskId });
-  }
-
-  /**
    * A move. A move to a later stage needs a transition. A move to an earlier stage needs none, and is a
    * send-back: an agent gives the task of that stage, and the note stays in the history. A person's note is the task.
    */
@@ -419,7 +408,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     return askForNextTaskWithin(tx, step.workProduct, step.stage, next, step.forward.length, by);
   }
 
-  return { openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, afterMove, askForNextTaskOfTaskWithin };
+  return { openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

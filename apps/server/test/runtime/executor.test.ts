@@ -4,13 +4,9 @@ import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import { MeasureDefine, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
-import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
 import { sectionNamed } from "./prompt/base";
-
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
 
 let ctx: TestContext;
 let companyId: string;

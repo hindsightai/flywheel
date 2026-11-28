@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { goals, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import type { Logger } from "../log";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -144,9 +144,6 @@ export async function measureGoalStartsWithin(tx: Executor, companyId: string, b
   return changed;
 }
 
-/** The words of a start that a late reading measured, for the goal's memory. */
-export const startMeasuredReason = (change: StartMeasured): string => `The start was measured after the goal was set: from ${change.from} to ${change.goal.startValue}.`;
-
 /**
  * The warnings of a goal. The server warns and does not refuse (PRD 4.2). `ends-before-results` says the goal ends
  * before the result of its last planned work can be read.
@@ -163,13 +160,11 @@ export function sameFields(row: Pick<GoalRow, "target" | "endOn" | "approach">, 
 /** The fields of two asks in one. The later ask wins on each field it gives. */
 export const mergeFields = (earlier: GoalFields | null, later: GoalFields | null): GoalFields | null => (earlier || later ? { ...(earlier ?? {}), ...(later ?? {}) } : null);
 
-/** What a write of a goal did, for the retain after the commit. */
+/** What a write of a goal did. */
 export interface GoalWritten {
   goal: Goal;
   /** `status` when the status changed, `changed` when only the fields changed, null when nothing changed. */
   event: "status" | "changed" | null;
-  /** The hypothesis that moved to `testing`, for its own retain. */
-  testing: Hypothesis | null;
 }
 
 /**
@@ -188,27 +183,25 @@ export async function applyGoalWithin(tx: Executor, companyId: string, goalId: s
     const hypothesis = await findHypothesis(tx, companyId, row.hypothesisId);
     if (hypothesis?.status !== "proposed" && hypothesis?.status !== "testing") {
       const declined = await declineGoalWithin(tx, companyId, row.id, plan);
-      return { goal: declined ?? toGoal(row), event: declined ? "status" : null, testing: null };
+      return { goal: declined ?? toGoal(row), event: declined ? "status" : null };
     }
   }
-  if (!activates && (!fields || sameFields(row, fields))) return { goal: toGoal(row), event: null, testing: null };
+  if (!activates && (!fields || sameFields(row, fields))) return { goal: toGoal(row), event: null };
   const [updated] = await tx
     .update(goals)
     // PRD 4.6: a change to the goal clears planQuietSince, so the next daily check reads the goal again.
     .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), ...(activates ? {} : { planQuietSince: null, planQuietReason: null }), updatedAt: new Date() })
     .where(eq(goals.id, row.id))
     .returning();
-  let testing: Hypothesis | null = null;
   if (activates) {
     await onGoalStatus(tx, companyId, row.id, "proposed", "active", new Date());
     const hypothesis = await findHypothesis(tx, companyId, row.hypothesisId);
     if (hypothesis?.status === "proposed") {
       const change: HypothesisChange = { status: "testing", decision: null, evidence: [] };
-      const decided = await decideHypothesisWithin(tx, companyId, hypothesis.id, change, dayOf(new Date()));
-      if (decided?.changed) testing = decided.hypothesis;
+      await decideHypothesisWithin(tx, companyId, hypothesis.id, change, dayOf(new Date()));
     }
   }
-  return { goal: toGoal(updated!), event: activates ? "status" : "changed", testing };
+  return { goal: toGoal(updated!), event: activates ? "status" : "changed" };
 }
 
 /**
@@ -223,27 +216,17 @@ export async function declineGoalWithin(tx: Executor, companyId: string, goalId:
   return toGoal(updated!);
 }
 
-/** A goal that a request with no decision declined, with the last ask, for the retain after the commit. */
-export interface UndecidedGoal {
-  goal: Goal;
-  agentId: string;
-  reason: string;
-}
-
 /**
  * PRD 4.2: a request for a new goal ended with no decision. The agent withdrew it, or its task closed. The goal is
  * declined, as a person's no declines it. Its hypothesis does not change. A request to change an active goal changes
  * nothing. The caller holds the lock on each request, so the lock on the function comes second.
  */
-export async function declineUndecidedGoalsWithin(tx: Executor, companyId: string, effects: readonly (RequestEffect | null | undefined)[], plan?: PlanHook): Promise<UndecidedGoal[]> {
-  const declined: UndecidedGoal[] = [];
+export async function declineUndecidedGoalsWithin(tx: Executor, companyId: string, effects: readonly (RequestEffect | null | undefined)[], plan?: PlanHook): Promise<void> {
   for (const effect of effects) {
     if (effect?.kind !== "set_goal" || effect.change !== null) continue;
     await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
-    const goal = await declineGoalWithin(tx, companyId, effect.goalId, plan);
-    if (goal) declined.push({ goal, agentId: effect.agentId, reason: effect.reason });
+    await declineGoalWithin(tx, companyId, effect.goalId, plan);
   }
-  return declined;
 }
 
 /** A 409 unless the goal is active. Only an active goal ends. */

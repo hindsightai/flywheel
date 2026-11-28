@@ -56,20 +56,20 @@
     "sha256": "fa7e83db0e5ceb41359c9bfbaad0c4b4a9b8f1b6e4cd526b69ad43e4a4967fa2"
   },
   "inspecting-a-video-before-it-goes-out": {
-    "version": "5",
-    "sha256": "426170929af7c43d305a3c0ec1272ada4b53a4da6db67ce94d5043c25951528d"
+    "version": "6",
+    "sha256": "8f9ba7c9dd85c51fe1d6f4d28ab3258218966fb51f3d104c1e0f93fde49f32af"
   },
   "keeping-hypotheses": {
     "version": "8",
     "sha256": "531d4b5779db4c575280e0ae735a657689d0f57bfcce207144876b45da9e13da"
   },
   "learning-from-results": {
-    "version": "15",
-    "sha256": "471ffa2916e945ef83445596da148a272dd3d85dfc7279f8baf4711568b17d25"
+    "version": "16",
+    "sha256": "ae313107b78d09cfe41b5e0b40dce6bc062c07218cb6b47d08c6674ade8857bb"
   },
   "memory-protocol": {
-    "version": "14",
-    "sha256": "16299377ef07b49cd6ebd23384b791cc41eb1f3b124bee373f4e8eaeecc9b9a0"
+    "version": "15",
+    "sha256": "a66b02bfbfb5c556b5fd7f6f2658bf613834f26b210e30cad8dc861fb2132f6e"
   },
   "metrics-and-ledger": {
     "version": "4",

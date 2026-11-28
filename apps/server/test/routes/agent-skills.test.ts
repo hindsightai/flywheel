@@ -1,6 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { hypotheses, newId, skillVersions, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import type { RetainItem } from "@hindsight-os/hindsight-client";
+import { hypotheses, newId, skillVersions, taskInteractions, tasks } from "@hindsight-os/db";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -15,7 +14,6 @@ let otherTeamId: string;
 let functionId: string;
 let skillId: string;
 
-const BANK = "hos-acme-media-network";
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const skillMd = (slug: string, line: string) => `---\nname: ${slug}\ndescription: How the team writes a hook.\n---\n\n# Writing a hook\n\n${line}\n`;
 
@@ -41,16 +39,6 @@ const write = (agent: { apiKey: { token: string } }, body: Record<string, unknow
 const promptOf = async (agentId: string, slug: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === slug)?.body;
 const holdSkillChanges = (businessFunctionId: string | null = functionId) =>
   ctx.services.rules.create(companyId, { businessFunctionId, text: "Ask me before an agent changes a skill.", act: "change_skill" }, person());
-
-/** Wait for an item with this document id in a bank, bounded. Retains run after the commit. */
-async function retainedAs(bankId: string, documentId: string): Promise<RetainItem | undefined> {
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    const item = ctx.hindsight.retained(bankId).find((i) => i.documentId === documentId);
-    if (item || Date.now() > deadline) return item;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
 
 describe("the reason link of a skill change (PRD 4.11)", () => {
   async function aHypothesis(): Promise<string> {
@@ -285,8 +273,8 @@ describe("a rule can hold a skill change", () => {
   });
 });
 
-describe("every change goes to memory and to the team page", () => {
-  it("a skill version by an agent shows on the team page with its reason, and its memory has the tags fn:, agent: and kind:change", async () => {
+describe("every change shows on the team page", () => {
+  it("a skill version by an agent shows on the team page with its reason", async () => {
     await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number." });
     const progress = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${functionId}/progress`)).json()) as { changes: Array<Record<string, unknown>> };
     const skillChanges = progress.changes.filter((change) => change.kind === "skill");
@@ -295,49 +283,11 @@ describe("every change goes to memory and to the team page", () => {
       expect.objectContaining({ kind: "skill", title: "writing-a-hook", revisionNumber: 1, reason: "Created", author: { kind: "user", id: ctx.operator.id } }),
       expect.objectContaining({ kind: "skill", title: "writing-a-hook", revisionNumber: 2, reason: "The five best videos opened with a number.", author: { kind: "agent", id: writer.id } }),
     ]);
-
-    const item = await retainedAs(BANK, `change:skill:${skillId}:v2`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["fn:videos", "agent:writer", "company", "kind:change"]));
-    expect(item?.content).toContain("Reason: The five best videos opened with a number.");
-    expect(item?.content).toContain("Open with the number.");
-    // Task B4: the person's version is retained too, with the person as the speaker.
-    expect((await retainedAs(BANK, `change:skill:${skillId}:v1`))?.metadata).toMatchObject({ authority: "person" });
   });
 
   it("an install of a catalog skill is not a change on the team page", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "Fresh" } }, person());
     const progress = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/progress`)).json()) as { changes: Array<{ kind: string }> };
     expect(progress.changes.filter((change) => change.kind === "skill")).toEqual([]);
-  });
-
-  it("a held skill change goes to memory after the yes", async () => {
-    await holdSkillChanges();
-    const body = (await (await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number." })).json()) as { request: { id: string } };
-    await new Promise((r) => setTimeout(r, 50));
-    expect(ctx.hindsight.retained(BANK).some((i) => i.documentId === `change:skill:${skillId}:v2`)).toBe(false);
-    await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${body.request.id}/accept`, {});
-    const item = await retainedAs(BANK, `change:skill:${skillId}:v2`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["fn:videos", "agent:writer", "kind:change"]));
-  });
-
-  it("a routine an agent creates or changes goes to memory as a change, with the reason", async () => {
-    await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
-    const created = await ctx.request(
-      "POST",
-      `/api/v1/companies/${companyId}/routines`,
-      { name: "Weekly review", instructions: "Read the numbers.", taskTitle: "Weekly review: {date}", agentId: writer.id, businessFunctionId: functionId, trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, enabled: true }, reason: "The team needs one look a week." },
-      asAgent(lead.apiKey.token),
-    );
-    expect(created.status, await created.clone().text()).toBe(201);
-    const routine = (await created.json()) as { id: string };
-    const first = await retainedAs(BANK, `change:routine:${routine.id}:r1`);
-    expect(first?.tags).toEqual(expect.arrayContaining(["fn:videos", "agent:lead", `routine:${routine.id}`, "kind:change"]));
-    expect(first?.content).toContain("Reason: The team needs one look a week.");
-
-    const patched = await ctx.request("PATCH", `/api/v1/companies/${companyId}/routines/${routine.id}`, { instructions: "Read the numbers, then the three best videos.", summary: "The numbers alone did not say why." }, asAgent(lead.apiKey.token));
-    expect(patched.status, await patched.clone().text()).toBe(200);
-    const second = await retainedAs(BANK, `change:routine:${routine.id}:r2`);
-    expect(second?.content).toContain("Reason: The numbers alone did not say why.");
-    expect(second?.content).toContain("Read the numbers, then the three best videos.");
   });
 });

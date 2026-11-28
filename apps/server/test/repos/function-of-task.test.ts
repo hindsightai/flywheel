@@ -1,9 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, skills, tasks, teams, workProducts } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, skills, tasks, workProducts } from "@hindsight-os/db";
 import { TaskCreate } from "@hindsight-os/shared";
 import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, teamOfAgentRow, workProductOfTask } from "../../src/repos/function-of-task";
+import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, workProductOfTask } from "../../src/repos/function-of-task";
 import { listActiveRules } from "../../src/repos/rules";
 
 let ctx: TestContext;
@@ -334,29 +334,3 @@ async function firstTaskOf(functionId: string): Promise<string | undefined> {
   const [row] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId))).orderBy(asc(tasks.createdAt)).limit(1);
   return row?.id;
 }
-
-/**
- * A lead with no team of its own and no function has a team only when it leads one. With two teams the server cannot choose, so it picks none.
- */
-describe("the team of an agent with no team and no function", () => {
-  const lead = async () => (await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" })) as { id: string };
-  const aTeam = async (slug: string, leadAgentId: string) => {
-    const id = newId();
-    await ctx.db.insert(teams).values({ id, companyId, name: slug, slug, leadAgentId });
-    return id;
-  };
-  const row = (id: string) => ({ id, teamId: null, businessFunctionId: null });
-
-  it("is the one team the agent leads", async () => {
-    const agent = await lead();
-    const one = await aTeam("team-one", agent.id);
-    expect(await teamOfAgentRow(ctx.db, companyId, row(agent.id))).toBe(one);
-  });
-
-  it("is none when the agent leads two teams", async () => {
-    const agent = await lead();
-    await aTeam("team-one", agent.id);
-    await aTeam("team-two", agent.id);
-    expect(await teamOfAgentRow(ctx.db, companyId, row(agent.id))).toBeNull();
-  });
-});

@@ -28,8 +28,7 @@ For each fixture, the runner does these steps:
 2. It installs the skills of the fixture for the agent of each skill's role.
 3. For each note, it writes the note as a comment of the person on the task of the event. Then it calls
    `personRules.fromNote`, which runs `distill` and `personRules.apply`. A new rule runs the sweep against the skills.
-   Then it retains the note as the person's feedback, as the server does.
-4. For each review and reading, it retains the event in the bank as context.
+4. It skips each review and each reading. The server sends no event to Hindsight, so they change no result.
 5. It deletes the bank. `--keep-banks` keeps it.
 
 The runner prints one line for each note and for each contradicted skill line. Then it prints 4 numbers for each
@@ -90,7 +89,7 @@ calls no LLM itself. The distill and the sweep are reflects on Hindsight.
 | 3 | `fixtures/support-desk.json` | Yes | 17: 5 new, 5 repeats, 7 none | 4 |
 | 4 | `fixtures/finance-approvals.json` | Yes | 17: 4 new, 6 repeats, 7 none | 3 |
 
-Fixtures 3 and 4 are synthetic. They also hold reviews and readings.
+Fixtures 3 and 4 are synthetic. They also hold reviews and readings, which the runner skips.
 
 Fixtures 1 and 2 hold the person's real words, so git ignores `fixtures/private/`. To make them again:
 1. List the documents of the team's bank: `GET /v1/default/banks/<bank>/documents`, then

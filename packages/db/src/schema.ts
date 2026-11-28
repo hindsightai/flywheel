@@ -5208,24 +5208,6 @@ export const teamTests = hos.table(
 );
 
 /**
- * PRD AC 28: the decisions whose measured effect the server retained. The daily job retains each settled decision
- * once. The key is the kind of the decision and the id of its row, as "Decisions from results" names it.
- */
-export const decisionEffects = hos.table(
-  "decision_effects",
-  {
-    kind: text("kind").notNull(),
-    subjectId: uuid("subject_id").notNull(),
-    companyId: companyId(),
-    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    /** The `effect:` value, or null when the north star gives no direction. */
-    effect: text("effect"),
-    retainedAt: tz("retained_at").notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.kind, t.subjectId] }), index("decision_effects_function_idx").on(t.businessFunctionId)],
-);
-
-/**
  * A rule: one sentence from the person that every agent obeys until the person changes it.
  *
  * A change never edits a row. It writes a new row that names the old one in `replacesRuleId`, and it sets

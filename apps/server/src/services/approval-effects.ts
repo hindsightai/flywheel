@@ -136,8 +136,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       // PRD 4.2: a refused new goal is declined. The decline runs in a savepoint, so a failure leaves the no written.
       if (effect.kind === "set_goal") {
         try {
-          const after = await tx.transaction((inner) => deps.heldActs.declineHeldWithin(inner, companyId, effect));
-          return after ? { ...refused, after } : refused;
+          await tx.transaction((inner) => deps.heldActs.declineHeldWithin(inner, companyId, effect));
         } catch (err) {
           deps.log.warn("a refused goal was not declined", { companyId, interactionId: request.id, goalId: effect.goalId, reason: err instanceof Error ? err.message : String(err) });
         }

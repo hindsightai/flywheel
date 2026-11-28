@@ -64,7 +64,6 @@ import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } f
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
-import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, removeOfRulesNotActive, settlePlanOf, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { TaskService } from "./tasks";
@@ -90,8 +89,6 @@ export interface SkillServiceDeps {
   now?: () => Date;
   /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
   requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
-  /** Part C3: a version an agent writes goes to memory after the commit, with the reason. */
-  memory?: Pick<MemoryService, "retainSkillChange"> | undefined;
 }
 
 /** Part C2: what a held skill change carries, and what the yes writes. */
@@ -291,15 +288,6 @@ export function createSkillService(deps: SkillServiceDeps) {
     const found = (await assemble(companyId, [await loadRow(companyId, skillId)], userId))[0];
     if (!found) throw new NotFoundError("Skill not found", { skillId });
     return found;
-  }
-
-  /**
-   * Task B4: a skill version that a person writes holds the person's own words. It is retained after the commit.
-   * The version number names the person's own version, so a later version by an agent does not take its place.
-   * `retainSkillChange` never throws.
-   */
-  function rememberPersonVersion(companyId: string, skillId: string, versionNumber: number, actor: RequestActor | null): void {
-    if (actor?.kind === "user" && deps.memory) void deps.memory.retainSkillChange(companyId, { skillId, versionNumber });
   }
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
@@ -974,8 +962,6 @@ export function createSkillService(deps: SkillServiceDeps) {
 
       if (outcome.written) {
         log.info("an agent wrote a skill", { companyId, agentId: author.agentId, teamId, slug: input.slug, versionNumber: outcome.written.versionNumber });
-        // After the commit. `retainSkillChange` never throws.
-        if (deps.memory) void deps.memory.retainSkillChange(companyId, { skillId: outcome.written.skillId, versionNumber: outcome.written.versionNumber });
         return { held: false, result: { skill: await service.get(companyId, outcome.written.skillId, null), request: null, message: null } };
       }
       log.info("a rule held an agent's skill change", { companyId, agentId: author.agentId, teamId, slug: input.slug, requestId: outcome.request!.id });
@@ -1030,17 +1016,15 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.summary);
       const meta = checkFiles(input.files);
       const id = newId();
-      let versionNumber: number;
       try {
-        versionNumber = await db.transaction(async (tx) => {
+        await db.transaction(async (tx) => {
           await tx.insert(skills).values({ id, companyId, teamId: options.teamId ?? null, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
-          return (await writeVersion(tx, companyId, id, input.files, meta, input.summary ?? "Created", actor)).versionNumber;
+          await writeVersion(tx, companyId, id, input.files, meta, input.summary ?? "Created", actor);
         });
       } catch (err) {
         if (isUniqueViolation(err)) throw new ConflictError(`A skill called ${meta.slug} already exists`, { field: "SKILL.md.name" });
         throw err;
       }
-      rememberPersonVersion(companyId, id, versionNumber, actor);
       return service.get(companyId, id, actor?.kind === "user" ? actor.id : null);
     },
 
@@ -1056,8 +1040,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.summary);
       const meta = checkFiles(input.files);
       if (meta.slug !== row.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}; it is ${row.slug}. Rename it first.`, { field: "SKILL.md.name" });
-      const { versionNumber } = await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
-      rememberPersonVersion(companyId, skillId, versionNumber, actor);
+      await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 

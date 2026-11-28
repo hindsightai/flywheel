@@ -154,7 +154,7 @@ export interface ChatChannelsServiceDeps {
   /** A channel is a tool connection, for the same reason an aggregator is: that is where a credential is bound. */
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "createConnection" | "patchConnection">;
   /** Inbound turns a message into a task or a comment; both go through the one service that owns them. */
-  tasks: Pick<TaskService, "createWithin" | "addCommentInTx" | "retainBrief">;
+  tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
   /** Task C2: a linked person's thread and messages become rules after the commit. */
   personRules?: NoteSeam | undefined;
   slack: SlackClient;
@@ -336,12 +336,6 @@ interface TeamsActivity {
   recipient?: { id?: string };
   channelData?: { tenant?: { id?: string } };
   entities?: Array<{ type?: string; mentioned?: { id?: string } }>;
-}
-
-/** Task B4: a task that a linked person started in a chat, to retain after the commit. */
-interface Brief {
-  taskId: string;
-  userId: string;
 }
 
 export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
@@ -739,15 +733,12 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   // second place for the answer to drift.
 
   /**
-   * Task B4: a new thread that a linked person starts holds the person's own words. Its task is retained after the
-   * commit. A stranger's thread has no person, so it is not retained. Task C2: `said` holds the comments of a
-   * linked person, which can become rules with the briefs.
+   * Task C2: the words of a linked person can become rules after the commit. `briefs` holds the task of each new
+   * thread that a linked person started. `said` holds the comments of a linked person. A stranger has neither.
    */
-  function retainBriefs(companyId: string, briefs: readonly Brief[], said: readonly string[]): void {
-    for (const brief of briefs) deps.tasks.retainBrief(companyId, brief.taskId, brief.userId);
-    // Task C2: the new thread and each later message of a linked person can become a rule.
+  function notesFrom(companyId: string, briefs: readonly string[], said: readonly string[]): void {
     if (!deps.personRules) return;
-    for (const brief of briefs) void deps.personRules.fromNote({ companyId, sourceId: `brief:${brief.taskId}` });
+    for (const taskId of briefs) void deps.personRules.fromNote({ companyId, sourceId: `brief:${taskId}` });
     for (const commentId of said) void deps.personRules.fromNote({ companyId, sourceId: `comment:${commentId}` });
   }
 
@@ -857,7 +848,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     if (read.kind === "unsupported") return { kind: "acknowledged", outcome: "unsupported_event", deliveryId: null };
     const message = read.message;
 
-    const briefs: Brief[] = [];
+    const briefs: string[] = [];
     const said: string[] = [];
     const outcome = await db.transaction(async (tx) => {
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, message.providerEventId);
@@ -904,7 +895,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       const actor = userId ? ({ kind: "user", id: userId } as const) : null;
       const label = profile.displayName ?? profile.handle ?? message.externalUserId;
       const conversation = await conversationFor(tx, endpoint, message, { actor, label });
-      if (conversation.created && actor) briefs.push({ taskId: conversation.taskId, userId: actor.id });
+      if (conversation.created && actor) briefs.push(conversation.taskId);
 
       let comment: TaskComment | null = null;
       // A new thread's first message is already the task's description; a second comment saying it again is noise.
@@ -932,7 +923,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(comment ? { commentId: comment.id } : {}),
       };
     });
-    retainBriefs(endpoint.companyId, briefs, said);
+    notesFrom(endpoint.companyId, briefs, said);
     return outcome;
   }
 

@@ -28,17 +28,15 @@ import * as repo from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
-import type { MemoryService } from "./memory";
+import type { OrganizationBanks } from "../slots/banks";
 import type { ReasonColumns } from "./reason-links";
+import { createTeamBanks } from "./team-banks";
 
 export interface DocumentServiceDeps {
   db: Database;
   log: Logger;
-  /**
-   * Part 5: a plan or charter revision goes to memory after the commit, with its reason. Part A: a plan
-   * revision also gives the team bank its new purpose.
-   */
-  memory?: Pick<MemoryService, "retainChange" | "retainExemplar"> | undefined;
+  /** A plan revision gives the bank of each team of the plan its new purpose. */
+  banks: OrganizationBanks;
 }
 
 /** Part 9: true for a business function's plan. */
@@ -137,30 +135,11 @@ export interface DocumentUpsertOutcome {
 export function createDocumentService(deps: DocumentServiceDeps) {
   const { db, log } = deps;
 
-  /** After the commit: the document's current revision goes to memory when it changes a plan or a charter. */
-  async function rememberChange(doc: repo.DocumentRow): Promise<void> {
-    if (!deps.memory || !doc.currentRevisionId) return;
-    if (!isPlan(doc) && !isCharter(doc)) return;
-    try {
-      const revision = await repo.findRevisionById(db, doc.companyId, doc.currentRevisionId);
-      if (revision) void deps.memory.retainChange(doc, revision);
-    } catch (err) {
-      log.warn("a change did not go to memory", { companyId: doc.companyId, documentId: doc.id, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
+  const teamBanks = createTeamBanks({ db, banks: deps.banks, log });
 
-  /**
-   * Task B4: after the commit, a deliverable revision that a person wrote goes to memory as an example. A restore is
-   * not an example, because it puts back earlier words. `retainExemplar` checks the document and the author.
-   */
-  async function rememberExemplar(doc: repo.DocumentRow): Promise<void> {
-    if (!deps.memory || !doc.currentRevisionId || doc.ownerKind !== "work_product") return;
-    try {
-      const revision = await repo.findRevisionById(db, doc.companyId, doc.currentRevisionId);
-      if (revision) void deps.memory.retainExemplar(doc, revision);
-    } catch (err) {
-      log.warn("an exemplar did not go to memory", { companyId: doc.companyId, documentId: doc.id, error: err instanceof Error ? err.message : String(err) });
-    }
+  /** After the commit of a plan revision: the bank of each team of the plan takes the new purpose. It does not wait. */
+  function syncPurpose(doc: repo.DocumentRow): void {
+    if (isPlan(doc)) void teamBanks.syncMissionOfPlan(doc.companyId, doc.ownerId);
   }
 
   async function requireCompany(companyId: string): Promise<void> {
@@ -325,8 +304,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       await keepCharterInStep(tx, current, body);
       return current;
     });
-    await rememberChange(row);
-    await rememberExemplar(row);
+    syncPurpose(row);
     return detail(db, row);
   }
 
@@ -349,7 +327,6 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await keepCharterInStep(tx, created, input.body);
         return created;
       });
-      await rememberExemplar(row);
       return detail(db, row);
     },
 
@@ -407,7 +384,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         return current;
       });
       log.info("document revision restored", { companyId, documentId: id, revisionNumber });
-      await rememberChange(row);
+      syncPurpose(row);
       return detail(db, row);
     },
 

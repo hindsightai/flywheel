@@ -16,8 +16,8 @@ import { createTeamBanks } from "./team-banks";
  * once. The notes go one after the other, so a later note reads the rules that an earlier note made.
  *
  * A dry run calls no write path. It reads each note, calls the distiller, and computes with `planOf` what `apply`
- * would do. It never calls `fromNote`, `apply` or the sweep. So it writes no hit and no rule, retains nothing in
- * Hindsight, and syncs no directive. A rollback would not undo a Hindsight call, so the dry run uses no transaction.
+ * would do. It never calls `fromNote`, `apply` or the sweep. So it writes no hit and no rule, and
+ * syncs no directive. A rollback would not undo a Hindsight call, so the dry run uses no transaction.
  */
 
 export interface ReplayNotesDeps {

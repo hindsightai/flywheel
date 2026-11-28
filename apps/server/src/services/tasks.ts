@@ -24,7 +24,7 @@ import type {
   ThreadItem,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, toolNamesInWords, type CommentReaction, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, toolNamesInWords, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { openTriggeredTask, type TriggeredTask } from "./triggered-tasks";
@@ -40,12 +40,12 @@ import { solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
-import { countRevisionsForRun, deleteDocumentsByOwner, findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
+import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countNoProgressContinuations } from "../repos/runs";
-import { countActivityMarked, insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
+import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
@@ -56,9 +56,8 @@ import type { BlockerService } from "./blockers";
 import { assertDoneAllowed, isReviewer } from "./reviews";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
-import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
+import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
-import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -67,7 +66,6 @@ import { fileRefusal, nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves } from "./stage-moves";
 import { attachDocumentsWithin, listAttachedDocuments, toAttachedDocument } from "./attached-documents";
 import { taskReadsOf } from "../repos/work-product-reads";
-import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
 import * as workProductRepo from "../repos/work-products";
 
@@ -94,8 +92,6 @@ export interface TaskServiceDeps {
   wakes: WakeService;
   /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
   onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
-  /** Spec §7a and Part 5: comments, reviews and send-outs are retained after the commit, each with a stable id. */
-  memory?: MemoryService | undefined;
   /**
    * P5b channels: a task bound to a Slack thread has a person reading it. Called after the comment's own
    * transaction commits, from `addComment` only — never from `addCommentInTx`, which is the path a message
@@ -275,7 +271,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
-  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<UndecidedGoal[]> {
+  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
     /*
      * The wake detail names this finish, not only the task. A reviewer can reopen a task, and the task can finish again.
      * The speed check of 2026-11-02 (F1) found that the second finish had the key of the first and made no wake.
@@ -289,7 +285,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
     // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
-    const declined = await declineUndecidedGoalsWithin(tx, companyId, withdrawn, deps.plan);
+    await declineUndecidedGoalsWithin(tx, companyId, withdrawn, deps.plan);
     /*
      * Its sign-in request goes too. Setup raises one for each connect task. A task connected through Composio closed,
      * and Connectors still asked for the same tool under "What your agents asked for", beside it marked Connected.
@@ -336,7 +332,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
-    return declined;
   }
 
   /**
@@ -385,24 +380,6 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * PRD 4.15.1: the end of a strategy review or a goal review goes to memory. The patch calls it after its commit.
-   * `doneWithin` calls it on the caller's transaction. A close that then rolls back leaves the fact, and the next close
-   * of the review writes the same document.
-   */
-  function retainReviewEnd(companyId: string, task: repo.TaskRow): void {
-    if ((task.openedWith === "strategy_review" || task.openedWith === "goal_ended") && deps.memory) void deps.memory.retainReviewEnd({ companyId, taskId: task.id });
-  }
-
-  /**
-   * A goal declined because its request ended with no decision goes to memory. The patch calls this after its commit.
-   * A close on the caller's transaction calls it at once. A close that then rolls back leaves the fact, and the next
-   * decline of the goal writes the same document.
-   */
-  function retainDeclined(companyId: string, declined: readonly UndecidedGoal[]): void {
-    for (const { goal, agentId, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId, goal, event: "status", reason });
-  }
-
-  /**
    * Spec 2026-11-03, rule 4: a done task can move its work product to the next stage.
    *
    * With two or more forward transitions, the stage owner chooses. The owner is woken with no task, because the
@@ -431,89 +408,6 @@ export function createTaskService(deps: TaskServiceDeps) {
         },
       },
     });
-  }
-
-  /**
-   * Task B4: a task that the person wrote is retained after the commit as `brief:<task id>`. A caller that writes the
-   * task inside its own transaction calls this after the commit. Never throws.
-   */
-  function retainBrief(companyId: string, taskId: string, userId: string): void {
-    if (deps.memory) void deps.memory.retainBrief(companyId, taskId, userId);
-  }
-
-  /**
-   * Spec §7a and Part 5: a person's words on a task are retained after the commit, once, under a stable id. An
-   * agent's own comment is not feedback. Never throws: a failure is logged and the person's write has already landed.
-   * Exported for the executor, which delivers queued comments outside this service's own comment path.
-   */
-  async function retainOperatorFeedback(companyId: string, taskId: string, actor: RequestActor, text: string, context: (identifier: string) => string, documentId: string): Promise<void> {
-    if (!deps.memory || actor.kind !== "user") return;
-    try {
-      const task = await repo.findTask(db, companyId, taskId);
-      if (!task) return;
-      const speaker = await speakerOf(db, companyId, actor);
-      await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier), personId: actor.id, speaker });
-    } catch (err) {
-      log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  /**
-   * After the commit: a review of a deliverable. The reviewer is the speaker.
-   *
-   * A pass is `review:<task id>:r<round>`, in the filer's scope. Plan Part B, Task B2: a fail is
-   * `review:<task id>:r<round>:fail`, in the scope of the agent that reworks it, else the filer's. A fail names
-   * the work product, its version and the note. Its tags add `review:fail`, and its one scope is `fn:<slug>`.
-   */
-  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; workProductId?: string | undefined; reworkerId?: string | null | undefined; checks?: readonly string[] | undefined }): void {
-    if (!deps.memory) return;
-    const memory = deps.memory;
-    const note = review.note.trim();
-    const event = async () => {
-      const speaker = await speakerOf(db, companyId, reviewer);
-      if (review.passed) {
-        return memory.retainTaskEvent({
-          companyId,
-          taskId: task.id,
-          agentId: task.createdById,
-          documentId: `review:${task.id}:r${review.round}`,
-          kind: "review",
-          content: [`Review of ${task.identifier} (${task.title}): passed.`, ...(note ? ["", note] : [])].join("\n"),
-          context: `agent review of ${task.identifier}, round ${review.round}`,
-          speaker,
-        });
-      }
-      const workProductId = review.workProductId ?? task.workProductId;
-      const [workProduct, fn] = await Promise.all([
-        workProductId ? workProductRepo.findWorkProduct(db, companyId, workProductId) : null,
-        task.businessFunctionId ? findFunction(db, companyId, task.businessFunctionId) : null,
-      ]);
-      const version = workProduct ? await deliverableVersionOf(companyId, workProduct.id) : null;
-      const what = `${workProduct?.title ?? task.title}${version === null ? "" : `, version ${version}`}`;
-      const documentId = `review:${task.id}:r${review.round}:fail`;
-      const content = `Sent back ${what}${note ? `: ${note}` : "."}`;
-      await memory.retainTaskEvent({
-        companyId,
-        taskId: task.id,
-        agentId: review.reworkerId ?? task.createdById,
-        documentId,
-        kind: "review",
-        content,
-        context: `failed agent review of ${task.identifier}, round ${review.round}`,
-        speaker,
-        // Plan Part F, Task F1: each failed check of the person's rules is a tag.
-        tags: ["review:fail", ...(review.checks ?? []).map((key) => `check:${key}`)],
-        ...(fn ? { scopes: [[`fn:${fn.slug}`]] } : {}),
-      });
-    };
-    void event().catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
-  }
-
-  /** The number of the current version of a work product's deliverable, or null when it has none. */
-  async function deliverableVersionOf(companyId: string, workProductId: string): Promise<number | null> {
-    const doc = await findDocumentByOwnerKey(db, companyId, "work_product", workProductId, WORK_PRODUCT_DELIVERABLE_KEY);
-    const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
-    return revision?.revisionNumber ?? null;
   }
 
   /**
@@ -640,10 +534,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     const goesOut = await wouldSendOut(tx, current);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    // Part 5: the mark counts the times this task went out. The caller retains the send-out after its commit.
+    // Part 5: the mark counts the times this task went out.
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
+    await onClosed(tx, companyId, updated, by);
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
@@ -658,8 +552,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
-    retainReviewEnd(companyId, updated);
+    await onClosed(tx, companyId, updated, by);
     return true;
   }
 
@@ -674,7 +567,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
+    await onClosed(tx, companyId, updated, by);
     return true;
   }
 
@@ -1051,13 +944,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       const { fromPerson, ...rest } = options;
       const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) }));
       if (fromPerson && actor.kind === "user") {
-        retainBrief(companyId, task.id, actor.id);
         if (deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `brief:${task.id}` });
       }
       return task;
     },
-
-    retainBrief,
 
     async get(companyId: string, id: string): Promise<TaskDetail> {
       await requireCompany(companyId);
@@ -1082,12 +972,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (refused.length > 0) throw new ForbiddenError(`An agent cannot change ${refused.join(", ")} on a task.`, { fields: refused });
       }
       let cancelled = false;
-      let declined: UndecidedGoal[] = [];
-      let sentOut = false;
-      let review: { task: repo.TaskRow; round: number } | null = null;
       let held: TaskHold | null = null;
       let askedOwner: string | null = null;
-      let ended = false;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -1164,7 +1050,6 @@ export function createTaskService(deps: TaskServiceDeps) {
            */
           const data: Record<string, unknown> = { before: current.status, after: patch.status };
           const goesOut = patch.status === "done" && (await wouldSendOut(tx, current));
-          if (goesOut) sentOut = true;
           if (goesOut) data.sentOut = true;
           if ((goesOut || held || checksPassed) && isReviewer(current, actor)) data.review = "pass";
           events.push({ kind: "status_changed", data });
@@ -1243,7 +1128,6 @@ export function createTaskService(deps: TaskServiceDeps) {
         for (const event of events) {
           const activityId = await record(tx, companyId, id, actor, event);
           if (event.kind === "status_changed") statusActivityId = activityId;
-          if (event.data.review === "pass") review = { task: updated, round: await countActivityMarked(tx, companyId, id, "review") };
         }
         // A status change says the work moved, which resolves the runtime's own stalls (it could not run, it was
         // throttled, it waited on a dependency) and nothing the operator still owes. So it clears only those and the
@@ -1276,25 +1160,17 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "scheduled_start", detail: statusActivityId ?? id, requestedBy: actor, payload: { mutation: "patch" } });
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
-          ended = updated.status === "done" && current.status !== "done";
           cancelled = updated.status === "cancelled";
-          declined = await onClosed(tx, companyId, updated, actor);
+          await onClosed(tx, companyId, updated, actor);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       });
-      // Part 5: after the commit, the review and the send-out go to memory. Neither can fail the patch.
-      const passed = review as { task: repo.TaskRow; round: number } | null;
-      if (passed) rememberReview(companyId, passed.task, actor, { round: passed.round, passed: true, note: row.resolution ?? "" });
-      if (sentOut && row.status === "done" && row.workProductId && deps.memory) void deps.memory.retainPublished(companyId, { workProductId: row.workProductId, taskId: id });
-      // PRD 4.15.1: the end of a strategy review or a goal review goes to memory with the reason of the agent.
-      if (ended) retainReviewEnd(companyId, row);
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
       }
       // The comment and the wake are committed, and so is the rest of the patch. The refusal comes after.
       if (askedOwner) throw new ConflictError(askedOwner, { code: "next_task_asked", taskId: id });
-      retainDeclined(companyId, declined);
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       return repo.toTask(row);
     },
@@ -1375,13 +1251,12 @@ export function createTaskService(deps: TaskServiceDeps) {
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
-      void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`, `comment:${comment.id}`);
       // Task C2: the person's comment can become a rule. A quarantined comment is not the person's words.
       if (actor.kind === "user" && !options.sourceTrust && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `comment:${comment.id}` });
       /**
        * A quarantined comment is not published anywhere until an operator promotes it, least of all off this machine.
        *
-       * Awaited, unlike the memory retain above it. `publishComment` never throws, so there is nothing to guard
+       * Awaited. `publishComment` never throws, so there is nothing to guard
        * against, and floating it was measurably wrong: it leaves a read against `chat_conversations` in flight after
        * the request has answered, and the next thing that wants an ACCESS EXCLUSIVE lock on that table — a test
        * suite's TRUNCATE, a migration — waits behind a query nobody is holding a handle to.
@@ -1390,20 +1265,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       return comment;
     },
     addCommentInTx,
-    retainOperatorFeedback,
-
-    /**
-     * Plan Part B, Task B2: an agent sent a work product back from its own task, after the move committed. Memory
-     * keeps it as a failed review. `round` counts the send-backs of that task. This never throws.
-     */
-    async rememberFailedReview(companyId: string, taskId: string, reviewer: RequestActor, input: { workProductId: string; round: number; note: string; reworkerId: string | null; checks?: readonly string[] | undefined }): Promise<void> {
-      try {
-        const task = await repo.findTask(db, companyId, taskId);
-        if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId, checks: input.checks });
-      } catch (err) {
-        log.warn("the review was not retained", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
-      }
-    },
 
     // ---- What a run did (the executor's effects count): rows that carry its run id ----
 
@@ -1432,23 +1293,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       const row = await comments.updateCommentBody(db, companyId, commentId, input.body);
       if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
       return comments.toTaskComment(row);
-    },
-
-    /**
-     * P9 W4: a thumbs up or down on an agent's comment. Nothing is stored on the comment; what happens is the same
-     * thing that happens to an operator's comment: the verdict, with the words it was about, goes to memory in the
-     * agent's scope. A verdict on a person's comment is accepted and retains nothing, as an agent's own comment
-     * retains nothing.
-     */
-    async reactToComment(companyId: string, commentId: string, reaction: CommentReaction, actor: RequestActor): Promise<void> {
-      await requireCompany(companyId);
-      const row = await comments.findComment(db, companyId, commentId);
-      if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
-      if (row.authorKind !== "agent") return;
-      const excerpt = row.body.length > 400 ? `${row.body.slice(0, 400)}…` : row.body;
-      const line = reaction.verdict === "up" ? "The operator marked this as helpful:" : "The operator marked this as not helpful:";
-      // One reaction per comment: a second click replaces the first in memory.
-      await retainOperatorFeedback(companyId, row.taskId, actor, `${line}\n\n${excerpt}`, (identifier) => `operator reaction on ${identifier}`, `reaction:${row.id}`);
     },
 
     /** The comment goes; its `commented` activity row stays (append-only, spec §5). */

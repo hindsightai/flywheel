@@ -500,25 +500,6 @@ export async function teamOfFunctionId(db: Executor, companyId: string, function
   return row?.teamId ?? null;
 }
 
-/**
- * Part A: the team of an agent. Its own team, else the team of its function, else the one team it leads. Null for an
- * agent on no team, and for an agent that leads two or more teams with neither of the others: the server cannot
- * choose one of them.
- */
-export async function teamOfAgentRow(db: Executor, companyId: string, agent: { id: string; teamId: string | null; businessFunctionId: string | null } | null): Promise<string | null> {
-  if (!agent) return null;
-  if (agent.teamId) return agent.teamId;
-  const ofFunction = await teamOfFunctionId(db, companyId, agent.businessFunctionId);
-  if (ofFunction) return ofFunction;
-  const led = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).orderBy(asc(teams.id)).limit(2);
-  return led.length === 1 ? led[0]!.id : null;
-}
-
-/** Part A: the team of a task. The team of the task's function, else the team of the agent. */
-export async function teamOfTaskRow(db: Executor, companyId: string, task: { businessFunctionId: string | null }, agent: Parameters<typeof teamOfAgentRow>[2]): Promise<string | null> {
-  return (await teamOfFunctionId(db, companyId, task.businessFunctionId)) ?? (await teamOfAgentRow(db, companyId, agent));
-}
-
 /** The teams this agent leads, by id. Empty for an agent that leads none. */
 export async function teamsLedBy(db: Executor, companyId: string, agentId: string): Promise<string[]> {
   const rows = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId)));

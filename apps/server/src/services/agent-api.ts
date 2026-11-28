@@ -17,7 +17,7 @@ import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
-import { findWorkProduct, listWorkProductActivity, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
+import { findWorkProduct, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -64,7 +64,7 @@ export interface AgentApiServiceDeps {
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "list" | "get" | "patch">;
-  moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop" | "afterMove">;
+  moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
@@ -760,27 +760,18 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertMayMove(p, workProduct);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
-      const { moved, round, failed } = await db.transaction(async (tx) => {
+      const { moved, failed } = await db.transaction(async (tx) => {
         const outcome = await deps.moves.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId, task: input.task ?? null });
-        // Plan Part B, Task B2: a send-back from the agent's own task is a failed review. The move holds the lock on
-        // the work product, so the count of the task's send-backs on it, this one included, is the round.
         // Plan Part F: a move forward of a version that failed a check in a send-back waits for a new version.
         if (!outcome.sentBack) await assertFixWritten(tx, p.companyId, id);
-        if (!outcome.sentBack || !taskId) return { moved: outcome, round: null, failed: [] };
+        if (!outcome.sentBack || !taskId) return { moved: outcome, failed: [] };
         // Plan Part F, Task F1: a reviewer's send-back needs an answer for each check. A throw here undoes the move.
         const task = await findTask(tx, p.companyId, taskId);
         const failed = task ? await assertSendBackAnswered(tx, p.companyId, task, actor, input.note ?? null) : [];
         await writeCheckFailedHits(tx, p.companyId, workProduct.businessFunctionId, failed);
-        const round = (await listWorkProductActivity(tx, id)).filter((row) => row.kind === "sent_back" && row.taskId === taskId).length;
-        return { moved: outcome, round, failed };
+        return { moved: outcome, failed };
       });
-      deps.moves.afterMove(p.companyId, id, moved.workProduct.sentOutAt, taskId);
-      if (taskId && round !== null) {
-        // The agent that reworks it learns from it: the assignee of the task the send-back opened. With no such task, the filer.
-        const reworker = moved.openedTask?.assignee?.kind === "agent" ? moved.openedTask.assignee.id : null;
-        void deps.tasks.rememberFailedReview(p.companyId, taskId, actor, { workProductId: id, round, note: input.note ?? "", reworkerId: reworker, checks: failed.map((answer) => answer.ruleKey) });
-        if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
-      }
+      if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
       const detail = await deps.workProducts.get(p.companyId, id);
       return moved.openedTask ? { ...detail, attachedToTask: await attachedCountOf(db, p.companyId, moved.openedTask.id) } : detail;
     },

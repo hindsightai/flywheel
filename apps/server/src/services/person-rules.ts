@@ -15,7 +15,6 @@ import { findTeam } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { distill, type DistillAnswer, type DistillInput } from "./distill";
 import { answerInWords } from "./interactions";
-import type { MemoryService } from "./memory";
 import { withOffers } from "./rule-holds";
 import type { ReviewService } from "./reviews";
 import { REPLACED_BY_NOTE, type RuleService } from "./rules";
@@ -53,7 +52,6 @@ export interface PersonRuleDeps {
   log: Logger;
   banks: OrganizationBanks;
   rules: Pick<RuleService, "createWithin" | "replaceWithin" | "dropWithin">;
-  memory: Pick<MemoryService, "retainRule">;
   /** Plan Part D, Task D2: checks the skills and the plan against a new rule, after the commit. */
   sweep?: Pick<RuleSweep, "sweepRule"> | undefined;
   /** Plan Part F, Task F2: a repeat of a rule whose check a review passed counts as a failure of the check. */
@@ -215,7 +213,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
       if (!row || row.kind === "approve" || row.resolvedByKind !== "user" || !row.resolvedById || !row.resolvedAt || !answerHasWords(row.result ?? {})) return null;
       found = { taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), subject: (identifier) => `the question "${row.title}" on ${identifier}`, excerpt: null, at: row.resolvedAt };
     } else if (prefix === "verdict" && round?.startsWith("r")) {
-      // The round counts every decision on the task's approve requests, oldest first, as the verdict retain does.
+      // The round counts every decision on the task's approve requests, oldest first.
       const n = Number(round.slice(1));
       const decisions = await db.select().from(taskActivity).where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, id), eq(taskActivity.kind, "approval_decided"))).orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
       const decision = Number.isInteger(n) && n > 0 ? decisions[n - 1] : undefined;
@@ -414,41 +412,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return row ? keyOf(db, companyId, row) : null;
   }
 
-  /** The current row of a person rule is retained as `rule:<key>:v<n>`, with the person as the speaker. This never throws. */
-  async function retainCurrent(companyId: string, key: string, personId: string): Promise<void> {
-    try {
-      const found = await currentOf(db, companyId, key);
-      if (!found || found.row.source !== "person") return;
-      const { row, version } = found;
-      await deps.memory.retainRule(companyId, { key, version, text: row.text, checkQuestion: row.checkQuestion, stageKey: row.stageKey, businessFunctionId: row.businessFunctionId, personId, status: row.status });
-    } catch (err) {
-      log.warn("a person rule was not retained", { companyId, ruleKey: key, error: errorOf(err) });
-    }
-  }
-
-  /**
-   * The bank of the rule's team deletes each `rule:<key>:v<n>` document up to `droppedVersion`, the version of the
-   * dropped row. It deletes each version by name, and each document the bank lists under the tag `rule:<key>`. A
-   * rule that is active again, such as after a restore, keeps every document. This never throws.
-   */
-  async function forgetRule(companyId: string, key: string, droppedVersion: number): Promise<void> {
-    try {
-      const company = await findCompanyById(db, companyId);
-      const found = company ? await currentOf(db, companyId, key) : null;
-      if (!found || found.row.status === "active") return;
-      const fn = found.row.businessFunctionId ? await findFunction(db, companyId, found.row.businessFunctionId) : null;
-      const target = company && fn ? await teamBanks.existing(company, fn.teamId) : null;
-      if (!target) return;
-      const prefix = `rule:${key}:v`;
-      const upTo = (id: string) => id.startsWith(prefix) && Number(id.slice(prefix.length)) <= droppedVersion;
-      const listed = await target.hindsight.listDocumentIds(target.bankId, [`rule:${key}`]);
-      const ids = new Set([...Array.from({ length: droppedVersion }, (_, n) => `${prefix}${n + 1}`), ...listed.filter(upTo)]);
-      for (const id of ids) await target.hindsight.deleteDocument(target.bankId, id);
-    } catch (err) {
-      log.warn("the retained versions of a removed rule were not deleted", { companyId, ruleKey: key, error: errorOf(err) });
-    }
-  }
-
   /**
    * Plan Part D: a person restored the rule. Each `removed` skill amendment of the rule becomes `active` again when its
    * quote is still in the skill's current SKILL.md. This never throws.
@@ -516,13 +479,9 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return { days, notes: row?.notes ?? 0, repeated: row?.repeated ?? 0 };
   }
 
-  /** After the commit: each changed rule is retained as `rule:<key>:v<n>`, and its directive is synced. */
+  /** After the commit: the directive of each changed rule is synced. */
   async function afterChange(note: ReadNote, keys: readonly string[]): Promise<void> {
     for (const key of keys) {
-      const found = await currentOf(db, note.companyId, key);
-      if (!found) continue;
-      const { row, version } = found;
-      await deps.memory.retainRule(note.companyId, { key, version, text: row.text, checkQuestion: row.checkQuestion, stageKey: row.stageKey, businessFunctionId: row.businessFunctionId, personId: note.personId, status: row.status });
       await syncDirective(note.companyId, key);
     }
   }
@@ -748,7 +707,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, retainCurrent, forgetRule, restoreSkillAmendments, learned, repeatRate };
+  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweep, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

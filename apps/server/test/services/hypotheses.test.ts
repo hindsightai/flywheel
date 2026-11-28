@@ -4,9 +4,6 @@ import { MeasureDefine, PACING_LABELS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
-// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
-vi.setConfig({ testTimeout: 15_000 });
-
 /** PRD 4.9, 5.1 and AC 19: the hypotheses of a function, proposed and decided by any agent of the team. */
 
 let ctx: TestContext;
@@ -16,7 +13,6 @@ let lead: { id: string; apiKey: { token: string } };
 let writer: { id: string; apiKey: { token: string } };
 
 const DAY_MS = 86_400_000;
-const BANK = "hos-acme-site-team";
 const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
 
 beforeAll(async () => {
@@ -58,26 +54,12 @@ const requests = async () => (await ctx.db.select().from(taskInteractions).where
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const aRule = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent decides a hypothesis.", act: "decide_hypothesis" }, person());
 
-/** The retain runs after the commit, so the test waits for it. */
-async function retained(documentId: string) {
-  const deadline = Date.now() + 5000;
-  let item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-  while (!item && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 10));
-    item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
-  }
-  return item;
-}
-
 describe("POST /agents/me/hypotheses", () => {
   it("any agent of the team proposes a hypothesis: 201, status proposed, a slug from the title", async () => {
     const res = await propose(writer);
     expect(res.status, await res.clone().text()).toBe(201);
     const body = (await res.json()) as { id: string; slug: string; status: string };
     expect(body).toMatchObject({ status: "proposed", slug: "longer-pages-keep-readers", businessFunctionId: functionId, decision: null, decidedOn: null, createdBy: { kind: "agent", id: writer.id } });
-    const item = await retained(`hypothesis:${body.id}:proposed`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:hypothesis", "fn:site", "hypothesis:longer-pages-keep-readers"]));
-    expect(item?.tags.some((tag) => tag.startsWith("result:"))).toBe(false);
   });
 
   it("a slug that the team uses gets 409, and a title that gives a used slug gets a free one", async () => {
@@ -149,7 +131,7 @@ describe("GET /agents/me/hypotheses", () => {
 });
 
 describe("PATCH /agents/me/hypotheses/{id}", () => {
-  it("any agent of the team sets held with a decision: decidedOn is set and one fact is retained with the result", async () => {
+  it("any agent of the team sets held with a decision: decidedOn is set", async () => {
     const made = (await (await propose(writer)).json()) as { id: string };
     const decision = "Readers rose 14 percent over 28 days, against a spread of 4 percent.";
     const evidence = [{ kind: "reading", ref: "reading-1", note: "Day 28" }];
@@ -159,10 +141,6 @@ describe("PATCH /agents/me/hypotheses/{id}", () => {
     const row = await rowOf(made.id);
     expect(row).toMatchObject({ status: "held", decision, evidence: [{ kind: "reading", ref: "reading-1", note: "Day 28" }] });
     expect(row.decidedOn).toBe(new Date().toISOString().slice(0, 10));
-    const item = await retained(`hypothesis:${made.id}:held`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:hypothesis", "fn:site", "hypothesis:longer-pages-keep-readers", "result:held"]));
-    expect(item?.content).toContain(decision);
-    expect(ctx.hindsight.retained(BANK).filter((i) => i.documentId === `hypothesis:${made.id}:held`)).toHaveLength(1);
   });
 
   it("held, failed or dropped with no decision gets 400", async () => {
@@ -187,8 +165,6 @@ describe("PATCH /agents/me/hypotheses/{id}", () => {
     });
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held[0]!.id}/accept`, {})).status).toBe(200);
     expect(await rowOf(made.id)).toMatchObject({ status: "failed", decision: "The rise came from one page." });
-    const item = await retained(`hypothesis:${made.id}:failed`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:hypothesis", "result:failed"]));
   });
 
   it("a drop of the rule releases the held decision, and the hypothesis takes it", async () => {
@@ -244,9 +220,6 @@ describe("a test that names a hypothesis", () => {
     const decided = await ctx.request("POST", `/api/v1/agents/me/experiments/${test.id}/decide`, { decision: "kept", value: "long", result: "Long pages kept 12 percent more readers." }, await on(writer));
     expect(decided.status, await decided.clone().text()).toBe(200);
     expect((await rowOf(made.id)).evidence).toEqual([{ kind: "test", ref: test.id, note: "kept: Long pages kept 12 percent more readers." }]);
-    // PRD 4.15.1: the decided test carries the static tag of its hypothesis.
-    const item = await retained(`experiment:${test.id}`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:experiment", `hypothesis:${(await rowOf(made.id)).slug}`]));
   });
 
   it("a hypothesis of another function gets 400 with the field", async () => {

@@ -13,7 +13,6 @@ import type { MemoryService } from "./memory";
 import { numberWords, paceWords } from "./pace";
 import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
-import type { DecisionService } from "./decisions";
 import type { TaskService } from "./tasks";
 
 /**
@@ -202,10 +201,8 @@ export interface OutcomeLoopDeps {
   log: Logger;
   tasks: Pick<TaskService, "addCommentInTx" | "openTriggered">;
   now?: () => Date;
-  /** A change of pace and a held plan go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "syncLabels"> | undefined;
-  /** The daily job retains the measured effect of each settled decision. */
-  decisions?: Pick<DecisionService, "retainSettled"> | undefined;
+  /** The label groups of each team bank, written again after the daily check. */
+  memory?: Pick<MemoryService, "syncLabels"> | undefined;
 }
 
 /** The day of a function lives in `schedule.ts`. Other modules import it from here. */
@@ -222,24 +219,20 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    */
   async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof paceToday>[2], active: readonly GoalRow[], today: string, now: Date) {
     const paces = new Map<string, GoalPace>();
-    /** The goals whose status differs from the last day before today, with that status. */
-    const changed: Array<{ goalId: string; from: string; pace: GoalPace }> = [];
     for (const goal of active) {
       const pace = { ...(await paceToday(tx, companyId, fn, goal, now)), day: today };
       paces.set(goal.id, pace);
-      const [last] = await tx.select({ status: goalPaces.status }).from(goalPaces).where(and(eq(goalPaces.goalId, goal.id), lt(goalPaces.day, today))).orderBy(desc(goalPaces.day)).limit(1);
-      if (last && last.status !== pace.status) changed.push({ goalId: goal.id, from: last.status, pace });
       const row = { current: pace.current, expectedNow: pace.expectedNow, neededRate: pace.neededRate?.rate ?? null, neededRateKind: pace.neededRate?.kind ?? null, actualRate: pace.actualRate?.rate ?? null, actualRateKind: pace.actualRate?.kind ?? null, projected: pace.projected, status: pace.status };
       await tx.insert(goalPaces).values({ goalId: goal.id, day: today, ...row }).onConflictDoUpdate({ target: [goalPaces.goalId, goalPaces.day], set: row });
     }
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
-    if (!northStar) return { paces, changed, northStar: null, values: null, before: null, first: null };
+    if (!northStar) return { paces, northStar: null, values: null, before: null, first: null };
     const values = await northStarValuesWithin(tx, companyId, fn, northStar, now);
     const [before] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(desc(northStarDays.day)).limit(1);
     const [first] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(asc(northStarDays.day)).limit(1);
     const row = { current: values.current, trend: values.trend, projectedDoneOn: values.projectedDoneOn };
     await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...row }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: row });
-    return { paces, changed, northStar, values, before: before ?? null, first: first ?? null };
+    return { paces, northStar, values, before: before ?? null, first: first ?? null };
   }
 
   /** On its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
@@ -437,7 +430,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * its end day and of a goal with a result check that finished since. Then it writes the values and opens the reviews.
    * It opens no plan task. The routine "Plan the schedule" reads the reasons with `read_plan_needs`.
    */
-  async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date, after: Array<() => Promise<void>>): Promise<void> {
+  async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date): Promise<void> {
     const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
     if (!fn) return;
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
@@ -452,8 +445,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     // In order: the values, the goal ends, the done value, the strategy review.
     const zone = await zoneOf(tx, fn.id);
     const written = await writeValues(tx, companyId, fn, active, today, now);
-    const memory = deps.memory;
-    if (memory) for (const change of written.changed) after.push(() => memory.retainPace({ companyId, goalId: change.goalId, from: change.from, pace: change.pace }));
     const lead = await leadOfFunction(tx, companyId, fn.id);
     if (!lead) {
       log.warn("no task of the loop: the function has no lead", { companyId, businessFunctionId: fn.id });
@@ -526,7 +517,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       for (const candidate of candidates) {
         try {
           const today = dayIn(await zoneOf(db, candidate.id), now);
-          const after: Array<() => Promise<void>> = [];
           let checked = false;
           await db.transaction(async (tx) => {
             const [claimed] = await tx
@@ -536,11 +526,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               .returning({ id: businessFunctions.id });
             if (!claimed) return;
             checked = true;
-            const decisions = deps.decisions;
-            if (decisions) after.push(async () => void (await decisions.retainSettled(candidate.companyId, candidate.id, now)));
-            await checkFunction(tx, candidate.companyId, candidate.id, today, now, after);
+            await checkFunction(tx, candidate.companyId, candidate.id, today, now);
           });
-          for (const retain of after) await retain();
           if (checked && candidate.teamId) teamsToSync.set(candidate.teamId, { companyId: candidate.companyId, teamId: candidate.teamId });
           if (checked) checkedCount += 1;
         } catch (err) {
@@ -585,7 +572,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         if (plan) await deps.tasks.addCommentInTx(tx, companyId, plan.id, { body: `Hold the plan for goal ${row.id}. ${reason}` }, { kind: "agent", id: agentId }, { silent: true });
         return toGoal(updated!);
       });
-      void deps.memory?.retainPlan({ companyId, agentId, businessFunctionId: held.businessFunctionId, at: now, hold: { goalId: held.id, reason } });
       return held;
     },
   };

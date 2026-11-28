@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, and where to write what you learn so the next run reads it."
-version: 14
+version: 15
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -9,9 +9,7 @@ requires: [starting-and-ending-a-task]
 
 # Memory protocol
 
-Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work and the tests. The server writes it. You do not record these facts.
-
-Your brief holds no memory section.
+A run starts with its brief. The product holds what the team learned: the rules, the goals, the hypotheses, the tests and the documents.
 
 ## Read what the team tried
 

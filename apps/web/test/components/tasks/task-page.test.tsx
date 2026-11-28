@@ -984,21 +984,15 @@ describe("TaskPage", () => {
       }
     });
 
-    it("lets the operator judge an agent's turn with one click, and remembers it", async () => {
-      const user = userEvent.setup();
+    it("gives the operator no edit on an agent's turn", async () => {
       const agentComment = comment({ author: { kind: "agent", id: ids.writer } });
-      const calls = mockFetch([
+      mockFetch([
         ...shared().filter((r) => !String(r.path).endsWith("/thread")),
         ...liveTask(),
         { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "comment", comment: agentComment }] } },
-        { method: "POST", path: `${base}/comments/${ids.comment}/reaction`, status: 204 },
       ]);
       open();
       const turn = await screen.findByRole("article", { name: "Wren Ito" });
-      await user.click(within(turn).getByRole("button", { name: "Not helpful" }));
-      await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ verdict: "down" }));
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Remembered. The agent will know next time."));
-      // An operator's own turn can be edited, not judged.
       expect(within(turn).queryByRole("button", { name: "Edit comment" })).toBeNull();
     });
 

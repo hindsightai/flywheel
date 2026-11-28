@@ -405,7 +405,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part 9, Task 9.4: a hire by role key reads the catalog entry. The solution service is built below.
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
   // Memory underneath (spec §7a): each event retained once. Nothing of it is on screen.
-  // Built before the agents, so a person's charter edit goes to memory too.
   const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
   const agents = createAgentService({
     db: deps.db,
@@ -420,7 +419,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     hireHolds: hireHoldsRef,
     catalogRoles: catalogRolesRef,
-    memory,
   });
   // One place decides which governance cause a task shows, so requests and budgets never fight over the task's
   // single open blocker; each service registers its provider when it is built.
@@ -446,9 +444,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef });
-  // PRD AC 28: the daily job retains the measured effect of each settled decision.
-  const decisions = createDecisionService({ db: deps.db, memory });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef });
+  // The decisions of a function, each with the move of the north star's measure after it.
+  const decisions = createDecisionService({ db: deps.db });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
   // Without the decision model, the harness of the instance decides (the owner's decision of 2026-11-23).
   const decide = createDecideService({
@@ -461,9 +459,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // An agent sets the skill of its task.
   const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
-  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory });
   // Work products carry the stage. A given stage task goes through the task create path.
-  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory, runs });
+  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, runs });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves });
   Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
@@ -473,7 +471,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Built on the task service's own transactional create, so a task a routine materialised is
    * indistinguishable from one anybody asked for by hand — same thread, same requests, same audit trail.
    */
-  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl, memory });
+  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   routinesRef.current = routines;
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
@@ -487,10 +485,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, personRules: personRulesRef });
-  const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, personRules: personRulesRef });
+  const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
-  const setup = createSetupService({ log: deps.log, tasks, documents, interactions, memory });
+  const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
@@ -642,7 +640,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, skillCatalog });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, sweep: ruleSweep, reviews });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
   // Plan Part L, Task L4: a person replays the notes of an existing team into rules.
@@ -734,7 +732,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const progress = createProgressService({ db: deps.db });
   /** Part F: the tests a team runs. The medians come from the progress service. */
   const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
-  const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks, memory });
+  const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, heldCalls: rules });
@@ -761,7 +759,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     secrets,
     tasks: { createWithin: tasks.createWithin, openTriggered: tasks.openTriggered, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
-    memory,
     catalog: skillCatalog,
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,
   });
@@ -770,7 +767,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
   const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, solutions: heldSolutionsRef });
-  const northStars = createNorthStarService({ db: deps.db, log: deps.log, memory });
+  const northStars = createNorthStarService({ db: deps.db, log: deps.log });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });
   const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks, blockers });
@@ -809,7 +806,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       return { ids: models.map((m) => m.id), defaultModel: adapter.defaultModel ?? models[0]?.id ?? null };
     },
     banks,
-    memory,
     keptRoutines,
   });
   catalogRolesRef.current = solutions.roleHires;
@@ -1026,7 +1022,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", improvementRoutes({ improvements, principal, trust }));
   app.route("/", heldActRoutes({ heldActs, principal, trust }));
   app.route("/", experimentRoutes({ experiments, principal }));
-  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal, currentActor }));
+  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, personRules: services.personRules, replayNotes: services.replayNotes }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

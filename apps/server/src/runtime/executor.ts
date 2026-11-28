@@ -75,7 +75,7 @@ export interface ExecutorDeps {
    * never throws, so a teardown that fails cannot turn a completed run into a failed one.
    */
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
-  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
+  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
@@ -396,10 +396,6 @@ export function createExecutor(deps: ExecutorDeps) {
     if (task) {
       // Queued comments become real comments by their author before the prompt is built (Task 7).
       delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
-      // An operator's queued comment is feedback like one posted directly (spec §7a): retained after the commit, never failing the run.
-      for (const c of delivered) {
-        if (c.author?.kind === "user") void deps.tasks.retainOperatorFeedback(run.companyId, task.id, c.author, c.body, (identifier) => `operator comment on ${identifier}`, `comment:${c.id}`);
-      }
     }
     const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];
     const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered.map((c) => c.id)]);

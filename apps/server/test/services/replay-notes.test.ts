@@ -94,9 +94,8 @@ describe("replay of a function's notes", () => {
     expect(await allHits()).toEqual([]);
     expect(await allRules()).toEqual(rulesBefore);
     expect(await ctx.db.select().from(skillAmendments).where(eq(skillAmendments.companyId, companyId))).toEqual([]);
-    // Hindsight got only the two reflects of the distiller: no retain, no directive, no sweep.
+    // Hindsight got only the two reflects of the distiller: no directive, no sweep.
     expect(ctx.hindsight.calls.slice(callsBefore).map((call) => call.operation)).toEqual(["reflect", "reflect"]);
-    expect(ctx.hindsight.retained(BANK).filter((item) => item.documentId?.startsWith("rule:"))).toEqual([]);
   });
 
   it("makes the rules, and a second run makes no new hits", async () => {

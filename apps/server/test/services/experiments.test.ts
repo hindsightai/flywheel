@@ -153,41 +153,6 @@ describe("a test the team runs", () => {
     ]);
   });
 
-  /** Part E2: a decided test goes to the team's memory, so the team does not run the same test again. */
-  it("retains a decided test with both values, the median of each, the weeks, the winner and the reason", async () => {
-    const setup = await aTestingFunction();
-    const e = await start(setup);
-    await aPageRead(setup, "comparison", 30, 1);
-    await aPageRead(setup, "comparison", 50, 2);
-    await aPageRead(setup, "topic", 10, 3);
-    await aPageRead(setup, "topic", 14, 4);
-    await aPageRead(setup, "topic", 90, 5);
-    await ctx.db.update(experiments).set({ startedAt: new Date(Date.now() - 14 * DAY_MS).toISOString().slice(0, 10) }).where(eq(experiments.id, e.id));
-    const result = "Comparison pages got more clicks at the same sample sizes.";
-    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", value: "comparison", result });
-    const deadline = Date.now() + 2000;
-    let item = ctx.hindsight.retained("hos-acme-search").find((i) => i.documentId === `experiment:${e.id}`);
-    while (!item && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 10));
-      item = ctx.hindsight.retained("hos-acme-search").find((i) => i.documentId === `experiment:${e.id}`);
-    }
-    expect(item?.tags).toEqual(expect.arrayContaining(["fn:search", "kind:experiment", "agent:analyst"]));
-    for (const words of ["Which kind of page wins clicks", "page-kind", "comparison: median 40 over 2 pieces", "topic: median 14 over 3 pieces", "2 weeks", "Winner: comparison", `Reason: ${result}`]) expect(item?.content, words).toContain(words);
-  });
-
-  it("retains a dropped test with no winner, and an extension retains nothing", async () => {
-    const setup = await aTestingFunction();
-    const e = await start(setup);
-    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "extended", result: "Too few pages.", reviewOn: inDays(42) });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(ctx.hindsight.retained("hos-acme-search").filter((i) => i.documentId === `experiment:${e.id}`)).toHaveLength(0);
-    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "dropped", result: "Neither value won." });
-    await new Promise((r) => setTimeout(r, 200));
-    const item = ctx.hindsight.retained("hos-acme-search").find((i) => i.documentId === `experiment:${e.id}`);
-    expect(item?.content).toContain("Winner: none");
-    expect(item?.content).toContain("comparison: no median, 0 pieces");
-  });
-
   it("reads a value that has no piece yet as no median", async () => {
     const setup = await aTestingFunction();
     await start(setup);

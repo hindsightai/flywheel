@@ -51,7 +51,6 @@ import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
-import type { MemoryService } from "./memory";
 import { bankUrl } from "./companies";
 import type { OrganizationBanks } from "../slots/banks";
 import { findFunction, listFunctions } from "../repos/business-functions";
@@ -86,8 +85,6 @@ export interface AgentServiceDeps {
    * this one, so `app.ts` fills the holder in late. Empty, a hire with a role key is refused.
    */
   catalogRoles?: { current: CatalogRoleSeam | null } | undefined;
-  /** Part 5: a person's charter edit goes to memory after the commit, with its revision. */
-  memory?: Pick<MemoryService, "retainChange"> | undefined;
 }
 
 /** What a hire by an agent asks before it starts, and where a held hire waits. */
@@ -519,7 +516,6 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     /** `actor` is the author of a charter revision. Callers that do not change the charter leave it out. */
     async patch(companyId: string, id: string, patch: AgentPatch, actor: Actor & { runId?: string | undefined } = SYSTEM_ACTOR): Promise<Agent> {
-      let charterChange: Awaited<ReturnType<typeof reviseCharterWithin>> = null;
       const row = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const current = await repo.findAgent(tx, companyId, id);
@@ -529,7 +525,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         if (patch.name !== undefined) changes.name = patch.name;
         if (patch.title !== undefined) changes.title = patch.title;
         // The charter changes through its document, so the change is a revision. The column follows it.
-        if (patch.charter !== undefined) charterChange = await reviseCharterWithin(tx, companyId, id, patch.charter, actor, null);
+        if (patch.charter !== undefined) await reviseCharterWithin(tx, companyId, id, patch.charter, actor, null);
         if (patch.status !== undefined) changes.status = patch.status;
         if (patch.reportsToAgentId !== undefined) {
           if (patch.reportsToAgentId !== null) await validateManager(tx, companyId, id, patch.reportsToAgentId);
@@ -566,9 +562,6 @@ export function createAgentService(deps: AgentServiceDeps) {
         if (changes.heartbeat) await askAdmissionAgain(tx, companyId, updated);
         return updated;
       });
-      // Part 5: after the commit, the charter change goes to memory. `retainChange` never throws.
-      const change = charterChange as Awaited<ReturnType<typeof reviseCharterWithin>>;
-      if (change && deps.memory) void deps.memory.retainChange(change.doc, change.revision);
       return present(db, row);
     },
 
