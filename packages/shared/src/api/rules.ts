@@ -218,41 +218,12 @@ export const HOLD_DECISIONS = ["allow", "sample_allow", "wait"] as const;
 export const HoldDecision = z.enum(HOLD_DECISIONS);
 export type HoldDecision = z.infer<typeof HoldDecision>;
 
-/** Part C, Task C4: the newest words of the person for one rule, with the task they were said on. */
-export const LearnedQuote = z
-  .object({
-    quote: z.string(),
-    taskId: Id.nullable(),
-    /** The identifier of the task, for the link. Null when the task is gone. */
-    taskIdentifier: z.string().nullable(),
-    at: z.iso.datetime(),
-  })
-  .meta({ id: "LearnedQuote" });
-export type LearnedQuote = z.infer<typeof LearnedQuote>;
-
-/** Part C, Task C4: one person rule, by its key. `createdAt` is when the first row of the chain was written. */
-export const LearnedRule = z
-  .object({
-    key: Id,
-    createdAt: z.iso.datetime(),
-    rule: Rule,
-    newestQuote: LearnedQuote.nullable(),
-  })
-  .meta({ id: "LearnedRule" });
+/** One person rule that the person removed, by its key. A restore sends the key. */
+export const LearnedRule = z.object({ key: Id, rule: Rule }).meta({ id: "LearnedRule" });
 export type LearnedRule = z.infer<typeof LearnedRule>;
 
-/**
- * Part C, Task C4: what the team learned from the person. `items` holds the active person rules. `removed` holds
- * the person rules that the person removed in the last 30 days. `stages` and `roles` are what an edit can choose.
- */
-export const LearnedRuleList = z
-  .object({
-    items: z.array(LearnedRule),
-    removed: z.array(LearnedRule),
-    stages: z.array(z.object({ key: z.string(), name: z.string() })),
-    roles: z.array(z.object({ key: z.string() })),
-  })
-  .meta({ id: "LearnedRuleList" });
+/** The person rules of one team that the person removed in the last 30 days, newest first. */
+export const LearnedRuleList = z.object({ removed: z.array(LearnedRule) }).meta({ id: "LearnedRuleList" });
 export type LearnedRuleList = z.infer<typeof LearnedRuleList>;
 
 /**

@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
-import type { Actor, LearnedRule, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
+import type { Actor, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Logger } from "../log";
@@ -462,24 +462,23 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
-   * What the team learned from the person: each active person rule that quotes a note, and each one the person
-   * removed in the last 30 days. A rule that a later note replaced is not in Removed. The rules of the team's
-   * functions and the organization rules count. Newest first.
+   * The person rules of the team that the person removed in the last 30 days. Each one quotes a note. A rule that a
+   * later note replaced is left out. The rules of the team's functions and the organization rules count. The rule
+   * whose chain started last comes first.
    */
   async function learned(companyId: string, teamId: string, now = new Date()): Promise<LearnedRuleList> {
     if (!(await findTeam(db, companyId, teamId))) throw new NotFoundError("This organization has no team with that id", { teamId });
-    const fns = await db.select({ id: businessFunctions.id, pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
-    const fnIds = fns.map((fn) => fn.id);
+    const fnIds = (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)))).map((fn) => fn.id);
     const ofTeam = fnIds.length > 0 ? or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, fnIds)) : isNull(rules.businessFunctionId);
     const rows = await db
       .select()
       .from(rules)
-      .where(and(eq(rules.companyId, companyId), eq(rules.source, "person"), isNull(rules.retiredAt), inArray(rules.status, ["active", "dropped"]), ofTeam))
+      .where(and(eq(rules.companyId, companyId), eq(rules.source, "person"), isNull(rules.retiredAt), eq(rules.status, "dropped"), ofTeam))
       .orderBy(asc(rules.createdAt), asc(rules.id));
     const since = now.getTime() - REMOVED_SHOWN_MS;
-    const shown = rows.filter((row) => row.quotes.length > 0 && (row.status === "active" || (row.createdAt.getTime() >= since && row.reason !== REPLACED_BY_NOTE)));
+    const shown = rows.filter((row) => row.quotes.length > 0 && row.createdAt.getTime() >= since && row.reason !== REPLACED_BY_NOTE);
     const apiRows = await withOffers(db, companyId, shown);
-    // One read of the chains and one of the tasks, so the list makes no query for each row.
+    // One read of the chains, so the list makes no query for each row.
     const links = await db.select({ id: rules.id, replacesRuleId: rules.replacesRuleId, createdAt: rules.createdAt }).from(rules).where(eq(rules.companyId, companyId));
     const linkOf = new Map(links.map((link) => [link.id, link]));
     const firstOf = (id: string) => {
@@ -487,28 +486,9 @@ export function createPersonRules(deps: PersonRuleDeps) {
       for (let earlier = first.replacesRuleId ? linkOf.get(first.replacesRuleId) : undefined; earlier; earlier = earlier.replacesRuleId ? linkOf.get(earlier.replacesRuleId) : undefined) first = earlier;
       return first;
     };
-    const taskIds = [...new Set(shown.flatMap((row) => (row.quotes.at(-1)?.taskId ? [row.quotes.at(-1)!.taskId!] : [])))];
-    const identifiers = new Map(taskIds.length === 0 ? [] : (await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)))).map((task) => [task.id, task.identifier]));
-    const entries: LearnedRule[] = shown.map((row, index) => {
-      const first = firstOf(row.id);
-      const newest = row.quotes.at(-1)!;
-      return { key: first.id, createdAt: first.createdAt.toISOString(), rule: apiRows[index]!, newestQuote: { quote: newest.quote, taskId: newest.taskId, taskIdentifier: (newest.taskId && identifiers.get(newest.taskId)) || null, at: newest.at } };
-    });
-    const newestFirst = (a: LearnedRule, b: LearnedRule) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
-    // The stages and the roles an edit can choose, as the distiller reads them.
-    const stages = new Map<string, string>();
-    const roles = new Set<string>();
-    for (const fn of fns) {
-      const context = await contextOf(companyId, fn.id, fn.pipelineId, teamId);
-      for (const stage of context.stages) if (!stages.has(stage.key)) stages.set(stage.key, (await stageNameOf(db, companyId, fn.id, stage.key)) ?? stage.key);
-      for (const role of context.roles) roles.add(role.key);
-    }
-    return {
-      items: entries.filter((entry) => entry.rule.status === "active").sort(newestFirst),
-      removed: entries.filter((entry) => entry.rule.status === "dropped").sort(newestFirst),
-      stages: [...stages].map(([key, name]) => ({ key, name })),
-      roles: [...roles].map((key) => ({ key })),
-    };
+    const entries = shown.map((row, index) => ({ first: firstOf(row.id), rule: apiRows[index]! }));
+    entries.sort((a, b) => b.first.createdAt.getTime() - a.first.createdAt.getTime());
+    return { removed: entries.map((entry) => ({ key: entry.first.id, rule: entry.rule })) };
   }
 
   /**

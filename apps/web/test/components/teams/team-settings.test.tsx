@@ -17,16 +17,16 @@ const renderWith = (routines: ReturnType<typeof routine>[], section: TeamSetting
 };
 
 describe("TeamSettings", () => {
-  /** The Rules page holds the team's rules, then the rules learned from the person's notes, then the setup changes. */
-  it("shows the rules learned from the person and the setup changes on the Rules page, under the team's rules", async () => {
-    const learned = { items: [{ key: ruleIds.person, createdAt: "2026-11-20T10:00:00.000Z", rule: rule({ text: "A learned rule" }), newestQuote: null }], removed: [], stages: [], roles: [] };
+  /** The Rules page holds the team's rules, then the removed rules from the person's notes, then the setup changes. */
+  it("shows the removed rules from the person's notes and the setup changes on the Rules page, under the team's rules", async () => {
+    const learned = { removed: [{ key: ruleIds.person, rule: rule({ text: "A removed rule", status: "dropped" }) }] };
     const change = { id: ids.task1, identifier: "ACME-40", title: "Title one", change: "The change of the lead", quote: null, personName: null, link: null, saidAt: null, doneAt: "2026-11-21T10:00:00.000Z" };
     mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: [] } }, ...teamRoutes({ learnedRules: { [teamIds.video]: learned }, setupChanges: { [teamIds.video]: [change] } })]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });
     const rules = await screen.findByTestId("team-rules");
     const learnedPanel = await screen.findByTestId("learned-from-you");
     const changes = await screen.findByTestId("setup-changes");
-    expect(within(learnedPanel).getByText("A learned rule")).toBeInTheDocument();
+    expect(within(learnedPanel).getByText("A removed rule")).toBeInTheDocument();
     expect(within(changes).getByText("The change of the lead")).toBeInTheDocument();
     expect(rules.compareDocumentPosition(learnedPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(learnedPanel.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

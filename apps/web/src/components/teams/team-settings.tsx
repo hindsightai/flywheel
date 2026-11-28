@@ -151,12 +151,12 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
     case "functions":
       return <TeamFunctions functions={team.functions} members={members} leadAgentId={team.team.leadAgentId} />;
     case "rules":
-      // Under the team's rules: the rules learned from the person's notes, then the setup changes the lead made
-      // after a note. Each of the 2 shows nothing until there is one.
+      // Under the team's rules: the repeat rate and the removed rules from the person's notes, then the setup changes
+      // the lead made after a note. Each of the 2 shows nothing until it has something to show.
       return (
         <div className="flex flex-col gap-8">
           <TeamRules functions={team.functions} />
-          <LearnedFromYou teamId={team.team.id} functions={team.functions} />
+          <LearnedFromYou teamId={team.team.id} />
           <SetupChanges teamId={team.team.id} />
         </div>
       );

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { newId, ruleHits, rules, teams, toolPermissions } from "@hindsight-os/db";
 import { EFFECT_MESSAGE, RULE_CANNOT_ALLOW_A_TOOL, type LearnedRuleList, type RuleQuote } from "@hindsight-os/shared";
 import * as rulesRepo from "../../src/repos/rules";
@@ -527,9 +527,8 @@ describe("a person rule", () => {
     expect((await ctx.request("POST", `${base()}/${proposal.id}/restore`)).status).toBe(409);
   });
 
-  it("is listed under Learned from you with its key and its first date, and under Removed for 30 days after a Remove", async () => {
-    const kept = await aPersonRule("Never praise a competitor.");
-    await ctx.request("PATCH", `${base()}/${kept}`, { text: "Never praise a rival." });
+  it("is listed under Removed by its key for 30 days after a Remove, and an active rule is left out", async () => {
+    await aPersonRule("Never praise a competitor.");
     const gone = await aPersonRule("Use short words.");
     await ctx.request("POST", `${base()}/${gone}/drop`);
     const old = await aPersonRule("Write in plain words.");
@@ -538,14 +537,13 @@ describe("a person rule", () => {
     // A rule that a later note replaced is no rule the person removed.
     const replaced = await aPersonRule("Post at noon.");
     await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, replaced, person(), REPLACED_BY_NOTE));
-    // A rule the person wrote by hand quotes no note, so it is no rule the team learned.
-    await created({ businessFunctionId: functionId, text: "Never post on a Sunday." });
+    // A rule the person wrote by hand quotes no note, so its Remove does not list it.
+    const byHand = await created({ businessFunctionId: functionId, text: "Never post on a Sunday." });
+    await ctx.request("POST", `${base()}/${byHand.id}/drop`);
 
     const list = await learned();
-    const [first] = await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, kept)));
-    expect(list.items.map((item) => [item.key, item.rule.text, item.createdAt])).toEqual([[kept, "Never praise a rival.", first!.createdAt.toISOString()]]);
-    expect(list.items[0]!.newestQuote).toMatchObject({ quote: "Never praise a competitor.", taskIdentifier: null });
-    expect(list.removed.map((item) => [item.key, item.rule.status])).toEqual([[gone, "dropped"]]);
+    expect(list).toEqual({ removed: [expect.objectContaining({ key: gone })] });
+    expect(list.removed[0]!.rule).toMatchObject({ status: "dropped", text: "Use short words." });
   });
 });
 

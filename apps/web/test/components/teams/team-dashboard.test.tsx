@@ -124,8 +124,8 @@ describe("TeamDashboard", () => {
 
   /** 2026-11-22: the owner does not want what the team learned on the team page. It is on Team settings, Rules. */
   it("leaves Learned from you off the team page", async () => {
-    const learned = { key: ruleIds.person, createdAt: new Date().toISOString(), rule: teamRule({ act: null, text: "Never praise a competitor." }), newestQuote: null };
-    render({ groups: [], learnedRules: { [teamIds.video]: { items: [learned], removed: [], stages: [], roles: [] } } });
+    const learned = { key: ruleIds.person, rule: teamRule({ act: null, text: "Never praise a competitor.", status: "dropped" }) };
+    render({ groups: [], learnedRules: { [teamIds.video]: { removed: [learned] } } });
     await screen.findByTestId("nothing-waits");
     expect(screen.queryByTestId("learned-from-you")).toBeNull();
     expect(screen.queryByText("Never praise a competitor.")).toBeNull();

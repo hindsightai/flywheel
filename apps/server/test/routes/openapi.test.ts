@@ -796,7 +796,6 @@ describe("OpenAPI document", () => {
       "Label",
       "LabelCreate",
       "LabelList",
-      "LearnedQuote",
       "LearnedRule",
       "LearnedRuleList",
       "LearningEvent",

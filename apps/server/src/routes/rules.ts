@@ -47,17 +47,14 @@ const listRoute = createRoute({
   responses: { 200: json("Rules", RuleList), 400: errorResponse("Malformed id") },
 });
 
-/**
- * Plan Part C, Task C4: what the team learned from the person. The active person rules that quote a note, and the
- * ones the person removed in the last 30 days, with the stages and the roles an edit can choose.
- */
+/** The person rules of one team that the person removed in the last 30 days. */
 const learnedRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/rules/learned",
   tags,
-  summary: "The rules the team learned from the person, and the ones the person removed in the last 30 days",
+  summary: "The rules from the person's notes that the person removed in the last 30 days",
   request: { params: CompanyParam, query: z.object({ teamId: z.uuid() }) },
-  responses: { 200: json("What the team learned from the person", LearnedRuleList), 400: errorResponse("Malformed id"), 404: errorResponse("Organization or team not found") },
+  responses: { 200: json("The removed rules of the team", LearnedRuleList), 400: errorResponse("Malformed id"), 404: errorResponse("Organization or team not found") },
 });
 
 /**

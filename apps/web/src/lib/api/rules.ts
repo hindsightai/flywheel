@@ -114,7 +114,7 @@ export function useStopHolding(companyId: string, onStopped?: (rule: Rule) => vo
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true, onSuccess: onStopped });
 }
 
-/** Plan Part C, Task C4: the rules one team learned from the person, and the ones the person removed in the last 30 days. */
+/** The rules from the person's notes that the person removed in the last 30 days, for one team. */
 export function useLearnedRules(companyId: string, teamId: string) {
   return useQuery({
     queryKey: queryKeys.learnedRules(companyId, teamId),

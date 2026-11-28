@@ -548,7 +548,7 @@ export function teamRoutes(
     { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/rules/learned`)}\\?teamId=`),
-      body: (_: unknown, url: string) => options.learnedRules?.[new URL(url, "http://localhost").searchParams.get("teamId") ?? ""] ?? { items: [], removed: [], stages: [], roles: [] },
+      body: (_: unknown, url: string) => options.learnedRules?.[new URL(url, "http://localhost").searchParams.get("teamId") ?? ""] ?? { removed: [] },
     },
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/teams`)}/[0-9a-f-]+/setup-changes$`),
