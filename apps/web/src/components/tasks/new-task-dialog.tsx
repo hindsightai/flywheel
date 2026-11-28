@@ -8,9 +8,9 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
-import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { useProjects } from "@/lib/api/projects";
 import { useCreateTask } from "@/lib/api/tasks";
+import { useAttachableDocuments } from "@/lib/attachable-documents";
 import { ActorSelect } from "@/components/actor-select";
 import { Disclosure } from "@/components/disclosure";
 import { DocumentChoice } from "@/components/documents/document-choice";
@@ -53,11 +53,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
   const [parent, setParent] = useState<TaskSummary | null>(null);
   const [dueDate, setDueDate] = useState("");
   const [documentIds, setDocumentIds] = useState<string[]>([]);
-  const agentId = assignee?.kind === "agent" ? assignee.id : null;
-  const teams = useTeams(companyId, { enabled: open && agentId !== null });
-  const functions = useBusinessFunctions(companyId, { enabled: open && agentId !== null });
-  const teamId = agentId === null ? null : (teams.data?.items.find((team) => team.agentIds.includes(agentId))?.id ?? null);
-  const pipelineId = teamId === null ? null : (functions.data?.items.find((fn) => fn.teamId === teamId)?.pipelineId ?? null);
+  const { pipelineId } = useAttachableDocuments(companyId, { businessFunctionId: null, assignee, enabled: open });
   const errors = fieldErrors(create.error);
   const moreHasError = [errors.projectId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate, errors.documentIds].some(Boolean);
   const canSubmit = title.trim().length > 0 && !create.isPending;

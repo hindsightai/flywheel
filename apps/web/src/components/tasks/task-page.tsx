@@ -39,6 +39,7 @@ import { useMarkTaskRead } from "@/lib/api/inbox";
 import { useTaskInteractions } from "@/lib/api/interactions";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteTask, useTaskByIdentifier } from "@/lib/api/tasks";
+import { useAttachableDocuments } from "@/lib/attachable-documents";
 import { rememberRecentTask } from "@/lib/recent-tasks";
 import { requestedDocuments, requestToReadFirst } from "@/lib/requested-documents";
 import { useStickyTop } from "@/lib/use-sticky-top";
@@ -120,6 +121,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // The open document can take the whole width. The thread then hides until the person narrows it again.
   const [documentWide, setDocumentWide] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const attachable = useAttachableDocuments(companyId, { businessFunctionId: task.businessFunctionId, assignee: task.assignee, enabled: panel === "documents" });
   // A hand-over card in the thread opens its document here. The page stays mounted, so the URL cannot do it.
   const openDocument = (documentId: string) => {
     setOpenDocumentId(documentId);
@@ -316,7 +318,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
               <div className="flex items-center gap-1">
-                {task.businessFunctionId !== null || task.attachedDocuments.length > 0 ? (
+                {attachable.pipelineId !== null || task.attachedDocuments.length > 0 ? (
                   <Button variant="outline" size="sm" onClick={() => setAttachOpen(true)}>
                     {t("attached.open")}
                   </Button>
@@ -337,7 +339,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             </div>
             {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
             <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} attached={task.attachedDocuments} />
-            <AttachedDocumentsDialog open={attachOpen} onOpenChange={setAttachOpen} companyId={companyId} task={task} />
+            <AttachedDocumentsDialog open={attachOpen} onOpenChange={setAttachOpen} companyId={companyId} task={task} attachable={attachable} />
           </aside>
         ) : (
           <TaskRail task={task} companyId={companyId} slug={slug} />

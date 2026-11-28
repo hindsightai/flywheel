@@ -8,7 +8,7 @@ import { apiError, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fe
 import { renderWithProviders } from "@test/render";
 import { pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
-import { businessFunction, functionIds, rule } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, rule, team } from "@/components/teams/test-fixtures";
 import { TaskPage } from "../../../src/components/tasks/task-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -165,6 +165,7 @@ describe("TaskPage", () => {
       ...liveTask(detail),
       { path: `${docsPath}?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
       { path: `${docsPath}/${guide.id}`, body: documentDetail({ ...guide, currentRevision: revision({ documentId: guide.id, body: "# Style" }) }) },
+      { path: `${base}/teams`, body: { items: [team({ agentIds: [ids.cmo] })] } },
       { path: `${base}/business-functions`, body: { items: [businessFunction({ pipelineId })] } },
       { path: `${docsPath}?ownerKind=pipeline&ownerId=${pipelineId}`, body: { items: [facts, guide] } },
     ];
@@ -202,12 +203,28 @@ describe("TaskPage", () => {
       await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ documentIds: [] }));
     });
 
-    it("has no button for a task with no business function and no attached document", async () => {
-      mockFetch(routesOf(taskDetail()));
+    it("lists the documents of the function of the assignee for a task with no business function", async () => {
+      const user = userEvent.setup();
+      const calls = mockFetch(routesOf(taskDetail({ assignee: { kind: "agent", id: ids.cmo } })));
+      globalThis.__hosTestSearch = "tab=documents";
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      await user.click(await within(panel).findByRole("button", { name: "Attach documents" }));
+      const dialog = await screen.findByRole("dialog", { name: "Attached documents" });
+      expect(await within(dialog).findByRole("checkbox", { name: "Style guide" })).not.toBeChecked();
+      await user.click(within(dialog).getByRole("checkbox", { name: "Fact sheet" }));
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ documentIds: [facts.id] }));
+    });
+
+    it("has no button when the task and the team of the assignee have no business function, and the task has no attached document", async () => {
+      const calls = mockFetch(routesOf(taskDetail()));
       globalThis.__hosTestSearch = "tab=documents";
       open();
       const panel = await screen.findByTestId("task-document-panel");
       await within(panel).findByText("No documents yet");
+      await waitFor(() => expect(calls.some((call) => call.url === `${base}/teams`)).toBe(true));
+      await waitFor(() => expect(calls.some((call) => call.url === `${base}/business-functions`)).toBe(true));
       expect(within(panel).queryByRole("button", { name: "Attach documents" })).toBeNull();
     });
   });

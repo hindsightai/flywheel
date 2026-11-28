@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, slugify } from "@hindsight-os/shared";
 
 // The Start form of a catalog entry. The person picks what they are trying to do and presses Start. The install sets
 // the north star from the goal, writes the answers and the defaults for the team, and asks the person only for the
@@ -113,5 +113,15 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await attached.getByRole("button", { name: "Save", exact: true }).click();
     await expect(attached).toBeHidden();
     await expect.poll(async () => (await json<{ attachedDocuments: unknown[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments).toEqual([]);
+
+    // The task has no function of its own. The dialog still lists the documents of the function of the assignee.
+    await page.getByTestId("task-document-panel").getByRole("button", { name: "Attach documents" }).click();
+    const listed = await json<{ items: { key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
+    await expect(attached.getByRole("checkbox")).toHaveCount(listed.items.filter((doc) => doc.key !== PLAN_DOCUMENT.key).length);
+    await expect(attached.getByRole("checkbox", { name: "E2E style guide" })).not.toBeChecked();
+    await attached.getByRole("checkbox", { name: "E2E style guide" }).click();
+    await attached.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(attached).toBeHidden();
+    await expect.poll(async () => (await json<{ attachedDocuments: { id: string }[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments.map((doc) => doc.id)).toEqual([guide.id]);
   });
 });
