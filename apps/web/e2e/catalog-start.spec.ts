@@ -105,6 +105,10 @@ test.describe.serial("the Start form of a catalog entry", () => {
     // The task page shows the attached document with its label.
     await page.goto(`/c/${company.slug}/tasks/${made.identifier}?tab=documents`);
     await expect(page.getByTestId("task-document-panel").getByRole("button", { name: "E2E style guide Attached" })).toBeVisible();
+    // The body is 1 word of 1,200 characters. The word wraps inside the card.
+    const card = page.getByTestId("task-document-panel").getByTestId("documents-panel");
+    await expect(card.getByText("a".repeat(1200))).toBeVisible();
+    expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 
     // The person removes the document in the dialog of the task page.
     await page.getByTestId("task-document-panel").getByRole("button", { name: "Attach documents" }).click();

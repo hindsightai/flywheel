@@ -15,7 +15,8 @@ export function Markdown({ children, className, slug }: { children: string; clas
   // With an organization to point at, a task identifier written in prose becomes a link to its task.
   const plugins = slug ? [remarkGfm, linkifyIdentifiers(slug)] : [remarkGfm];
   return (
-    <div className={cn("flex flex-col gap-3 text-[13px] leading-[19px] text-foreground", className)}>
+    // `break-words` breaks a word that is wider than the box, so the text stays inside its card.
+    <div className={cn("flex min-w-0 flex-col gap-3 break-words text-[13px] leading-[19px] text-foreground", className)}>
       <ReactMarkdown
         remarkPlugins={plugins}
         skipHtml
