@@ -126,9 +126,6 @@ function summarize(value: Record<string, unknown>): { keys: string[]; bytes: num
   return { keys: Object.keys(value).slice(0, 50), bytes: Buffer.byteLength(JSON.stringify(value) ?? "null") };
 }
 
-/** Spec §6.3: a reflection reads the first 500 characters of a call's error. The text is already sanitized. */
-export const ERROR_TEXT_MAX = 500;
-const errorTextOf = (text: string): string => text.slice(0, ERROR_TEXT_MAX);
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? "null");
 
 /** A deadline the fake and the real connector both obey, because neither has to know about it. */
@@ -220,7 +217,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     const missing = await deps.toolConnections.missingCredentials(t.companyId, t.connectionId);
     if (missing.length > 0) {
       const message = `${t.name} is not configured yet: the operator has not stored ${missing.join(", ")}.`;
-      await finish({ status: "failed", errorCode: "missing_secret", errorText: errorTextOf(message) });
+      await finish({ status: "failed", errorCode: "missing_secret" });
       await step("failed", { errorCode: "missing_secret", keys: missing });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "missing_secret", details: { keys: missing } });
       return { status: "failed", message, result: null, invocationId: t.invocationId, retryAt: null };
@@ -230,7 +227,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const keys = [...credentials.missing, ...credentials.refused];
       const message = `${t.name} is not configured for you: ${keys.join(", ")} could not be used.`;
       const errorCode = credentials.refused.length > 0 ? "secret_not_bound" : "missing_secret";
-      await finish({ status: "failed", errorCode, errorText: errorTextOf(message) });
+      await finish({ status: "failed", errorCode });
       await step("failed", { errorCode, keys });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "credential_unavailable", details: { keys } });
       return { status: "failed", message, result: null, invocationId: t.invocationId, retryAt: null };
@@ -261,7 +258,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       // stored, shown on a page, and handed to a model.
       const reasonText = timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
       const latencyMs = Date.now() - startedAt.getTime();
-      await finish({ status: "failed", errorCode, errorText: errorTextOf(reasonText), latencyMs });
+      await finish({ status: "failed", errorCode, latencyMs });
       await step("failed", { errorCode, reason: reasonText, latencyMs });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: errorCode, details: { reason: reasonText, latencyMs } });
       deps.log.warn("tool call failed", { companyId: t.companyId, invocationId: t.invocationId, toolName: t.name, errorCode });
@@ -359,7 +356,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       //    guessed at a name should be able to see that it did, and nothing upstream is touched.
       const found = await findEntryByNameWithApplication(db, input.companyId, input.name);
       if (!found) {
-        const row = await insertInvocation(db, { id: newId(), ...base, status: "denied", decision: "deny", errorCode: "unknown_tool", errorText: errorTextOf(sentences.toolDenied(input.name)), completedAt: now });
+        const row = await insertInvocation(db, { id: newId(), ...base, status: "denied", decision: "deny", errorCode: "unknown_tool", completedAt: now });
         await step(row.id, "denied", { errorCode: "unknown_tool" });
         await audit({ companyId: input.companyId, type: "call_denied", outcome: "denied", actorKind: "agent", actorId: input.agentId, toolName: input.name, invocationId: row.id, reasonCode: "unknown_tool", details: {} });
         return { status: "denied", message: sentences.toolDenied(input.name), result: null, invocationId: row.id, retryAt: null };
@@ -533,7 +530,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           await giveBack();
           // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest
           // answer is that this call cannot be asked about here, not that it quietly went out.
-          await finish({ status: "failed", errorCode: "approvals_unconfigured", errorText: errorTextOf(opened.message) });
+          await finish({ status: "failed", errorCode: "approvals_unconfigured" });
           await step(invocation.id, "failed", { errorCode: "approvals_unconfigured" });
           await audit({ companyId: input.companyId, type: "call_failed", outcome: "failure", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: "approvals_unconfigured", details: {} });
           return { status: "failed", message: opened.message, result: null, invocationId: invocation.id, retryAt: null };

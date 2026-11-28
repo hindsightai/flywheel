@@ -48,7 +48,6 @@ describe("wake and run enums", () => {
       "goal_ended",
       "strategy_review",
       "setup_change",
-      "reflection",
     ]);
     expect(RunStatus.options).toEqual(["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
   });

@@ -225,9 +225,8 @@ describe("the decision model client", () => {
       const real = withHarness(h.harness, { thresholds: { decisions: {} } });
       for (const kind of DECIDE_KINDS) expect(real.canDecide(kind)).toBe(true);
       const fake = withHarness(h.harness, { mode: "fake" });
-      expect([fake.canDecide("d1"), fake.canDecide("d4")]).toEqual([true, false]);
-      const none = service();
-      expect([none.canDecide("d1"), none.canDecide("d4")]).toEqual([true, false]);
+      expect([fake.canDecide("d1"), withHarness(h.harness, { mode: "fake", thresholds: { decisions: {} } }).canDecide("d1")]).toEqual([true, false]);
+      expect([service().canDecide("d1"), service({ thresholds: { decisions: {} } }).canDecide("d1")]).toEqual([true, false]);
       // Fake mode never runs the harness, so a test starts no CLI.
       expect((await fake.decide({ companyId, ...D1 })).outcome).toBe("unreachable");
       expect(h.calls).toHaveLength(0);

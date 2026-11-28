@@ -72,13 +72,3 @@ export function quotedWhole(content: string): string {
 
 /** One line of a record. A name or a text with a line break cannot open a section of its own. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-
-/**
- * One lesson as one line of the prompt. The text is data. It must not open a block, so it cannot end the skill it
- * belongs to: a run of three backticks or tildes is escaped, and so is a heading or a quote mark at the start.
- */
-export function lessonLine(text: string): string {
-  const one = text.replace(/\s+/g, " ").trim();
-  const fenced = one.replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, (ch) => `\\${ch}`));
-  return /^[#>]/.test(fenced) ? `\\${fenced}` : fenced;
-}

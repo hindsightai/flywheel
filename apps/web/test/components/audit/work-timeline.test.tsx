@@ -98,9 +98,8 @@ describe("the words for why a run started", () => {
     expect(Object.keys(words).sort()).toEqual([...WakeReason.options].sort());
   });
 
-  it("names the run a note of the person starts, and the look-back, in full phrases", () => {
+  it("names the run a note of the person starts in a full phrase", () => {
     const words = (messages as { runs: { trigger: Record<string, string> } }).runs.trigger;
     expect(words.setup_change).toBe("Change you asked for");
-    expect(words.reflection).toBe("Look back on its own work");
   });
 });

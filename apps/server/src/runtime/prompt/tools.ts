@@ -1,5 +1,4 @@
 import { findKind } from "@hindsight-os/shared";
-import { toolLessonsLines } from "./capped-sections";
 import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
@@ -24,6 +23,5 @@ export function toolsSection(input: PromptInput): string[] {
     "A call of a tool set to Ask me first waits for the person's approval.",
     "A tool set to Off is not in your tool list. The server refuses each call of it.",
   );
-  lines.push(...toolLessonsLines(input.toolLessons ?? []));
   return lines;
 }

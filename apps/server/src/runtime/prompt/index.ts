@@ -23,7 +23,7 @@ import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from ".
 import { workProductSection } from "./work-product";
 
 export * from "./types";
-export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL } from "./capped-sections";
+export { LIBRARY_LIST_SIZE } from "./capped-sections";
 export { fence, safeBody } from "./safe-text";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 

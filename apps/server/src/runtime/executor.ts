@@ -15,7 +15,7 @@ import { functionOfTask, leadOfFunction, leadOfPipeline, pipelineOfFunction, sco
 import { slotOfTask } from "../services/connect-tasks";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
-import { libraryListFor, toolLessonsFor } from "../services/run-reads";
+import { libraryListFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -536,16 +536,13 @@ export function createExecutor(deps: ExecutorDeps) {
         log.warn("skill files unavailable", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    // Plan Task F3: what the run reads from memory with no recall. Each read that fails is logged, and the run starts.
+    // A read that fails is logged, and the run starts.
     const quietly = <T>(what: string, fallback: T, read: () => Promise<T>): Promise<T> =>
       read().catch((err: unknown) => {
         log.warn(`${what} were not read; prompt built without them`, { runId: run.id, error: err instanceof Error ? err.message : String(err) });
         return fallback;
       });
-    const [toolLessons, libraryList] = await Promise.all([
-      quietly("the tool lessons", [] as Awaited<ReturnType<typeof toolLessonsFor>>, () => toolLessonsFor(db, run.companyId, connections ?? [])),
-      quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, { title: task.title, skillId: skillOfRun?.id ?? null }) : Promise.resolve([]))),
-    ]);
+    const libraryList = await quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, { title: task.title, skillId: skillOfRun?.id ?? null }) : Promise.resolve([])));
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
@@ -622,7 +619,6 @@ export function createExecutor(deps: ExecutorDeps) {
       skills,
       connections,
       emptySlots,
-      toolLessons,
       library: libraryList,
       rules,
       plan,

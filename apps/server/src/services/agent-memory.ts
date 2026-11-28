@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { agentSkills, libraryDocuments, newId, skills, tasks, teams, toolInvocations, toolLessons, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { agentSkills, libraryDocuments, skills, tasks, teams, type Database } from "@hindsight-os/db";
 import type { LibraryKind } from "@hindsight-os/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -7,44 +7,28 @@ import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type Skill
 import { skillOfTask } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { BoundAgent } from "./agent-api";
-import type { DecideService } from "./decide";
 import type { LibraryService } from "./library";
 
 /**
- * Three tools of the agent. `use_skill` sets the skill of a task. `record_reflection` records the tool lessons of a
- * reflection task. `search_library` reads the organization's library, all teams or the teams it gives.
+ * Two tools of the agent. `use_skill` sets the skill of a task. `search_library` reads the organization's library,
+ * all teams or the teams it gives.
  */
 
-/** Spec §6.3: a reflection writes at most three items. */
-export const REFLECTION_ITEMS_MAX = 3;
 /** The most documents one `search_library` call gives. */
 export const SEARCH_LIBRARY_MAX = 10;
 export const SEARCH_LIBRARY_DEFAULT = 5;
 /** The longest text of one document that `search_library` gives. A longer text is cut and says so. */
 export const LIBRARY_TEXT_MAX = 4_000;
 
-/** One item of a reflection: a tool lesson. */
-export interface ReflectionItem {
-  tool: string;
-  mistake: string;
-  fix: string;
-}
-
-export const D4_TOOL_INSTRUCTIONS =
-  "The state gives the lessons in use for one tool, and one new lesson for that tool. Choose the lesson in use that the new lesson says again, in the same or in other words. Choose none when the new lesson says a thing that no lesson in use says.";
-
 export interface AgentMemoryDeps {
   db: Database;
   log: Logger;
-  decide: Pick<DecideService, "decide" | "canDecide">;
   library: Pick<LibraryService, "search">;
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
 }
 
 const CLOSED = new Set(["done", "cancelled"]);
-/** Two lessons with the same words, apart from case and spaces, say the same thing. */
-const sameWords = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
 export function createAgentMemoryService(deps: AgentMemoryDeps) {
   const { db, log } = deps;
@@ -88,94 +72,6 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
     return { taskId: task.id, skill };
   }
 
-  /** The tasks of the agent on the work product a reflection looks back on. */
-  async function tasksOnWork(companyId: string, workProductId: string, agentId: string) {
-    return db
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId)))
-      .orderBy(desc(tasks.createdAt), desc(tasks.id));
-  }
-
-  /** The connection of a tool: the agent's newest call of it on the work, else the organization's newest call of it. */
-  async function connectionOf(companyId: string, agentId: string, taskIds: readonly string[], tool: string): Promise<string | null> {
-    const newest = (exec: Executor, where: ReturnType<typeof and>) => exec.select({ connectionId: toolInvocations.connectionId }).from(toolInvocations).where(where).orderBy(desc(toolInvocations.createdAt)).limit(1);
-    const own = taskIds.length === 0 ? [] : await newest(db, and(eq(toolInvocations.companyId, companyId), eq(toolInvocations.agentId, agentId), eq(toolInvocations.toolName, tool), inArray(toolInvocations.taskId, [...taskIds])));
-    if (own[0]) return own[0].connectionId;
-    const any = await newest(db, and(eq(toolInvocations.companyId, companyId), eq(toolInvocations.toolName, tool)));
-    return any[0]?.connectionId ?? null;
-  }
-
-  /**
-   * D4 for a tool lesson: the lesson in use that the new one says again, or null. The same words are a repeat with no
-   * model. Else a backend chooses, when one can decide D4. An unsure or unreachable backend gives null.
-   */
-  async function restatedLesson(companyId: string, item: ReflectionItem, connectionId: string | null, subjectRef: string): Promise<string | null> {
-    const inUse = await db
-      .select({ id: toolLessons.id, mistake: toolLessons.mistake, fix: toolLessons.fix })
-      .from(toolLessons)
-      .where(and(eq(toolLessons.companyId, companyId), eq(toolLessons.toolName, item.tool), connectionId ? eq(toolLessons.connectionId, connectionId) : isNull(toolLessons.connectionId)))
-      .orderBy(desc(toolLessons.timesWritten), desc(toolLessons.updatedAt));
-    if (inUse.length === 0) return null;
-    const same = inUse.find((row) => sameWords(row.mistake, item.mistake) && sameWords(row.fix, item.fix));
-    if (same) return same.id;
-    if (!deps.decide.canDecide("d4")) return null;
-    const state = [`The tool: ${item.tool}`, "", "The lessons in use:", ...inUse.map((row) => `- ${row.id}: the mistake: ${row.mistake} The fix: ${row.fix}`), "", `The new lesson: the mistake: ${item.mistake} The fix: ${item.fix}`].join("\n");
-    const result = await deps.decide.decide({ companyId, decision: "d4", state, instructions: D4_TOOL_INSTRUCTIONS, options: [...inUse.map((row) => row.id), "none"], subjectRef });
-    return result.outcome === "decided" && result.answer && result.answer !== "none" ? result.answer : null;
-  }
-
-  /**
-   * The agent records the items of its reflection, from the reflection task only. A tool lesson goes to
-   * `tool_lessons`. A repeat of a lesson in use adds one to its count. A task records its items once.
-   */
-  async function recordReflection(p: BoundAgent, taskId: string, items: readonly ReflectionItem[]) {
-    const task = await findTask(db, p.companyId, taskId);
-    if (!task) throw new NotFoundError("Task not found", { taskId });
-    if (task.openedWith !== "reflection" || !task.reflectsOnWorkProductId) {
-      throw new ForbiddenError("record_reflection records the items of a reflection task. This task is no reflection task.", { code: "forbidden", taskId });
-    }
-    await ownOpenTask(p, taskId, "Record a reflection");
-    if (task.reflectionRecordedAt) throw new ConflictError("The items of this reflection are recorded. Close the task with update_task.", { taskId });
-    if (items.length === 0 || items.length > REFLECTION_ITEMS_MAX) throw new ValidationError(`Give one to ${REFLECTION_ITEMS_MAX} items.`, { field: "items" });
-    const taskIds = (await tasksOnWork(p.companyId, task.reflectsOnWorkProductId, p.agentId)).map((row) => row.id);
-
-    // The model call is made before the transaction, so no lock waits on it.
-    const tools: Array<{ item: ReflectionItem; connectionId: string | null; restates: string | null }> = [];
-    for (const [index, item] of items.entries()) {
-      const tool = { tool: item.tool.trim(), mistake: item.mistake.trim(), fix: item.fix.trim() };
-      const connectionId = await connectionOf(p.companyId, p.agentId, taskIds, tool.tool);
-      tools.push({ item: tool, connectionId, restates: await restatedLesson(p.companyId, tool, connectionId, `reflection:${task.id}:${index}`) });
-    }
-
-    const written = await db.transaction(async (tx) => {
-      await tx.execute(sql`select 1 from ${tasks} where ${tasks.companyId} = ${p.companyId} and ${tasks.id} = ${task.id} for update`);
-      const [again] = await tx.select({ at: tasks.reflectionRecordedAt }).from(tasks).where(eq(tasks.id, task.id)).limit(1);
-      if (again?.at) throw new ConflictError("The items of this reflection are recorded. Close the task with update_task.", { taskId });
-      const toolRows: Array<{ id: string; tool: string; timesWritten: number; restated: boolean }> = [];
-      for (const { item, connectionId, restates } of tools) {
-        if (restates) {
-          const [row] = await tx
-            .update(toolLessons)
-            .set({ timesWritten: sql`${toolLessons.timesWritten} + 1`, updatedAt: new Date() })
-            .where(and(eq(toolLessons.companyId, p.companyId), eq(toolLessons.id, restates)))
-            .returning({ id: toolLessons.id, timesWritten: toolLessons.timesWritten });
-          if (row) {
-            toolRows.push({ id: row.id, tool: item.tool, timesWritten: row.timesWritten, restated: true });
-            continue;
-          }
-        }
-        const id = newId();
-        await tx.insert(toolLessons).values({ id, companyId: p.companyId, toolName: item.tool, connectionId, mistake: item.mistake, fix: item.fix });
-        toolRows.push({ id, tool: item.tool, timesWritten: 1, restated: false });
-      }
-      await tx.update(tasks).set({ reflectionRecordedAt: new Date() }).where(eq(tasks.id, task.id));
-      return toolRows;
-    });
-
-    return { taskId: task.id, toolLessons: written };
-  }
-
   /**
    * The ids of the teams with these slugs. A slug that no team of the organization has gives 400, and the error names
    * the slugs of the organization's teams.
@@ -209,7 +105,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
     };
   }
 
-  return { useSkill, recordReflection, searchLibrary };
+  return { useSkill, searchLibrary };
 }
 
 export type AgentMemoryService = ReturnType<typeof createAgentMemoryService>;

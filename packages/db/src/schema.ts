@@ -94,8 +94,6 @@ export const wakeReason = hos.enum("wake_reason", [
   "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. Added by 0105. */
   "setup_change",
-  /** Plan Task C3: an agent looks back on a work product and on the trace of its runs. Added by 0106. */
-  "reflection",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -607,13 +605,6 @@ export const tasks = hos.table(
      */
     noteSourceId: text("note_source_id"),
     /**
-     * Plan Task C3: the work product a reflection task looks back on. The task is no work on the work product, so
-     * `workProductId` stays null. Null for every other task.
-     */
-    reflectsOnWorkProductId: uuid("reflects_on_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
-    /** Plan Task F1: when the agent recorded the items of this reflection task. A reflection records its items once. */
-    reflectionRecordedAt: tz("reflection_recorded_at"),
-    /**
      * Part E: an agent wrote this task for the next stage. It waits until the work product enters that stage. Entry
      * clears it.
      */
@@ -634,7 +625,6 @@ export const tasks = hos.table(
     /** The start phase reads the scheduled tasks that are due. */
     index("tasks_goal_idx").on(t.goalId),
     index("tasks_result_of_work_product_idx").on(t.resultOfWorkProductId),
-    index("tasks_reflects_on_work_product_idx").on(t.reflectsOnWorkProductId),
     index("tasks_function_opened_with_idx").on(t.businessFunctionId, t.openedWith),
     index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**
@@ -1773,8 +1763,6 @@ export const toolInvocations = hos.table(
      */
     readingEvidence: jsonb("reading_evidence").$type<{ from: string[]; numbers: number[] }>(),
     errorCode: text("error_code"),
-    /** The first 500 characters of the error. Null for a call with no error. A reflection reads it. */
-    errorText: text("error_text"),
     latencyMs: integer("latency_ms"),
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
@@ -5420,32 +5408,14 @@ export const skillAmendments = hos.table(
   (t) => [index("skill_amendments_skill_idx").on(t.companyId, t.skillId), index("skill_amendments_rule_idx").on(t.companyId, t.ruleKey)],
 );
 
-/** The decisions of the decision model. D1 sorts a note of the person. D4 finds a tool lesson that says a new one again. */
-export const DECIDE_KINDS = ["d1", "d4"] as const;
+/** The decisions of the decision model. D1 sorts a note of the person. */
+export const DECIDE_KINDS = ["d1"] as const;
 export type DecideKind = (typeof DECIDE_KINDS)[number];
 export const DECIDE_OUTCOMES = ["decided", "asked", "unreachable"] as const;
 export type DecideOutcome = (typeof DECIDE_OUTCOMES)[number];
 
 /** The SQL list of a set of values, for a check. The values are constants of this file. */
 const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
-
-/** Spec §6.3: one common mistake with one tool, and its fix. `timesWritten` counts the reflections that wrote it. */
-export const toolLessons = hos.table(
-  "tool_lessons",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    toolName: text("tool_name").notNull(),
-    /** The connection of the tool. Null: the tool of every connection with that name. */
-    connectionId: uuid("connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "cascade" }),
-    mistake: text("mistake").notNull(),
-    fix: text("fix").notNull(),
-    timesWritten: integer("times_written").notNull().default(1),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [index("tool_lessons_company_tool_idx").on(t.companyId, t.toolName)],
-);
 
 /** Spec §3.1: what a library document is. `source` is a file an agent attached to a research task. */
 export const LIBRARY_KINDS = ["research", "lookback", "source"] as const;

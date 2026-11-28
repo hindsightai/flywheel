@@ -159,7 +159,6 @@ import { createAgentMemoryService } from "./services/agent-memory";
 import { createFeedbackRouter } from "./services/feedback-router";
 import { createMemoryAudit } from "./services/memory-audit";
 import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
-import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
@@ -456,11 +455,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
-  // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
-  const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, reflections: reflectionsRef, library });
-  const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks });
-  Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, library });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
@@ -473,8 +468,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
-  // Plan Task F1: an agent names the skill of its task, records its reflection and searches the library.
-  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, skillCatalog });
+  // An agent sets the skill of its task and searches the library.
+  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, library, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
   // Work products carry the stage. A given stage task goes through the task create path.
   const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory, runs });
@@ -501,7 +496,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, personRules: personRulesRef, reflections: reflectionsRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, personRules: personRulesRef });
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   const setup = createSetupService({ log: deps.log, tasks, documents, interactions, memory });

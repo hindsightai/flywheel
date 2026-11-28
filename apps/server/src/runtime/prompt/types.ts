@@ -109,8 +109,6 @@ export interface PromptInput {
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
-  /** What earlier runs learned about the tools this agent can reach, the most written first. */
-  toolLessons?: readonly ToolLessonsOfTool[] | undefined;
   /** The library documents of a task on a skill that reads the library. Titles and dates only. */
   library?: readonly LibraryListItem[] | undefined;
   /**
@@ -326,13 +324,6 @@ export interface PlanOfRun {
   byLead: boolean;
   /** The day the plan was accepted, as YYYY-MM-DD. Null: the plan is not accepted. */
   acceptedAt: string | null;
-}
-
-/** The tool lessons of one tool, the most written first, and its most common error code of the last 30 days. */
-export interface ToolLessonsOfTool {
-  tool: string;
-  lessons: ReadonlyArray<{ mistake: string; fix: string; timesWritten: number }>;
-  commonError: { code: string; times: number } | null;
 }
 
 /** One document of the library list: its title, its kind, its day and the slug of the team that wrote it. */

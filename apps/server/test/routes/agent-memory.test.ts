@@ -1,8 +1,5 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
-import { agentSkills, agentWakeupRequests, newId, pipelineStages, skills, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { agentSkills, pipelineStages, skills, tasks } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -10,8 +7,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 vi.setConfig({ testTimeout: 15_000 });
 
 /**
- * An agent sets the skill of its task, records the tool lessons of its reflection, and searches the team's library.
- * The skills, the tools and the texts are placeholders.
+ * An agent sets the skill of its task and searches the library. The skills and the texts are placeholders.
  */
 type Agent = { id: string; apiKey: { token: string } };
 let ctx: TestContext;
@@ -25,16 +21,11 @@ let skillB: string;
 let workProductId: string;
 let stages: Map<string, string>;
 
-const dir = mkdtempSync(join(tmpdir(), "hos-decide-"));
-const OPEN = join(dir, "open.json");
-writeFileSync(OPEN, JSON.stringify({ decisions: { d4: { threshold: 0.8 } } }));
-
 beforeAll(async () => {
-  ctx = await createTestContext({ decideThresholdsFile: OPEN }, { runtime: "manual", databaseSuffix: "agentmemory" });
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "agentmemory" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
-  ctx.services.decide.fake.clear();
   companyId = ((await createCompany(ctx)) as { id: string }).id;
   const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as Agent;
   writer = await hire("Writer");
@@ -56,12 +47,11 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-/** A task of the agent. `reflection` opens it as the reflection task of C3, on the work product. */
-const aTask = (assignee: Agent, over: { reflection?: boolean; skillId?: string; onWork?: boolean } = {}) =>
+/** A task of the agent. */
+const aTask = (assignee: Agent, over: { skillId?: string; onWork?: boolean } = {}) =>
   ctx.db.transaction(async (tx) => {
-    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: over.reflection ? "Look back" : "A task", assignee: { kind: "agent", id: assignee.id }, status: "in_progress", businessFunctionId: functionId }), null, {
+    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: assignee.id }, status: "in_progress", businessFunctionId: functionId }), null, {
       silentAssign: true,
-      ...(over.reflection ? { openedWith: "reflection" as const, reflectsOnWorkProductId: workProductId } : {}),
       ...(over.onWork ? { workProduct: { id: workProductId, stageId: stages.get("draft")! } } : {}),
     });
     if (over.skillId) await tx.update(tasks).set({ skillId: over.skillId }).where(eq(tasks.id, task.id));
@@ -69,9 +59,7 @@ const aTask = (assignee: Agent, over: { reflection?: boolean; skillId?: string; 
   });
 const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 const useSkill = (taskId: string, skill: string, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/skill`, { skill }, key);
-const reflect = (taskId: string, items: unknown[], key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/reflection`, { items }, key);
 const skillOf = async (taskId: string) => (await ctx.db.select({ skillId: tasks.skillId }).from(tasks).where(eq(tasks.id, taskId)))[0]!.skillId;
-const wakeCount = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId))).length;
 
 /** The organization's row of a built-in skill. */
 const builtInRow = async (slug: string) => (await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, slug))))[0]!.id;
@@ -158,80 +146,6 @@ describe("use_skill", () => {
     const theirs = await aTask(other);
     const mine = await aTask(writer);
     expect((await useSkill(theirs.id, "doing-a", await keyOn(writer, mine.id))).status).toBe(403);
-  });
-});
-
-describe("record_reflection", () => {
-  const ITEM = { tool: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." };
-
-  it("writes a tool lesson, and starts no run", async () => {
-    const work = await aTask(writer, { onWork: true, skillId: skillA });
-    const run = await startRun(ctx, companyId, writer.id, work.id);
-    await ctx.db.insert(toolInvocations).values({ id: newId(), companyId, toolName: "tool_one", agentId: writer.id, runId: run.id, taskId: work.id, status: "failed", argumentsHash: "h", errorCode: "bad_input" });
-    const task = await aTask(writer, { reflection: true });
-    const before = await wakeCount();
-    const res = await reflect(task.id, [ITEM], await keyOn(writer, task.id));
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(Object.keys((await res.clone().json()) as object).sort()).toEqual(["taskId", "toolLessons"]);
-    const lessons = await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId));
-    expect(lessons.map((row) => [row.toolName, row.mistake, row.fix, row.timesWritten])).toEqual([["tool_one", "Sent a field it does not take.", "Read the fields first.", 1]]);
-    expect(await wakeCount()).toBe(before);
-  });
-
-  it("is refused from any task that is no reflection task", async () => {
-    const task = await aTask(writer, { skillId: skillA });
-    const res = await reflect(task.id, [ITEM], await keyOn(writer, task.id));
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("reflection task");
-    expect(await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).toEqual([]);
-  });
-
-  it("refuses an item that is no tool lesson", async () => {
-    const task = await aTask(writer, { reflection: true });
-    expect((await reflect(task.id, [{ text: "One thing." }], await keyOn(writer, task.id))).status).toBe(400);
-  });
-
-  it("is refused on the reflection task of another agent", async () => {
-    const theirs = await aTask(other, { reflection: true });
-    const mine = await aTask(writer, { reflection: true });
-    expect((await reflect(theirs.id, [ITEM], await keyOn(writer, mine.id))).status).toBe(403);
-  });
-
-  it("takes at most three items, and records them once", async () => {
-    const task = await aTask(writer, { reflection: true });
-    const key = await keyOn(writer, task.id);
-    const four = [1, 2, 3, 4].map((n) => ({ tool: `tool_${n}`, mistake: `Mistake ${n}.`, fix: `Fix ${n}.` }));
-    expect((await reflect(task.id, four, key)).status).toBe(400);
-    expect((await reflect(task.id, four.slice(0, 3), key)).status).toBe(200);
-    expect((await reflect(task.id, [ITEM], key)).status).toBe(409);
-    expect(await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).toHaveLength(3);
-  });
-
-  it("a tool lesson with the same words adds one to the lesson in use", async () => {
-    await ctx.db.insert(toolLessons).values({ id: newId(), companyId, toolName: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." });
-    const task = await aTask(writer, { reflection: true });
-    const res = await reflect(task.id, [{ tool: "tool_one", mistake: "sent a field  it does not take.", fix: "Read the fields first." }], await keyOn(writer, task.id));
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { toolLessons: Array<{ restated: boolean }> }).toolLessons[0]!.restated).toBe(true);
-    expect((await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).map((row) => row.timesWritten)).toEqual([2]);
-  });
-
-  it("D4 finds a tool lesson that says the same in other words, and adds one to it", async () => {
-    const id = newId();
-    await ctx.db.insert(toolLessons).values({ id, companyId, toolName: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." });
-    ctx.services.decide.fake.set("d4", { type: "choice", choice: id, confidence: 0.95 });
-    const task = await aTask(writer, { reflection: true });
-    expect((await reflect(task.id, [{ tool: "tool_one", mistake: "Gave an unknown field.", fix: "List the fields before the call." }], await keyOn(writer, task.id))).status).toBe(200);
-    const rows = await ctx.db.select().from(toolLessons).where(and(eq(toolLessons.companyId, companyId), eq(toolLessons.toolName, "tool_one")));
-    expect(rows.map((row) => row.timesWritten)).toEqual([2]);
-  });
-
-  it("an unsure D4 writes a new tool lesson", async () => {
-    await ctx.db.insert(toolLessons).values({ id: newId(), companyId, toolName: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." });
-    ctx.services.decide.fake.set("d4", { type: "choice", choice: "none", confidence: 0.5 });
-    const task = await aTask(writer, { reflection: true });
-    expect((await reflect(task.id, [{ tool: "tool_one", mistake: "Called it twice.", fix: "Call it once." }], await keyOn(writer, task.id))).status).toBe(200);
-    expect(await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).toHaveLength(2);
   });
 });
 

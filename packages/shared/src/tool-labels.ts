@@ -39,7 +39,6 @@ const COMPANY: Record<string, string> = {
   recall: "Searched the team's memory",
   search_library: "Searched the library",
   use_skill: "Named the skill of the task",
-  record_reflection: "Recorded a reflection",
   read_progress: "Read the team's progress",
   list_deliverable_types: "Read the team's deliverable types",
   propose_rule: "Proposed a rule",

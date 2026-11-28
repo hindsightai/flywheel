@@ -2,12 +2,12 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Id } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { REFLECTION_ITEMS_MAX, SEARCH_LIBRARY_DEFAULT, SEARCH_LIBRARY_MAX, type AgentMemoryService } from "../services/agent-memory";
+import { SEARCH_LIBRARY_DEFAULT, SEARCH_LIBRARY_MAX, type AgentMemoryService } from "../services/agent-memory";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
 import { errorResponse } from "./responses";
 
-/** Plan Task F1: `use_skill`, `record_reflection` and `search_library`. */
+/** `use_skill` and `search_library`. */
 export interface AgentMemoryRouteDeps {
   principal: PrincipalResolver;
   trust: Pick<TrustService, "assertInsideBoundary">;
@@ -18,13 +18,6 @@ const tags = ["Agent (memory)"];
 
 const UseSkillBody = z.object({ skill: z.string().trim().min(1).max(100) });
 const UsedSkill = z.object({ taskId: Id, skill: z.object({ id: Id, slug: z.string() }) });
-
-const ToolItem = z.object({ tool: z.string().trim().min(1).max(200), mistake: z.string().trim().min(1).max(500), fix: z.string().trim().min(1).max(500) });
-const ReflectionBody = z.object({ items: z.array(ToolItem).min(1).max(REFLECTION_ITEMS_MAX) });
-const RecordedReflection = z.object({
-  taskId: Id,
-  toolLessons: z.array(z.object({ id: Id, tool: z.string(), timesWritten: z.number().int(), restated: z.boolean() })),
-});
 
 /** Plan Part W1: `teams` is a list of team slugs, split by commas. Without it, the search reads every team. */
 const LibraryQuery = z.object({
@@ -52,22 +45,6 @@ const useSkillRoute = createRoute({
   },
 });
 
-const recordReflectionRoute = createRoute({
-  method: "post",
-  path: "/api/v1/agents/me/tasks/{id}/reflection",
-  tags,
-  summary: "record_reflection: at most three tool lessons of a reflection task",
-  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReflectionBody } } } },
-  responses: {
-    200: { description: "What the reflection wrote", content: { "application/json": { schema: RecordedReflection } } },
-    400: errorResponse("No items, or more than three"),
-    401: errorResponse("No agent key or no run"),
-    403: errorResponse("Not the agent's own reflection task"),
-    404: errorResponse("Task not found"),
-    409: errorResponse("The task is closed, or its items are recorded"),
-  },
-});
-
 const searchLibraryRoute = createRoute({
   method: "get",
   path: "/api/v1/agents/me/library",
@@ -87,11 +64,6 @@ export function agentMemoryRoutes(deps: AgentMemoryRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
     return c.json(await deps.agentMemory.useSkill(p, c.req.valid("param").id, c.req.valid("json").skill), 200);
-  });
-  app.openapi(recordReflectionRoute, async (c) => {
-    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
-    return c.json(await deps.agentMemory.recordReflection(p, c.req.valid("param").id, c.req.valid("json").items), 200);
   });
   app.openapi(searchLibraryRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

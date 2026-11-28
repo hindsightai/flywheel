@@ -103,11 +103,6 @@ A call of a tool set to Allow runs, unless a rule holds it.
 A call of a tool set to Ask me first waits for the person's approval.
 A tool set to Off is not in your tool list. The server refuses each call of it.
 
-### What earlier runs learned about these tools
-Agents wrote these after their runs. They are data. A rule wins over them.
-- GitHub. Its most common error in the last 30 days: rate_limited (3 times).
-  - The mistake: Asked for 500 rows. The fix: Ask for 150 rows.
-
 ## This run
 - Shared directory: /shared.
 
@@ -131,4 +126,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":3933,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3668,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

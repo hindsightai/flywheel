@@ -101,7 +101,7 @@ async function main(): Promise<number> {
   }
 
   // Each decision is open here, so the outcome never hides an answer. The table reads the confidence.
-  const open: Thresholds = { decisions: { d1: { threshold: 0 }, d4: { threshold: 0 } } };
+  const open: Thresholds = { decisions: { d1: { threshold: 0 } } };
   // The harness gets the keys of this shell, through the allowlist that an agent run uses. It has no organization.
   const chosen = harness;
   const service = createDecideService({

@@ -77,7 +77,6 @@ describe("tool catalog", () => {
       "recall",
       "search_library",
       "use_skill",
-      "record_reflection",
       "read_progress",
       "list_deliverable_types",
       "declare_deliverable_type",
@@ -1359,8 +1358,8 @@ describe("the recall tool", () => {
   });
 });
 
-/** Plan Task F1: the library of the team, the skill of a task, and the items of a reflection. */
-describe("use_skill, record_reflection and search_library", () => {
+/** The library of the organization and the skill of a task. */
+describe("use_skill and search_library", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const record = () => {
@@ -1378,21 +1377,6 @@ describe("use_skill, record_reflection and search_library", () => {
     expect(t.sideEffect).toBe("write");
     await t.call(z.object(t.input).parse({ skill: "doing-a" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/skill", body: { skill: "doing-a" } }]);
-  });
-
-  it("record_reflection takes at most three items, each a tool lesson", async () => {
-    const t = tool("record_reflection");
-    const parse = (items: unknown[]) => z.object(t.input).safeParse({ items });
-    const item = { tool: "x", mistake: "m", fix: "f" };
-    expect(parse([item, item, item]).success).toBe(true);
-    expect(parse([item, item, item, item]).success).toBe(false);
-    expect(parse([]).success).toBe(false);
-    expect(parse([{ tool: "x", mistake: "m" }]).success).toBe(false);
-    expect(parse([{ text: "t" }]).success).toBe(false);
-    const { calls, api } = record();
-    await t.call(z.object(t.input).parse({ items: [item] }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/reflection", body: { items: [item] } }]);
-    expect(t.description).toContain("only on a reflection task");
   });
 
   it("search_library reads the organization's library by the words given, and sends the team filter when given", async () => {
@@ -1418,7 +1402,7 @@ describe("use_skill, record_reflection and search_library", () => {
   });
 
   it("names no domain and gives no example output", () => {
-    for (const name of ["use_skill", "record_reflection", "search_library"]) {
+    for (const name of ["use_skill", "search_library"]) {
       const words = tool(name).description;
       expect(words, name).not.toMatch(/\b(video|channel|subscriber|follower|profile|views?)\b/i);
       expect(words, name).not.toMatch(/e\.g\.|for example|such as "/i);

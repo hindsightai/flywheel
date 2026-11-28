@@ -59,7 +59,6 @@ import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blocke
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
 import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
-import type { ReflectionSeam } from "./trace-summary";
 import type { LibraryResearchSeam } from "./library";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
@@ -105,8 +104,6 @@ export interface TaskServiceDeps {
   channels?: ChannelPublishSeam | undefined;
   /** Task C2: a person's comment and a person's task become rules after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
-  /** Plan Task C3: the second failed review of a work product opens the reflections. `app.ts` fills it in late. */
-  reflections?: Pick<ReflectionSeam, "afterFailedReview"> | undefined;
   /** Plan Part D: a finding counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   /** Plan Task E2: a done task on a research skill adds its documents to the library, with its team as their tag. */
   library?: LibraryResearchSeam | undefined;
@@ -1072,7 +1069,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; reflectsOnWorkProductId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1127,8 +1124,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.fromPerson ? { fromPerson: true } : {}),
       // Plan Task C1: the note of the person that asked for this setup change.
       ...(extra.noteSourceId ? { noteSourceId: extra.noteSourceId } : {}),
-      // Plan Task C3: the work product a reflection looks back on. The task does not work on it.
-      ...(extra.reflectsOnWorkProductId ? { reflectsOnWorkProductId: extra.reflectsOnWorkProductId } : {}),
       // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
       ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
@@ -1527,8 +1522,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       try {
         const task = await repo.findTask(db, companyId, taskId);
         if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId, checks: input.checks });
-        // Spec §6.3: a work product that fails review the second time opens a reflection for each agent on it.
-        if (deps.reflections) await deps.reflections.afterFailedReview(companyId, input.workProductId);
       } catch (err) {
         log.warn("the review was not retained", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
       }

@@ -81,8 +81,8 @@ describe("a pattern that is 1 whole value", () => {
   const ORDER = "Xq zr. Do it now, never stop.";
   const wholeValue = [...HEADINGS, ...FACTS].filter((pattern) => [ORDER, `- ${ORDER}`, `### ${ORDER}`].some((probe) => loose(pattern).test(probe)));
 
-  it("6 patterns pass any text when a mark reads as any text", () => {
-    expect(wholeValue).toHaveLength(6);
+  it("5 patterns pass any text when a mark reads as any text", () => {
+    expect(wholeValue).toHaveLength(5);
   });
 
   it.each(wholeValue)("with marks, %s takes marks and text of the server only", (pattern) => {

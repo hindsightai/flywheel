@@ -29,9 +29,8 @@ describe("the labeled set of the decision model", () => {
     expect(() => parseLabeledSet([line(d1), line({ ...d1, label: "other" })].join("\n"))).toThrow('Line 2: the label "other" is not one of the options.');
   });
 
-  it("refuses a case of a decision with no default instructions that gives none, and a decision that no code asks", () => {
-    expect(() => parseLabeledSet(line({ decision: "d4", state: "x", options: ["a", "none"], label: "none" }))).toThrow(/no default instructions/);
-    for (const decision of ["d2", "d3", "d5"]) expect(() => parseLabeledSet(line({ ...d1, decision }))).toThrow(/^Line 1: decision/);
+  it("refuses a decision that no code asks", () => {
+    for (const decision of ["d2", "d3", "d4", "d5"]) expect(() => parseLabeledSet(line({ ...d1, decision }))).toThrow(/^Line 1: decision/);
   });
 
   it("reads the sample set in git", () => {

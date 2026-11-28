@@ -18,7 +18,7 @@ export const TARGET_ACCURACY = 0.95;
  * The instructions of a case that gives none. They are the constant that the feedback router sends for D1
  * (services/decide-instructions.ts), so a calibration measures what the server asks.
  */
-export const DEFAULT_INSTRUCTIONS: Partial<Record<DecideKind, string>> = {
+export const DEFAULT_INSTRUCTIONS: Record<DecideKind, string> = {
   d1: D1_INSTRUCTIONS,
 };
 
@@ -52,7 +52,6 @@ export function parseLabeledSet(text: string): LabeledCase[] {
     if (new Set(c.options).size !== c.options.length) throw new Error(`Line ${line}: an option is there twice.`);
     if (!c.options.includes(c.label)) throw new Error(`Line ${line}: the label "${c.label}" is not one of the options.`);
     const instructions = c.instructions ?? DEFAULT_INSTRUCTIONS[c.decision];
-    if (instructions === undefined) throw new Error(`Line ${line}: ${c.decision} has no default instructions, so the case must give them.`);
     cases.push({ ...c, instructions, line });
   }
   return cases;

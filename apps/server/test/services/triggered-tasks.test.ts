@@ -61,7 +61,7 @@ describe("a task that the server starts", () => {
 
   it("passes the links to the task as they are", async () => {
     const { createWithin, deps } = fakes();
-    const links = { goalId: "goal-1", resultOfWorkProductId: "wp-1", resultOffsetHours: 48, reflectsOnWorkProductId: "wp-2", noteSourceId: "note-1" };
+    const links = { goalId: "goal-1", resultOfWorkProductId: "wp-1", resultOffsetHours: 48, noteSourceId: "note-1" };
     await openTriggeredTask(tx, deps, input({ links }));
     expect((createWithin.mock.calls[0] as unknown as unknown[])[4]).toMatchObject(links);
   });

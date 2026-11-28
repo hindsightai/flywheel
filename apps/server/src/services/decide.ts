@@ -7,7 +7,7 @@ import type { HarnessDecider } from "./decide-harness";
 import defaultThresholds from "./decide-thresholds.json" with { type: "json" };
 
 /**
- * The decisions D1 and D4. Each one is a choice of one option. Two backends can answer. The decision model
+ * The decision D1. It is a choice of one option. Two backends can answer. The decision model
  * `hs-decide-1-flash` answers first when it is configured and a calibration opened the decision. Else the harness
  * answers: the agent CLI of the instance (decide-harness.ts). Each backend has its own threshold. Below it, the
  * outcome is `asked`, and the caller asks the person. When no backend answers, the outcome is `unreachable`, and the

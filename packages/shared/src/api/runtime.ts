@@ -100,8 +100,6 @@ export const WakeReason = z.enum([
   "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. */
   "setup_change",
-  /** Plan Task C3: an agent looks back on a work product and on the trace of its runs. */
-  "reflection",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 

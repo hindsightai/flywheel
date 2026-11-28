@@ -527,8 +527,7 @@
       "plan_ahead": "Plan ahead",
       "goal_ended": "Goal ended",
       "strategy_review": "Strategy review",
-      "setup_change": "Change you asked for",
-      "reflection": "Look back on its own work"
+      "setup_change": "Change you asked for"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
@@ -2941,10 +2940,6 @@
       "useSkill": {
         "done": "{agent} named the skill of a task",
         "tried": "{agent} tried to name the skill of a task"
-      },
-      "recordReflection": {
-        "done": "{agent} recorded a reflection",
-        "tried": "{agent} tried to record a reflection"
       },
       "declareDeliverableType": {
         "done": "{agent} declared a deliverable type",

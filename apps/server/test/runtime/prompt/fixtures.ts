@@ -161,9 +161,8 @@ export const kinds: Record<string, PromptInput> = {
     },
   }),
   "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
-  "tools-library-and-lessons": with_({
+  "tools-and-library": with_({
     connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] }],
-    toolLessons: [{ tool: "GitHub", lessons: [{ mistake: "Asked for 500 rows.", fix: "Ask for 150 rows.", timesWritten: 2 }], commonError: { code: "rate_limited", times: 3 } }],
     library: [{ title: "Agent memory terms", kind: "research", createdAt: "2026-11-20", team: "seo" }],
   }),
   "no-shell": with_({ abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false }, sharedDir: null }),

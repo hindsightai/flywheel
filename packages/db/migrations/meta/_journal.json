@@ -883,6 +883,13 @@
       "when": 1795798561413,
       "tag": "0125_lessons_go",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1795798621413,
+      "tag": "0126_tool_lessons_go",
+      "breakpoints": true
     }
   ]
 }

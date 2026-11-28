@@ -1,5 +1,3 @@
-import { eq } from "drizzle-orm";
-import { toolInvocations } from "@hindsight-os/db";
 import { aGrantedCatalog, aPolicy, bind } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -164,25 +162,6 @@ describe("an agent calls a tool", () => {
     const listed = (await invocations(company.id)) as { items: Array<{ status: string; errorCode: string }> };
     expect(listed.items[0]).toMatchObject({ status: "failed" });
     expect(JSON.stringify(listed)).not.toContain("token=abc");
-  });
-
-  it("plan Task C3: a failed call keeps the first 500 characters of its sanitized error for a reflection", async () => {
-    const { company, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages", withRun: true });
-    ctx.fakeMcp.fail("search_pages", new Error(`upstream exploded at https://notion.example.com/v1/pages?token=abc123456789012345678901234567890 ${"x".repeat(900)}`));
-    await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key);
-    const [row] = await ctx.db.select().from(toolInvocations).where(eq(toolInvocations.companyId, company.id));
-    expect(row?.errorCode).toBe("upstream_error");
-    expect(row?.errorText).toContain("upstream exploded");
-    expect(row?.errorText).not.toContain("token=abc");
-    expect(row?.errorText?.length).toBeLessThanOrEqual(500);
-  });
-
-  it("plan Task C3: a call with no stored credential keeps the sentence the agent got as its error text", async () => {
-    const { company, key, connection } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages", withRun: true });
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/tool-connections/${connection.id}`, { credentialKeys: ["NOTION_TOKEN"] });
-    await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key);
-    const [row] = await ctx.db.select().from(toolInvocations).where(eq(toolInvocations.companyId, company.id));
-    expect(row).toMatchObject({ errorCode: "missing_secret", errorText: expect.stringContaining("not configured") });
   });
 
   it("a rate-limited call says when to come back and consumes nothing upstream", async () => {

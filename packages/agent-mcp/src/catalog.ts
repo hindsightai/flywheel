@@ -719,7 +719,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "read",
     call: (a, api) => api("POST", "/api/v1/agents/me/recall", { query: a.query, tags: a.tags }),
   }),
-  // Plan Task F1 and Part W1: the library of the organization, the skill of a task, and the items of a reflection.
+  // The library of the organization and the skill of a task.
   define({
     name: "search_library",
     title: "Search the library",
@@ -739,22 +739,6 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/skill`, { skill: a.skill }),
-  }),
-  define({
-    name: "record_reflection",
-    title: "Record a reflection",
-    description:
-      "Record the items of your reflection task. The server takes the call only on a reflection task, and 1 time per task. Give items: at most 3. An item is a tool lesson. It has tool, mistake and fix. The value of tool is the tool as the trace gives it. The value of mistake is what went wrong with the tool. The value of fix is what to do in its place.",
-    input: {
-      taskId: Id.optional(),
-      items: z
-        .array(z.object({ tool: z.string().min(1).max(200), mistake: z.string().min(1).max(500), fix: z.string().min(1).max(500) }))
-        .min(1)
-        .max(3),
-    },
-    claims: [],
-    sideEffect: "write",
-    call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/reflection`, { items: a.items }),
   }),
   define({
     name: "read_progress",

@@ -200,7 +200,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   tool_connections: "secret",
   tool_invocations: "runtime",
   /** A mistake with a tool and its fix. What the organization learned, so it is classed as the rules are. */
-  tool_lessons: "exported",
   tool_mcp_gateway_sessions: "secret",
   tool_mcp_gateway_tokens: "secret",
   tool_mcp_gateways: "runtime",
