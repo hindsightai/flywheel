@@ -18,6 +18,14 @@ export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStu
   return held === null ? tools : tools.filter((tool) => tool.claims.every((claim) => held.includes(claim)));
 };
 
+/**
+ * The characters of the definitions of the built-in tools that these claims give: the name, the description and the
+ * input schema of each tool, as the server lists them. A harness sends them to the model with each prompt of a run.
+ * A tool of a connection is not counted. The server reads those tools at its start.
+ */
+export const toolDefinitionChars = (claims: readonly string[]): number =>
+  toolsFor({ claims }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.object(tool.input), { target: "draft-7", io: "input" })).length, 0);
+
 export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): McpServer {
   const server = new McpServer({ name: "hindsight-os", version: "0.0.0" });
   const api = createApiClient(env, fetchImpl);

@@ -12,6 +12,7 @@
     "eval:decide": "tsx eval/decide-calibration/run.ts"
   },
   "dependencies": {
+    "@hindsight-os/agent-mcp": "workspace:*",
     "@hindsight-os/db": "workspace:*",
     "@hindsight-os/hindsight-client": "workspace:*",
     "@hindsight-os/plugin-examples": "workspace:*",

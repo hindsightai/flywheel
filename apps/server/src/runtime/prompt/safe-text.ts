@@ -6,6 +6,18 @@ export function fence(text: string): string {
 }
 
 /**
+ * The code fence that is open after this line: its mark, or null. `open` is the fence that was open before the line.
+ *
+ * A fence opens on a line that starts with 3 or more backticks or tildes. It closes on a line of the same mark, at
+ * least as long, with nothing after it. A line of backticks with a backtick after the mark opens no fence.
+ */
+export function fenceAfter(open: string | null, line: string): string | null {
+  const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
+  if (open) return mark && mark[0] === open[0] && mark.length >= open.length && line.trim() === mark ? null : open;
+  return mark && !(mark[0] === "`" && line.trim().slice(mark.length).includes("`")) ? mark : null;
+}
+
+/**
  * True when the text has a line that is not a heading, an underline or blank.
  *
  * A plan with only empty headings tells the agent nothing.
@@ -39,15 +51,9 @@ export function safeBody(body: string, options: { keepTitle?: boolean; cut?: { m
   const out: string[] = [];
   let fence: string | null = null;
   for (const line of lines) {
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
-    if (fence) {
-      // A fence closes on a line of the same mark, at least as long, with nothing after it.
-      if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
-      out.push(line);
-      continue;
-    }
-    if (mark && !(mark[0] === "`" && line.trim().slice(mark.length).includes("`"))) {
-      fence = mark;
+    const inFence = fence !== null;
+    fence = fenceAfter(fence, line);
+    if (inFence || fence) {
       out.push(line);
       continue;
     }

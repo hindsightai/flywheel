@@ -38,6 +38,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@hindsight-os/agent-mcp':
+        specifier: workspace:*
+        version: link:../../packages/agent-mcp
       '@hindsight-os/db':
         specifier: workspace:*
         version: link:../../packages/db

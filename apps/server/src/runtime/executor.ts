@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import type { Database } from "@hindsight-os/db";
 import { agentAbilities, ANSWERS_DOCUMENT, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
@@ -202,7 +203,8 @@ export function createExecutor(deps: ExecutorDeps) {
       // The tool server reads these claims.
       const claims = await grantedClaims(db, run.companyId, agent);
       const built = await buildContext(run, agent, company);
-      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics });
+      // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims) });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),

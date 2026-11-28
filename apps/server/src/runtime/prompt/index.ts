@@ -7,6 +7,7 @@ import { lookBackSection } from "./look-back";
 import { outcomeSection } from "./outcome";
 import { planSection } from "./plan";
 import { rulesSection } from "./rules";
+import { sectionSizes } from "./sizes";
 import { skillsSection } from "./skills";
 import { stageSection } from "./stage";
 import { taskSection, taskTreeSection } from "./task";
@@ -60,5 +61,5 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...threadSection(input, held),
     ...documentsSection(input, held),
   ].join("\n");
-  return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };
+  return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, sections: sectionSizes(prompt), comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };
 }

@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runEvents, runs as runRows, tasks, teams } from "@hindsight-os/db";
+import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
@@ -44,6 +45,25 @@ const run = async () => {
 };
 const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${taskId}`)).json()).items[0];
 const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
+
+describe("the size of each part of the prompt on the run", () => {
+  it("the event of the built prompt holds the characters of each section and of the tool definitions", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    const { id: runId } = await latestRun(t.id);
+    const events = await ctx.db.select().from(runEvents).where(eq(runEvents.runId, runId));
+    const built = events.find((event) => event.kind === "system" && event.data.message === "prompt built")!.data as { chars: number; sections: Record<string, number>; toolDefinitionChars: number };
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === t.id)!.prompt;
+    expect(built.chars).toBe(prompt.length);
+    // The column is `jsonb`, which does not keep the order of the keys.
+    expect(Object.keys(built.sections).sort()).toEqual(prompt.split("\n").filter((line) => line.startsWith("## ")).map((line) => line.slice(3)).sort());
+    expect(Object.values(built.sections).reduce((sum, chars) => sum + chars, 0)).toBe(prompt.length - prompt.indexOf("## "));
+    // The tool server lists the tools that the claims of the agent give. The event holds the size of those definitions.
+    const claims = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === t.id)!.env.HOS_AGENT_CLAIMS!.split(",").filter(Boolean);
+    expect(built.toolDefinitionChars).toBe(toolDefinitionChars(claims));
+    expect(built.toolDefinitionChars).toBeGreaterThan(toolDefinitionChars([]));
+  });
+});
 
 describe("result contract", () => {
   /**

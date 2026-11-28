@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { liveTools } from "../src/catalog";
-import { createAgentMcpServer, createAgentMcpServerAsync } from "../src/server";
+import { createAgentMcpServer, createAgentMcpServerAsync, toolDefinitionChars } from "../src/server";
 
 function recordingFetch(answers: Record<string, unknown>) {
   const calls: { method: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
@@ -180,3 +180,28 @@ async function toolNames(withEnv: typeof env & { claims?: string[] }): Promise<s
   await client.close();
   return names;
 }
+
+describe("the size of the tool definitions of a run", () => {
+  const listed = async (claims: readonly string[]) => {
+    const server = createAgentMcpServer({ ...env, claims }, recordingFetch({}).impl);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientSide);
+    return (await client.listTools()).tools;
+  };
+  const every = [...new Set(liveTools().flatMap((tool) => tool.claims))];
+
+  it("is the characters of the name, the description and the input schema of each tool that the server lists", async () => {
+    for (const claims of [every, []]) {
+      const tools = await listed(claims);
+      expect(toolDefinitionChars(claims), `${tools.length} tools`).toBe(tools.reduce((sum, tool) => sum + tool.name.length + (tool.description ?? "").length + JSON.stringify(tool.inputSchema).length, 0));
+    }
+  });
+
+  it("is smaller for an agent with fewer claims, because the server lists fewer tools", async () => {
+    expect((await listed([])).length).toBeLessThan((await listed(every)).length);
+    expect(toolDefinitionChars([])).toBeLessThan(toolDefinitionChars(every));
+    expect(toolDefinitionChars([])).toBeGreaterThan(0);
+  });
+});

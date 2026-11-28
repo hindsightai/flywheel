@@ -118,4 +118,4 @@ skill:7e3320f9eba5211b
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3662,"comments":1,"documents":1,"skills":3,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader","drafting-a-search-page"],"leftOut":0}
+{"chars":3662,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":212,"Plan":116,"Skills":562,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":117},"comments":1,"documents":1,"skills":3,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader","drafting-a-search-page"],"leftOut":0}

@@ -211,7 +211,16 @@ export interface FunctionDocumentLine {
 export interface BuiltPrompt {
   prompt: string;
   systemPrompt: string;
-  metrics: { chars: number; comments: number; documents: number; skills: number; skillSlugs: string[]; leftOut: number };
+  metrics: {
+    chars: number;
+    /** The characters of each `## ` section of the prompt, by its heading. The title lines are in no entry. */
+    sections: Record<string, number>;
+    comments: number;
+    documents: number;
+    skills: number;
+    skillSlugs: string[];
+    leftOut: number;
+  };
   /** The fingerprints the session holds after this prompt: what it held before, and everything this prompt sends. */
   held: string[];
 }
