@@ -54,8 +54,8 @@ export function restoreRevision(companyId: string, documentId: string, n: number
   return apiFetch(`/companies/${companyId}/documents/${documentId}/revisions/${n}/restore`, { method: "POST", schema: DocumentDetail });
 }
 
-export function useDocuments(companyId: string, owner: DocumentOwnerQuery) {
-  return useQuery({ queryKey: queryKeys.documents(companyId, owner.ownerKind, owner.ownerId), queryFn: ({ signal }) => fetchDocuments(companyId, owner, signal) });
+export function useDocuments(companyId: string, owner: DocumentOwnerQuery, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.documents(companyId, owner.ownerKind, owner.ownerId), queryFn: ({ signal }) => fetchDocuments(companyId, owner, signal), enabled: options.enabled ?? true });
 }
 
 export function useDocument(companyId: string, documentId: string | null) {

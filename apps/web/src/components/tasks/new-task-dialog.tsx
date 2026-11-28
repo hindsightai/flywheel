@@ -8,10 +8,12 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
+import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { useProjects } from "@/lib/api/projects";
 import { useCreateTask } from "@/lib/api/tasks";
 import { ActorSelect } from "@/components/actor-select";
 import { Disclosure } from "@/components/disclosure";
+import { DocumentChoice } from "@/components/documents/document-choice";
 import { Field, fieldControlProps } from "@/components/field";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
 import { TaskPicker } from "@/components/tasks/task-picker";
@@ -26,7 +28,13 @@ export interface NewTaskDefaults {
   assignee?: Actor | null | undefined;
 }
 
-/** Roadmap P0 Create task: title and description; project, priority, assignee, parent, and due date behind More. Status is the server default, todo. */
+/**
+ * Roadmap P0 Create task: title and description; project, priority, assignee, parent, and due date behind More. Status is the server default, todo.
+ *
+ * The dialog has no field for the business function. When the assignee is an agent, the function is the function of
+ * the agent's team. The field Documents then lists the documents of that function. With no such function, the dialog
+ * has no field Documents.
+ */
 export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; defaults?: NewTaskDefaults | undefined }) {
   const t = useTranslations("tasks.newDialog");
   const tp = useTranslations("tasks.priority");
@@ -44,8 +52,14 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
   const [assignee, setAssignee] = useState<Actor | null>(defaults.assignee ?? null);
   const [parent, setParent] = useState<TaskSummary | null>(null);
   const [dueDate, setDueDate] = useState("");
+  const [documentIds, setDocumentIds] = useState<string[]>([]);
+  const agentId = assignee?.kind === "agent" ? assignee.id : null;
+  const teams = useTeams(companyId, { enabled: open && agentId !== null });
+  const functions = useBusinessFunctions(companyId, { enabled: open && agentId !== null });
+  const teamId = agentId === null ? null : (teams.data?.items.find((team) => team.agentIds.includes(agentId))?.id ?? null);
+  const pipelineId = teamId === null ? null : (functions.data?.items.find((fn) => fn.teamId === teamId)?.pipelineId ?? null);
   const errors = fieldErrors(create.error);
-  const moreHasError = [errors.projectId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate].some(Boolean);
+  const moreHasError = [errors.projectId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate, errors.documentIds].some(Boolean);
   const canSubmit = title.trim().length > 0 && !create.isPending;
 
   const close = (next: boolean) => {
@@ -57,6 +71,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
       setAssignee(defaults.assignee ?? null);
       setParent(null);
       setDueDate("");
+      setDocumentIds([]);
       create.reset();
     }
     onOpenChange(next);
@@ -66,7 +81,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
     event.preventDefault();
     if (!canSubmit) return;
     create.mutate(
-      { title: title.trim(), description, priority, assignee, projectId, parentTaskId: parent?.id ?? null, dueDate: dueDate || null },
+      { title: title.trim(), description, priority, assignee, projectId, parentTaskId: parent?.id ?? null, dueDate: dueDate || null, ...(pipelineId && documentIds.length > 0 ? { documentIds } : {}) },
       {
         onSuccess: (created) => {
           toast.success(t("created", { identifier: created.identifier }));
@@ -122,7 +137,15 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
                 </Select>
               </Field>
               <Field id="task-assignee" label={t("assignee")} error={errors.assignee}>
-                <ActorSelect id="task-assignee" value={assignee} onChange={setAssignee} agents={agents.data ?? []} person={me.data?.user ?? null} {...fieldControlProps("task-assignee", { error: errors.assignee })} />
+                <ActorSelect
+                  id="task-assignee"
+                  value={assignee}
+                  // The documents are the documents of the function of the assignee. Another assignee starts with none.
+                  onChange={(actor) => {
+                    setAssignee(actor);
+                    setDocumentIds([]);
+                  }}
+                  agents={agents.data ?? []} person={me.data?.user ?? null} {...fieldControlProps("task-assignee", { error: errors.assignee })} />
               </Field>
               <Field id="task-parent" label={t("parent")} error={errors.parentTaskId}>
                 {parent ? (
@@ -140,6 +163,19 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
                 <Input id="task-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} {...fieldControlProps("task-due", { error: errors.dueDate })} />
               </Field>
             </div>
+            {pipelineId ? (
+              <fieldset className="mt-4 flex min-w-0 flex-col gap-1.5">
+                <legend className="mb-1.5 text-[13px] font-medium leading-none text-foreground">{t("documents")}</legend>
+                <DocumentChoice companyId={companyId} pipelineId={pipelineId} chosen={documentIds} onChange={setDocumentIds} name="task" />
+                {errors.documentIds ? (
+                  <p role="alert" className="text-[12px] leading-[17px] text-danger-text">
+                    {errors.documentIds}
+                  </p>
+                ) : (
+                  <p className="text-[12px] leading-[17px] text-muted-foreground">{t("documentsHint")}</p>
+                )}
+              </fieldset>
+            ) : null}
           </Disclosure>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)}>

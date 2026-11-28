@@ -119,7 +119,13 @@ export function DocumentsPanel({
               >
                 <span className={narrow ? "font-medium" : "text-[13px] font-medium leading-[19px]"}>{doc.title}</span>
                 {narrow ? null : <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>}
-                {doc.attached ? <span className={cn("text-[11px] text-muted-foreground", narrow && "ml-1.5")}>{t("attached")}</span> : null}
+                {/* The space keeps the title and the label as 2 words in the name of the button. */}
+                {doc.attached ? (
+                  <>
+                    {" "}
+                    <span className={cn("text-[11px] text-muted-foreground", narrow && "ml-1")}>{t("attached")}</span>
+                  </>
+                ) : null}
               </button>
             ))}
           </nav>

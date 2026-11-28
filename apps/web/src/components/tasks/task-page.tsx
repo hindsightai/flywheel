@@ -45,6 +45,7 @@ import { useStickyTop } from "@/lib/use-sticky-top";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
+import { AttachedDocumentsDialog } from "@/components/tasks/attached-documents-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageSkeleton } from "@/components/page-skeleton";
@@ -118,6 +119,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const [openDocumentId, setOpenDocumentId] = useState(requestedDocument);
   // The open document can take the whole width. The thread then hides until the person narrows it again.
   const [documentWide, setDocumentWide] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
   // A hand-over card in the thread opens its document here. The page stays mounted, so the URL cannot do it.
   const openDocument = (documentId: string) => {
     setOpenDocumentId(documentId);
@@ -314,6 +316,11 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
               <div className="flex items-center gap-1">
+                {task.businessFunctionId !== null || task.attachedDocuments.length > 0 ? (
+                  <Button variant="outline" size="sm" onClick={() => setAttachOpen(true)}>
+                    {t("attached.open")}
+                  </Button>
+                ) : null}
                 <IconButton
                   aria-label={documentWide ? t("documentBesideThread") : t("documentWide")}
                   title={documentWide ? t("documentBesideThread") : t("documentWide")}
@@ -330,6 +337,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             </div>
             {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
             <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} attached={task.attachedDocuments} />
+            <AttachedDocumentsDialog open={attachOpen} onOpenChange={setAttachOpen} companyId={companyId} task={task} />
           </aside>
         ) : (
           <TaskRail task={task} companyId={companyId} slug={slug} />

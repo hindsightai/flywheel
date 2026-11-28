@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, blocked, cmo, company, ids, me, project, secondTask, task, thirdTask, writer } from "@test/fixtures";
+import { api, blocked, cmo, company, documentRow, ids, me, project, secondTask, task, thirdTask, writer } from "@test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { businessFunction } from "@/components/teams/test-fixtures";
+import { pipelineId } from "@/components/pipelines/test-fixtures";
+import { businessFunction, team } from "@/components/teams/test-fixtures";
 import { TasksPage } from "../../../src/components/tasks/tasks-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -162,6 +163,48 @@ describe("TasksPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("OPS-1 created"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Book the studio", description: "", priority: 0, assignee: null, projectId: ids.project, parentTaskId: null, dueDate: null });
+  });
+
+  it("lists the documents of the function of the assignee with their sizes, and sends the checked ones", async () => {
+    const user = userEvent.setup();
+    const guide = documentRow({ id: ids.document, ownerKind: "pipeline", ownerId: pipelineId, key: "style-guide", title: "Style guide", chars: 12000 });
+    const facts = documentRow({ id: ids.document2, ownerKind: "pipeline", ownerId: pipelineId, key: "fact-sheet", title: "Fact sheet", chars: 800 });
+    const calls = mockFetch([
+      ...routes(),
+      { path: `${base}/teams`, body: { items: [team({ agentIds: [ids.cmo] })] } },
+      { path: `${base}/business-functions`, body: { items: [businessFunction({ pipelineId })] } },
+      { path: `${base}/documents?ownerKind=pipeline&ownerId=${pipelineId}`, body: { items: [facts, guide] } },
+      { method: "POST", path: tasksPath, body: thirdTask() },
+    ]);
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("link", { name: /ACME-1/ });
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create task" });
+    await user.type(within(dialog).getByLabelText("Title"), "Book the studio");
+    await user.click(within(dialog).getByRole("button", { name: "More" }));
+    // No assignee, so no function, so no field.
+    expect(within(dialog).queryByRole("group", { name: "Documents" })).toBeNull();
+    await user.click(within(dialog).getByRole("combobox", { name: "Assignee" }));
+    await user.click(await screen.findByRole("option", { name: new RegExp(cmo().name) }));
+    const documents = await within(dialog).findByRole("group", { name: "Documents" });
+    expect(await within(documents).findByRole("checkbox", { name: "Style guide" })).toHaveAccessibleDescription("12,000 characters");
+    await user.click(within(documents).getByRole("checkbox", { name: "Style guide" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ assignee: { kind: "agent", id: ids.cmo }, documentIds: [guide.id] }));
+  });
+
+  it("shows no field Documents when the assignee is in no team with a business function", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes(), { path: `${base}/teams`, body: { items: [team({ agentIds: [ids.cmo] })] } }, { path: `${base}/business-functions`, body: { items: [businessFunction({ pipelineId })] } }]);
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("link", { name: /ACME-1/ });
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create task" });
+    await user.click(within(dialog).getByRole("button", { name: "More" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "Assignee" }));
+    await user.click(await screen.findByRole("option", { name: new RegExp(writer().name) }));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Assignee" })).toHaveTextContent(writer().name));
+    expect(within(dialog).queryByRole("group", { name: "Documents" })).toBeNull();
   });
 
   /** P9 rule 4: a stop is a pill and a duration in a list; the sentence is the row's title and lives on the task. */

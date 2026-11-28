@@ -7,18 +7,39 @@ import { ErrorState } from "@/components/error-state";
 import { useDocuments } from "@/lib/api/documents";
 import { formatCount } from "@/lib/format";
 
+/** What a row of the list needs from a document. */
+type Choice = { id: string; title: string; chars: number };
+
 /**
  * The documents of a business function as checkboxes, each with its size. The caller holds the checked ids.
  *
  * A checked document goes to the end of the list, because the prompt prints the documents in the order of the list.
- * The plan of the function is in every prompt of its tasks, so the list leaves it out.
+ * The plan of the function is in every prompt of its tasks, so the list leaves it out. `others` are attached
+ * documents that the caller knows, such as a document of another owner. The list shows each one that the function
+ * does not have.
  */
-export function DocumentChoice({ companyId, pipelineId, chosen, onChange, name }: { companyId: string; pipelineId: string; chosen: readonly string[]; onChange: (documentIds: string[]) => void; name: string }) {
+export function DocumentChoice({
+  companyId,
+  pipelineId,
+  others = [],
+  chosen,
+  onChange,
+  name,
+}: {
+  companyId: string;
+  /** Null when the task has no business function. The list then shows `others` only. */
+  pipelineId: string | null;
+  others?: readonly Choice[] | undefined;
+  chosen: readonly string[];
+  onChange: (documentIds: string[]) => void;
+  name: string;
+}) {
   const t = useTranslations("documents.choice");
-  const documents = useDocuments(companyId, { ownerKind: "pipeline", ownerId: pipelineId });
+  const documents = useDocuments(companyId, { ownerKind: "pipeline", ownerId: pipelineId ?? "" }, { enabled: pipelineId !== null });
   if (documents.isError) return <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />;
-  if (documents.isPending) return null;
-  const listed = documents.data.filter((doc) => doc.key !== PLAN_DOCUMENT.key);
+  if (pipelineId !== null && documents.isPending) return null;
+  const ofFunction: Choice[] = (documents.data ?? []).filter((doc) => doc.key !== PLAN_DOCUMENT.key);
+  const listed = [...ofFunction, ...others.filter((doc) => !ofFunction.some((one) => one.id === doc.id))];
   const other = chosen.filter((id) => !listed.some((doc) => doc.id === id)).length;
   const toggle = (id: string, on: boolean) => onChange([...chosen.filter((one) => one !== id), ...(on ? [id] : [])]);
 

@@ -765,6 +765,8 @@
       "assignee": "Assignee",
       "parent": "Parent task",
       "dueDate": "Due date",
+      "documents": "Documents",
+      "documentsHint": "The agent gets the checked documents in full.",
       "submit": "Create task",
       "submitting": "Creating…",
       "cancel": "Cancel",
@@ -818,6 +820,12 @@
     "edit": "Edit",
     "save": "Save",
     "saving": "Saving…",
+    "attached": {
+      "open": "Attach documents",
+      "heading": "Attached documents",
+      "description": "Each run of this task gets the checked documents in full.",
+      "saved": "Attached documents saved"
+    },
     "descriptionSaved": "Description saved",
     "tabThread": "Thread",
     "tabDocuments": "Documents",

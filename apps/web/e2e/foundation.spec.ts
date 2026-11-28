@@ -145,6 +145,8 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(taskDialog.getByRole("textbox")).toHaveCount(2);
       await taskDialog.getByLabel("Title", { exact: true }).fill("Write the launch script");
       await taskDialog.getByRole("button", { name: "More" }).click();
+      // The task has no assignee, so it has no business function, and the dialog has no field Documents.
+      await expect(taskDialog.getByRole("group", { name: "Documents" })).toHaveCount(0);
       await taskDialog.getByRole("combobox", { name: "Project" }).click();
       // The option's accessible name is its ItemText (the project key); the name shows as a description below it.
       await page.getByRole("option", { name: "LAU", exact: true }).click();

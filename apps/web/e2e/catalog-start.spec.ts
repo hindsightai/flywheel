@@ -62,4 +62,56 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect(zones.length).toBeGreaterThan(0);
     for (const zone of zones) expect(zone).toBe(ZONE);
   });
+
+  test("a person gives a document of the function to a routine and to a new task", async ({ page, request }) => {
+    const api = `${apiUrl}/api/v1/companies/${companyId}`;
+    const functions = await json<{ items: { id: string; teamId: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
+    const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
+    expect(fn.pipelineId).not.toBeNull();
+    const guide = await json<{ id: string }>(request.post(`${api}/documents`, { data: { ownerKind: "pipeline", ownerId: fn.pipelineId, key: "e2e-style-guide", title: "E2E style guide", body: "a".repeat(1200) } }));
+
+    // The routine page lists the document with its size. The person checks it and saves.
+    const routines = await json<{ items: { id: string; businessFunctionId: string | null }[] }>(request.get(`${api}/routines`));
+    const routine = routines.items.find((item) => item.businessFunctionId === fn.id)!;
+    await page.goto(`/c/${company.slug}/routines/${routine.id}`);
+    const routineDocuments = page.getByTestId("routine-documents");
+    const box = routineDocuments.getByRole("checkbox", { name: "E2E style guide" });
+    await expect(box).toHaveAccessibleDescription("1,200 characters");
+    await box.click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await json<{ documentIds: string[] }>(request.get(`${api}/routines/${routine.id}`))).documentIds).toEqual([guide.id]);
+
+    // The dialog lists the documents of the function of the assignee. The person checks one and creates the task.
+    const teams = await json<{ items: { id: string; agentIds: string[] }[] }>(request.get(`${api}/teams`));
+    const agents = await json<{ items: { id: string; name: string }[] }>(request.get(`${api}/agents`));
+    const members = teams.items.find((team) => team.id === fn.teamId)!.agentIds;
+    const assignee = agents.items.find((agent) => members.includes(agent.id))!;
+    await page.goto(`/c/${company.slug}/tasks`);
+    await page.getByRole("button", { name: "Create task" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const title = `Read the guide ${stamp}`;
+    await dialog.getByLabel("Title", { exact: true }).fill(title);
+    await dialog.getByRole("button", { name: "More" }).click();
+    await dialog.getByRole("combobox", { name: "Assignee" }).click();
+    await page.getByRole("option", { name: assignee.name }).first().click();
+    await dialog.getByRole("group", { name: "Documents" }).getByRole("checkbox", { name: "E2E style guide" }).click();
+    await dialog.getByRole("button", { name: "Create task" }).click();
+    await expect(dialog).toBeHidden();
+    const tasks = await json<{ items: { id: string; identifier: string; title: string }[] }>(request.get(`${api}/tasks`));
+    const made = tasks.items.find((task) => task.title === title)!;
+    const detail = await json<{ attachedDocuments: { id: string; chars: number }[] }>(request.get(`${api}/tasks/${made.id}`));
+    expect(detail.attachedDocuments).toMatchObject([{ id: guide.id, chars: 1200 }]);
+
+    // The task page shows the attached document with its label.
+    await page.goto(`/c/${company.slug}/tasks/${made.identifier}?tab=documents`);
+    await expect(page.getByTestId("task-document-panel").getByRole("button", { name: "E2E style guide Attached" })).toBeVisible();
+
+    // The person removes the document in the dialog of the task page.
+    await page.getByTestId("task-document-panel").getByRole("button", { name: "Attach documents" }).click();
+    const attached = page.getByRole("dialog", { name: "Attached documents" });
+    await attached.getByRole("checkbox", { name: "E2E style guide" }).click();
+    await attached.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(attached).toBeHidden();
+    await expect.poll(async () => (await json<{ attachedDocuments: unknown[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments).toEqual([]);
+  });
 });

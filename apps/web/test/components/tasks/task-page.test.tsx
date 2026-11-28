@@ -6,9 +6,9 @@ import { useRouter } from "@/i18n/navigation";
 import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { stageIds } from "@/components/pipelines/test-fixtures";
+import { pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
-import { rule } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, rule } from "@/components/teams/test-fixtures";
 import { TaskPage } from "../../../src/components/tasks/task-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -153,6 +153,63 @@ describe("TaskPage", () => {
     const link = await screen.findByRole("link", { name: "Battlecard: Mem0" });
     expect(link).toHaveAttribute("href", expect.stringContaining(`document=${ids.document}`));
     expect(link.closest("li")).toHaveTextContent("Wren Ito handed over");
+  });
+
+  describe("the attached documents of a task", () => {
+    const docsPath = `${base}/documents`;
+    const guide = documentRow({ id: ids.document2, ownerKind: "pipeline", ownerId: pipelineId, key: "style-guide", title: "Style guide", chars: 12000 });
+    const facts = documentRow({ id: ids.revision2, ownerKind: "pipeline", ownerId: pipelineId, key: "fact-sheet", title: "Fact sheet", chars: 800 });
+    const attachedGuide = { id: guide.id, key: guide.key, title: guide.title, chars: guide.chars, changedOn: "2026-11-20", addedBy: null };
+    const routesOf = (detail: ReturnType<typeof taskDetail>): MockRoute[] => [
+      ...shared(),
+      ...liveTask(detail),
+      { path: `${docsPath}?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
+      { path: `${docsPath}/${guide.id}`, body: documentDetail({ ...guide, currentRevision: revision({ documentId: guide.id, body: "# Style" }) }) },
+      { path: `${base}/business-functions`, body: { items: [businessFunction({ pipelineId })] } },
+      { path: `${docsPath}?ownerKind=pipeline&ownerId=${pipelineId}`, body: { items: [facts, guide] } },
+    ];
+
+    it("adds a document and removes a document in the dialog, and sends the new list", async () => {
+      const user = userEvent.setup();
+      const calls = mockFetch(routesOf(taskDetail({ businessFunctionId: functionIds.shorts, attachedDocuments: [attachedGuide] })));
+      open();
+      await user.click(await screen.findByRole("button", { name: "Documents" }));
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(await within(panel).findByRole("button", { name: "Style guide Attached" })).toBeInTheDocument();
+      await user.click(within(panel).getByRole("button", { name: "Attach documents" }));
+      const dialog = await screen.findByRole("dialog", { name: "Attached documents" });
+      expect(await within(dialog).findByRole("checkbox", { name: "Style guide" })).toBeChecked();
+      expect(within(dialog).getByRole("checkbox", { name: "Fact sheet" })).not.toBeChecked();
+      expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+      await user.click(within(dialog).getByRole("checkbox", { name: "Fact sheet" }));
+      await user.click(within(dialog).getByRole("checkbox", { name: "Style guide" }));
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ documentIds: [facts.id] }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Attached documents saved"));
+    });
+
+    it("lists an attached document of another owner, so the person can remove it", async () => {
+      const user = userEvent.setup();
+      const other = { id: ids.revision1, key: "notes", title: "Notes of the lead", chars: 300, changedOn: "2026-11-20", addedBy: null };
+      const calls = mockFetch(routesOf(taskDetail({ attachedDocuments: [other] })));
+      globalThis.__hosTestSearch = "tab=documents";
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      await user.click(await within(panel).findByRole("button", { name: "Attach documents" }));
+      const dialog = await screen.findByRole("dialog", { name: "Attached documents" });
+      await user.click(within(dialog).getByRole("checkbox", { name: "Notes of the lead" }));
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ documentIds: [] }));
+    });
+
+    it("has no button for a task with no business function and no attached document", async () => {
+      mockFetch(routesOf(taskDetail()));
+      globalThis.__hosTestSearch = "tab=documents";
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      await within(panel).findByText("No documents yet");
+      expect(within(panel).queryByRole("button", { name: "Attach documents" })).toBeNull();
+    });
   });
 
   /** A hand-over link names the document it handed over. The page opens on that document, wherever the link was. */

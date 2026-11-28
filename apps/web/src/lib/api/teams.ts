@@ -88,12 +88,12 @@ export function useChangeFunctionPacing(companyId: string) {
  * One read for the whole company rather than one per team. The rail draws every team at once, so a read per
  * team would be a request per row before the first screen appears.
  */
-export function useBusinessFunctions(companyId: string) {
+export function useBusinessFunctions(companyId: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.businessFunctions(companyId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions`, { schema: BusinessFunctionList, signal }),
     // The rail reads the teams before the organization resolves. An empty id is never a real one.
-    enabled: companyId !== "",
+    enabled: (options.enabled ?? true) && companyId !== "",
   });
 }
 
