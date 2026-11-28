@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
-version: 7
+version: 8
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -13,8 +13,6 @@ The server opens "Review the strategy" for the lead. The task names each reason.
 The review decides what the team changes next. Any agent of the team may do the work of the review.
 
 ## 1. Start from the north star
-
-Read the pages of the team in your prompt first. Read the page on what moves the north star, the page on what the team tried and the page on the effect of its decisions. A page that did not fit is listed by name.
 
 Read the north star with `read_north_star`. Read its value now, its trend and its done value.
 

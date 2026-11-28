@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, commitments, decisionEffects, experiments, facts, goals, hypotheses, memoryPages, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
+import { businessFunctions, commitments, decisionEffects, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
 import { MeasureDefine, type DecisionList } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -141,7 +141,7 @@ describe("GET .../business-functions/{id}/decisions", () => {
     const effects = () => ctx.hindsight.retained(BANK).filter((item) => item.tags.includes("kind:effect"));
     const daily = (days = 0) => ctx.services.outcomeLoop.daily(at(days));
 
-    it("retains one kind:effect fact with the effect, the goal, the hypothesis and the measure, and makes the effects page", async () => {
+    it("retains one kind:effect fact with the effect, the goal, the hypothesis and the measure", async () => {
       const goalId = await anEndedGoal();
       await daily();
       expect(effects()).toHaveLength(1);
@@ -153,8 +153,6 @@ describe("GET .../business-functions/{id}/decisions", () => {
       expect(fact!.content).toContain("The median before was 100");
       expect(fact!.content).toContain("the median after was 200");
       expect(fact!.content).toContain("The spread before was 0");
-      const pages = await ctx.db.select().from(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));
-      expect(pages.filter((row) => row.kind === "effects")).toEqual([expect.objectContaining({ name: "Decisions and their effects", tags: ["fn:site", "kind:effect"] })]);
       await daily(1);
       expect(effects()).toHaveLength(1);
       expect(await ctx.db.select().from(decisionEffects).where(eq(decisionEffects.businessFunctionId, functionId))).toHaveLength(1);

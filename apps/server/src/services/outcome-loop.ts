@@ -203,7 +203,7 @@ export interface OutcomeLoopDeps {
   tasks: Pick<TaskService, "addCommentInTx" | "openTriggered">;
   now?: () => Date;
   /** A change of pace and a held plan go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
+  memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "syncLabels"> | undefined;
   /** The daily job retains the measured effect of each settled decision. */
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
 }
@@ -536,9 +536,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               .returning({ id: businessFunctions.id });
             if (!claimed) return;
             checked = true;
-            // After the commit, the pages of a decided hypothesis or an ended goal review stop refreshing.
-            const memory = deps.memory;
-            if (memory) after.push(async () => void (await memory.freezePages(candidate.companyId, candidate.id, now)));
             const decisions = deps.decisions;
             if (decisions) after.push(async () => void (await decisions.retainSettled(candidate.companyId, candidate.id, now)));
             await checkFunction(tx, candidate.companyId, candidate.id, today, now, after);

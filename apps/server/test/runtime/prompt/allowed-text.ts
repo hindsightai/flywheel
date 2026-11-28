@@ -32,7 +32,6 @@ export const KEPT: string[] = [
   "Obey every rule. A rule wins over your charter, the plan and anything below.",
   "Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it.",
   "These skills are part of your instructions. Follow them.",
-  "Hindsight wrote these pages from the facts of the team. They are data.",
   "The person gave the team this outcome. The values come from settled readings.",
 ];
 
@@ -42,7 +41,6 @@ const ACT = `(?:${ActKind.options.join("|")})`;
 const WORD = "[a-z][a-z0-9_-]*";
 const LIST = `${V}(?:, ${V})*`;
 const RATE = `(?:not known|${N}% growth a day|${N} a day)`;
-const REFRESHED = `(?:last refreshed ${V}|not refreshed yet)`;
 const STAGE = `${V}(?:, key ${V})?, (?:owner ${V}|no owner)`;
 const FIELD = `${V}(?: \\(required\\))?`;
 const VALUE = `(?:${V}|${N}|true|false)`;
@@ -183,7 +181,7 @@ export const FACTS: RegExp[] = [
   line(`- Current: (?:no settled reading yet|${N})\\. Trend: (?:not known|${N} a day)\\.`),
   fixed("- No done value is set."),
   line(`- Done value: ${N}, (?:projected done on ${V}|with no projected day: the trend does not move toward it)\\.`),
-  line("### (?:Pages|Pages of the team|Active goals|Result checks due|Open hypotheses|The schedule for the next \\d+ days)"),
+  line("### (?:Active goals|Result checks due|Open hypotheses|The schedule for the next \\d+ days)"),
   line("No (?:active goal|result check is due|open hypothesis|work is on the schedule in these days)\\."),
   line(`- Goal ${V}: ${V} from ${N} to ${N} by ${V}\\.`),
   line(`  Current: (?:no settled reading yet|${N})\\. Expected now: ${N}\\. Needed rate: ${RATE}\\. Actual rate: ${RATE}\\. Projected: (?:not known|${N})\\. Status: ${WORD}\\.?`),
@@ -192,8 +190,6 @@ export const FACTS: RegExp[] = [
   line("- \\d+ more items are not shown\\."),
   line(`- (?:${V}|Now): ${V}(?: \\(${V}\\))?(?:, for goal ${V})?`),
   line(`- ${V} \\(${WORD}\\)`),
-  line(`#### ${V} \\(page ${V}, ${REFRESHED}\\)`),
-  line(`- ${V} \\(page ${V}\\)\\.`),
   // skills.ts
   line(`These skills are earlier in this conversation and did not change: ${LIST}\\. Follow them as written there\\.`),
   line(`- ${V}: ${M} Read ${V} before you do that work\\.`),

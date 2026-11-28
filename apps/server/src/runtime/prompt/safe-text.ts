@@ -71,10 +71,5 @@ export function safeBody(body: string, options: { keepTitle?: boolean; cut?: { m
   return result;
 }
 
-/** Text that Hindsight wrote, whole and quoted as data. Its headings go down two levels. */
-export function quotedWhole(content: string): string {
-  return fence(safeBody(content, { keepTitle: true }));
-}
-
 /** One line of a record. A name or a text with a line break cannot open a section of its own. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();

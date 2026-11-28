@@ -101,8 +101,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Plan Task G1: the weekly count of memory writes that nothing reads, and the log it counts from. Memory does not travel. */
   memory_audits: "runtime",
   memory_tag_log: "runtime",
-  /** The recipe of a memory page. Classed as a test is. */
-  memory_pages: "exported",
   /** A north star's daily values. Classed as the north star is. */
   north_star_days: "exported",
   /** The outcome the function works toward. Part of its definition, so it travels. */

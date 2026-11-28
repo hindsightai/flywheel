@@ -55,7 +55,7 @@ export interface DecisionServiceDeps {
   db: Database;
   now?: () => Date;
   /** PRD AC 28: the measured effect of each settled decision goes to the team's memory. */
-  memory?: Pick<MemoryService, "retainEffect" | "effectsPage"> | undefined;
+  memory?: Pick<MemoryService, "retainEffect"> | undefined;
 }
 
 /** One row of the comparison, with what the effect fact needs. */
@@ -206,7 +206,6 @@ export function createDecisionService(deps: DecisionServiceDeps) {
         await db.insert(decisionEffects).values({ kind: row.kind, subjectId: row.subjectId, companyId, businessFunctionId: fn.id, effect: row.effect }).onConflictDoNothing();
         retained += 1;
       }
-      if (retained > 0) await memory.effectsPage(companyId, fn.id);
       return retained;
     },
   };

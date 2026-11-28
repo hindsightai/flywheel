@@ -1,5 +1,5 @@
 import { businessFunctions, facts, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
-import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
+import { type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, PLAN_DOCUMENT, WORK_PRODUCT_DELIVERABLE_KEY, deriveAgentScope, type ExperimentRead, type Goal, type Hypothesis, type TeamTest } from "@hindsight-os/shared";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { NotFoundError } from "../errors";
@@ -8,7 +8,6 @@ import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agen
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
-import type { MemoryPageRow } from "../repos/memory-pages";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
 import { findWorkProduct } from "../repos/work-products";
@@ -18,7 +17,6 @@ import { findHypothesis } from "./hypotheses";
 import { leadOfFunction, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
-import { createMemoryPages } from "./memory-pages";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
 import { OBSERVATIONS_MISSION } from "./bank-template";
 import { createTeamBanks } from "./team-banks";
@@ -100,8 +98,6 @@ export interface TaskEventInput {
   scopes?: string[][] | undefined;
 }
 
-/** How long a run's prompt waits for one page. The reads run together. */
-const PAGE_READ_TIMEOUT_MS = 1500;
 
 /** A body longer than this is cut in a memory. The reason and the start of the text are what an agent learns from. */
 const BODY_IN_MEMORY = 2000;
@@ -133,7 +129,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   const { db, banks, log } = deps;
   const teamBanks = createTeamBanks({ db, banks, log });
   /** PRD 4.15.3: the pages Hindsight writes from the facts. Each retain of an outcome event makes the pages it needs. */
-  const pages = createMemoryPages({ db, log, teamBanks });
 
   async function scopeFor(companyId: string, agentId: string) {
     const chart = (await listAgents(db, companyId)).map((a) => ({ id: a.id, slug: a.slug, reportsToAgentId: a.reportsToAgentId, status: toApiStatus(a.status) }));
@@ -224,8 +219,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const identity = await identityOf(companyId, task);
     return identity ? [identity.tag] : [];
   }
-
-  const isNotFound = (err: unknown) => err instanceof HindsightError && err.status === 404;
 
   /**
    * The tags, scopes and entities of an event about one task.
@@ -324,31 +317,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
     /** Task I1, at boot: every team bank gets the template. This never throws. */
     syncAllTemplates: () => teamBanks.syncAllTemplates(),
-
-    /**
-     * PRD 4.15.5: the bodies of the pages a run reads, by row id. Each page is read by its model id, with a short
-     * timeout, so a slow Hindsight cannot hold the run. A page with no body yet, or one that fails to load, is left
-     * out and logged. A team with no bank holds no page, so this makes no bank. This never throws.
-     */
-    async readPagesForRun(company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>> {
-      const read = async (row: (typeof rows)[number]) => {
-        if (!row.modelId) return null;
-        try {
-          const target = await teamBanks.existing(company, row.teamId);
-          const model = target ? await target.hindsight.getMentalModel(target.bankId, row.modelId, { timeoutMs: PAGE_READ_TIMEOUT_MS }) : null;
-          if (!model?.content?.trim()) {
-            log.info("a page is left out: it has no body yet", { companyId: company.id, slug: row.slug });
-            return null;
-          }
-          return [row.id, { content: model.content, lastRefreshedAt: model.lastRefreshedAt }] as const;
-        } catch (err) {
-          if (isNotFound(err)) log.info("a page is left out: it has no body yet", { companyId: company.id, slug: row.slug });
-          else log.warn("a page is left out: Hindsight failed", { companyId: company.id, slug: row.slug, error: errorOf(err) });
-          return null;
-        }
-      };
-      return new Map((await Promise.all(rows.map(read))).filter((entry) => entry !== null));
-    },
 
     /**
      * A work product went out: `deliverable:<work product id>`. A work product goes out once.
@@ -651,8 +619,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const tags = [...new Set([...scope.readTags, ...goalEventTags(fn, goal, hypothesis, ended ? (goal.status as GoalResult) : undefined)])];
         const documentId = input.event === "changed" ? `goal:${goal.id}:changed:${Date.parse(goal.updatedAt)}` : `goal:${goal.id}:${goal.status}`;
         await retainEvent({ company, teamId: fn.teamId, documentId, kind: "goal", content, context: `goal ${goal.id} ${input.event === "changed" ? "changed" : goal.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
-        // PRD 4.15.3: an active goal has a page of its own.
-        if (goal.status === "active") await pages.goalPage(input.companyId, goal.id);
       } catch (err) {
         log.warn("retain goal skipped", { companyId: input.companyId, goalId: goal.id, error: errorOf(err) });
       }
@@ -685,18 +651,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const documentId = `hypothesis:${hypothesis.id}:${hypothesis.status}`;
         const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined)])];
         await retainEvent({ company, teamId: fn.teamId, documentId, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
-        // PRD 4.15.3: a proposed hypothesis gets its page, and the first one makes "What we tried".
-        if (!decided) await pages.hypothesisPages(input.companyId, hypothesis.id);
       } catch (err) {
         log.warn("retain hypothesis skipped", { companyId: input.companyId, hypothesisId: hypothesis.id, error: errorOf(err) });
       }
     },
-
-    /** PRD 4.15.3: the pages of the function whose hypothesis is decided or whose goal review ended stop their refresh. */
-    freezePages: (companyId: string, businessFunctionId: string, now: Date) => pages.freezeDue(companyId, businessFunctionId, now),
-
-    /** PRD 4.15.3: "Decisions and their effects", for the first settled decision. */
-    effectsPage: (companyId: string, businessFunctionId: string) => pages.effectsPage(companyId, businessFunctionId),
 
     /**
      * PRD 4.15.2: the label groups of the team, written again after a hypothesis, a measure or a test is added or
@@ -762,7 +720,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         // Task A4: an agent, else the person who set it, else the install.
         const speaker = await speakerOf(db, input.companyId, input.agentId ? { kind: "agent", id: input.agentId } : input.personId ? { kind: "user", id: input.personId } : null);
         await retainEvent({ company, teamId: fn.teamId, documentId: `north-star:${northStar.id}`, kind: "north-star", content, context: `north star of ${fn.slug} set`, speaker, tags });
-        await pages.northStarPage(input.companyId, fn.id);
       } catch (err) {
         log.warn("retain north star skipped", { companyId: input.companyId, northStarId: northStar.id, error: errorOf(err) });
       }

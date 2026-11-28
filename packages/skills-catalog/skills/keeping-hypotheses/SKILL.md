@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
-version: 7
+version: 8
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -14,9 +14,7 @@ Any agent of the team may propose a hypothesis. The lead decides each one.
 
 ## 1. Read what the team knows first
 
-Read the pages of the team in your prompt first. Read the page on what the team tried and the page of each open hypothesis. A page that did not fit is listed by name.
-
-Read the hypotheses of your function with `list_hypotheses`. Read the decided ones too.
+Read the hypotheses of your function with `list_hypotheses`. Read the decided ones too. Each one gives its evidence and its decision.
 
 Do not propose a belief the team decided already. A failed hypothesis stays failed until new evidence speaks against the decision.
 

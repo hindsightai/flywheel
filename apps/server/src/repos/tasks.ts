@@ -133,9 +133,9 @@ export async function findTaskOfRun(db: Executor, companyId: string, runId: stri
 }
 
 /** The routine that a routine run fired, by id and name. Null when the run is gone. */
-export async function findRoutineOfRun(db: Executor, companyId: string, routineRunId: string): Promise<{ id: string; name: string; keptKey: string | null } | null> {
+export async function findRoutineOfRun(db: Executor, companyId: string, routineRunId: string): Promise<{ id: string; name: string } | null> {
   const [row] = await db
-    .select({ id: routines.id, name: routines.name, keptKey: routines.keptKey })
+    .select({ id: routines.id, name: routines.name })
     .from(routineRuns)
     .innerJoin(routines, eq(routines.id, routineRuns.routineId))
     .where(and(eq(routineRuns.companyId, companyId), eq(routineRuns.id, routineRunId)))

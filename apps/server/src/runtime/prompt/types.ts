@@ -321,22 +321,6 @@ export interface OutcomeOfRun {
   hypotheses: ReadonlyArray<{ title: string; status: HypothesisStatus }>;
   /** The most characters the section takes: the setting `outcomePromptChars`. A list that does not fit is cut. */
   maxChars: number;
-  /**
-   * The pages the run reads, in the order of the table. A page with `goalId` goes under that goal. The
-   * others go after the goals.
-   */
-  pages?: readonly OutcomePage[] | undefined;
-  /** The setting `outcomePagesChars`: the pages share it. A page that does not fit is listed by name and id. */
-  pagesMaxChars?: number | undefined;
-}
-
-/** One page of the run, with its body. */
-export interface OutcomePage {
-  id: string;
-  name: string;
-  goalId: string | null;
-  content: string;
-  lastRefreshedAt: string | null;
 }
 
 /** The plan as a run reads it. */

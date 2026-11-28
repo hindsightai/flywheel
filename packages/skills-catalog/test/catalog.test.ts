@@ -241,14 +241,6 @@ describe("the shipped skills", () => {
     }
   });
 
-  it("tell the lead to read the pages first", () => {
-    for (const slug of ["keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy"]) {
-      const body = shippedSkills().find((skill) => skill.slug === slug)!.files[0]!.body;
-      const first = body.split(/^## 2\./m)[0]!;
-      expect(first, slug).toContain("Read the pages of the team in your prompt first.");
-    }
-  });
-
   describe("planning-the-schedule-of-a-goal", () => {
     const body = () => shippedSkills().find((skill) => skill.slug === "planning-the-schedule-of-a-goal")!.files[0]!.body;
 
@@ -500,8 +492,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 13", () => {
-      expect(String(skill().frontmatter.version)).toBe("13");
+    it("is version 14", () => {
+      expect(String(skill().frontmatter.version)).toBe("14");
     });
 
     it("says the agent reads what the team tried with the product tools", () => {

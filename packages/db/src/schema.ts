@@ -5208,39 +5208,6 @@ export const teamTests = hos.table(
 );
 
 /**
- * A memory page of a function: a Hindsight knowledge page. The server holds the recipe of the page. Hindsight holds
- * the body.
- */
-export const memoryPages = hos.table(
-  "memory_pages",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
-    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"north-star" | "tried" | "effects" | "hypothesis" | "goal">().notNull(),
-    /** The hypothesis or the goal of the page. No foreign key, because it names either table. Null for the other kinds. */
-    ownerId: uuid("owner_id"),
-    slug: text("slug").notNull(),
-    /** Hindsight's ids. Null until Hindsight makes the page. */
-    pageId: text("page_id"),
-    modelId: text("model_id"),
-    name: text("name").notNull(),
-    sourceQuery: text("source_query").notNull(),
-    tags: jsonb("tags").$type<string[]>().notNull().default([]),
-    /** When the page stopped its refresh. */
-    frozenAt: tz("frozen_at"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    uniqueIndex("memory_pages_function_slug_uq").on(t.businessFunctionId, t.slug),
-    index("memory_pages_owner_idx").on(t.ownerId),
-    check("memory_pages_kind", sql`${t.kind} in ('north-star', 'tried', 'effects', 'hypothesis', 'goal')`),
-  ],
-);
-
-/**
  * PRD AC 28: the decisions whose measured effect the server retained. The daily job retains each settled decision
  * once. The key is the kind of the decision and the id of its row, as "Decisions from results" names it.
  */

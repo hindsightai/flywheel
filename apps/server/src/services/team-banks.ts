@@ -236,5 +236,3 @@ export function createTeamBanks(deps: TeamBankDeps) {
     },
   };
 }
-
-export type TeamBanks = ReturnType<typeof createTeamBanks>;

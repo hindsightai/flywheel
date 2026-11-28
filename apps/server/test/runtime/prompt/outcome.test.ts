@@ -90,46 +90,6 @@ describe("the north star and the goals in the prompt", () => {
     expect(sectionNamed(prompt, heading)).toContain("Goal goal-1");
   });
 
-  /** Plan Task M5, PRD 4.15.5 and AC 27: the pages of the run, under each goal, in the order of the table. */
-  const page = (id: string, name: string, goalId: string | null, content = `The body of ${name}.`) => ({ id, name, goalId, content, lastRefreshedAt: "2026-11-16T08:00:00.000Z" });
-  const pages = [page("p-goal", "How readers to 200 is going (goal-1)", "goal-1"), page("p-hyp", "Evidence on: Long pages keep readers (long-pages)", "goal-1"), page("p-ns", "What moves readers", null)];
-
-  it("shows the pages of each goal under the goal, and the pages of the function after the goals, in order", () => {
-    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, pages, pagesMaxChars: 6000 } }).prompt, heading);
-    const at = (needle: string) => section.indexOf(needle);
-    expect(at("The body of How readers to 200 is going (goal-1).")).toBeGreaterThan(at("Goal goal-1"));
-    expect(at("The body of Evidence on: Long pages keep readers (long-pages).")).toBeGreaterThan(at("The body of How readers to 200 is going (goal-1)."));
-    expect(at("The body of What moves readers.")).toBeGreaterThan(at("The body of Evidence on"));
-    expect(section).toContain('"What moves readers" (page p-ns, last refreshed 2026-11-16T08:00:00.000Z)');
-    expect(at("The body of How readers to 200 is going (goal-1).")).toBeLessThan(at("### The schedule"));
-  });
-
-  it("a run of another agent shows the pages of the goal its task serves", () => {
-    const section = sectionNamed(buildRunPrompt({ ...base, outcome: { ...outcome, byLead: false, pages: pages.slice(0, 2), pagesMaxChars: 6000 } }).prompt, heading);
-    expect(section.indexOf("The body of How readers to 200 is going (goal-1).")).toBeGreaterThan(section.indexOf("Your task serves goal goal-1"));
-    expect(section).toContain("The body of Evidence on: Long pages keep readers (long-pages).");
-  });
-
-  it("lists by name and id each page past pagesMaxChars", () => {
-    const long = [page("p-goal", "How readers to 200 is going (goal-1)", "goal-1", "x ".repeat(300)), page("p-hyp", "Evidence on: Long pages keep readers (long-pages)", "goal-1", "y ".repeat(300)), page("p-ns", "What moves readers", null, "z ".repeat(100))];
-    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, pages: long, pagesMaxChars: 800 } }).prompt, heading);
-    expect(section).toContain("x x x");
-    expect(section).not.toContain("y y y");
-    expect(section).toContain('"Evidence on: Long pages keep readers (long-pages)" (page p-hyp).');
-    const shown = (section.match(/x |y |z /g) ?? []).join("").length;
-    expect(shown).toBeLessThanOrEqual(800);
-  });
-
-  it("lists by name and id the pages of a goal that the room of the section cuts", () => {
-    const goals = Array.from({ length: 40 }, (_, i) => ({ ...goal, id: `goal-${i + 1}`, approach: `Approach number ${i + 1}, with long pages each week and a check of each result.` }));
-    const last = page("p-last", "How readers to 200 is going (goal-40)", "goal-40");
-    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, goals, pages: [last], pagesMaxChars: 6000, maxChars: 2000 } }).prompt, heading);
-    expect(section).toMatch(/- \d+ more items are not shown\./);
-    expect(section).not.toContain("Goal goal-40:");
-    expect(section).toContain('"How readers to 200 is going (goal-40)" (page p-last).');
-    expect(section).not.toContain("The body of How readers to 200 is going (goal-40).");
-  });
-
   it("stays within maxChars, and says how many items of a list it cut", () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ day: "2026-11-19", title: `Write long page number ${i}`, assignee: "Writer", goalId: "goal-1" }));
     const checks = Array.from({ length: 50 }, (_, i) => ({ day: null, title: `Read the result of page ${i}`, assignee: "Editor" }));

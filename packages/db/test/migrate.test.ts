@@ -1673,7 +1673,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     return id;
   }
 
-  it("creates the seven tables with the columns of PRD section 6", async () => {
+  it("creates the six tables with the columns of PRD section 6", async () => {
     expect(await columnNames("north_stars")).toEqual(["business_function_id", "company_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
     expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
     expect(await columnNames("goals")).toEqual(
@@ -1685,9 +1685,6 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     );
     expect(await columnNames("team_tests")).toEqual(
       ["alternate", "business_function_id", "change", "company_id", "created_at", "decided_at", "decision", "hypothesis_id", "id", "measure_key", "other_causes_checked", "period_days", "reason", "result", "review_on", "review_task_id", "start_on", "status"],
-    );
-    expect(await columnNames("memory_pages")).toEqual(
-      ["business_function_id", "company_id", "created_at", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "slug", "source_query", "tags", "team_id", "updated_at"],
     );
   });
 
@@ -1705,7 +1702,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     await t.sql`insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source) values (${measureId}, ${companyId}, ${functionId}, 'views', 'Views', 'agent')`;
     const [measure] = await t.sql<{ settle_days: number }[]>`select settle_days from hindsight_os.measures where id = ${measureId}`;
     expect(measure!.settle_days).toBe(0);
-    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "memory_pages_function_slug_uq", "tasks_goal_idx", "memory_pages_owner_idx", "hypotheses_function_idx", "experiments_hypothesis_idx"]));
+    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "tasks_goal_idx", "hypotheses_function_idx", "experiments_hypothesis_idx"]));
   });
 
   it("keeps one active north star per function, and any number of ended ones", async () => {
@@ -1729,14 +1726,8 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     await expect(aHypothesis(companyId, otherTeam, otherFunction, "short-titles")).resolves.toBeDefined();
   });
 
-  it("keeps a page slug once per function, a pace row once per goal and day, and clears a task's goal when the goal goes", async () => {
+  it("keeps a pace row once per goal and day, and clears a task's goal when the goal goes", async () => {
     const { companyId, teamId, functionId } = await aFunction();
-    const page = () => t.sql`
-      insert into hindsight_os.memory_pages (id, company_id, team_id, business_function_id, kind, slug, name, source_query)
-      values (${newId()}, ${companyId}, ${teamId}, ${functionId}, 'tried', 'tried', 'What we tried', 'What did the team try?')`;
-    await page();
-    await expect(page()).rejects.toSatisfy((err) => pgCode(err) === "23505");
-
     const hypothesisId = await aHypothesis(companyId, teamId, functionId, "short-titles");
     const goalId = newId();
     await t.sql`

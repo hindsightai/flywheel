@@ -161,8 +161,6 @@ export const kinds: Record<string, PromptInput> = {
       resultChecks: [{ day: null, title: "Read the result of Zep alternatives", assignee: "Editor" }],
       hypotheses: [{ title: "Comparison pages win clicks", status: "testing" }],
       maxChars: 4000,
-      pages: [{ id: "page-1", name: "What moves the north star", goalId: null, content: "Pages on page one.", lastRefreshedAt: null }],
-      pagesMaxChars: 2000,
     },
   }),
   "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),

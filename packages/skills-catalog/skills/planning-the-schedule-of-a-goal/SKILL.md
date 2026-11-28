@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule-of-a-goal
 description: "Open this when you lead a business function and work on a \"Plan the schedule\" task, or when a goal ends. Read here how to turn each goal into dated work and leave time for results."
-version: 9
+version: 10
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses]
 ---
@@ -14,7 +14,7 @@ The routine "Plan the schedule" creates the task for the lead once a day. It als
 
 ## 1. Read what the team knows first
 
-Read the pages of the team in your prompt first. Read the page of each goal and the page on what moves the north star. A page that did not fit is listed by name.
+Read the north star and the active goals in your prompt first. Read the numbers of each day and the changes to the team with `read_progress`.
 
 Read the goals with `list_goals`. Read the pace of each goal, its approach and its hypothesis. Read that hypothesis and its evidence with `list_hypotheses`.
 

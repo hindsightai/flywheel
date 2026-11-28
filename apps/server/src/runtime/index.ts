@@ -21,7 +21,7 @@ import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import type { RunEventBus } from "./event-bus";
 import { createRoleConnections } from "./role-harness";
-import { createExecutor, type RunMemory } from "./executor";
+import { createExecutor } from "./executor";
 import { createRecovery } from "./recovery";
 import type { createRunService } from "./runs";
 import { createScheduler } from "./scheduler";
@@ -32,7 +32,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
-  services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory: RunMemory; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
+  services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -53,7 +53,7 @@ export function createRuntime(deps: RuntimeDeps) {
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
-  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, memory: services.memory, skills: services.skills, connections: services.connections, interactions: services.interactions, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick: () => kicker.kick() });
+  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, skills: services.skills, connections: services.connections, interactions: services.interactions, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the

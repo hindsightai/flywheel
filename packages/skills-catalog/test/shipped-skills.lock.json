@@ -60,16 +60,16 @@
     "sha256": "426170929af7c43d305a3c0ec1272ada4b53a4da6db67ce94d5043c25951528d"
   },
   "keeping-hypotheses": {
-    "version": "7",
-    "sha256": "ec13fbce90903cbb9b1a6c8673451ba11ac5a8861bd52d1de4de20281acdbb07"
+    "version": "8",
+    "sha256": "531d4b5779db4c575280e0ae735a657689d0f57bfcce207144876b45da9e13da"
   },
   "learning-from-results": {
     "version": "15",
     "sha256": "471ffa2916e945ef83445596da148a272dd3d85dfc7279f8baf4711568b17d25"
   },
   "memory-protocol": {
-    "version": "13",
-    "sha256": "b7f786f4e3e5041079b831739701a83473216c5b034d2a89c1e589aa0c525623"
+    "version": "14",
+    "sha256": "16299377ef07b49cd6ebd23384b791cc41eb1f3b124bee373f4e8eaeecc9b9a0"
   },
   "metrics-and-ledger": {
     "version": "4",
@@ -80,8 +80,8 @@
     "sha256": "07fd60b6bcd2f2d0c305e11a47e393bec8889230e51ef608d4bef7cdabeebe15"
   },
   "planning-the-schedule-of-a-goal": {
-    "version": "9",
-    "sha256": "16434731415539a1447591cbe661c7b8e02d7df2de5aa611695d9e45da577078"
+    "version": "10",
+    "sha256": "fc9a19e40a686ab7814332a6dfdb38333a3016cf0756dc75ba0a522ac81b4536"
   },
   "publishing-a-search-page": {
     "version": "2",
@@ -92,8 +92,8 @@
     "sha256": "6ed499e478952412460590f42f6fc5117b90d1f3932aeb3a6d0240bbc2bd0eb2"
   },
   "reviewing-the-strategy": {
-    "version": "7",
-    "sha256": "01703b3a88c8e0e19aced9c7bd40914cfa35e780d7e58614948381359269c4d9"
+    "version": "8",
+    "sha256": "0630d8df5d65e808ac41378d7d094b57f817bf8309f8d2b0336501a26da5d515"
   },
   "running-a-test-on-a-page": {
     "version": "2",
