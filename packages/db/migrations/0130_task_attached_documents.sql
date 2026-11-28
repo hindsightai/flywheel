@@ -1,4 +1,4 @@
--- The documents that the maker of a task attached to it. The prompt of the task prints them in full.
+-- The documents that the maker of a task attached to it. The prompt of the task marks each one in its list.
 CREATE TABLE "hindsight_os"."task_attached_documents" (
 	"task_id" uuid NOT NULL,
 	"document_id" uuid NOT NULL,
