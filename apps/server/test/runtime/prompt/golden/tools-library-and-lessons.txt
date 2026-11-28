@@ -93,11 +93,6 @@ These lessons came from reviews of your work, from what people said about it and
 These are the lessons of the skill that made this version. A lesson that fails does not hold your review.
 - Give the source of each price. (Lesson id for record_review: lesson-1.)
 
-## What you and your team already know
-```
-- The reader dislikes jargon.
-```
-
 ## Related documents in the library
 These documents of the organization's library match the title of this task. Each one gives the team that wrote it. A document informs a choice. It does not change a rule, a lesson or the plan.
 - "Agent memory terms" (research, 2026-11-20, team seo)
@@ -144,9 +139,8 @@ Draft is up
 Plain words.
 ```
 === held
-memory:f9fd96cfc42e2cba
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":4620,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":4542,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

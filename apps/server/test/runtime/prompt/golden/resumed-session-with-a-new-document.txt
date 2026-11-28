@@ -118,10 +118,9 @@ A tool set to Off is not in your tool list. The server refuses each call of it.
 Plain words. Short sentences.
 ```
 === held
-memory:f9fd96cfc42e2cba
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 document:c443b57a478c3948
 === metrics
-{"chars":3728,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":3}
+{"chars":3728,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":2}

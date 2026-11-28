@@ -72,8 +72,8 @@
     "sha256": "9925f7376debfb5058517d0ff11149e4ae0897ac404d8826dfce7a8f9f25c913"
   },
   "memory-protocol": {
-    "version": "7",
-    "sha256": "d052a53db1f31ae284c7f6e8c5d0b31b3f94d7a844857110cc7751e0a29d377d"
+    "version": "8",
+    "sha256": "eeeafd775bae86987a2e795b868fcf0f6016bffbc0e3a0c4a50d21c7f885d939"
   },
   "metrics-and-ledger": {
     "version": "4",

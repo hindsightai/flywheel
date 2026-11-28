@@ -33,7 +33,7 @@ describe("what the person answered, in the prompt", () => {
     expect(prompt).toContain("They typed this instead:\n```\nNorthstar, and drop the tagline.\n```");
     const at = prompt.indexOf("## What the person answered");
     expect(at).toBeGreaterThan(prompt.indexOf("## Why you run"));
-    expect(at).toBeLessThan(prompt.indexOf("## What you and your team already know"));
+    expect(at).toBeLessThan(prompt.indexOf("## Your task"));
   });
 
   it("fences a decline's reason and each verdict's reason, and quotes the title and the person on the heading line", () => {

@@ -515,8 +515,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 7", () => {
-      expect(String(skill().frontmatter.version)).toBe("7");
+    it("is version 8", () => {
+      expect(String(skill().frontmatter.version)).toBe("8");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {
@@ -525,11 +525,9 @@ describe("the shipped skills", () => {
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });
 
-    it("says where the memory sections are in the brief", () => {
+    it("says where the memory section is in the brief", () => {
       expect(body()).toContain('"What the team learned"');
-      expect(body()).toContain('"What you and your team already know"');
       expect(body()).toMatch(/after the Plan/);
-      expect(body()).toMatch(/before the skills/);
     });
   });
 

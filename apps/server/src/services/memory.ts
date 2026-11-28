@@ -7,7 +7,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { findDocumentByOwnerKey, findRevisionById, findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
+import { findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { lessonInputTags } from "./lesson-tags";
@@ -26,8 +26,7 @@ import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
 import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksModelId } from "./bank-template";
-import { createTeamBanks, purposeOfPlan } from "./team-banks";
-import { activeNorthStarOf } from "./north-stars";
+import { createTeamBanks } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
 import type { LessonInputSeam } from "./skill-loop";
@@ -145,8 +144,6 @@ export const readByOf = (stored: Record<string, unknown>): "all" | string[] => (
 
 /** Part D1: the most a `recall` answers. */
 const AGENT_RECALL_TOKENS = 2000;
-/** The recall at run start. With a second recall for a goal, the two share it. */
-const RUN_RECALL_TOKENS = 1500;
 /** Part 5: how long a run's prompt waits for one model. The three reads run together. */
 export const MODEL_READ_TIMEOUT_MS = 1500;
 
@@ -198,7 +195,7 @@ function editedLines(previous: string, body: string): { removed: string[]; added
 }
 
 /**
- * Spec §7a and Part 5: recall at run start by the agent's read scope, and retain each event once, with a stable id.
+ * Spec §7a and Part 5: retain each event once, with a stable id.
  *
  * Every retain runs after the write commits. A Hindsight failure is logged and never fails the person's write or the
  * agent's run. Nothing here retains a status change alone, a secret or raw tool output.
@@ -220,13 +217,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
    * Null for an agent on no team.
    */
   const teamOfAgent = (companyId: string, agent: AgentRow | null): Promise<string | null> => teamOfAgentRow(db, companyId, agent);
-
-  /** PRD 4.15.5: the second recall of a run on a task with a goal: the goal's approach and the hypothesis title. */
-  async function goalRecallOf(companyId: string, goalId: string): Promise<{ query: string; slug: string } | null> {
-    const goal = await findGoal(db, companyId, goalId);
-    const hypothesis = goal ? await findHypothesis(db, companyId, goal.hypothesisId) : null;
-    return goal && hypothesis ? { query: `${goal.approach} ${hypothesis.title}`, slug: hypothesis.slug } : null;
-  }
 
   /** Part A: the team of a function, or null when the organization has no such function. */
   const teamOfFunction = (companyId: string, functionId: string | null): Promise<string | null> => teamOfFunctionId(db, companyId, functionId);
@@ -439,18 +429,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const work = fields.map((field) => `${field}:<value>`).join(" or ");
     const sentence = work ? `Give tags of your team: ${parts.join(", ")}, or a piece of work as ${work}.` : `Give tags of your team: ${parts.join(", ")}.`;
     return { accepts, sentence };
-  }
-
-  /** Part D2: the purpose of the plan of the agent's function, else the purposes of the plans of its team. */
-  async function purposeForCheckIn(companyId: string, agent: AgentRow, teamId: string | null): Promise<string> {
-    const fn = agent.businessFunctionId ? await findFunction(db, companyId, agent.businessFunctionId) : null;
-    if (fn?.pipelineId) {
-      const doc = await findDocumentByOwnerKey(db, companyId, "pipeline", fn.pipelineId, PLAN_DOCUMENT.key);
-      const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
-      const purpose = revision ? purposeOfPlan(revision.body, (await activeNorthStarOf(db, companyId, fn.id))?.statement ?? null) : "";
-      if (purpose) return purpose.slice(0, 500);
-    }
-    return teamId ? (await teamBanks.missionOf(db, companyId, teamId)).slice(0, 500) : "";
   }
 
   /** Part A: `routine:<routine id>` for a task that a routine run wrote. Empty for any other task. */
@@ -946,45 +924,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     refreshModelsOf,
     refreshModelsSoon,
     refreshModelsOfFunction,
-
-    /**
-     * Part A: the recall reads the bank of the agent's team. With no team, it reads nothing.
-     *
-     * Part D2: a run with no task, such as a check-in, searches by the purpose of the plan of the agent's function,
-     * else by the purposes of the plans of the agent's team.
-     *
-     * Plan 2026-11-22, Task F3 (spec §8.5): a run on a task no longer recalls by the task's title. The lessons of its
-     * skills, its own lessons and the team's instructions reach the prompt with no recall. The goal recall of a task
-     * is `recallForGoal`.
-     */
-    async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
-      if (input.task) return [];
-      const scope = await scopeFor(input.company.id, input.agent.id);
-      const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
-      const teamId = await teamOfAgent(input.company.id, input.agent);
-      const query = await purposeForCheckIn(input.company.id, input.agent, teamId);
-      if (!query) return [];
-      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
-      if (!target) return [];
-      return (await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: RUN_RECALL_TOKENS })).map((h) => h.text);
-    },
-
-    /**
-     * PRD 4.15.5 and plan Task F3: the recall of a run on a task with a goal, by the goal's approach and the hypothesis
-     * title, with the tag of the hypothesis. It keeps the token budget it had beside the title recall. The task's own
-     * brief is left out, because the prompt already holds the task. A task with no goal recalls nothing.
-     */
-    async recallForGoal(input: { company: CompanyRow; agent: AgentRow; task: TaskRow }): Promise<string[]> {
-      const goal = input.task.goalId ? await goalRecallOf(input.company.id, input.task.goalId) : null;
-      if (!goal) return [];
-      const scope = await scopeFor(input.company.id, input.agent.id);
-      const teamId = await teamOfTask(input.company.id, input.task, input.agent);
-      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
-      if (!target) return [];
-      const own = briefTag(input.task.id);
-      const hits = await target.hindsight.recall(target.bankId, { query: goal.query, tagGroups: [{ tags: scope.readTags, match: "any_strict" as const }, { tags: [hypothesisTag(goal.slug)], match: "all_strict" as const }], maxTokens: RUN_RECALL_TOKENS / 2 });
-      return [...new Set(hits.filter((hit) => !hit.tags.includes(own)).map((h) => h.text))];
-    },
 
     /**
      * Part D1: `recall`. The agent searches its team's bank. The search keeps the agent's read scope, and each tag the

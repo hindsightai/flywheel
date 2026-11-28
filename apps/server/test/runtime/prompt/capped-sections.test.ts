@@ -16,7 +16,6 @@ const base = {
   answers: [],
   documents: [],
   skills: [{ slug: "doing-a", description: "The skill.", body: "# Body" }],
-  memory: [],
   publicUrl: null,
   tools: "mcp" as const,
 };

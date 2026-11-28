@@ -8,7 +8,6 @@ export const base = {
   answers: [],
   documents: [{ key: "script", title: "Script", body: "# Script v1" }],
   skills: [] as { slug: string; description: string; body: string }[],
-  memory: ["The ICP dislikes jargon."],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp" as const,
 };

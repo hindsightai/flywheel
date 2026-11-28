@@ -53,11 +53,8 @@ import type { RunService } from "./runs";
 import { failsTheRun, fixOf, runtimeFaultOf } from "./runtime-faults";
 import type { Watchdog } from "./watchdog";
 
-/** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
+/** Task 11's memory service as the executor sees it; without one the prompt holds nothing from memory. */
 export interface RunMemory {
-  recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]>;
-  /** Plan Task F3: a run on a task recalls by its goal only. A task with no goal recalls nothing. */
-  recallForGoal?(input: { company: CompanyRow; agent: AgentRow; task: TaskRow }): Promise<string[]>;
   /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
   learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
   /** PRD 4.15.5: the bodies of the pages a run reads, by row id. A page that fails to load is left out. */
@@ -485,17 +482,6 @@ export function createExecutor(deps: ExecutorDeps) {
     });
     const childResults = await resultsOf(children.filter((c) => c.status === "done"));
     const inputResults = task ? await resultsOf(await listDoneBlockersForTask(db, run.companyId, task.id)) : null;
-    // Plan Task F3 (spec §8.5): a run on a task no longer recalls by its title. It recalls by its goal, when it has one.
-    const recall = async (): Promise<string[]> => {
-      if (task) return deps.memory?.recallForGoal ? deps.memory.recallForGoal({ company, agent, task }) : [];
-      return deps.memory!.recallForRun({ company, agent, task: null });
-    };
-    const memory = deps.memory
-      ? await recall().catch((err) => {
-          log.warn("recall failed; prompt built without memory", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-          return [] as string[];
-        })
-      : [];
     const kind = agent.harness?.kind ?? "process";
     // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
     // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
@@ -652,7 +638,6 @@ export function createExecutor(deps: ExecutorDeps) {
       records,
       learned,
       pacing,
-      memory,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.

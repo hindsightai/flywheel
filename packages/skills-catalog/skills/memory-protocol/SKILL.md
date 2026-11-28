@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 7
+version: 8
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -13,13 +13,11 @@ Your team has a memory. It keeps what people corrected, what reviewers sent back
 
 ## Where the memory is in your brief
 
-Two sections of your brief come from the memory.
+One section of your brief comes from the memory.
 
 "What the team learned" comes after the Plan. It holds the team's summaries: what works, what the team knows about the subject of your work, and what a person sends back.
 
-"What you and your team already know" comes before the skills. It holds the memories that match your task.
-
-Follow a line from either section, or say in your comment why it does not apply to this work. A rule and the Plan win over the memory.
+Follow a line from that section, or say in your comment why it does not apply to this work. A rule and the Plan win over the memory.
 
 ## Search the memory
 

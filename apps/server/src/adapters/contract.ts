@@ -11,7 +11,7 @@ export interface AdapterExecutionContext {
   /** The whole prompt the agent sees; the charter goes to `systemPrompt` where the harness has one. */
   prompt: string;
   /**
-   * The message for a resumed session: it leaves out the skills, documents, memories and comments the session already
+   * The message for a resumed session: it leaves out the skills, documents and comments the session already
    * holds. Absent when the executor has nothing to leave out. A fresh session always gets `prompt`, and so does the
    * fresh retry after a stale resume.
    */

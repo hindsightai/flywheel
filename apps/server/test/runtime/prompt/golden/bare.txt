@@ -10,4 +10,4 @@ Someone woke you by hand.
 === held
 
 === metrics
-{"chars":376,"memories":0,"comments":0,"documents":0,"skills":0,"skillSlugs":[],"leftOut":0}
+{"chars":376,"comments":0,"documents":0,"skills":0,"skillSlugs":[],"leftOut":0}

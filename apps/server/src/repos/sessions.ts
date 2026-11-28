@@ -24,7 +24,7 @@ export async function deleteSession(db: Executor, agentId: string, taskId: strin
 export interface SessionRecord {
   /** The hash of the charter the session last received (run six, fault 5). */
   systemPromptHash: string | null;
-  /** The fingerprints of the skills, documents, memories and comments the session holds. Null when no run said. */
+  /** The fingerprints of the skills, documents and comments the session holds. Null when no run said. */
   held: string[] | null;
   /** The input tokens of the session's last API call. Null when the harness does not report it. */
   contextTokens: number | null;

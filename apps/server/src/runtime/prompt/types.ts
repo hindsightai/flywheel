@@ -149,9 +149,8 @@ export interface PromptInput {
   learned?: Array<{ name: string; content: string; lastRefreshedAt: string | null; id?: string | undefined }> | undefined;
   /** The settings of the run's function, `pacingOf(fn.pacing, org.pacing)`. The defaults when the run has no function. */
   pacing?: PacingSettings | undefined;
-  memory: string[];
   /**
-   * The fingerprints of the skills, documents, memories and comments that a resumed session already holds. The
+   * The fingerprints of the skills, documents and comments that a resumed session already holds. The
    * prompt leaves those out. Absent for a fresh session, which gets everything.
    *
    * One task woke its agent four times in one session, and each wake sent the same 34 skills and memories again.
@@ -220,7 +219,7 @@ export interface PromptInput {
 export interface BuiltPrompt {
   prompt: string;
   systemPrompt: string;
-  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number; skillSlugs: string[]; leftOut: number };
+  metrics: { chars: number; comments: number; documents: number; skills: number; skillSlugs: string[]; leftOut: number };
   /** The fingerprints the session holds after this prompt: what it held before, and everything this prompt sends. */
   held: string[];
 }

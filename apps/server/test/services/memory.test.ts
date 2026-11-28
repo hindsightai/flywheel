@@ -6,7 +6,7 @@ import { aWorkProduct, aWrittenTask, stagesForType, asAgent, boundAgent, createB
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { SYSTEM_SPEAKER } from "../../src/services/speaker";
 
-// Spec §7a and Part 5, through the fake: recall at run start, and each event retained once with a stable id.
+// Spec §7a and Part 5, through the fake: each event retained once with a stable id.
 let ctx: TestContext;
 let companyId: string;
 let agentId: string;
@@ -72,33 +72,6 @@ async function modelAs(id: string) {
 const createdModels = () => ctx.hindsight.calls.filter((c) => c.operation === "createMentalModel").length;
 
 describe("memory underneath", () => {
-  /** Plan 2026-11-22, Task F3 (spec §8.5): the recall by the task's title goes away. */
-  it("a run on a task with no goal does not recall by the task's title, and the run log counts no memory", async () => {
-    await ctx.hindsight.retain(bankId, [{ content: "The ICP dislikes jargon.", tags: ["agent:writer", "company", "kind:feedback"], scopes: [["agent:writer"], ["company"]], documentId: null }]);
-    const t = await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: me(), status: "todo" });
-    ctx.hindsight.calls.length = 0;
-    await run();
-    const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.prompt).not.toContain("## What you and your team already know");
-    expect(call.prompt).not.toContain("The ICP dislikes jargon.");
-    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall")).toEqual([]);
-    const runRow = (await (await ctx.request("GET", `${base()}/runs?taskId=${t.id}`)).json()).items[0];
-    const events = await (await ctx.request("GET", `${base()}/runs/${runRow.id}/events`)).json();
-    const built = events.items.find((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "prompt built");
-    expect(built.data.memories).toBe(0);
-  });
-
-  it("a run leaves its own task's brief out of the recall, so the prompt holds the task once", async () => {
-    const t = await createTask(ctx, companyId, { title: "Write the subscriber hook", assignee: me(), status: "todo" });
-    expect(await retainedAs(`brief:${t.id}`)).toBeTruthy();
-    await run();
-    const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    // The task section gives the title 1 time. The brief is not in the prompt a second time.
-    expect(prompt.split("Write the subscriber hook").length - 1).toBe(1);
-    expect(prompt).not.toContain(`${t.identifier}: Write the subscriber hook`);
-    expect(prompt).not.toContain("## What you and your team already know");
-  });
-
   it("a person's comment on an agent's task is retained once, as comment:<id>, with the scope tags and kind:feedback", async () => {
     const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
     const posted = await comment(t.id, "Less jargon, please.");
@@ -195,7 +168,6 @@ describe("memory underneath", () => {
     expect((await comment(t.id, "Less jargon.")).status).toBe(201);
     await run();
     expect((await (await ctx.request("GET", `${base()}/runs?taskId=${t.id}`)).json()).items[0].status).toBe("completed");
-    expect(ctx.fakeAdapter.calls.at(-1)!.prompt).not.toContain("## What you and your team already know");
     ctx.hindsight.setUnreachable(null);
     expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
   });
@@ -868,7 +840,7 @@ describe("one bank for each team", () => {
     expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
   });
 
-  it("a comment on a task of team 1 goes only to bank 1, and a run of team 2 does not recall it", async () => {
+  it("a comment on a task of team 1 goes only to bank 1, and the prompt of a run of team 2 does not hold it", async () => {
     const t = await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: me(), status: "in_progress" });
     const id = (await (await comment(t.id, "The jargon-free hook works.")).json()).id as string;
     expect(await retainedAs(`comment:${id}`)).toBeTruthy();
@@ -878,13 +850,10 @@ describe("one bank for each team", () => {
 
     // The writer's own task is done, so the only run is the run of team 2.
     expect((await ctx.request("PATCH", `${base()}/tasks/${t.id}`, { status: "done" })).status).toBe(200);
-    ctx.hindsight.calls.length = 0;
     await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: { kind: "agent", id: other.id }, status: "todo" });
     await run();
     expect(ctx.fakeAdapter.calls).toHaveLength(1);
     expect(ctx.fakeAdapter.calls[0]!.prompt).not.toContain("The jargon-free hook works.");
-    // Plan Task F3: a run on a task with no goal makes no recall.
-    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall").map((c) => c.bankId)).toEqual([]);
   });
 
   it("a team made before the team banks gets its bank on its first memory", async () => {

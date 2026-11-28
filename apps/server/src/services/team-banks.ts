@@ -173,7 +173,6 @@ export function createTeamBanks(deps: TeamBankDeps) {
     ofTeamId,
     existing,
     everyBank,
-    missionOf,
 
     /** Every team of the organization, so a caller can retain one event into each team bank. */
     teamsOf: (company: CompanyRow) => listTeams(db, company.id),

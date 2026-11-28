@@ -45,11 +45,6 @@ Likes numbers.
 These lessons came from reviews of your work, from what people said about it and from its results. Follow them. A rule and the plan win over them.
 - Give the source of each price.
 
-## What you and your team already know
-```
-- The reader dislikes jargon.
-```
-
 ## Skills
 Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it.
 - starting-and-ending-a-task: Open this when you start work on a task. Read /run/skills/starting-and-ending-a-task/SKILL.md before you do that work.
@@ -87,9 +82,8 @@ Draft is up
 Plain words.
 ```
 === held
-memory:f9fd96cfc42e2cba
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":2407,"memories":1,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":2329,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

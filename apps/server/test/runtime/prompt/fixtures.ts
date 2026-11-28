@@ -53,7 +53,6 @@ const stageTaskRun: PromptInput = {
   learned: [{ name: "The person", content: "Likes numbers.", lastRefreshedAt: "2026-11-25T00:00:00.000Z" }],
   ownLessons: ["Give the source of each price."],
   teamInstructions: ["Use British spelling."],
-  memory: ["The reader dislikes jargon."],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp",
   sharedDir: "/shared",
@@ -176,7 +175,7 @@ export const kinds: Record<string, PromptInput> = {
   "http-harness-lead": with_({ tools: "http", plan: { ...stageTaskRun.plan!, byLead: true, acceptedAt: null } }),
   "held-call-approved": with_({ wakeReason: "approval_approved", wakePayload: { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "Sent to 3 people." } }),
   "wake-with-a-note": with_({ wakeReason: "scheduled", wakePayload: { note: "Read the build." } }),
-  "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], memory: [], publicUrl: null, tools: "mcp" },
+  "bare": { agent: { name: "Wren", slug: "wren", title: "Writer", charter: "" }, company: { name: "Acme" }, task: null, wakeReason: "manual", wakeComments: [], thread: [], answers: [], documents: [], skills: [], publicUrl: null, tools: "mcp" },
 };
 
 /**

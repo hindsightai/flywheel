@@ -415,7 +415,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
   // Part 9, Task 9.4: a hire by role key reads the catalog entry. The solution service is built below.
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
-  // Memory underneath (spec §7a): recall at run start, and each event retained once. Nothing of it is on screen.
+  // Memory underneath (spec §7a): each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
   // Plan Part D: each writer of a lesson input calls this seam. The skill loop is built later and fills it.
   const lessonInputsRef: LessonInputSeam = { added: () => {} };

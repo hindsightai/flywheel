@@ -641,25 +641,6 @@ describe("result contract", () => {
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(call!.prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: `);
   });
-  /** Part D2: a check-in has no task, so it searches memory by the purpose in the plan of the agent's function. */
-  it("a check-in run's prompt has what the team already knows, found by the purpose of the plan", async () => {
-    const actor = { kind: "user" as const, id: ctx.operator.id };
-    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
-    const producer = made.agentIds[0]!;
-    await run();
-    const [fn] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId, teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
-    await ctx.services.documents.revise(companyId, plan.id, { body: "# Plan\n\n## What we are trying to achieve\n\nGrow the audience every week.\n\n## The team\n\nThree agents.", summary: "The lead named the purpose." }, actor);
-    const [team] = await ctx.db.select({ bankId: teams.hindsightBankId }).from(teams).where(eq(teams.id, fn!.teamId));
-    await ctx.hindsight.retain(team!.bankId!, [{ content: "The audience grew when each piece named one question.", tags: ["company"], scopes: [["company"]], documentId: null }]);
-    await ctx.db.update(tasks).set({ status: "done" }).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeId, producer)));
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${producer}/wakeup`, {})).status).toBeLessThan(300);
-    await run();
-    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
-    expect(call, "a check-in of the Producer").toBeDefined();
-    expect(call!.prompt).toContain("## What you and your team already know");
-    expect(call!.prompt).toContain("- The audience grew when each piece named one question.");
-  });
   /**
    * Live walk, WORKCH-6: the person answered the Writer's question and the task stayed blocked.
    *
@@ -1151,46 +1132,6 @@ describe("the north star and the goals in the run prompt", () => {
       expect(section).not.toContain("What we tried");
       expect((await latestRun(id)).status).toBe("completed");
     });
-
-    /** Plan Task F3: the recall by the task's title is gone. The goal recall stays, with the budget it had. */
-    it("a run on a task with a goal recalls once, by the approach and the hypothesis with its tag, within 750 tokens", async () => {
-      const recall = vi.spyOn(ctx.hindsight, "recall");
-      try {
-        const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
-        await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
-        await promptOf(agentId, t.id);
-        const queries = recall.mock.calls.map(([, query]) => query);
-        expect(queries).toHaveLength(1);
-        expect(queries[0]!.query).toBe("Two long pages each week. Long pages keep readers");
-        expect(queries[0]!.tagGroups).toHaveLength(2);
-        expect(queries[0]!.tagGroups[0]!.match).toBe("any_strict");
-        expect(queries[0]!.tagGroups[1]).toEqual({ tags: ["hypothesis:long-pages"], match: "all_strict" });
-        expect(queries[0]!.maxTokens).toBeLessThanOrEqual(750);
-      } finally {
-        recall.mockRestore();
-      }
-    });
-  });
-
-  it("the goal recall puts its hits in the prompt, and a failure of it leaves the prompt with no memory", async () => {
-    const hit = { id: "m-1", text: "Long pages kept readers in October.", type: "world", tags: [], occurredAt: null, mentionedAt: null };
-    const recall = vi.spyOn(ctx.hindsight, "recall").mockResolvedValueOnce([hit]);
-    try {
-      const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
-      await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
-      expect(await promptOf(agentId, t.id)).toContain("Long pages kept readers in October.");
-    } finally {
-      recall.mockRestore();
-    }
-    const down = vi.spyOn(ctx.hindsight, "recall").mockRejectedValueOnce(new Error("down"));
-    try {
-      const t = await createTask(ctx, companyId, { title: "Write another page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
-      await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
-      expect(await promptOf(agentId, t.id)).not.toContain("## What you and your team already know");
-      expect(down).toHaveBeenCalled();
-    } finally {
-      down.mockRestore();
-    }
   });
 
   it("a check-in of the lead, with no task, has the section", async () => {

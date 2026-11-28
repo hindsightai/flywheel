@@ -7,39 +7,34 @@ describe("a resumed session", () => {
     { slug: "inspecting-a-video-before-it-goes-out", description: "How a render is checked.", body: "Watch every frame." },
   ];
   const first = buildRunPrompt({ ...base, skills });
-  it("leaves out the skills, documents, memories and comments the session already holds", () => {
+  it("leaves out the skills, documents and comments the session already holds", () => {
     const { prompt, metrics } = buildRunPrompt({ ...base, skills, held: first.held });
     expect(prompt).not.toContain("Write the hook first.");
     expect(prompt).not.toContain("# Script v1");
-    expect(prompt).not.toContain("The ICP dislikes jargon.");
     expect(prompt).not.toContain("Draft is up");
     expect(prompt).toContain("These skills are earlier in this conversation and did not change: writing-and-reviewing-a-video-script, inspecting-a-video-before-it-goes-out.");
     expect(prompt).toContain('These documents are earlier in this conversation and did not change: "script".');
-    expect(metrics.leftOut).toBe(5);
+    expect(metrics.leftOut).toBe(4);
     // The wake's own comment and the task still go: they are why the run exists.
     expect(prompt).toContain("Shorter please");
     expect(prompt).toContain("## Your task");
   });
-  it("sends a changed skill, a changed document, a new memory and a new comment again", () => {
+  it("sends a changed skill, a changed document and a new comment again", () => {
     const { prompt, held } = buildRunPrompt({
       ...base,
       skills: [skills[0]!, { ...skills[1]!, body: "Watch every frame twice." }],
       documents: [{ key: "script", title: "Script", body: "# Script v2" }],
-      memory: ["The ICP dislikes jargon.", "Short hooks hold viewers."],
       thread: [...base.thread, { author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
       held: first.held,
     });
     expect(prompt).toContain("These skills are earlier in this conversation and did not change: writing-and-reviewing-a-video-script.");
     expect(prompt).toContain("Watch every frame twice.");
     expect(prompt).toContain("# Script v2");
-    expect(sectionNamed(prompt, "## What you and your team already know")).toContain("The memories earlier in this conversation still hold. These are new.");
-    expect(prompt).toContain("- Short hooks hold viewers.");
-    expect(prompt).not.toContain("- The ICP dislikes jargon.");
     expect(sectionNamed(prompt, "## Thread")).toContain("The earlier comments are in this conversation. These are new, oldest first.");
     expect(sectionNamed(prompt, "## Thread")).not.toContain("Draft is up");
     // The session now holds the old items and the new ones.
     expect(held).toEqual(expect.arrayContaining(first.held));
-    expect(held.length).toBe(first.held.length + 4);
+    expect(held.length).toBe(first.held.length + 3);
   });
   it("holds a skill whose path did not change", () => {
     const withPaths = skills.map((skill) => ({ ...skill, path: `/x/_skills/r1/${skill.slug}/SKILL.md` }));
@@ -59,6 +54,6 @@ describe("a resumed session", () => {
     expect(first.metrics.leftOut).toBe(0);
     expect(first.prompt).toContain("Write the hook first.");
     expect(first.prompt).not.toContain("earlier in this conversation");
-    expect(first.held).toHaveLength(5);
+    expect(first.held).toHaveLength(4);
   });
 });

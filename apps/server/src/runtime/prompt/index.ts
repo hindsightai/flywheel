@@ -4,7 +4,6 @@ import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructi
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
-import { knownSection } from "./known";
 import { learnedSection } from "./learned";
 import { lookBackSection } from "./look-back";
 import { outcomeSection } from "./outcome";
@@ -63,7 +62,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...learnedSection(input),
     ...ownLessonsSection(input),
     ...lessonsToCheckSection(input),
-    ...knownSection(input, held),
     ...librarySection(input),
     ...skillsSection(input, held),
     ...toolsSection(input),
@@ -72,5 +70,5 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...threadSection(input, held),
     ...documentsSection(input, held),
   ].join("\n");
-  return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };
+  return { prompt, systemPrompt: systemPrompt(input), held: held.sent(), metrics: { chars: prompt.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut: held.leftOut() } };
 }
