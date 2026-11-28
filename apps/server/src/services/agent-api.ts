@@ -1,7 +1,7 @@
 import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
-import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, AttachedSize, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -37,7 +37,8 @@ import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 import { nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
 import { nextTaskRefusal } from "./stage-refusals";
-import type { StageMoves } from "./stage-moves";
+import type { StageMoves, WrittenStageTask } from "./stage-moves";
+import { attachedSizeOf } from "./attached-documents";
 import type { WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
@@ -122,6 +123,8 @@ export interface CreateTaskInput {
   moves?: string | undefined;
   /** Part E: with `workProductId`, the key of the next stage. The new task is the task of that stage, and it waits. */
   stageKey?: string | undefined;
+  /** The documents that the prompt of the new task prints in full, in this order. */
+  documentIds: string[];
 }
 
 /** The `POST /agents/me/work-products` body (routes/agent-me.ts CreateWorkProductBody). */
@@ -616,6 +619,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               parentTaskId: null,
               dueDate: null,
               businessFunctionId: next.workProduct.businessFunctionId,
+              documentIds: input.documentIds,
             },
             actor,
             { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
@@ -635,6 +639,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         dueDate: null,
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
+        documentIds: input.documentIds,
       }, actor, moves ? { movesMeasureId: moves.measureId } : {});
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
       return created;
@@ -748,7 +753,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /** Rule 5: a move to a later stage needs a transition, and a move to an earlier stage is a send-back with its note. */
-    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined; task?: { title: string; description: string } | undefined }): Promise<WorkProductDetail> {
+    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined; task?: WrittenStageTask | undefined }): Promise<WorkProductDetail & { attachedToTask?: AttachedSize }> {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
@@ -776,7 +781,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         void deps.tasks.rememberFailedReview(p.companyId, taskId, actor, { workProductId: id, round, note: input.note ?? "", reworkerId: reworker, checks: failed.map((answer) => answer.ruleKey) });
         if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
       }
-      return deps.workProducts.get(p.companyId, id);
+      const detail = await deps.workProducts.get(p.companyId, id);
+      return moved.openedTask ? { ...detail, attachedToTask: await attachedSizeOf(db, p.companyId, moved.openedTask.id) } : detail;
     },
 
     /**

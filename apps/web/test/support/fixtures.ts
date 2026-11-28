@@ -303,6 +303,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: [], run: null },
     createdByRunId: null,
     moves: null,
+    attachedDocuments: [],
     ...overrides,
   };
 }

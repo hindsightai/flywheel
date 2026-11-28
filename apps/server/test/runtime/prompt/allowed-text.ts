@@ -46,6 +46,8 @@ const REFRESHED = `(?:last refreshed ${V}|not refreshed yet)`;
 const STAGE = `${V}(?:, key ${V})?, (?:owner ${V}|no owner)`;
 const FIELD = `${V}(?: \\(required\\))?`;
 const VALUE = `(?:${V}|${N}|true|false)`;
+/** Who attached a document: an agent or a person by name, or the routine of the task. */
+const ATTACHER = `(?:${V}|the routine of this task)`;
 /** The phrase of each kind of tool. It is text of the server. */
 const KIND_PHRASE = `(?:${CONNECTOR_KINDS.map((kind) => escaped(kind.phrase)).join("|")})`;
 
@@ -145,7 +147,7 @@ export const FACTS: RegExp[] = [
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),
   line(`- Waiting to go out: ${N} of ${N}\\.`),
   line(`- Measure: ${V}, key ${V}(?:, read on ${V})?\\.`),
-  line(`- Document: ${V}, key ${V}, documentId ${V}, [\\d,]+ characters?, changed ${V}\\.(?: Last change: ${V})?`),
+  line(`- Document: ${V}, key ${V}, documentId ${V}, [\\d,]+ characters?, changed ${V}\\.(?: Attached by ${ATTACHER}\\. Not printed: (?:its text is hidden until a person publishes it|the attached documents are over the limit of [\\d,]+ characters)\\.)?(?: Last change: ${V})?`),
   // task.ts
   line(`- Identifier: ${V}`),
   line(`- Title: ${V}`),
@@ -218,7 +220,7 @@ export const FACTS: RegExp[] = [
   line("(?:Oldest first|The earlier comments are in this conversation\\. These are new, oldest first)\\."),
   line(`${V} \\(${V}\\):`),
   line(`These documents are earlier in this conversation and did not change: ${LIST}\\.`),
-  line(`### ${V} \\(key: ${V}\\)`),
+  line(`### ${V} \\(key: ${V}, (?:document of the business function|document of this task|attached by ${ATTACHER})\\)`),
 ];
 
 export const allowed = (text: string): boolean =>

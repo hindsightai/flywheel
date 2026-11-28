@@ -116,13 +116,14 @@ describe("POST .../tasks", () => {
 
 describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
   it("returns the detail with parent, children, and relations, by id and by identifier", async () => {
-    const parent = await createTask(ctx, companyId, { title: "Parent" });
+    const { attached, ...parent } = await createTask(ctx, companyId, { title: "Parent" });
+    expect(attached).toEqual({ count: 0, chars: 0 });
     const child1 = await createTask(ctx, companyId, { title: "Child 1", parentTaskId: parent.id });
     const child2 = await createTask(ctx, companyId, { title: "Child 2", parentTaskId: parent.id });
     const res = await ctx.request("GET", `${base()}/${parent.id}`);
     expect(res.status).toBe(200);
     const detail = await res.json();
-    expect(detail).toMatchObject({ ...parent, parent: null, relations: [] });
+    expect(detail).toMatchObject({ ...parent, parent: null, relations: [], attachedDocuments: [] });
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([child1.identifier, child2.identifier]);
     const childDetail = await (await ctx.request("GET", `${base()}/by-identifier/${child1.identifier}`)).json();
     expect(childDetail.parent).toEqual({ id: parent.id, identifier: "ACME-1", title: "Parent", status: "todo", priority: 0, assignee: null, blockedReason: null });

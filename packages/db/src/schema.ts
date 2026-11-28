@@ -2957,6 +2957,27 @@ export const taskAttachments = hos.table(
 );
 
 /**
+ * A document that the maker of a task attached to it. The prompt of the task prints it in full, in the order of
+ * `position`. `added_by` is the agent or the person that attached it. It is null when a routine did.
+ */
+export const taskAttachedDocuments = hos.table(
+  "task_attached_documents",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    addedByKind: actorKind("added_by_kind"),
+    addedById: uuid("added_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.documentId] }), index("task_attached_documents_document_idx").on(t.documentId), actorPair("task_attached_documents_added_by_pair", t.addedByKind, t.addedById)],
+);
+
+/**
  * A place to put things, per company, nested.
  *
  * `parent_id` restricts rather than cascades on delete: deleting a folder that still holds folders should

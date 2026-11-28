@@ -652,6 +652,78 @@ describe("result contract", () => {
       expect(line).toMatch(new RegExp(`documentId ${guide.id}, 12,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\.$`));
     });
   });
+  /** The maker of a task attaches documents. They print in full inside the limit of the function. */
+  describe("the attached documents of a task in the prompt", () => {
+    const operator = () => ({ kind: "user" as const, id: ctx.operator.id });
+    const documentsOf = (prompt: string) => prompt.slice(prompt.indexOf("\n## Documents\n"));
+    const documentLines = (prompt: string) => sectionNamed(prompt, "## Your business function").split("\n").filter((line) => line.startsWith("- Document: "));
+    async function aTaskWithDocuments(bodies: Record<string, string>) {
+      const { made, begun } = await anOpenedTeam("One subject, one video each.");
+      const ids = new Map<string, string>();
+      for (const [key, body] of Object.entries(bodies)) ids.set(key, (await ctx.services.documents.create(companyId, { ownerKind: "pipeline", ownerId: made.pipelineId!, key, title: `Title of ${key}`, body }, operator())).id);
+      const attach = async (documentIds: string[]) => expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${begun.id}`, { documentIds })).status).toBe(200);
+      const promptOfTheTask = async () => {
+        await run();
+        return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt;
+      };
+      return { made, begun, id: (key: string) => ids.get(key)!, attach, promptOfTheTask };
+    }
+
+    it("prints each attached document in full, in the order of the maker, and does not list it again", async () => {
+      const guide = "Short words. ".repeat(100);
+      const facts = "The price is 12. ".repeat(100);
+      const { id, attach, promptOfTheTask } = await aTaskWithDocuments({ "style-guide": guide, "fact-sheet": facts, "link-map": "Home links to Prices." });
+      await attach([id("style-guide"), id("fact-sheet")]);
+      const prompt = await promptOfTheTask();
+      const documents = documentsOf(prompt);
+      const [answersAt, guideAt, factsAt] = ['(key: answers, document of the business function)', `### "Title of style-guide" (key: style-guide, attached by ${JSON.stringify(ctx.operator.displayName)})`, `### "Title of fact-sheet" (key: fact-sheet, attached by ${JSON.stringify(ctx.operator.displayName)})`].map((text) => documents.indexOf(text));
+      expect(answersAt).toBeGreaterThan(-1);
+      expect(guideAt).toBeGreaterThan(answersAt!);
+      expect(factsAt).toBeGreaterThan(guideAt!);
+      expect(documents).toContain(guide);
+      expect(documents).toContain(facts);
+      expect(documents).not.toContain("Home links to Prices.");
+      const lines = documentLines(prompt);
+      expect(lines.some((line) => line.includes('key "style-guide"') || line.includes('key "fact-sheet"'))).toBe(false);
+      expect(lines.filter((line) => line.includes('key "link-map"'))).toEqual([expect.not.stringContaining("Attached by")]);
+    });
+
+    it("prints the attached documents that fit the limit of the function, and gives each other one 1 line that says so", async () => {
+      const { made, id, attach, promptOfTheTask } = await aTaskWithDocuments({ first: "a".repeat(8000), second: "b".repeat(8000) });
+      const brand = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "brand", title: "Brand", body: "c".repeat(9000) }, operator());
+      await ctx.db.update(businessFunctions).set({ pacing: { documentPromptChars: 10_000 } }).where(eq(businessFunctions.id, made.businessFunctionId));
+      await attach([id("first"), id("second"), brand.id]);
+      const prompt = await promptOfTheTask();
+      const documents = documentsOf(prompt);
+      expect(documents).toContain("a".repeat(8000));
+      expect(prompt).not.toContain("b".repeat(100));
+      expect(prompt).not.toContain("c".repeat(100));
+      const why = `Attached by ${JSON.stringify(ctx.operator.displayName)}. Not printed: the attached documents are over the limit of 10,000 characters.`;
+      expect(documentLines(prompt).filter((line) => line.includes('key "second"'))).toEqual([expect.stringMatching(new RegExp(`^- Document: "Title of second", key "second", documentId ${id("second")}, 8,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\. ${why.replace(/[.]/g, "\\.")}$`))]);
+      expect(documentLines(prompt).some((line) => line.includes('key "first"'))).toBe(false);
+      expect(documents.split("\n").filter((line) => line.startsWith("- Document: "))).toEqual([expect.stringContaining(`"Brand", key "brand", documentId ${brand.id}, 9,000 characters`)]);
+      expect(documents).toContain(why);
+    });
+
+    it("never prints an attached document that an agent under review wrote", async () => {
+      const { id, attach, promptOfTheTask } = await aTaskWithDocuments({ notes: "The hidden words." });
+      await attach([id("notes")]);
+      await ctx.db.update(documents).set({ sourceTrust: { state: "quarantined", sourceAgentId: agentId, sourceRunId: null, promotedBy: null, promotedAt: null } }).where(eq(documents.id, id("notes")));
+      const prompt = await promptOfTheTask();
+      expect(prompt).not.toContain("The hidden words.");
+      expect(documentsOf(prompt)).not.toContain("(key: notes,");
+      expect(documentLines(prompt).filter((line) => line.includes('key "notes"'))).toEqual([expect.stringContaining("Not printed: its text is hidden until a person publishes it.")]);
+    });
+
+    it("prints the person's answers and a document of the task 1 time when the maker also attached them", async () => {
+      const { made, begun, attach, promptOfTheTask } = await aTaskWithDocuments({});
+      const answers = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find((doc) => doc.key === "answers")!;
+      const own = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: begun.id, key: "draft", title: "Draft", body: "The first line." }, operator());
+      await attach([answers.id, own.id]);
+      const documents = documentsOf(await promptOfTheTask());
+      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the person told the team" (key: answers, document of the business function)', '"Draft" (key: draft, document of this task)']);
+    });
+  });
   it("puts the tools the agent can reach in the prompt", async () => {
     const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });
     await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, w.agent.id));

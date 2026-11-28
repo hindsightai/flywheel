@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FileText, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { DocumentOwnerKind } from "@hindsight-os/shared";
+import type { AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
 import { useDocuments } from "@/lib/api/documents";
 import { useCompany } from "@/components/company-context";
@@ -27,6 +27,7 @@ export function DocumentsPanel({
   openDocumentId,
   layout = "wide",
   linked = [],
+  attached = [],
 }: {
   ownerKind: DocumentOwnerKind;
   ownerId: string;
@@ -43,6 +44,8 @@ export function DocumentsPanel({
    * the request waits, the panel shows the revision it asks about, with no edit button.
    */
   linked?: readonly RequestedDocument[] | undefined;
+  /** The documents that the maker of the task attached. Another owner holds them. The list shows each one with a label. */
+  attached?: readonly AttachedDocument[] | undefined;
 }) {
   const company = useCompany();
   const t = useTranslations("documents");
@@ -53,7 +56,9 @@ export function DocumentsPanel({
   const [createOpen, setCreateOpen] = useState(false);
   // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
   const owned = (documents.data ?? []).filter((doc) => doc.id !== removedId);
-  const list: { id: string; title: string; key: string }[] = [...linked.filter((doc) => !owned.some((row) => row.id === doc.documentId)).map((doc) => ({ id: doc.documentId, title: doc.title, key: "" })), ...owned];
+  const asked = linked.filter((doc) => !owned.some((row) => row.id === doc.documentId)).map((doc) => ({ id: doc.documentId, title: doc.title, key: "", attached: false }));
+  const chosen = attached.filter((doc) => !owned.some((row) => row.id === doc.id) && !asked.some((row) => row.id === doc.id)).map((doc) => ({ id: doc.id, title: doc.title, key: doc.key, attached: true }));
+  const list: { id: string; title: string; key: string; attached: boolean }[] = [...asked, ...chosen, ...owned.map((doc) => ({ id: doc.id, title: doc.title, key: doc.key, attached: false }))];
   const selected = selectedId ?? list[0]?.id ?? null;
   // A hand-over link can name a document another owner holds, such as a pipeline. The panel still shows it.
   const outside = selectedId !== null && !list.some((doc) => doc.id === selectedId);
@@ -78,7 +83,7 @@ export function DocumentsPanel({
   }
 
   const narrow = layout === "narrow";
-  const asked = linked.find((doc) => doc.documentId === selected && doc.waits && doc.subject !== null);
+  const waiting = linked.find((doc) => doc.documentId === selected && doc.waits && doc.subject !== null);
   return (
     <section
       data-testid="documents-panel"
@@ -86,7 +91,7 @@ export function DocumentsPanel({
       className={cn("flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]", narrow && "max-sm:-mx-6 max-sm:rounded-none max-sm:border-x-0 max-sm:px-4")}
     >
       {/* While a person decides a document, the panel shows that document and offers no new one. */}
-      {asked ? null : (
+      {waiting ? null : (
         <div className="flex items-center justify-between gap-3">
           {narrow ? <span /> : <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>}
           {newButton}
@@ -94,8 +99,8 @@ export function DocumentsPanel({
       )}
       {/* `minmax(0, 1fr)`: a grid column grows to its widest line unless told not to, and the plan index is one line. */}
       <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-5", !narrow && "lg:grid-cols-[240px_minmax(0,1fr)]")}>
-        {/* A list of one names the document the panel already shows, so the panel opens straight on it. */}
-        {list.length > 1 ? (
+        {/* A list of one names the document the panel already shows, so the panel opens straight on it. An attached document keeps its label. */}
+        {list.length > 1 || chosen.length > 0 ? (
           <nav
             aria-label={t("list")}
             className={cn("gap-1", narrow ? "flex flex-row flex-wrap border-b border-border/60 pb-3" : "flex flex-col lg:border-r lg:border-border/60 lg:pr-4")}
@@ -114,12 +119,13 @@ export function DocumentsPanel({
               >
                 <span className={narrow ? "font-medium" : "text-[13px] font-medium leading-[19px]"}>{doc.title}</span>
                 {narrow ? null : <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>}
+                {doc.attached ? <span className={cn("text-[11px] text-muted-foreground", narrow && "ml-1.5")}>{t("attached")}</span> : null}
               </button>
             ))}
           </nav>
         ) : null}
-        {asked?.subject ? (
-          <RequestSubject subject={asked.subject} />
+        {waiting?.subject ? (
+          <RequestSubject subject={waiting.subject} />
         ) : selected ? (
           <DocumentView
             key={selected}

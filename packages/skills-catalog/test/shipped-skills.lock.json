@@ -48,8 +48,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "22",
-    "sha256": "c164bbae36fa1f1cf6edf7cc0e306192a885971fd94ab537f2d119fe1b0f362c"
+    "version": "23",
+    "sha256": "5cb717c2209f46b4564f9448a219fdee58aafccbab74b43ea8680aa433cf049f"
   },
   "hiring-an-agent": {
     "version": "9",
@@ -108,8 +108,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "21",
-    "sha256": "690982f9080540038fc465429745065673d71566fb5810f48915cdf522ef753f"
+    "version": "22",
+    "sha256": "37694052feb5c40088e7372e98fb5e70cd80b7559be75c77ddd77938ec2cfcff"
   },
   "testing-two-values-of-a-choice": {
     "version": "7",

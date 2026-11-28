@@ -61,6 +61,8 @@ interface WorkProductMoveInput {
 export interface WrittenStageTask {
   title: string;
   description: string;
+  /** The documents that the writer attaches to the task. */
+  documentIds?: string[] | undefined;
 }
 
 /** What a create or a move answers: the work product as it is now, and the task it opened, if one. */
@@ -95,7 +97,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     return deps.tasks.createWithin(
       tx,
       workProduct.companyId,
-      { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
+      { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId, ...(given.documentIds ? { documentIds: given.documentIds } : {}) },
       by,
       { workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
     );
@@ -210,7 +212,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    * none. A person's move back gives a note, and the note is the task.
    */
   async function writtenTaskOfMove(tx: Executor, workProduct: repo.WorkProductRow, to: repo.StageRow, input: WorkProductMoveInput, backward: boolean): Promise<WrittenStageTask | null> {
-    const given = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
+    const given = input.task ? { ...input.task, title: input.task.title.trim(), description: input.task.description.trim() } : null;
     if (!to.ownerAgentId) return null;
     // The task that sends the work back inside its stage is the sender's own. It is no task of the owner.
     const open = (await repo.openTasksOf(tx, input.companyId, workProduct.id, input.taskId ?? null)).filter((task) => task.workProductStageId === to.id);

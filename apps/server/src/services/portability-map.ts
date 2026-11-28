@@ -175,6 +175,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   summary_slots: "runtime",
   supervisor_actions: "instance",
   task_activity: "runtime",
+  /** Which documents the maker of a task chose for it. A record of the work here, as the task relations are. */
+  task_attached_documents: "runtime",
   task_attachments: "runtime",
   task_blockers: "runtime",
   task_checkouts: "runtime",

@@ -189,6 +189,18 @@ describe("move_work_product", () => {
     expect(await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).toMatchObject({ title: "Draft the Mem0 card again", description: "1. Cite the pricing page." });
   });
 
+  it("attaches the documents of the given task to the task that the move opens, and answers with their size", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const guide = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "style-guide", title: "Style guide", body: "a".repeat(300) }, { kind: "user", id: ctx.operator.id });
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Cite the pricing page.", task: { title: "Draft the Mem0 card again", description: "1. Cite the pricing page.", documentIds: [guide.id] } }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const moved = (await res.json()) as WorkProductDetail & { attachedToTask: unknown };
+    expect(moved.attachedToTask).toEqual({ count: 1, chars: 300 });
+    const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
+    expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).attachedDocuments).toEqual([expect.objectContaining({ id: guide.id, chars: 300, addedBy: { kind: "agent", id: analyst.id } })]);
+  });
+
   it("refuses a send-back by an agent with no task, and the work product stays", async () => {
     const { card, review } = await aCardInReview();
     const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);

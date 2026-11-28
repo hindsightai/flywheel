@@ -23,7 +23,7 @@ describe("a resumed session", () => {
     const { prompt, held } = buildRunPrompt({
       ...base,
       skills: [skills[0]!, { ...skills[1]!, body: "Watch every frame twice." }],
-      documents: [{ key: "script", title: "Script", body: "# Script v2" }],
+      documents: [{ key: "script", title: "Script", body: "# Script v2", source: "task" }],
       thread: [...base.thread, { author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
       held: first.held,
     });

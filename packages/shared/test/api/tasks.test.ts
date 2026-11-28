@@ -25,7 +25,16 @@ describe("TaskCreate", () => {
       deliverableTypeId: null,
       fields: {},
       workProductId: null,
+      documentIds: [],
     });
+  });
+
+  it("takes at most 20 attached documents", () => {
+    const ids = Array.from({ length: 21 }, (_, n) => `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f${String(n).padStart(2, "0")}`);
+    expect(TaskCreate.safeParse({ title: "x", documentIds: ids.slice(0, 20) }).success).toBe(true);
+    expect(TaskCreate.safeParse({ title: "x", documentIds: ids }).success).toBe(false);
+    expect(TaskPatch.safeParse({ documentIds: [] }).success).toBe(true);
+    expect(TaskPatch.safeParse({ documentIds: ids }).success).toBe(false);
   });
 
   it("rejects a priority outside 0-4, an unknown status, and a bad due date", () => {

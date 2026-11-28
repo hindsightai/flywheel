@@ -43,7 +43,7 @@ const stageTaskRun: PromptInput = {
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-11-26T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-11-26T09:00:00.000Z" }],
   answers: [],
-  documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words." }],
+  documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words.", source: "answers" }],
   functionDocuments: [
     { id: "doc-1", key: "style-guide", title: "Style guide", chars: 12000, changedOn: "2026-11-20", note: "Added the rule on headings." },
     { id: "doc-2", key: "answers", title: "What the person told the team", chars: 44, changedOn: "2026-11-18", note: null },
@@ -139,8 +139,23 @@ export const kinds: Record<string, PromptInput> = {
   "slots-with-no-tool": with_({ connections: [], emptySlots: [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the person pastes." }, { label: "The site", kind: "website", fallback: "" }] }),
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
+  "attached-documents": with_({
+    documents: [
+      ...stageTaskRun.documents,
+      { key: "fact-sheet", title: "Fact sheet", body: "# Fact sheet\nThe price is 12.", source: "attached", attachedBy: "Ada" },
+      { key: "checklist", title: "Checklist", body: "# Checklist\n- The links work.", source: "attached", attachedBy: null },
+      { key: "draft", title: "Draft", body: "# Draft\nThe first line.", source: "task" },
+    ],
+    functionDocuments: [
+      { id: "doc-1", key: "style-guide", title: "Style guide", chars: 64346, changedOn: "2026-11-20", note: "Added the rule on headings.", attached: { by: "Ada", left: "limit" } },
+      { id: "doc-2", key: "answers", title: "What the person told the team", chars: 44, changedOn: "2026-11-18", note: null },
+      { id: "doc-3", key: "link-map", title: "Link map", chars: 25575, changedOn: "2026-11-21", note: null, attached: { by: null, left: "hidden" } },
+    ],
+    attachedDocuments: [{ id: "doc-4", key: "brand", title: "Brand", chars: 51000, changedOn: "2026-11-19", note: "New colors.", attached: { by: "Ada", left: "limit" } }],
+    documentPromptChars: 40000,
+  }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
-  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words. Short sentences." }] }),
+  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words. Short sentences.", source: "answers" }] }),
   "lead-with-outcome": with_({
     businessFunction: { ...stageTaskRun.businessFunction!, wipCap: 4, waitingToGoOut: 2, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },
     outcome: {

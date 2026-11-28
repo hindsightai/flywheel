@@ -113,6 +113,37 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
   });
 
+  it("create_task, update_task and move_work_product send the documents that the maker attaches", async () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const call = (name: string, args: Record<string, unknown>) => {
+      const tool = CATALOG.find((t) => t.name === name)!;
+      return tool.call(z.object(tool.input).parse(args) as never, api, env);
+    };
+    await call("create_task", { title: "Write the page", documentIds: ["d1", "d2"] });
+    await call("create_task", { title: "Check the links", documentIds: null });
+    await call("update_task", { documentIds: [] });
+    await call("update_task", { priority: 2, documentIds: null });
+    await call("move_work_product", { workProductId: "w1", stageKey: "draft", task: { title: "Write the page", description: "1. Write it.", documentIds: ["d1"] } });
+    expect(calls.map((entry) => entry.body)).toEqual([
+      expect.objectContaining({ title: "Write the page", documentIds: ["d1", "d2"] }),
+      expect.not.objectContaining({ documentIds: expect.anything() }),
+      { documentIds: [] },
+      { priority: 2 },
+      { stageKey: "draft", task: { title: "Write the page", description: "1. Write it.", documentIds: ["d1"] } },
+    ]);
+    for (const name of ["create_task", "update_task"]) {
+      const tool = CATALOG.find((t) => t.name === name)!;
+      expect(z.object(tool.input).safeParse({ title: "x", documentIds: Array.from({ length: 21 }, (_, n) => `d${n}`) }).success, name).toBe(false);
+      expect(tool.description, name).toContain("documentIds");
+    }
+    expect(CATALOG.find((t) => t.name === "move_work_product")!.description).toContain("documentIds");
+  });
+
   it("edit_document sends only the change and its note, and no field that the agent did not set", async () => {
     const edit = CATALOG.find((t) => t.name === "edit_document")!;
     const calls: { method: string; path: string; body: unknown }[] = [];

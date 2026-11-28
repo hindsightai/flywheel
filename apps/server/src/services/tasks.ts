@@ -65,6 +65,7 @@ import type { WakeService } from "./wakes";
 import { choiceAfterDoneWithin, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
 import { fileRefusal, nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves } from "./stage-moves";
+import { attachDocumentsWithin, listAttachedDocuments, toAttachedDocument } from "./attached-documents";
 import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
@@ -80,7 +81,7 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
  * `fields` has its own check in `agentFieldsOf`: only the filer or the assignee changes them, and only while the
  * work is open.
  */
-const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields"]);
+const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds"]);
 
 export interface TaskServiceDeps {
   db: Database;
@@ -895,6 +896,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           origin: await originOf(tx, companyId, row, fromSolution),
           createdByRunId: row.createdByRunId,
           moves: await movesOfRow(tx, companyId, row),
+          attachedDocuments: (await listAttachedDocuments(tx, companyId, row.id)).map(toAttachedDocument),
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1112,6 +1114,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
       ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
+    // A routine attaches the documents of its own list, so no agent and no person attached them.
+    if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId, ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
@@ -1340,6 +1344,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
           changes.parentTaskId = patch.parentTaskId;
           events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after: patch.parentTaskId } });
+        }
+        if (patch.documentIds !== undefined) {
+          const filerOrHolder = (current.createdByKind === "agent" && current.createdById === actor.id) || (current.assigneeKind === "agent" && current.assigneeId === actor.id);
+          if (actor.kind === "agent" && !filerOrHolder) throw new ForbiddenError("Only the agent that filed this task or holds it can change its attached documents.", { field: "documentIds" });
+          await attachDocumentsWithin(tx, companyId, id, patch.documentIds, { kind: actor.kind, id: actor.id });
         }
         // Nothing changed: no write, so updated_at stays put and no activity is recorded.
         if (Object.keys(changes).length === 0) return current;

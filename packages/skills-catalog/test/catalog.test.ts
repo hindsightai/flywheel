@@ -104,8 +104,11 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("22");
+    expect(String(skill.frontmatter.version)).toBe("23");
     const body = skill.files[0]!.body;
+    expect(body).toContain("For each document, decide whether the assignee needs all of its text to do this task.");
+    expect(body).toContain("Give its `documentId` in `documentIds` of `create_task`.");
+    expect(body).toContain("A subtask does not get the documents of its parent.");
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Give each input document by its key, and the task that holds it by its identifier.");
     expect(body).toContain("A review is a stage of the work product.");
@@ -147,10 +150,12 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("21");
+    expect(String(skill.frontmatter.version)).toBe("22");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
-    expect(body).toContain("Read one with `get_document` only when the task needs it.");
+    expect(body).toContain("each document that the maker of the task attached");
+    expect(body).toContain("Give `documentIds` on `update_task`. The new list replaces the old list, so give the id of each document that stays.");
+    expect(body).toContain("Read another listed document with `get_document` only when the task needs it.");
     expect(body).toContain("When a document is long and the task needs 1 part of it, call `get_document` with `outline` first.");
     expect(body).toContain("Then call `get_document` with `section` and the text of that heading.");
     expect(body).toContain("When you change 1 part of a document that exists, call `edit_document`.");

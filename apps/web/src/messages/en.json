@@ -1051,6 +1051,7 @@
     "emptyHint": "Create the first document: a fact sheet, a script. Every save is a revision with its author.",
     "select": "Select a document to read it.",
     "list": "Documents",
+    "attached": "Attached",
     "revisionLabel": "Revision {n}",
     "by": "by {author}",
     "current": "Current",
@@ -4942,7 +4943,8 @@
       "decisionWindowDays": "Days before and after a decision that the server compares",
       "outcomePromptChars": "Most characters of the north star and the goals in a prompt",
       "outcomePagesChars": "Most characters of outcome pages in a prompt",
-      "pageMaxTokens": "Most tokens in one page"
+      "pageMaxTokens": "Most tokens in one page",
+      "documentPromptChars": "Most characters of attached documents printed in full in a prompt"
     },
     "pacingDefault": "Default: {value}",
     "pacingDefaultPercent": "Default: {value}%",

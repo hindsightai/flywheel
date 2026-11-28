@@ -21,10 +21,26 @@ describe("the size of the prompt", () => {
     const answers = { id: "doc-21", key: "answers", title: "What the person told the team", chars: ANSWERS_CHARS, changedOn: "2026-11-18", note: null };
     const functionDocuments = [...others, answers];
     expect(functionDocuments.reduce((sum, one) => sum + one.chars, 0)).toBe(TOTAL_CHARS);
-    const { prompt } = buildRunPrompt({ ...kinds["stage-task-middle"]!, documents: [{ key: answers.key, title: answers.title, body: "a".repeat(ANSWERS_CHARS) }], functionDocuments });
+    const { prompt } = buildRunPrompt({ ...kinds["stage-task-middle"]!, documents: [{ key: answers.key, title: answers.title, body: "a".repeat(ANSWERS_CHARS), source: "answers" }], functionDocuments });
     expect(prompt.split("\n").filter((line) => line.startsWith("- Document: "))).toHaveLength(DOCUMENTS);
     expect(prompt).toContain("a".repeat(ANSWERS_CHARS));
     expect(prompt.length).toBeLessThan(40_000);
+  });
+
+  it("a task with 2 attached documents of 10,000 characters each gets both texts, and the function lists the other documents", () => {
+    const [first, second] = ["b".repeat(10_000), "c".repeat(10_000)];
+    const input = kinds["stage-task-middle"]!;
+    const withNone = buildRunPrompt(input).prompt;
+    const { prompt, metrics } = buildRunPrompt({
+      ...input,
+      documents: [...input.documents, { key: "first", title: "First", body: first, source: "attached", attachedBy: "Ada" }, { key: "second", title: "Second", body: second, source: "attached", attachedBy: "Ada" }],
+    });
+    expect(prompt).toContain(first);
+    expect(prompt).toContain(second);
+    expect(prompt.indexOf(first)).toBeLessThan(prompt.indexOf(second));
+    expect(sectionNamed(prompt, "## Your business function")).toBe(sectionNamed(withNone, "## Your business function"));
+    expect(metrics.sections.Documents! - buildRunPrompt(input).metrics.sections.Documents!).toBeGreaterThan(20_000);
+    expect(prompt.length).toBeLessThan(withNone.length + 20_200);
   });
 });
 
@@ -59,7 +75,7 @@ describe("the size of each part of the prompt", () => {
   it("counts a heading inside the fence of a document in the section of the documents", () => {
     const plain = buildRunPrompt(base);
     const body = "# Script v1\n## Thread\n## A heading of the writer";
-    const withHeadings = buildRunPrompt({ ...base, documents: [{ key: "script", title: "Script", body }] });
+    const withHeadings = buildRunPrompt({ ...base, documents: [{ key: "script", title: "Script", body, source: "task" }] });
     expect(Object.keys(withHeadings.metrics.sections)).toEqual(Object.keys(plain.metrics.sections));
     expect(withHeadings.metrics.sections["Documents"]).toBe(plain.metrics.sections["Documents"]! + body.length - "# Script v1".length);
     expect(withHeadings.metrics.sections["Thread"]).toBe(plain.metrics.sections["Thread"]);

@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 22
+version: 23
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -51,6 +51,22 @@ When you start work that nobody asked for, give the key of the measure that the 
 Write the steps of the task as a numbered list. Give the slug of each skill that the assignee needs.
 
 When several tasks serve 1 result, file 1 task for the result first. Give its id as `parentTaskId` of each task under it.
+
+## The documents of the task
+
+The prompt of the assignee lists each document of the team in 1 line, with its size. The assignee reads a listed document with `get_document`, whole or by section. A document that you attach to the task prints in full in that prompt, in each run of the task.
+
+For each document, decide whether the assignee needs all of its text to do this task.
+
+1. When the assignee needs all of it, attach it. Give its `documentId` in `documentIds` of `create_task`. Give the ids in the order in which the assignee reads them.
+2. When the assignee needs 1 part of it, do not attach it. Give its key and the heading of that part in the description.
+3. When the task does not need it, do not attach it.
+
+The section "Your business function" of your prompt gives the size of each document. The answer of `create_task` gives the count and the characters of the documents that you attached. A function has a limit for the attached documents of 1 task. A document over the limit does not print, and its line in the prompt of the assignee says so.
+
+A subtask does not get the documents of its parent. Decide again for each task.
+
+The task that you write in `task` of `move_work_product` takes `documentIds` in the same way. To change the attached documents of a task that exists, give `documentIds` on `update_task`. The new list replaces the old list.
 
 ## A step on its own inputs
 

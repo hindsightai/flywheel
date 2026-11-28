@@ -20,6 +20,7 @@ export const PACING_DEFAULTS = {
   outcomePromptChars: 6000,
   outcomePagesChars: 6000,
   pageMaxTokens: 1500,
+  documentPromptChars: 40_000,
 } as const;
 
 /** The name of each setting, as a person reads it on a request and on the function's settings. */
@@ -42,6 +43,7 @@ export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string
   outcomePromptChars: "Most characters of the north star and the goals in a prompt",
   outcomePagesChars: "Most characters of outcome pages in a prompt",
   pageMaxTokens: "Most tokens in one page",
+  documentPromptChars: "Most characters of attached documents printed in full in a prompt",
 };
 
 /** A change in words, such as "Days the team plans ahead to 21". The keys keep the order of `PACING_LABELS`. */
@@ -60,6 +62,8 @@ export const RESULT_AFTER_HOURS_MAX = 87_600;
 /** A length of time in whole days, from 1 day to 10 years. */
 export const Days = z.number().int().min(1).max(DAYS_MAX);
 const chars = z.number().int().min(500).max(50_000);
+/** The largest value of the setting `documentPromptChars`. */
+const DOCUMENT_PROMPT_CHARS_MAX = 200_000;
 
 /** The settings of one function, after the merge. Each field has a value. */
 export const PacingSettings = z
@@ -82,6 +86,7 @@ export const PacingSettings = z
     outcomePromptChars: chars,
     outcomePagesChars: chars,
     pageMaxTokens: z.number().int().min(200).max(8000),
+    documentPromptChars: z.number().int().min(1000).max(DOCUMENT_PROMPT_CHARS_MAX),
   })
   .meta({ id: "PacingSettings" });
 export type PacingSettings = z.infer<typeof PacingSettings>;

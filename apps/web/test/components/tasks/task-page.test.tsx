@@ -338,7 +338,7 @@ describe("TaskPage", () => {
     const calls = mockFetch([
       ...shared(),
       ...liveTask(withRelation),
-      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null, moves: null } },
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null, moves: null, attachedDocuments: [] } },
       { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
       { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
       { method: "DELETE", path: `${base}/relations/${ids.relation}` },
@@ -360,7 +360,7 @@ describe("TaskPage", () => {
 
   /** Recommendation 3: the rail reads the order. Each task this one waits for, and each it holds up, with its status. */
   it("lists what the task waits for and what it holds up, each a link with its status", async () => {
-    const detailOf = (t: ReturnType<typeof task>) => ({ ...t, parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null, moves: null });
+    const detailOf = (t: ReturnType<typeof task>) => ({ ...t, parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null, moves: null, attachedDocuments: [] });
     const withOrder = taskDetail({
       relations: [
         { id: ids.relation, companyId: ids.company, taskId: ids.task2, relatedTaskId: ids.task1, kind: "blocks", createdAt: at },

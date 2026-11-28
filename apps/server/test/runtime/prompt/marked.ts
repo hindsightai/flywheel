@@ -20,6 +20,7 @@ const AS_IS = new Set([
   "effectState", // failed
   "warnings", // each warning of a goal has its sentence in code
   "held", // fingerprints
+  "left", // why an attached document does not print
 ]);
 
 /** A line of a value that the prompt code reads by its form: a heading mark, or a fence. The mark keeps the form. */

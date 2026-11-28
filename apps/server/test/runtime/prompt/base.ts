@@ -6,7 +6,7 @@ export const base = {
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-10-19T09:00:00.000Z" }],
   answers: [],
-  documents: [{ key: "script", title: "Script", body: "# Script v1" }],
+  documents: [{ key: "script", title: "Script", body: "# Script v1", source: "task" as const }],
   skills: [] as { slug: string; description: string; body: string }[],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp" as const,

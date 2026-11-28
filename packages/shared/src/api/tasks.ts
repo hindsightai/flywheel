@@ -81,6 +81,24 @@ const taskShape = {
 export const Task = z.object(taskShape).meta({ id: "Task" });
 export type Task = z.infer<typeof Task>;
 
+/** The most documents that 1 task holds as attached. */
+const ATTACHED_DOCUMENTS_MAX = 20;
+/** The documents that the maker attaches to a task, in the order that the prompt prints them. */
+export const AttachedDocumentIds = z.array(Id).max(ATTACHED_DOCUMENTS_MAX);
+
+/** 1 document that is attached to a task: its size, the day of its last change, and who attached it. */
+export const AttachedDocument = z
+  .object({ id: Id, key: z.string(), title: z.string(), chars: z.number().int().min(0), changedOn: CalendarDate, addedBy: Actor.nullable() })
+  .meta({ id: "AttachedDocument" });
+export type AttachedDocument = z.infer<typeof AttachedDocument>;
+
+/** The count and the characters of the attached documents of 1 task. */
+export const AttachedSize = z.object({ count: z.number().int().min(0), chars: z.number().int().min(0) }).meta({ id: "AttachedSize" });
+export type AttachedSize = z.infer<typeof AttachedSize>;
+
+/** What a create or a change of a task answers: the task, with the size of its attached documents. */
+export const TaskWritten = z.object({ ...taskShape, attached: AttachedSize }).meta({ id: "TaskWritten" });
+
 /** The work product a task is a step of, named, with the stage it is in now. */
 export const TaskWorkProduct = z
   .object({ id: Id, title: z.string(), typeLabel: z.string(), stageId: Id.nullable(), stageName: z.string().nullable() })
@@ -149,12 +167,14 @@ export const TaskCreate = z
     fields: TaskFields.default({}),
     /** The work product this task is a step of. The task serves the work product's current stage. */
     workProductId: Id.nullable().default(null),
+    /** The documents that the prompt of this task prints in full, in this order. */
+    documentIds: AttachedDocumentIds.default([]),
   })
   .meta({ id: "TaskCreate" });
 export type TaskCreate = z.infer<typeof TaskCreate>;
 export type TaskCreateInput = z.input<typeof TaskCreate>;
 /** What a server-side create takes. The work fields are optional, so a caller that files no work names none. */
-export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId">>;
+export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId" | "documentIds"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId" | "documentIds">>;
 
 /** The identifier is immutable; moving a task to another project keeps it (spec §5). */
 export const TaskPatch = z
@@ -177,6 +197,8 @@ export const TaskPatch = z
     resolution: Resolution.nullable().optional(),
     /** PRD 4.4: when a scheduled task starts. Only a scheduled task takes it, and the time must not have passed. */
     startsAt: z.iso.datetime().optional(),
+    /** Replaces the attached documents of the task. An empty list attaches none. */
+    documentIds: AttachedDocumentIds.optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
@@ -306,6 +328,8 @@ export const TaskDetail = z
     createdByRunId: Id.nullable(),
     /** Part 4: the number this work moves, named. Null when it names none. */
     moves: z.object({ measureId: Id, key: z.string(), name: z.string() }).nullable(),
+    /** The documents that the maker attached, in the order that the prompt prints them. */
+    attachedDocuments: z.array(AttachedDocument),
   })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;

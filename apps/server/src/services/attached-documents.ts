@@ -1,0 +1,74 @@
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { documentRevisions, documents, taskAttachedDocuments, type Executor } from "@hindsight-os/db";
+import type { Actor, AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
+import { toActor } from "../db/actors";
+import { DomainError } from "../errors";
+import { hiddenFromAgent } from "./trust";
+
+/** The owners whose documents a task takes as attached: a business function, the organization and a task. */
+const ATTACHABLE_OWNERS: ReadonlySet<DocumentOwnerKind> = new Set(["pipeline", "company", "task"]);
+
+const refused = (message: string, documentId: string) => new DomainError("validation_failed", 422, message, { field: "documentIds", documentId });
+
+/**
+ * The attached documents of a task, in the order that the prompt prints them. Each row has the size, the day and the
+ * note of the current revision. The query does not read a body.
+ */
+export async function listAttachedDocuments(db: Executor, companyId: string, taskId: string) {
+  return db
+    .select({
+      id: documents.id,
+      key: documents.key,
+      title: documents.title,
+      ownerKind: documents.ownerKind,
+      ownerId: documents.ownerId,
+      sourceTrust: documents.sourceTrust,
+      revisionId: documentRevisions.id,
+      chars: sql<number>`char_length(${documentRevisions.body})`.mapWith(Number),
+      changedAt: documentRevisions.createdAt,
+      note: documentRevisions.summary,
+      addedByKind: taskAttachedDocuments.addedByKind,
+      addedById: taskAttachedDocuments.addedById,
+    })
+    .from(taskAttachedDocuments)
+    .innerJoin(documents, eq(documents.id, taskAttachedDocuments.documentId))
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(taskAttachedDocuments.taskId, taskId), eq(documents.companyId, companyId)))
+    .orderBy(asc(taskAttachedDocuments.position));
+}
+
+export function toAttachedDocument(row: Awaited<ReturnType<typeof listAttachedDocuments>>[number]): AttachedDocument {
+  return { id: row.id, key: row.key, title: row.title, chars: row.chars, changedOn: row.changedAt.toISOString().slice(0, 10), addedBy: toActor(row.addedByKind, row.addedById) };
+}
+
+/** The count and the characters of the attached documents of a task. */
+export async function attachedSizeOf(db: Executor, companyId: string, taskId: string): Promise<{ count: number; chars: number }> {
+  const rows = await listAttachedDocuments(db, companyId, taskId);
+  return { count: rows.length, chars: rows.reduce((sum, row) => sum + row.chars, 0) };
+}
+
+/**
+ * Makes `documentIds` the attached documents of the task, in that order. A document that stays keeps who attached it.
+ *
+ * The server refuses a new id with a 422 that gives the id: a document that is not in the organization, a document of
+ * another kind of owner, and a document whose body the agent `by` may not read. `by` is null when a routine attaches.
+ */
+export async function attachDocumentsWithin(tx: Executor, companyId: string, taskId: string, documentIds: readonly string[], by: Actor | null): Promise<void> {
+  const wanted = [...new Set(documentIds)];
+  const held = new Set((await tx.select({ documentId: taskAttachedDocuments.documentId }).from(taskAttachedDocuments).where(eq(taskAttachedDocuments.taskId, taskId))).map((row) => row.documentId));
+  const added = wanted.filter((id) => !held.has(id));
+  const found = added.length > 0 ? await tx.select().from(documents).where(and(eq(documents.companyId, companyId), inArray(documents.id, added))) : [];
+  for (const id of added) {
+    const document = found.find((row) => row.id === id);
+    if (!document || !document.currentRevisionId) throw refused(`The document ${id} is not in this organization.`, id);
+    if (!ATTACHABLE_OWNERS.has(document.ownerKind)) throw refused(`A task takes a document of a business function, of the organization or of a task. The document ${id} is none of these.`, id);
+    if (by?.kind === "agent" && hiddenFromAgent(document.sourceTrust ?? null, by.id)) throw refused(`The document ${id} is hidden until a person publishes it. You cannot attach it.`, id);
+  }
+  await tx.delete(taskAttachedDocuments).where(wanted.length > 0 ? and(eq(taskAttachedDocuments.taskId, taskId), notInArray(taskAttachedDocuments.documentId, wanted)) : eq(taskAttachedDocuments.taskId, taskId));
+  for (const [position, documentId] of wanted.entries()) {
+    await tx
+      .insert(taskAttachedDocuments)
+      .values({ taskId, documentId, position, addedByKind: by?.kind ?? null, addedById: by?.id ?? null })
+      .onConflictDoUpdate({ target: [taskAttachedDocuments.taskId, taskAttachedDocuments.documentId], set: { position } });
+  }
+}

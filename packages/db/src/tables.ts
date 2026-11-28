@@ -26,7 +26,7 @@ export const EXPECTED_TABLES = [
  "run_usage_receipts", "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs",
  "skill_amendments", "skill_comments", "skill_files", "skill_policies", "skill_sources", "skill_stars", "skill_test_inputs",
  "skill_test_runs", "skill_versions", "skills", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
- "task_activity", "task_attachments", "task_blockers", "task_checkouts", "task_comments",
+ "task_activity", "task_attached_documents", "task_attachments", "task_blockers", "task_checkouts", "task_comments",
  "task_inbox_archives", "task_inbox_dismissals", "task_interactions", "task_labels", "task_read_states",
  "task_relations", "tasks", "team_tests", "teams", "tool_access_audit_events", "tool_action_requests", "tool_applications",
  "tool_call_events", "tool_catalog_entries", "tool_connections", "tool_invocations", "tool_mcp_gateway_sessions",

@@ -26,6 +26,15 @@ describe("DocumentsPanel", () => {
     expect(screen.getByRole("button", { name: documentRow().title })).toBeInTheDocument();
   });
 
+  it("lists an attached document of another owner with the label Attached, also when it is the only one", async () => {
+    mockFetch([...shared(), { path: listPath, body: { items: [] } }, { path: `${docsPath}/${ids.document2}`, body: documentDetail({ id: ids.document2, title: "Style guide" }) }]);
+    const attached = [{ id: ids.document2, key: "style-guide", title: "Style guide", chars: 12000, changedOn: "2026-11-20", addedBy: { kind: "agent" as const, id: ids.writer } }];
+    renderWithProviders(<DocumentsPanel ownerKind="task" ownerId={ids.task1} layout="narrow" attached={attached} />, { company: company() });
+    const entry = await screen.findByRole("button", { name: "Style guide Attached" });
+    expect(entry).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByText("No documents yet")).not.toBeInTheDocument();
+  });
+
   it("says what to write first when the owner has no documents", async () => {
     mockFetch([...shared(), { path: listPath, body: { items: [] } }]);
     panel();

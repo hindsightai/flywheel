@@ -329,7 +329,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               </div>
             </div>
             {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
-            <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} />
+            <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} attached={task.attachedDocuments} />
           </aside>
         ) : (
           <TaskRail task={task} companyId={companyId} slug={slug} />
