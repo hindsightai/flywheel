@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 13
+version: 14
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -95,11 +95,11 @@ Cite the deliverables and the figures in the reason. Give the median, the readin
 
 When you judge the finding is noise, change nothing. Say so in the review. The look-backs keep the finding for the next review.
 
-## 6. Search the memory before you change
+## 6. Read what the team tried before you change
 
-Search the team's memory with `recall` before you change a skill, a routine or the plan.
+Read what the team tried before you change a skill, a routine or the plan.
 
-Search for the thing you will change. Search for the earlier results of the same part. Give the tag `kind:result` or `kind:experiment` to narrow the search.
+Read the tests with `list_experiments`, running and decided. Read the hypotheses with `list_hypotheses`, the decided ones too. Read the earlier changes and their reasons with `read_progress`.
 
 When the team already tried the change and it lost, do not make it again. When a test of it is still open, wait for the test.
 

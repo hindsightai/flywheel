@@ -10,7 +10,7 @@ The routine gives you the steps. Write a `ranked-topics` document on the routine
 
 The routine gives you the steps. Read the recent videos of comparable channels. Record the winning videos: the channel, the video id, the topic, the hook, the format, the length, the posting time and the views. Say what changed since the last run, what this channel could take and what it should not.
 
-Record in the team's memory:
+Write these in a document on the routine's task:
 
 - once per scouting run, what wins on comparable channels;
 - what the channel's viewers want or ask for, when research shows it;

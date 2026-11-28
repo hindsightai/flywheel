@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("14");
+    expect(String(playbook.frontmatter.version)).toBe("15");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -241,14 +241,11 @@ describe("the shipped skills", () => {
     }
   });
 
-  /** Plan Task M8, PRD 4.15.5: each skill of the loop reads the pages first, then recalls with the label keys. */
-  it("tell the lead to read the pages first, and to recall with the label keys when a page does not answer", () => {
+  it("tell the lead to read the pages first", () => {
     for (const slug of ["keeping-hypotheses", "planning-the-schedule-of-a-goal", "reviewing-the-strategy"]) {
       const body = shippedSkills().find((skill) => skill.slug === slug)!.files[0]!.body;
       const first = body.split(/^## 2\./m)[0]!;
       expect(first, slug).toContain("Read the pages of the team in your prompt first.");
-      expect(first, slug).toContain("When a page does not answer your question, search the memory with `recall`.");
-      expect(first, slug).toContain("Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.");
     }
   });
 
@@ -256,7 +253,7 @@ describe("the shipped skills", () => {
     const body = () => shippedSkills().find((skill) => skill.slug === "planning-the-schedule-of-a-goal")!.files[0]!.body;
 
     it("teaches each step of PRD section 7 with the tools of the loop", () => {
-      for (const tool of ["list_goals", "schedule_work", "change_scheduled_work", "hold_plan", "list_deliverable_types", "recall"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_goals", "schedule_work", "change_scheduled_work", "hold_plan", "list_deliverable_types", "list_hypotheses"]) expect(body(), tool).toContain(`\`${tool}\``);
       expect(body()).toContain("Break each goal into dated work.");
       expect(body()).toContain("Read the result wait of each kind of work.");
       expect(body()).toContain("Schedule only the work a goal needs before its next result shows.");
@@ -282,7 +279,7 @@ describe("the shipped skills", () => {
     const body = () => shippedSkills().find((skill) => skill.slug === "keeping-hypotheses")!.files[0]!.body;
 
     it("teaches each step of PRD section 7 with the tools of the loop", () => {
-      for (const tool of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis", "start_experiment", "recall"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
       expect(body()).toContain("Propose a hypothesis when the team is about to change how it works because of a belief.");
       expect(body()).toContain("Give the direction of the measure: up or down.");
       expect(body()).toContain("A goal tests one hypothesis.");
@@ -447,7 +444,7 @@ describe("the shipped skills", () => {
     const body = () => skill().files[0]!.body;
 
     it("names the tools of the loop", () => {
-      for (const tool of ["recall", "record_lookback", "record_reading", "write_skill", "update_routine", "write_plan", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_experiments", "list_hypotheses", "read_progress", "record_lookback", "record_reading", "write_skill", "update_routine", "write_plan", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
     it("teaches each step: settle, pick the far pieces, take one apart, judge real or noise, change the smallest thing, test", () => {
@@ -455,7 +452,7 @@ describe("the shipped skills", () => {
       expect(body()).toMatch(/settle/);
       expect(body()).toMatch(/noise/);
       expect(body()).toMatch(/smallest/);
-      expect(body()).toMatch(/Search the team's memory with `recall` before/);
+      expect(body()).toContain("Read what the team tried before you change a skill, a routine or the plan.");
       expect(body()).toMatch(/Read the result of the test before you change the same thing again/);
     });
 
@@ -469,7 +466,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("13");
+      expect(String(skill().frontmatter.version)).toBe("14");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -503,13 +500,13 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 11", () => {
-      expect(String(skill().frontmatter.version)).toBe("11");
+    it("is version 12", () => {
+      expect(String(skill().frontmatter.version)).toBe("12");
     });
 
-    it("says the agent records what it learns with record_lookback and searches with recall", () => {
+    it("says the agent records what it learns with record_lookback and reads what the team tried with the product tools", () => {
       expect(body()).toContain("`record_lookback`");
-      expect(body()).toContain("`recall`");
+      for (const tool of ["list_goals", "list_hypotheses", "list_experiments", "list_documents", "get_document"]) expect(body(), tool).toContain(`\`${tool}\``);
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });
 
@@ -871,8 +868,8 @@ describe("writing-a-newsletter-issue", () => {
 describe("writing-a-channel-post-from-a-published-piece", () => {
   const skill = craftSkill("distribute-content-on-social", "writing-a-channel-post-from-a-published-piece");
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "Choose the point", "The voice", "The hook", "Give value in the post", "The link and the call to action", "Specifics and sources", "Write and edit", "Score the version before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -899,8 +896,8 @@ describe("writing-a-channel-post-from-a-published-piece", () => {
 describe("writing-a-social-post", () => {
   const skill = craftSkill("run-social-media", "writing-a-social-post");
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The hook", "One idea, in the form the network uses", "Specifics", "The call to action", "The picture", "Links and sources", "Write and edit", "Score the post before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -927,8 +924,8 @@ describe("writing-a-social-post", () => {
 describe("writing-a-page-that-ai-tools-quote", () => {
   const skill = craftSkill("get-recommended-in-ai-tools", "writing-a-page-that-ai-tools-quote");
 
-  it("is version 3 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("3");
+  it("is version 4 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("4");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "What the Researcher's notes give", "The voice", "The direct answer", "Sections that stand alone", "Facts the cited sources leave out", "Sources and the date", "The call to action", "Write and edit", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);

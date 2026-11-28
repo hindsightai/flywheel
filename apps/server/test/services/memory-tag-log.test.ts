@@ -2,9 +2,9 @@ import { createFakeHindsight } from "@hindsight-os/hindsight-client";
 import { memoryTagLog, newId } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import type { OrganizationBanks } from "../../src/slots/banks";
-import { createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { createTagLog, normalTag, parseReadSignature, readCovers, readSignature, TAG_LOG_BUFFER_MAX, TAG_LOG_KEEP_DAYS, TAG_LOG_MAX_ROWS, withTagLog, writeSignature } from "../../src/services/memory-tag-log";
+import { createTagLog, normalTag, readCovers, readSignature, TAG_LOG_BUFFER_MAX, TAG_LOG_KEEP_DAYS, TAG_LOG_MAX_ROWS, withTagLog, writeSignature } from "../../src/services/memory-tag-log";
 
 /**
  * Plan Task G1: the memory service logs each tag set it reads and writes. A tag that names one record keeps its
@@ -72,15 +72,6 @@ describe("the log", () => {
       ["read", "[]", "2026-11-20", 1],
       ["write", "kind:note,team:*", "2026-11-20", 3],
     ]);
-  });
-
-  it("logs the tag set of a recall that the memory service makes for an agent", async () => {
-    const agent = (await hireAgent(ctx, companyId, { name: "Writer" })) as { id: string };
-    const team = await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [agent.id] });
-    await ctx.services.memory.recallForAgent(companyId, agent.id, { query: "anything", tags: [] });
-    await ctx.services.tagLog.flush();
-    const reads = (await rows()).filter((row) => row.direction === "read" && row.teamId === team.id);
-    expect(reads.map((row) => parseReadSignature(row.signature))).toEqual([[{ match: "any_strict", tags: expect.arrayContaining([expect.stringMatching(/:\*$/)]) }]]);
   });
 
   it("keeps at most a cap of entries between two writes to the database", async () => {

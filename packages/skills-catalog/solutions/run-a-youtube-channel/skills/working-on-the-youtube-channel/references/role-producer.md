@@ -74,4 +74,4 @@ Spend only within the budget in `targets`. Ask the person with `request_approval
 
 - Never create an account, upload or publish. The Publisher does.
 - Never review a cut in place of the Reviewer, or make a video yourself while an Editor can.
-- Never ask the person how to make a video. The skills, the READMEs and the team's memory hold the method.
+- Never ask the person how to make a video. The skills, the READMEs and the documents of the team hold the method.

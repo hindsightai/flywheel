@@ -36,7 +36,6 @@ const COMPANY: Record<string, string> = {
   attach_file: "Attached a file to the task",
   record_reading: "Recorded a reading",
   record_lookback: "Recorded a look-back",
-  recall: "Searched the team's memory",
   use_skill: "Named the skill of the task",
   read_progress: "Read the team's progress",
   list_deliverable_types: "Read the team's deliverable types",

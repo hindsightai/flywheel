@@ -68,7 +68,6 @@ describe("tool catalog", () => {
       "suggest_connection",
       "record_reading",
       "record_lookback",
-      "recall",
       "use_skill",
       "read_progress",
       "list_deliverable_types",
@@ -1388,38 +1387,6 @@ describe("the skill tools", () => {
     expect(z.object(write.input).safeParse({ slug: "a-skill", files: body.files }).success).toBe(false);
     expect(z.object(write.input).safeParse({ ...body, reason: "" }).success).toBe(false);
     expect(write.description).toContain("Give reason: the findings behind the change");
-  });
-});
-
-/** Part D1: the agent reads its team's memory. */
-describe("the recall tool", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-  const recall = () => CATALOG.find((t) => t.name === "recall")!;
-
-  it("posts the query and the tags to the agent door, and reads only", async () => {
-    expect(recall().sideEffect).toBe("read");
-    expect(recall().claims).toEqual([]);
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return { items: [] };
-    }) as Parameters<ReturnType<typeof recall>["call"]>[1];
-    await recall().call(z.object(recall().input).parse({ query: "What opens a piece well?", tags: ["kind:lookback"] }), api, env);
-    await recall().call(z.object(recall().input).parse({ query: "What opens a piece well?" }), api, env);
-    expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/recall", body: { query: "What opens a piece well?", tags: ["kind:lookback"] } },
-      { method: "POST", path: "/api/v1/agents/me/recall", body: { query: "What opens a piece well?", tags: [] } },
-    ]);
-    expect(z.object(recall().input).safeParse({ query: "" }).success).toBe(false);
-  });
-
-  it("says which tags narrow the search, and names no domain", () => {
-    const text = recall().description;
-    expect(text).toContain("Give tags to narrow the search");
-    expect(text).toContain("fn:");
-    expect(text).toContain("routine:");
-    expect(text).toContain("kind:");
-    expect(text).not.toMatch(/video|channel|subscriber|follower|YouTube/i);
   });
 });
 

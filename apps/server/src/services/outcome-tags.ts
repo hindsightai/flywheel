@@ -8,12 +8,6 @@ import type { GoalStatus, HypothesisStatus, PaceStatus } from "@hindsight-os/sha
  * `kind:<kind>`. The function tag is `fn:<slug>`, the form that `services/memory.ts` writes.
  */
 
-/**
- * The keys of the static tags and of the entity label groups (PRD 4.15.2). A key that is both a static tag and a
- * label lets one filter find both kinds of fact.
- */
-export const OUTCOME_TAG_KEYS = ["goal", "hypothesis", "measure", "test", "effect", "cause", "choice", "pace"] as const;
-
 /** The `result:` value of an ended goal. */
 export type GoalResult = Extract<GoalStatus, "met" | "missed" | "dropped">;
 /** The `result:` value of a decided hypothesis. */

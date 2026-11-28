@@ -82,4 +82,4 @@ Never drop a video, and never start a new work product for it. The video stays o
 
 ## The checklist
 
-When a defect gets past review on two or more videos, add the check that would have caught it. Write it in the team's memory and propose it to the Producer, who adds it to the style rules. When the check can be measured, write a `Suggestion:` comment that names the `qc` check to add.
+When a defect gets past review on two or more videos, add the check that would have caught it. Propose it to the Producer in a comment on the task. The Producer adds it to the style rules. When the check can be measured, write a `Suggestion:` comment that names the `qc` check to add.

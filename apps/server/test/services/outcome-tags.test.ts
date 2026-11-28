@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OUTCOME_TAG_KEYS, effectOf, fnTag, goalEventTags, measureTag, hypothesisEventTags, paceEventTags, teamTestEventTags, upOf } from "../../src/services/outcome-tags";
+import { effectOf, fnTag, goalEventTags, measureTag, hypothesisEventTags, paceEventTags, teamTestEventTags, upOf } from "../../src/services/outcome-tags";
 
 const fn = { slug: "growth" };
 const hyp = { slug: "short-titles" };
@@ -33,10 +33,6 @@ describe("the static tags of the outcome events (PRD 4.15.1)", () => {
   it("a measure key is written in lower case, because Hindsight compares labels in lower case", () => {
     expect(goalEventTags(fn, { id: "g1", measureKey: "Views" }, hyp)).toContain("measure:views");
     expect(teamTestEventTags(fn, { id: "t1", measureKey: "Views" }, hyp)).toContain("measure:views");
-  });
-
-  it("the tag keys are the keys the entity labels use", () => {
-    expect(OUTCOME_TAG_KEYS).toEqual(["goal", "hypothesis", "measure", "test", "effect", "cause", "choice", "pace"]);
   });
 });
 

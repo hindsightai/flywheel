@@ -58,39 +58,6 @@ export const Lookback = z
 export type Lookback = z.infer<typeof Lookback>;
 
 /**
- * Part D1: `recall`. An agent searches its team's memory with a query.
- *
- * The tags narrow the search. Each tag must be a function, routine, entity or kind tag of the agent's team, a tag of
- * the outcome (PRD 4.15.5) such as `hypothesis:<slug>`, or one of the agent's own read tags. A memory must carry every
- * tag given.
- */
-export const AgentRecall = z
-  .object({
-    query: z.string().trim().min(1).max(2000),
-    tags: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
-  })
-  .meta({ id: "AgentRecall" });
-export type AgentRecall = z.infer<typeof AgentRecall>;
-
-/** One memory that a recall found: its text, the date it was true or was told, and its tags. */
-export const RecalledMemory = z
-  .object({
-    id: z.string(),
-    text: z.string(),
-    /** When the fact was true, else when the team told it to memory. Null when memory has neither. */
-    date: z.string().nullable(),
-    tags: z.array(z.string()),
-  })
-  .meta({ id: "RecalledMemory" });
-export type RecalledMemory = z.infer<typeof RecalledMemory>;
-
-/** What `recall` answers: the memories, up to 2,000 tokens, most relevant first. */
-export const AgentRecallResult = z
-  .object({ items: z.array(RecalledMemory) })
-  .meta({ id: "AgentRecallResult" });
-export type AgentRecallResult = z.infer<typeof AgentRecallResult>;
-
-/**
  * Part 5, Task 5.4: the retain mission of every organization's bank. One bank serves every team, so it is one text.
  *
  * It names what to keep and what never to keep. Hindsight reads it when it extracts facts from an event.

@@ -1,7 +1,7 @@
 ---
 name: writing-a-channel-post-from-a-published-piece
 description: "Open this when you turn 1 published piece into a post for 1 channel. Read here how to choose the point, write the hook, fit the channel's form and length, and link to the piece."
-version: 2
+version: 3
 tags: [solution, social, writing]
 requires: []
 ---
@@ -26,7 +26,6 @@ Read these, in this order:
   ones drew engagement.
 - The versions of this piece on other channels, if there are any. The new version takes another point or another
   form.
-- What `recall` returns about this channel: the points, the forms and the slots that worked.
 
 When the voice guide has no voice or no section for this channel, tell the lead before you write. Do not invent a
 voice.

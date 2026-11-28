@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
-version: 6
+version: 7
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -14,13 +14,13 @@ The review decides what the team changes next. Any agent of the team may do the 
 
 ## 1. Start from the north star
 
-Read the pages of the team in your prompt first. Read the page on what moves the north star, the page on what the team tried and the page on the effect of its decisions. A page that did not fit is listed by name. Search the memory with `recall` for what that page covers.
-
-When a page does not answer your question, search the memory with `recall`. Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.
+Read the pages of the team in your prompt first. Read the page on what moves the north star, the page on what the team tried and the page on the effect of its decisions. A page that did not fit is listed by name.
 
 Read the north star with `read_north_star`. Read its value now, its trend and its done value.
 
 Read each goal with `list_goals`. Read its pace, its approach and its hypothesis.
+
+Read what the team tried with `list_hypotheses` and `list_experiments`. Read the changes to the team and their reasons with `read_progress`.
 
 Ask one question for each goal: when the team meets this goal, does the north star move? A met goal that does not move the north star measures the wrong thing. Change that goal, or end it with `decide_goal`.
 

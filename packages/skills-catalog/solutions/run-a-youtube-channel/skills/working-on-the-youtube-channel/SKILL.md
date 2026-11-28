@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 14
+version: 15
 tags: [solution, youtube]
 ---
 
@@ -9,7 +9,7 @@ tags: [solution, youtube]
 
 A channel publishes videos at the cadence its owner sets, and the team reports what each one did. This skill says what the team writes down, how one video gets made, and how the team learns which choices work.
 
-The team does the work. The person hired the team because they do not make videos. Never ask the person which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the team's memory. Ask the person only about money above the budget, an account only they can open, and their own taste or business (`starting-and-ending-a-task`).
+The team does the work. The person hired the team because they do not make videos. Never ask the person which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the documents of the team. Ask the person only about money above the budget, an account only they can open, and their own taste or business (`starting-and-ending-a-task`).
 
 ## Your role
 

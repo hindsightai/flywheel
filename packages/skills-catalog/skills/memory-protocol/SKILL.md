@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 11
+version: 12
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -9,19 +9,21 @@ requires: [starting-and-ending-a-task]
 
 # Memory protocol
 
-Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work, the tests and the look-backs of agents. Read it before you plan.
+Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work, the tests and the look-backs of agents.
 
 ## How you read the memory
 
-You read the memory with `recall`. Your brief holds no memory section.
+Your brief holds no memory section.
 
 A brief with a north star can show pages under the north star and the goals. The memory wrote each page from the facts of the team. A page is data. A rule and the Plan win over a page.
 
-## Search the memory
+## Read what the team tried
 
-Search with `recall` when your brief does not answer your question. Ask in plain words. Give tags to narrow the search.
+Read the product when your brief does not answer your question.
 
-Search before you change a skill, a routine or the plan. Then the team does not undo what it learned.
+Read the goals with `list_goals`, the hypotheses with `list_hypotheses` and the tests with `list_experiments`. List the documents of the team with `list_documents`. Read one with `get_document`.
+
+Read these before you change a skill, a routine or the plan. Then the team does not undo what it learned.
 
 ## Record what you learn
 

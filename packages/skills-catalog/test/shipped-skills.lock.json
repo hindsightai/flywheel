@@ -60,16 +60,16 @@
     "sha256": "426170929af7c43d305a3c0ec1272ada4b53a4da6db67ce94d5043c25951528d"
   },
   "keeping-hypotheses": {
-    "version": "5",
-    "sha256": "858bb24eaa83bcb376185fe33e52b2075273b19a4678715afae4f522c2341abd"
+    "version": "6",
+    "sha256": "f5c363d7df668f9e9bed166e04e0e7a47ca927f107567b74ee202bf01d673ceb"
   },
   "learning-from-results": {
-    "version": "13",
-    "sha256": "421d7f45c0fb47363774d39aa80a1928bca7c40907c3592171c400b6038b1ab7"
+    "version": "14",
+    "sha256": "e9324c9a35ea10759943d6eb58927d8c78106b250d955508c7b615380795d785"
   },
   "memory-protocol": {
-    "version": "11",
-    "sha256": "38fc1824d0eefc34161ecbbb33afb299311abeedc95c840661ff86dea22b4cf1"
+    "version": "12",
+    "sha256": "3d29c918e7cfa91f5f277477246216fd9060226e4dd93292b946d4e71ab2ed70"
   },
   "metrics-and-ledger": {
     "version": "4",
@@ -80,8 +80,8 @@
     "sha256": "07fd60b6bcd2f2d0c305e11a47e393bec8889230e51ef608d4bef7cdabeebe15"
   },
   "planning-the-schedule-of-a-goal": {
-    "version": "8",
-    "sha256": "9b226a7ad019c564af337548584ac3552807f57c7f8f86d365b901dffc989639"
+    "version": "9",
+    "sha256": "16434731415539a1447591cbe661c7b8e02d7df2de5aa611695d9e45da577078"
   },
   "publishing-a-search-page": {
     "version": "2",
@@ -92,8 +92,8 @@
     "sha256": "6ed499e478952412460590f42f6fc5117b90d1f3932aeb3a6d0240bbc2bd0eb2"
   },
   "reviewing-the-strategy": {
-    "version": "6",
-    "sha256": "b19b2ef6c090b83aa390f8722e845e0d74f314f45db5f1fb22a81dcea795d4be"
+    "version": "7",
+    "sha256": "01703b3a88c8e0e19aced9c7bd40914cfa35e780d7e58614948381359269c4d9"
   },
   "running-a-test-on-a-page": {
     "version": "2",
@@ -120,12 +120,12 @@
     "sha256": "6d6a9ab167838cf060dd27c6d875c32135681e77edb8fe2d790f5254aef7c7db"
   },
   "working-on-the-youtube-channel": {
-    "version": "14",
-    "sha256": "50c24af275df6b746000acb64546bd13d013b9758c23c6da7cd6bada6831b45e"
+    "version": "15",
+    "sha256": "b7d9039513ec63e4d0081c8075db4cbf0f8020e3bec74b83de35d465055b2c59"
   },
   "writing-a-channel-post-from-a-published-piece": {
-    "version": "2",
-    "sha256": "0041f2928e04df058c5aef88b365d4a7b38b19fc33cd41ce475a053dfa84c7dc"
+    "version": "3",
+    "sha256": "78bb7f37c72403fba8f9eee90e1a2f8988c3ae596c6900e8179637b2587f881c"
   },
   "writing-a-comparison-page": {
     "version": "2",
@@ -136,16 +136,16 @@
     "sha256": "9aad7a60692a87c09057a98342a862ccdef75e01d0edcdb835761fa5149cf548"
   },
   "writing-a-page-that-ai-tools-quote": {
-    "version": "3",
-    "sha256": "86c590eb926ca683b2f05039834db687205a2f71936adc90f32aeaa0016b8db5"
+    "version": "4",
+    "sha256": "aa4f61eca1b0799e7107289ab25454c6e7f8b2435059d7e19359dfb37eba5a22"
   },
   "writing-a-search-page": {
     "version": "3",
     "sha256": "30131fa90bc9e95fe40d674bba49f204bd90795d03814fae76d5c37c3d901a7d"
   },
   "writing-a-social-post": {
-    "version": "2",
-    "sha256": "3f12fac1e346246c023bbddc51e54d045a1105b5638aa7e41fbe4765a0a49f65"
+    "version": "3",
+    "sha256": "38551ccf586266ec04a1cc10bd65ae671d9aef2bce3fb256ec97b4686f20dc1a"
   },
   "writing-an-article": {
     "version": "3",

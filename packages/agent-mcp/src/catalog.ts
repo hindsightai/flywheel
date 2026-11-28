@@ -639,17 +639,6 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ? api("POST", "/api/v1/agents/me/lookbacks", { workProductId: a.workProductId, ...(a.measureKey ? { measureKey: a.measureKey } : {}), parts: a.parts, nextTime: a.nextTime })
         : api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
   }),
-  // Part D1: the agent reads its team's memory. The server keeps the search inside the agent's team bank.
-  define({
-    name: "recall",
-    title: "Search the team's memory",
-    description:
-      "Search what your team already knows. Give query: a question in plain words. Each memory comes with its date and its tags. Give tags to narrow the search: a memory must carry every tag you give. Your team's tags are fn:<function slug>, routine:<routine id>, kind:<kind>, and a piece of work as <field>:<value>. The tags of the outcome are goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> and pace:<status>. A tag outside your team is refused. The answer holds up to 2,000 tokens, most relevant first.",
-    input: { query: z.string().min(1).max(2000), tags: z.array(z.string().min(1).max(200)).max(20).default([]) },
-    claims: [],
-    sideEffect: "read",
-    call: (a, api) => api("POST", "/api/v1/agents/me/recall", { query: a.query, tags: a.tags }),
-  }),
   // The skill of a task.
   define({
     name: "use_skill",
