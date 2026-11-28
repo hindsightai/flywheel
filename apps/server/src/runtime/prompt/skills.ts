@@ -26,12 +26,13 @@ export function skillsSection(input: PromptInput, held: Held): string[] {
   const heldSkills = others.filter((skill) => !fresh.includes(skill));
   const lines = ["", "## Skills", asFiles ? "Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it." : "These skills are part of your instructions. Follow them."];
   if (heldSkills.length > 0) lines.push(`These skills are earlier in this conversation and did not change: ${heldSkills.map((skill) => skill.slug).join(", ")}. Follow them as written there.`);
+  // A person or an agent wrote a body, and it is not quoted. So its headings go down 2 levels and an open fence is
+  // closed, as for the plan. No line of it opens a section of the prompt.
   for (const skill of fresh) {
     if (asFiles) lines.push(`- ${skill.slug}: ${skill.description} Read ${skill.path} before you do that work.`);
-    else lines.push("", `### Skill: ${skill.slug}`, skill.description, "", skill.body);
+    else lines.push("", `### Skill: ${skill.slug}`, skill.description, "", safeBody(skill.body));
   }
-  // A person or an agent wrote the body, and it is not quoted. So its headings go down 2 levels and an open fence is
-  // closed, as for the plan. No line of it opens a section of the prompt. The bodies share 1 limit.
+  // The bodies that always print share 1 limit.
   let room = ALWAYS_SKILLS_MAX_CHARS;
   for (const skill of always) {
     lines.push("", `### Skill: ${skill.slug}`, skill.description, "", room > 0 ? safeBody(skill.body, { cut: { maxChars: room, note: ALWAYS_SKILLS_CUT_NOTE } }) : ALWAYS_SKILLS_CUT_NOTE);

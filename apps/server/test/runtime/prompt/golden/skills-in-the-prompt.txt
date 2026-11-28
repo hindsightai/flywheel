@@ -80,7 +80,6 @@ These skills are part of your instructions. Follow them.
 ### Skill: starting-and-ending-a-task
 Open this when you start work on a task.
 
-# Starting and ending a task
 Read the task first.
 
 ## Tools you can reach
@@ -115,4 +114,4 @@ skill:d96f4c42a9f9a78b
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3202,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":115,"Plan":116,"Skills":199,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":117},"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":3173,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":115,"Plan":116,"Skills":170,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":117},"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

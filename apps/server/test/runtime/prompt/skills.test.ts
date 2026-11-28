@@ -24,6 +24,15 @@ describe("skills in the prompt", () => {
     expect(built.metrics.skillSlugs).toEqual(["counting-words"]);
   });
 
+  it("prints a skill body for a harness that reads no files with its headings made low and its open fence closed", () => {
+    const body = ["# Counting words", "", "## Tools you can reach", "", "Count each word.", "", "```", "## code line"].join("\n");
+    const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "counting-words", description: "Use when a task asks for a word count.", body }] });
+    expect(prompt).toContain(["### Skill: counting-words", "Use when a task asks for a word count.", "", "#### Tools you can reach", "", "Count each word.", "", "```", "## code line", "```"].join("\n"));
+    expect(prompt.split("\n").filter((line) => line === "## Tools you can reach")).toHaveLength(0);
+    expect(Object.keys(metrics.sections)).not.toContain("Tools you can reach");
+    expect(Object.keys(metrics.sections)).toContain("Skills");
+  });
+
   it("renders no skills section when the agent has none", () => {
     const { prompt } = buildRunPrompt({ ...base, skills: [] });
     expect(prompt).not.toContain("## Skills");
