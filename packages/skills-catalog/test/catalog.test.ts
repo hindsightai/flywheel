@@ -486,8 +486,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 10", () => {
-      expect(String(skill().frontmatter.version)).toBe("10");
+    it("is version 11", () => {
+      expect(String(skill().frontmatter.version)).toBe("11");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {

@@ -10,7 +10,6 @@ import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
-import type { LibraryService } from "./library";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
@@ -32,8 +31,6 @@ export interface MemoryServiceDeps {
   /** Task 7.1: the MEMORY slot gives each team its client and bank. */
   banks: OrganizationBanks;
   log: Logger;
-  /** Each look-back report goes to the library, with its team as its tag. */
-  library?: Pick<LibraryService, "write"> | undefined;
 }
 
 /**
@@ -349,19 +346,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /**
-   * Plan Task E2: a look-back report goes to the library with kind `lookback`. Its team is its team tag. A second
-   * report from the same document replaces the first. A failed write is logged, and the agent still gets its answer.
-   */
-  async function lookbackToLibrary(input: { companyId: string; teamId: string | null; documentId: string; title: string; body: string; taskId: string | null; workProductId: string | null }): Promise<void> {
-    if (!deps.library || !input.teamId) return;
-    try {
-      await deps.library.write({ companyId: input.companyId, teamId: input.teamId, kind: "lookback", title: input.title, body: input.body, sourceRef: input.documentId, taskId: input.taskId, workProductId: input.workProductId });
-    } catch (err) {
-      log.warn("a look-back did not reach the library", { companyId: input.companyId, documentId: input.documentId, error: errorOf(err) });
-    }
-  }
-
-  /**
    * Part E1: a look-back on the result of one piece of work, `result:<work product id>:<measure key>`.
    *
    * The piece must belong to a function of the agent's team, and it must have a reading. The server adds the
@@ -422,7 +406,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       `The parts that explain the number: ${cut(input.parts ?? "")}`,
       `Next time: ${cut(input.nextTime)}`,
     ].join("\n");
-    await lookbackToLibrary({ companyId, teamId, documentId, title: `Look-back on the result of ${work.title}`, body: content, taskId: work.createdByTaskId, workProductId: work.id });
     await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, speaker: agentSpeaker(agent), tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
     return { taskId: work.createdByTaskId, documentId, workProductId: work.id, measureKey: key, median: mid, result };
   }
@@ -527,7 +510,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         `Why: ${cut(input.why ?? "")}`,
         `Next time: ${cut(input.nextTime)}`,
       ].join("\n");
-      await lookbackToLibrary({ companyId, teamId: await teamOfTask(companyId, task, agent), documentId, title: `Look-back on ${task.identifier}: ${task.title}`, body: content, taskId: task.id, workProductId: task.workProductId });
       await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}`, speaker: agentSpeaker(agent) });
       return { taskId: task.id, documentId };
     },

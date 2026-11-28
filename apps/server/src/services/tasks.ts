@@ -59,7 +59,6 @@ import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blocke
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
 import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
-import type { LibraryResearchSeam } from "./library";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -104,8 +103,6 @@ export interface TaskServiceDeps {
   channels?: ChannelPublishSeam | undefined;
   /** Task C2: a person's comment and a person's task become rules after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
-  /** A done task on a research skill adds its documents to the library, with its team as their tag. */
-  library?: LibraryResearchSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
   /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
@@ -340,16 +337,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
-    if (closed.status === "done") addResearch(companyId, closed);
     return declined;
-  }
-
-  /**
-   * Plan Task E2: a done task on a research skill adds its documents to the library, with its team as their tag. The
-   * close does not wait. The library reads the task after the close commits, outside its transaction, and logs its own errors.
-   */
-  function addResearch(companyId: string, closed: repo.TaskRow): void {
-    if (deps.library) void deps.library.addResearchOf(companyId, closed.id);
   }
 
   /**

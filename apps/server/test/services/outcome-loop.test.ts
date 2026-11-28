@@ -5,17 +5,7 @@ import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgen
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, needsPlan, pastReportFacts, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
-
-/** The date of a past report is a day of the function's time zone, as the other dates of the review. */
-describe("the past reports in a goal review", () => {
-  const past = [{ title: "Long pages", slug: "long-pages", reports: [{ kind: "lookback" as const, title: "A report", createdAt: "2026-11-22T12:00:00.000Z", teamSlug: "one" }] }];
-
-  it("gives the day of the report in the function's time zone, and the team of the report", () => {
-    expect(pastReportFacts(past, "Pacific/Kiritimati")).toEqual([["Past reports in the organization's library that share words with the hypothesis \"Long pages\" (long-pages)", ['2026-11-23: "A report" (look-back, team one)']]]);
-    expect(pastReportFacts(past, "UTC")[0]![1]).toEqual(['2026-11-22: "A report" (look-back, team one)']);
-  });
-});
+import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
 
 /** PRD 4.6, AC 12 and 13: the lead plans when a goal has no work ahead. */
 
@@ -519,46 +509,6 @@ describe("the outcome loop on the database", () => {
       await newDay();
       await ctx.services.outcomeLoop.daily(new Date());
       expect(await reviewTasks()).toHaveLength(2);
-    });
-
-    /**
-     * Plan Task E3: a look-back on a goal starts with the past reports on its open hypothesis. Plan Part W1: the
-     * reports come from every team of the organization, and each names its team.
-     */
-    describe("the past reports on the hypothesis", () => {
-      const report = (over: { teamId?: string; title: string; body: string; sourceRef: string }) => ctx.services.library.write({ companyId, teamId: over.teamId ?? teamId, kind: "lookback", title: over.title, body: over.body, sourceRef: over.sourceRef });
-
-      it("a look-back on a goal with one open hypothesis lists the matching past reports of every team, with title, date and team", async () => {
-        await readings([100, 110, 120]);
-        await report({ title: "Look-back on the March pages", body: "The long pages kept their readers to the end.", sourceRef: "lookback:a" });
-        await report({ title: "Look-back on the logo", body: "The new colour tested well.", sourceRef: "lookback:b" });
-        const otherTeam = (await createTeam(ctx, companyId, { name: "Other", slug: "other" })).id;
-        await report({ teamId: otherTeam, title: "Look-back of another team", body: "Long pages kept readers.", sourceRef: "lookback:c" });
-        const goalId = await aGoal({ endOn: today() });
-        await ctx.services.outcomeLoop.daily(new Date());
-        const [review] = await reviewTasks();
-        expect(review!.goalId).toBe(goalId);
-        expect(review!.description).toContain('Past reports in the organization\'s library that share words with the hypothesis "Long pages" (long-pages):');
-        expect(review!.description).toContain(`${today()}: "Look-back on the March pages" (look-back, team site-team)`);
-        expect(review!.description).toContain(`${today()}: "Look-back of another team" (look-back, team other)`);
-        expect(review!.description).not.toContain("the logo");
-        expect(review!.description).not.toContain("search_library");
-      });
-
-      it("with no matching report, or with a decided hypothesis, the description names no past report", async () => {
-        await readings([100, 110, 120]);
-        await aGoal({ endOn: today() });
-        await ctx.services.outcomeLoop.daily(new Date());
-        const [first] = await reviewTasks();
-        expect(first!.description).not.toMatch(/past report/i);
-        await ctx.db.delete(tasks).where(eq(tasks.id, first!.id));
-        await report({ title: "Look-back on the March pages", body: "The long pages kept their readers.", sourceRef: "lookback:a" });
-        await ctx.db.update(hypotheses).set({ status: "held" }).where(eq(hypotheses.id, hypothesisId));
-        await newDay();
-        await ctx.services.outcomeLoop.daily(new Date());
-        const [second] = await reviewTasks();
-        expect(second!.description).not.toMatch(/past report/i);
-      });
     });
 
     it("the north star reached, then a day with no reading, then reached again opens one task", async () => {

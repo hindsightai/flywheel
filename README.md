@@ -250,7 +250,7 @@ Hindsight OS is built on Hindsight agent memory. It keeps three kinds of informa
 | **Arithmetic:** medians, sample sizes, change over time | Server code. Agents never do the math. |
 | **Experience:** what worked, what failed, what you corrected | Hindsight |
 
-Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. An agent searches that memory with the `recall` tool when its work needs it. Each look-back report also goes to the library of the organization. A note from you becomes a rule, and each later run reads the rule. If you send a post back as "too salesy," you won't have to say it again.
+Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. An agent searches that memory with the `recall` tool when its work needs it. A note from you becomes a rule, and each later run reads the rule. If you send a post back as "too salesy," you won't have to say it again.
 
 ### Where agents run
 

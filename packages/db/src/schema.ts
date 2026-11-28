@@ -1,9 +1,8 @@
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
   check,
-  customType,
   date,
   doublePrecision,
   index,
@@ -5408,48 +5407,6 @@ export type DecideOutcome = (typeof DECIDE_OUTCOMES)[number];
 
 /** The SQL list of a set of values, for a check. The values are constants of this file. */
 const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
-
-/** Spec §3.1: what a library document is. `source` is a file an agent attached to a research task. */
-export const LIBRARY_KINDS = ["research", "lookback", "source"] as const;
-export type LibraryKind = (typeof LIBRARY_KINDS)[number];
-
-/** A Postgres `tsvector`. Drizzle has no builder for it. */
-const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
-
-/**
- * Spec §3.1 and plan Part W1: one document of the organization's library. `teamId` is its team tag: the team that
- * wrote it. A search reads every team, or the teams it names. Until Hindsight knowledge banks ship, HOS keeps research
- * and look-back reports here and searches them with Postgres full-text search. `search` is generated from the title
- * and the body.
- * `sourceRef` names what the document came from, such as `task:<id>`, so a second write of the same report replaces
- * the first.
- */
-export const libraryDocuments = hos.table(
-  "library_documents",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    teamId: uuid("team_id")
-      .notNull()
-      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<LibraryKind>().notNull(),
-    title: text("title").notNull(),
-    body: text("body").notNull(),
-    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
-    workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
-    sourceRef: text("source_ref").notNull(),
-    search: tsvector("search")
-      .notNull()
-      .generatedAlwaysAs((): SQL => sql`setweight(to_tsvector('english'::regconfig, coalesce("title", '')), 'A') || setweight(to_tsvector('english'::regconfig, coalesce("body", '')), 'B')`),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("library_documents_team_idx").on(t.companyId, t.teamId, t.createdAt),
-    index("library_documents_search_idx").using("gin", t.search),
-    uniqueIndex("library_documents_source_uq").on(t.companyId, t.sourceRef),
-    check("library_documents_kind_check", sql`${t.kind} in (${sqlList(LIBRARY_KINDS)})`),
-  ],
-);
 
 /**
  * Spec §9.1 and plan Task G1: the log of the tag sets that the memory service reads and writes, one row per tag set,

@@ -14,8 +14,6 @@ import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfFunction, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
 import { recordsOfFunction } from "../services/function-records";
-import { createLibraryService } from "../services/library";
-import { libraryListFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -162,8 +160,6 @@ const terminal = (code: "configuration", message: string) => ({ status: "failed"
 
 export function createExecutor(deps: ExecutorDeps) {
   const { db, log } = deps;
-  // Plan Task F3: a task on a skill that reads the library lists related documents. The search needs only the database.
-  const library = createLibraryService({ db, log });
   const inflight = new Map<string, Promise<void>>();
 
   async function execute(runId: string, started: () => void): Promise<void> {
@@ -540,7 +536,6 @@ export function createExecutor(deps: ExecutorDeps) {
         log.warn(`${what} were not read; prompt built without them`, { runId: run.id, error: err instanceof Error ? err.message : String(err) });
         return fallback;
       });
-    const libraryList = await quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, { title: task.title, skillId: skillOfRun?.id ?? null }) : Promise.resolve([])));
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
@@ -605,7 +600,6 @@ export function createExecutor(deps: ExecutorDeps) {
       skills,
       connections,
       emptySlots,
-      library: libraryList,
       rules,
       plan,
       outcome,

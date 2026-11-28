@@ -96,7 +96,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   kpis: "exported",
   labels: "exported",
   /** The team's research and look-back reports. It stands in for a Hindsight knowledge bank, and memory does not travel. */
-  library_documents: "runtime",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
   /** Plan Task G1: the weekly count of memory writes that nothing reads, and the log it counts from. Memory does not travel. */

@@ -26,10 +26,6 @@ export const SkillFrontmatter = z
     license: z.string().max(100).optional(),
     /** Other skills this one needs, by name. Resolved when the skill is given to an agent, not here. */
     requires: z.array(z.string().min(2).max(64)).max(20).default([]),
-    /** Spec §6.5: `research` puts the result document of each done task on the skill into the library. */
-    output: z.enum(["research"], { message: "must be research" }).optional(),
-    /** Spec §8.4: `library` gives each task on the skill a list of related library documents. Plan Task F3 reads it. */
-    reads: z.enum(["library"], { message: "must be library" }).optional(),
     /**
      * True in a shipped file: Hindsight OS gives the skill to every agent, and nobody deletes it or turns it off. The
      * server reads this flag from the shipped file only. The flag in a copy of an organization changes nothing.
@@ -166,8 +162,6 @@ export function renderSkillMarkdown(frontmatter: SkillFrontmatter, body: string)
   if (frontmatter.tags.length > 0) lines.push(`tags: [${frontmatter.tags.join(", ")}]`);
   if (frontmatter.license) lines.push(`license: ${JSON.stringify(frontmatter.license)}`);
   if (frontmatter.requires.length > 0) lines.push(`requires: [${frontmatter.requires.join(", ")}]`);
-  if (frontmatter.output) lines.push(`output: ${frontmatter.output}`);
-  if (frontmatter.reads) lines.push(`reads: ${frontmatter.reads}`);
   if (frontmatter.builtIn) lines.push("builtIn: true");
   if (frontmatter.always) lines.push("always: true");
   for (const [key, list] of [["inputs", frontmatter.inputs] as const, ["outputs", frontmatter.outputs] as const]) {

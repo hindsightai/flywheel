@@ -48,14 +48,6 @@ export function hiddenFromOtherAgents(sourceTrust: SourceTrust | null): boolean 
   return sourceTrust?.state === "quarantined";
 }
 
-/**
- * Plan Task E2: a body the library may copy. Every agent of the organization reads the library, so a body hidden from
- * other agents stays out. Text from outside the product stays out too, because the library cannot keep its note.
- */
-export function libraryMayCopy(sourceTrust: SourceTrust | null): boolean {
-  return !hiddenFromOtherAgents(sourceTrust) && sourceTrust?.state !== "external";
-}
-
 export interface TrustServiceDeps {
   db: Database;
   log: Logger;

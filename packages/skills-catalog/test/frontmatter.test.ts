@@ -24,13 +24,6 @@ describe("parsing a SKILL.md", () => {
     ]);
   });
 
-  it("reads output and reads, which the library reads (plan Task E2)", () => {
-    const parsed = parseSkillMarkdown(doc("name: finding-out\ndescription: x\noutput: research\nreads: library"));
-    expect(parsed.frontmatter.output).toBe("research");
-    expect(parsed.frontmatter.reads).toBe("library");
-    expect(parseSkillMarkdown(doc("name: finding-out\ndescription: x")).frontmatter.output).toBeUndefined();
-  });
-
   /**
    * One test per failing field, because the validator is the specification and each refusal is a sentence a
    * skill author reads. None of these is a stack trace.
@@ -55,8 +48,6 @@ describe("parsing a SKILL.md", () => {
     it("a version that is not numbers and dots", () => refuses("name: review\ndescription: x\nversion: v2-beta", "version", /1, 1.2 or 1.2.3/));
     it("an input with no name", () => refuses("name: review\ndescription: x\ninputs:\n  - description: nameless", "inputs.0.name", /inputs\.0\.name/));
     it("a tag that is empty", () => refuses('name: review\ndescription: x\ntags: ["", "ok"]', "tags.0", /tags\.0/));
-    it("an output that is not research", () => refuses("name: review\ndescription: x\noutput: notes", "output", /output/));
-    it("a reads that is not library", () => refuses("name: review\ndescription: x\nreads: memory", "reads", /reads/));
     it("a field nobody defined", () => refuses("name: review\ndescription: x\ncolour: blue", "frontmatter", /unknown field colour/));
     /** An empty block is a block with no name, and that is the field that is named. */
     it("an empty frontmatter block", () => refuses("", "name", /name/));
@@ -74,7 +65,7 @@ describe("parsing a SKILL.md", () => {
 describe("rendering a SKILL.md back", () => {
   it("round-trips what it parsed", () => {
     const original = parseSkillMarkdown(
-      doc(["name: delegation", "description: Decide whether work needs handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [starting-and-ending-a-task]", "output: research", "reads: library", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true"].join("\n"), "# Body\n\nText."),
+      doc(["name: delegation", "description: Decide whether work needs handing on.", "version: 1.2", "tags: [doctrine, delegation]", "requires: [starting-and-ending-a-task]", "inputs:", "  - name: plan", "    description: The approved plan", "    required: true"].join("\n"), "# Body\n\nText."),
     );
     const again = parseSkillMarkdown(renderSkillMarkdown(original.frontmatter, original.body));
     expect(again.frontmatter).toEqual(original.frontmatter);

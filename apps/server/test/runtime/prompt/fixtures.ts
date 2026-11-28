@@ -160,9 +160,8 @@ export const kinds: Record<string, PromptInput> = {
     },
   }),
   "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
-  "tools-and-library": with_({
+  tools: with_({
     connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] }],
-    library: [{ title: "Agent memory terms", kind: "research", createdAt: "2026-11-20", team: "seo" }],
   }),
   "no-shell": with_({ abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false }, sharedDir: null }),
   "no-network": with_({ abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }),

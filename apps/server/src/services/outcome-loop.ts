@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, facts, goalPaces, goals, hypotheses, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -14,9 +14,7 @@ import { numberWords, paceWords } from "./pace";
 import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 import type { DecisionService } from "./decisions";
-import type { LibraryMatch, LibraryService } from "./library";
 import type { TaskService } from "./tasks";
-import type { Fact } from "./triggered-tasks";
 
 /**
  * When the lead plans. The routine "Plan the schedule" that the server keeps for
@@ -109,27 +107,6 @@ export function reasonWords(reason: PlanReason): string {
 
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
 type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
-
-/**
- * An open hypothesis of a goal, and the library documents that share words with it. The
- * documents come from the library of the whole organization, and each names its team.
- */
-export type HypothesisReports = { title: string; slug: string; reports: ReadonlyArray<Pick<LibraryMatch, "kind" | "title" | "createdAt" | "teamSlug">> };
-
-/** The most past reports a goal review lists for one hypothesis. */
-export const PAST_REPORTS_MAX = 5;
-
-const LIBRARY_KIND_WORDS: Record<LibraryMatch["kind"], string> = { research: "research", lookback: "look-back", source: "attached file" };
-
-/** 1 fact for each hypothesis that has a past report. Each report has its day in the time zone of the function. */
-export function pastReportFacts(past: readonly HypothesisReports[], zone: string): Fact[] {
-  return past
-    .filter((entry) => entry.reports.length > 0)
-    .map((entry): Fact => [
-      `Past reports in the organization's library that share words with the hypothesis ${JSON.stringify(entry.title)} (${entry.slug})`,
-      entry.reports.map((doc) => `${dayIn(zone, new Date(doc.createdAt))}: ${JSON.stringify(doc.title)} (${LIBRARY_KIND_WORDS[doc.kind]}, team ${doc.teamSlug})`),
-    ]);
-}
 
 /**
  * True when `current` has reached the done value. The direction comes from `from`, the first value the north star had:
@@ -229,8 +206,6 @@ export interface OutcomeLoopDeps {
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
   /** The daily job retains the measured effect of each settled decision. */
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
-  /** A goal review lists the organization's past reports on the goal's open hypothesis. */
-  library?: Pick<LibraryService, "search"> | undefined;
 }
 
 /** The day of a function lives in `schedule.ts`. Other modules import it from here. */
@@ -267,24 +242,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     return { paces, changed, northStar, values, before: before ?? null, first: first ?? null };
   }
 
-  /**
-   * Before a goal review opens, the server searches the library for the goal's
-   * hypothesis while it is open. The search reads the documents of every team of the organization. A match shares a word with the hypothesis's title or statement. A failed search is
-   * logged, and the review opens with no past report.
-   */
-  async function pastReportsOf(tx: Executor, companyId: string, hypothesisId: string): Promise<HypothesisReports[]> {
-    if (!deps.library) return [];
-    const [hypothesis] = await tx.select().from(hypotheses).where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.id, hypothesisId))).limit(1);
-    if (!hypothesis || (hypothesis.status !== "proposed" && hypothesis.status !== "testing")) return [];
-    try {
-      const reports = await deps.library.search(companyId, `${hypothesis.title} ${hypothesis.statement}`, PAST_REPORTS_MAX, { anyWords: true });
-      return [{ title: hypothesis.title, slug: hypothesis.slug, reports }];
-    } catch (err) {
-      log.warn("a goal review opens with no past report: the library search failed", { companyId, hypothesisId, error: err instanceof Error ? err.message : String(err) });
-      return [];
-    }
-  }
-
   /** On its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
   async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, leadId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
     for (const goal of active) {
@@ -306,7 +263,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       });
       const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
       const pace = paces.get(goal.id)!;
-      const past = await pastReportsOf(tx, companyId, goal.hypothesisId);
       const review = toGoal(goal);
       const made = await deps.tasks.openTriggered(tx, {
         companyId,
@@ -331,7 +287,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               : "none",
           ],
           ["Scheduled work that has not started", notStarted.length > 0 ? notStarted.map((task) => `${task.startsAt ? dayIn(zone, task.startsAt) : "no day"}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : "none"],
-          ...pastReportFacts(past, zone),
         ],
         skill: "reviewing-the-strategy",
       });

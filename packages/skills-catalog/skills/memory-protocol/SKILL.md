@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 10
+version: 11
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -22,8 +22,6 @@ A brief with a north star can show pages under the north star and the goals. The
 Search with `recall` when your brief does not answer your question. Ask in plain words. Give tags to narrow the search.
 
 Search before you change a skill, a routine or the plan. Then the team does not undo what it learned.
-
-When your prompt lists related documents of the library, read one with `search_library`.
 
 ## Record what you learn
 

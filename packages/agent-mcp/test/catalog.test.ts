@@ -69,7 +69,6 @@ describe("tool catalog", () => {
       "record_reading",
       "record_lookback",
       "recall",
-      "search_library",
       "use_skill",
       "read_progress",
       "list_deliverable_types",
@@ -1318,8 +1317,8 @@ describe("the recall tool", () => {
   });
 });
 
-/** The library of the organization and the skill of a task. */
-describe("use_skill and search_library", () => {
+/** The skill of a task. */
+describe("use_skill", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const record = () => {
@@ -1339,19 +1338,6 @@ describe("use_skill and search_library", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/skill", body: { skill: "doing-a" } }]);
   });
 
-  it("search_library reads the organization's library by the words given, and sends the team filter when given", async () => {
-    const t = tool("search_library");
-    expect(t.sideEffect).toBe("read");
-    const { calls, api } = record();
-    await t.call(z.object(t.input).parse({ query: "two words" }), api, env);
-    await t.call(z.object(t.input).parse({ query: "two words", teams: ["team-a", "team-b"] }), api, env);
-    expect(calls).toEqual([
-      { method: "GET", path: "/api/v1/agents/me/library?q=two+words", body: undefined },
-      { method: "GET", path: "/api/v1/agents/me/library?q=two+words&teams=team-a%2Cteam-b", body: undefined },
-    ]);
-    expect(t.description).toContain("teams");
-  });
-
   it("record_review sends the checks", async () => {
     const t = tool("record_review");
     const { calls, api } = record();
@@ -1362,10 +1348,8 @@ describe("use_skill and search_library", () => {
   });
 
   it("names no domain and gives no example output", () => {
-    for (const name of ["use_skill", "search_library"]) {
-      const words = tool(name).description;
-      expect(words, name).not.toMatch(/\b(video|channel|subscriber|follower|profile|views?)\b/i);
-      expect(words, name).not.toMatch(/e\.g\.|for example|such as "/i);
-    }
+    const words = tool("use_skill").description;
+    expect(words).not.toMatch(/\b(video|channel|subscriber|follower|profile|views?)\b/i);
+    expect(words).not.toMatch(/e\.g\.|for example|such as "/i);
   });
 });

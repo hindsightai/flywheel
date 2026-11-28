@@ -70,7 +70,7 @@ import { lookbackRoutes } from "./routes/lookbacks";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentRecallRoutes } from "./routes/agent-recall";
 import { agentReviewRoutes } from "./routes/agent-reviews";
-import { agentMemoryRoutes } from "./routes/agent-memory";
+import { taskSkillRoutes } from "./routes/task-skill";
 import { experimentRoutes } from "./routes/experiments";
 import { outcomeRoutes } from "./routes/outcome";
 import { kpiRoutes } from "./routes/kpis";
@@ -153,8 +153,7 @@ import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
 import { loadHarnessSecrets } from "./runtime/executor";
 import { createSetupChangeService } from "./services/setup-changes";
-import { createLibraryService, type LibraryDeps } from "./services/library";
-import { createAgentMemoryService } from "./services/agent-memory";
+import { createTaskSkillService } from "./services/task-skill";
 import { createFeedbackRouter } from "./services/feedback-router";
 import { createMemoryAudit } from "./services/memory-audit";
 import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
@@ -410,10 +409,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
   // Memory underneath (spec §7a): each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
-  // Plan Part E: the library of the organization. A look-back and a research task write to it, and a goal review reads it.
-  const libraryFilesRef: NonNullable<LibraryDeps["files"]> = { current: null };
-  const library = createLibraryService({ db: deps.db, log: deps.log, files: libraryFilesRef });
-  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, library });
+  const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
   const agents = createAgentService({
     db: deps.db,
     banks,
@@ -453,7 +449,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, library });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
@@ -466,9 +462,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
-  // An agent sets the skill of its task and searches the library.
-  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, library, skillCatalog });
-  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
+  // An agent sets the skill of its task.
+  const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions });
   // Work products carry the stage. A given stage task goes through the task create path.
   const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory, runs });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves });
@@ -519,7 +515,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
-  libraryFilesRef.current = attachments;
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
@@ -941,7 +936,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, library, agentMemory, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, taskSkill, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1030,7 +1025,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", agentRecallRoutes({ memory, principal }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
-  app.route("/", agentMemoryRoutes({ principal, trust, agentMemory: services.agentMemory }));
+  app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));

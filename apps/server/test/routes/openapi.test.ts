@@ -38,7 +38,6 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/inbox",
       "/api/v1/agents/me/interactions/{id}/withdraw",
       "/api/v1/agents/me/kpi-targets",
-      "/api/v1/agents/me/library",
       "/api/v1/agents/me/lookbacks",
       "/api/v1/agents/me/north-star",
       "/api/v1/agents/me/north-star/changes",

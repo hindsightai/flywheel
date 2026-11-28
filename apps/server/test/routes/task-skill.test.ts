@@ -6,9 +6,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 
 vi.setConfig({ testTimeout: 15_000 });
 
-/**
- * An agent sets the skill of its task and searches the library. The skills and the texts are placeholders.
- */
+/** An agent sets the skill of its task. The skills and the texts are placeholders. */
 type Agent = { id: string; apiKey: { token: string } };
 let ctx: TestContext;
 let companyId: string;
@@ -22,7 +20,7 @@ let workProductId: string;
 let stages: Map<string, string>;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "agentmemory" });
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "taskskill" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -146,42 +144,5 @@ describe("use_skill", () => {
     const theirs = await aTask(other);
     const mine = await aTask(writer);
     expect((await useSkill(theirs.id, "doing-a", await keyOn(writer, mine.id))).status).toBe(403);
-  });
-});
-
-describe("search_library", () => {
-  type LibraryBody = { items: Array<{ title: string; text: string; cut: boolean; team: { slug: string; name: string } }> };
-  const writeTwo = async () => {
-    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two" })).id;
-    await ctx.services.library.write({ companyId, teamId, kind: "research", title: "Notes on widgets", body: "The widget counts went up.", sourceRef: "task:a" });
-    await ctx.services.library.write({ companyId, teamId: otherTeam, kind: "research", title: "Widgets elsewhere", body: "The widget counts went down.", sourceRef: "task:b" });
-  };
-  const searchAs = async (query: string) => ctx.request("GET", `/api/v1/agents/me/library?${query}`, undefined, await keyOn(writer, (await aTask(writer)).id));
-
-  it("with no team filter, gives the text and the team of the best matches of every team", async () => {
-    await writeTwo();
-    const res = await searchAs(`q=${encodeURIComponent("widget counts")}`);
-    expect(res.status, await res.clone().text()).toBe(200);
-    const body = (await res.json()) as LibraryBody;
-    expect(body.items.map((item) => [item.title, item.text, item.cut, item.team.slug]).sort()).toEqual([
-      ["Notes on widgets", "The widget counts went up.", false, "team-one"],
-      ["Widgets elsewhere", "The widget counts went down.", false, "team-two"],
-    ]);
-  });
-
-  it("with a team filter, gives the documents of the teams it names only", async () => {
-    await writeTwo();
-    const res = await searchAs(`q=${encodeURIComponent("widget counts")}&teams=team-two`);
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(((await res.json()) as LibraryBody).items.map((item) => [item.title, item.team.name])).toEqual([["Widgets elsewhere", "Team Two"]]);
-  });
-
-  it("a team slug that the organization does not have gives 400 and names the teams", async () => {
-    await writeTwo();
-    const res = await searchAs(`q=widget&teams=${encodeURIComponent("team-two,no-such-team")}`);
-    expect(res.status).toBe(400);
-    const text = await res.text();
-    expect(text).toContain("no-such-team");
-    expect(text).toContain("team-two");
   });
 });

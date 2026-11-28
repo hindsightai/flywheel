@@ -104,13 +104,11 @@ export interface PromptInput {
    * The skills this agent has been given, requirements first.
    *
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
-   * them does not know it. They sit below the task, the outcome, the records and the library list.
+   * them does not know it. They sit below the task, the outcome and the records.
    */
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
-  /** The library documents of a task on a skill that reads the library. Titles and dates only. */
-  library?: readonly LibraryListItem[] | undefined;
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *
@@ -316,12 +314,4 @@ export interface PlanOfRun {
   byLead: boolean;
   /** The day the plan was accepted, as YYYY-MM-DD. Null: the plan is not accepted. */
   acceptedAt: string | null;
-}
-
-/** One document of the library list: its title, its kind, its day and the slug of the team that wrote it. */
-export interface LibraryListItem {
-  title: string;
-  kind: string;
-  createdAt: string;
-  team: string;
 }

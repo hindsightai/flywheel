@@ -1,6 +1,5 @@
 import { answersSection } from "./answers";
 import { apiSection } from "./api";
-import { librarySection } from "./library";
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
@@ -22,7 +21,6 @@ import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from ".
 import { workProductSection } from "./work-product";
 
 export * from "./types";
-export { LIBRARY_LIST_SIZE } from "./library";
 export { fence, safeBody } from "./safe-text";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 
@@ -57,7 +55,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     // What the team knows.
     ...outcomeSection(input),
     ...recordsSection(input),
-    ...librarySection(input),
     ...skillsSection(input, held),
     ...toolsSection(input),
     ...thisRunSection(input),
