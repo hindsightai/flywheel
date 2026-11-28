@@ -155,7 +155,6 @@ export function createTeamBanks(deps: TeamBankDeps) {
 
   return {
     ensure,
-    of,
     ofTeamId,
     existing,
     everyBank,

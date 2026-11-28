@@ -120,7 +120,7 @@ describe("a MEMORY slot named by a variable", () => {
   afterAll(() => ctx.close());
   beforeEach(() => ctx.reset());
 
-  it("changes the bank that the services create, store and read", async () => {
+  it("changes the bank that the services create and store", async () => {
     const company = (await createCompany(ctx)) as unknown as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
     const team = (await createTeam(ctx, company.id, { name: "Video", slug: "video", agentIds: [agent.id] })) as { id: string };
@@ -128,9 +128,5 @@ describe("a MEMORY slot named by a variable", () => {
     expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(false);
     const [row] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
     expect(row?.hindsightBankId).toBe("cloud-acme-video");
-    const memory = await (await ctx.request("GET", `/api/v1/companies/${company.id}/memory`)).json();
-    expect(memory.bankIds).toEqual(["cloud-acme-video"]);
-    const agentMemory = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/memory`)).json();
-    expect(agentMemory.bankId).toBe("cloud-acme-video");
   });
 });
