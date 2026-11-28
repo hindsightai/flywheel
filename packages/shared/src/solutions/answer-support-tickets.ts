@@ -263,15 +263,6 @@ const definition: SolutionInput = {
       template: ["# Topic record", "", "## This week", "", "## Topics that keep coming back", "", "## What the product would have to change", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a person sends an answer back more than once.",
-      "Record one lesson for each topic the tickets keep coming back to, with the count of tickets.",
-      "Record which answers closed a ticket the same day, and what they had in common.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "answer-faster",

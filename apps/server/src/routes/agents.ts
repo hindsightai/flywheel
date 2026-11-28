@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
+import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
@@ -110,19 +110,6 @@ const orgChartRoute = createRoute({
   responses: {
     200: { description: "Org chart", content: { "application/json": { schema: OrgChart } } },
     404: errorResponse("Company not found"),
-  },
-});
-
-const memoryRoute = createRoute({
-  method: "get",
-  path: "/api/v1/companies/{companyId}/agents/{id}/memory",
-  tags,
-  summary: "The agent's memory scope tags and its tag-filtered document count",
-  request: { params: CompanyScopedIdParam },
-  responses: {
-    200: { description: "Agent memory", content: { "application/json": { schema: AgentMemory } } },
-    404: errorResponse("Not found"),
-    502: errorResponse("Hindsight unavailable"),
   },
 });
 
@@ -260,10 +247,6 @@ export function agentRoutes(deps: AgentRouteDeps) {
     return c.json(await deps.agents.decline(companyId, id, { kind: "user", id: user.id }), 200);
   });
   app.openapi(orgChartRoute, async (c) => c.json(await deps.agents.orgChart(c.req.valid("param").companyId), 200));
-  app.openapi(memoryRoute, async (c) => {
-    const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.agents.memory(companyId, id), 200);
-  });
   app.openapi(wakeupRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);

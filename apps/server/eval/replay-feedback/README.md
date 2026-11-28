@@ -8,8 +8,7 @@ person's notes become rules. It is Task K2 of `docs/superpowers/plans/2026-11-21
 Run it before every change to:
 - `apps/server/src/services/distill.ts`;
 - `apps/server/src/services/rule-sweep.ts`;
-- the bank template (`apps/server/src/services/bank-template.ts`);
-- Hindsight consolidation.
+- the bank template (`apps/server/src/services/bank-template.ts`).
 
 CI does not run it, because it needs an LLM.
 

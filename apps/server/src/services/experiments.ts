@@ -10,7 +10,6 @@ import { findAgent } from "../repos/agents";
 import { leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { addEvidenceWithin, findHypothesis } from "./hypotheses";
-import type { MemoryService } from "./memory";
 import type { ProgressService } from "./progress";
 import type { TaskService } from "./tasks";
 
@@ -19,8 +18,6 @@ export interface ExperimentServiceDeps {
   log: Logger;
   progress: Pick<ProgressService, "read">;
   tasks: Pick<TaskService, "openTriggered">;
-  /** The label groups of the team bank follow each test. */
-  memory?: Pick<MemoryService, "syncLabelsOf">;
   now?: () => Date;
 }
 
@@ -122,8 +119,6 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         });
       });
       log.info("experiment started", { companyId, businessFunctionId: functionId, experimentId: row.id, choiceField: row.choiceField, reviewOn: row.reviewOn, agentId });
-      // PRD 4.15.2: the values of the test go into the label groups of the team bank.
-      void deps.memory?.syncLabelsOf(companyId, functionId);
       return repo.toExperiment(row);
     },
 
@@ -180,7 +175,6 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         );
       });
       log.info("experiment decided", { companyId, experimentId: id, decision: input.decision, agentId });
-      if (input.decision !== "extended") void deps.memory?.syncLabelsOf(companyId, row.businessFunctionId);
       return repo.toExperiment(row);
     },
 

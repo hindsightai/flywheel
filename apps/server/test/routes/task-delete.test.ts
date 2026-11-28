@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { documentRevisions, documents, hindsightLinks, newId, taskActivity, taskComments, taskRelations } from "@hindsight-os/db";
+import { documentRevisions, documents, taskActivity, taskComments, taskRelations } from "@hindsight-os/db";
 import { createCompany, createTask, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -16,25 +16,17 @@ afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
 
-async function link(entityKind: "task" | "comment" | "document", entityId: string) {
-  await ctx.db.insert(hindsightLinks).values({ id: newId(), companyId, entityKind, entityId, bankId: "hos-acme", hindsightKind: "document", hindsightId: `hs-${entityId}` });
-}
-
 describe("DELETE .../tasks/{id}", () => {
-  it("cascades comments, activity, relations, documents with revisions, and links in one step; children keep their rows with no parent", async () => {
+  it("cascades comments, activity, relations, and documents with revisions in one step; children keep their rows with no parent", async () => {
     const doomed = await createTask(ctx, companyId, { title: "Doomed" });
     const child = await createTask(ctx, companyId, { title: "Child", parentTaskId: doomed.id });
     const survivor = await createTask(ctx, companyId, { title: "Survivor" });
-    const doomedComment = await (await ctx.request("POST", `${base()}/tasks/${doomed.id}/comments`, { body: "bye" })).json();
+    await ctx.request("POST", `${base()}/tasks/${doomed.id}/comments`, { body: "bye" });
     const survivorComment = await (await ctx.request("POST", `${base()}/tasks/${survivor.id}/comments`, { body: "hi" })).json();
     const relation = await (await ctx.request("POST", `${base()}/tasks/${doomed.id}/relations`, { relatedTaskId: survivor.id, kind: "blocks" })).json();
     const doomedDoc = await (await ctx.request("POST", `${base()}/documents`, { ownerKind: "task", ownerId: doomed.id, title: "Script", body: "v1" })).json();
     await ctx.request("PUT", `${base()}/documents/${doomedDoc.id}`, { body: "v2" });
     const survivorDoc = await (await ctx.request("POST", `${base()}/documents`, { ownerKind: "task", ownerId: survivor.id, title: "Notes" })).json();
-    await link("task", doomed.id);
-    await link("comment", doomedComment.id);
-    await link("document", doomedDoc.id);
-    await link("task", survivor.id);
 
     const res = await ctx.request("DELETE", `${base()}/tasks/${doomed.id}`);
     expect(res.status).toBe(204);
@@ -45,7 +37,6 @@ describe("DELETE .../tasks/{id}", () => {
     expect(await ctx.db.select().from(taskRelations)).toHaveLength(0);
     expect((await ctx.db.select().from(documents)).map((row) => row.id)).toEqual([survivorDoc.id]);
     expect((await ctx.db.select().from(documentRevisions)).map((row) => row.documentId)).toEqual([survivorDoc.id]);
-    expect((await ctx.db.select().from(hindsightLinks)).map((row) => row.entityId)).toEqual([survivor.id]);
     expect(await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, doomed.id))).toHaveLength(0);
     // The surviving end of the relation learns about the removal in its own thread.
     const survivorActivity = await ctx.db

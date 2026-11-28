@@ -9,7 +9,6 @@ const PREVIEW = {
   measures: 4,
   rules: 2,
   documents: 6,
-  memoryDocuments: 12,
   toolsToOrganization: ["GitHub"],
 };
 

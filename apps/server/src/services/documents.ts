@@ -25,7 +25,6 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
-import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
 import type { OrganizationBanks } from "../slots/banks";
@@ -443,10 +442,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
     async remove(companyId: string, id: string): Promise<void> {
       await requireCompany(companyId);
-      await db.transaction(async (tx) => {
-        await deleteLinks(tx, companyId, "document", [id]);
-        if (!(await repo.deleteDocument(tx, companyId, id))) throw new NotFoundError("Document not found", { companyId, documentId: id });
-      });
+      if (!(await repo.deleteDocument(db, companyId, id))) throw new NotFoundError("Document not found", { companyId, documentId: id });
       log.info("document deleted", { companyId, documentId: id });
     },
   };

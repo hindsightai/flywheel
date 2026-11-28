@@ -1,7 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { OrganizationBanks } from "../slots/banks";
-import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyMemory, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -17,7 +16,6 @@ export interface CompanyServiceDeps {
   /** Task 7.1: the TENANCY slot. It says which organizations a person sees, and whether the person may create one. */
   tenancy: TenancySlot;
   log: Logger;
-  hindsightUiUrl: string | undefined;
   /**
    * Every company gets somewhere for its agents to run, in the same transaction that makes it. No field, no name
    * to invent, no decision: a company that never opens the Environments page behaves exactly as it does today.
@@ -34,11 +32,6 @@ export interface CompanyServiceDeps {
 
 /** Part A: one bank for each team, id fixed at creation and stored on the team's row. Only the default MEMORY slot reads it. */
 export const bankIdFor = (organizationSlug: string, teamSlug: string): string => `hos-${organizationSlug}-${teamSlug}`;
-
-/** The "open in Hindsight" link. The control-plane UI's bank path is confirmed in phase 6; this is the assumed shape. */
-export function bankUrl(uiUrl: string | undefined, bankId: string): string | undefined {
-  return uiUrl ? `${uiUrl.replace(/\/$/, "")}/banks/${encodeURIComponent(bankId)}` : undefined;
-}
 
 /**
  * The organization every install starts with. The Boss renames it; the slug is what the first URLs carry.
@@ -171,38 +164,6 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       log.info("company deleted", { companyId: id, banksDeleted: deleted.length });
     },
 
-    /** Part A: the sum of the team banks. A team bank that Hindsight does not hold yet counts as empty. */
-    async memory(id: string): Promise<CompanyMemory> {
-      const current = await load(id);
-      const every = await teamBanks.everyBank(current);
-      const counts = await Promise.all(
-        every.map(async ({ target }) => {
-          try {
-            const [stats, mentalModels] = await Promise.all([target.hindsight.getBankStats(target.bankId), target.hindsight.countMentalModels(target.bankId)]);
-            return { stats, mentalModels };
-          } catch (err) {
-            if (err instanceof HindsightError && err.status === 404) return null;
-            throw err;
-          }
-        }),
-      );
-      const latest = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a > b ? a : b);
-      const sum: CompanyMemory = { bankIds: every.map(({ target }) => target.bankId), memories: 0, documents: 0, observations: 0, mentalModels: 0, lastMemoryWriteAt: null, lastConsolidatedAt: null, pendingOperations: 0, failedOperations: 0 };
-      for (const count of counts) {
-        if (!count) continue;
-        sum.memories += count.stats.totalNodes;
-        sum.documents += count.stats.totalDocuments;
-        sum.observations += count.stats.totalObservations;
-        sum.mentalModels += count.mentalModels;
-        sum.lastMemoryWriteAt = latest(sum.lastMemoryWriteAt, count.stats.lastMemoryWriteAt);
-        sum.lastConsolidatedAt = latest(sum.lastConsolidatedAt, count.stats.lastConsolidatedAt);
-        sum.pendingOperations += count.stats.pendingOperations;
-        sum.failedOperations += count.stats.failedOperations;
-      }
-      // One link only when there is one bank. With two or more, the person opens each team's bank in Hindsight.
-      const url = sum.bankIds.length === 1 ? bankUrl(deps.hindsightUiUrl, sum.bankIds[0]!) : undefined;
-      return { ...sum, ...(url ? { hindsightUrl: url } : {}) };
-    },
   };
 }
 

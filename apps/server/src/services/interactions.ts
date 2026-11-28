@@ -495,7 +495,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // write the request again before the lock below. Then the read is dropped, and the act reads what it needs itself.
     const prepared = next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
     let after: { row: repo.InteractionRow; round: number } | null = null;
-    // Part C5b: work the act left for after the commit. A new team gets its bank, and an install sets its memory.
+    // Part C5b: work the act left for after the commit. A new team gets its bank, and so does the team of an install.
     let afterAct: (() => Promise<void>) | null = null;
     let approvedVersion: { workProductId: string; revisionId: string } | null = null;
     const decide = () => db.transaction(async (tx) => {

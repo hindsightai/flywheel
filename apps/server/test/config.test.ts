@@ -11,7 +11,6 @@ describe("loadConfig", () => {
     expect(c.serverPort).toBe(4800);
     expect(c.hindsightUrl).toBe("http://localhost:8888");
     expect(c.hindsightApiKey).toBeUndefined();
-    expect(c.hindsightUiUrl).toBeUndefined();
   });
 
   it("reads the version from HOS_VERSION, and names it development when HOS_VERSION is unset or empty", () => {
@@ -28,10 +27,9 @@ describe("loadConfig", () => {
   });
 
   it("parses overrides", () => {
-    const c = loadConfig({ ...valid, HOS_SERVER_PORT: "5000", HOS_HINDSIGHT_API_KEY: "k", HOS_HINDSIGHT_UI_URL: "http://localhost:3001" });
+    const c = loadConfig({ ...valid, HOS_SERVER_PORT: "5000", HOS_HINDSIGHT_API_KEY: "k" });
     expect(c.serverPort).toBe(5000);
     expect(c.hindsightApiKey).toBe("k");
-    expect(c.hindsightUiUrl).toBe("http://localhost:3001");
   });
 
   it("throws a readable error listing every problem", () => {
@@ -58,9 +56,8 @@ describe("loadConfig", () => {
   });
 
   it("treats empty-string values as unset", () => {
-    const c = loadConfig({ ...valid, HOS_HINDSIGHT_API_KEY: "", HOS_HINDSIGHT_UI_URL: "", HOS_SERVER_PORT: "" });
+    const c = loadConfig({ ...valid, HOS_HINDSIGHT_API_KEY: "", HOS_SERVER_PORT: "" });
     expect(c.hindsightApiKey).toBeUndefined();
-    expect(c.hindsightUiUrl).toBeUndefined();
     expect(c.serverPort).toBe(4800);
   });
 

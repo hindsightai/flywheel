@@ -297,15 +297,6 @@ const definition: SolutionInput = {
       template: ["# Post record", "", "One line per post: the date, the channel, the piece it comes from and the link of the post.", "", "## Skipped slots", "", "## Posted", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason the lead or a person sends a version back more than once.",
-      "Record which versions got more engagement, with the channel, the point and the slot they had in common.",
-      "Record which kinds of piece got no engagement on a channel.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so setup offers no north star. The lead declares the measure when a channel can be read. */
   northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A social post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */

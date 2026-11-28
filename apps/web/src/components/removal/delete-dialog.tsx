@@ -66,7 +66,7 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
             {errorMessage(preview.error)}
           </p>
         ) : null}
-        {preview.data ? <Counts kind={kind} preview={preview.data} /> : null}
+        {preview.data ? <Counts preview={preview.data} /> : null}
         <form className="flex flex-col gap-3" onSubmit={submit}>
           {/* The name shows in a code box with its copy button right after it, so the person types or pastes the exact text. */}
           <div className="flex flex-col gap-1.5">
@@ -113,8 +113,8 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
   );
 }
 
-/** One sentence for each count above zero, then the memory, the tools and what stays. */
-function Counts({ kind, preview }: { kind: RemovalKind; preview: RemovalPreview }) {
+/** One sentence for each count above zero, then the tools and what stays. */
+function Counts({ preview }: { preview: RemovalPreview }) {
   const t = useTranslations("removal");
   const counted = COUNTED.filter((key) => preview[key] > 0);
   return (
@@ -123,7 +123,6 @@ function Counts({ kind, preview }: { kind: RemovalKind; preview: RemovalPreview 
         {counted.map((key) => (
           <li key={key}>{t(`goes.${key}`, { count: preview[key] })}</li>
         ))}
-        <li>{t(kind === "function" ? "goes.memoryFunction" : "goes.memoryTeam", { count: preview.memoryDocuments })}</li>
         {preview.toolsToOrganization.length > 0 ? <li>{t("goes.tools", { count: preview.toolsToOrganization.length, tools: preview.toolsToOrganization.join(", ") })}</li> : null}
       </ul>
       <p className="text-muted-foreground">{t("stays", { count: preview.closedTasks })}</p>

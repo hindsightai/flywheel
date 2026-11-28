@@ -9,7 +9,6 @@ import {
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
-  deriveAgentScope,
   HeartbeatPolicy,
   pickDefaultManager,
   Slug,
@@ -22,7 +21,6 @@ import {
   type AgentHireByAgent,
   type AgentHired,
   type AgentHireRequested,
-  type AgentMemory,
   type AgentPatch,
   type EnvironmentTest,
   type OrgChart,
@@ -51,21 +49,14 @@ import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
-import { bankUrl } from "./companies";
-import type { OrganizationBanks } from "../slots/banks";
-import { findFunction, listFunctions } from "../repos/business-functions";
-import { findTeam } from "../repos/teams";
-import { createTeamBanks } from "./team-banks";
+import { listFunctions } from "../repos/business-functions";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 
 export interface AgentServiceDeps {
   db: Database;
-  /** Task 7.1: the MEMORY slot gives each organization its client and bank. */
-  banks: OrganizationBanks;
   log: Logger;
-  hindsightUiUrl: string | undefined;
   keys: AgentKeyService;
   blockers: BlockerService;
   wakes: WakeService;
@@ -744,27 +735,6 @@ export function createAgentService(deps: AgentServiceDeps) {
       return { roots: buildOrgChart(active) };
     },
 
-    /** Spec §7: scope from §7a, documents = countDocuments(bankId, [agent:<slug>]). No Hindsight call is made for the scope itself. */
-    async memory(companyId: string, id: string): Promise<AgentMemory> {
-      const company = await requireCompany(companyId);
-      const agent = await repo.findAgent(db, companyId, id);
-      if (!agent) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-      const chart = (await repo.listAgents(db, companyId)).map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        reportsToAgentId: row.reportsToAgentId,
-        status: repo.toApiStatus(row.status),
-      }));
-      const scope = deriveAgentScope(agent.id, chart);
-      // Part A: the agent's memories are in the bank of its team. An agent on no team has no bank, and no memory.
-      const teamId = agent.teamId ?? (agent.businessFunctionId ? ((await findFunction(db, companyId, agent.businessFunctionId))?.teamId ?? null) : null);
-      const team = teamId ? await findTeam(db, companyId, teamId) : null;
-      if (!team) return { bankId: "", scope, documents: 0 };
-      const { hindsight, bankId } = await createTeamBanks({ db, banks: deps.banks, log: deps.log }).of(company, team);
-      const documents = await hindsight.countDocuments(bankId, [scope.defaultWriteTag]);
-      const url = bankUrl(deps.hindsightUiUrl, bankId);
-      return { bankId, scope, documents, ...(url ? { hindsightUrl: url } : {}) };
-    },
   };
 }
 

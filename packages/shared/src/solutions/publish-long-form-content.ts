@@ -325,16 +325,6 @@ const definition: SolutionInput = {
       template: ["# Publish record", "", "One line per piece published: the date, the format, the topic, the title and the URL.", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason the lead or a person sends a piece back more than once.",
-      "Record which pieces gained visits, their format, and what those pieces had in common.",
-      "Record which topics brought no visits two months after the piece went out.",
-      "Record which topics did better as a video than as an article, and the reverse.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
   northStar: {
     measures: [

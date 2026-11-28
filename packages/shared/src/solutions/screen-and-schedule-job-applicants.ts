@@ -272,15 +272,6 @@ const definition: SolutionInput = {
       template: ["# Interview record", "", "One line per interview booked: the applicant, the role, the date, and who is on the panel.", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a person changes a screening decision, with the count of applicants.",
-      "Record which points of the bar rejected the most applicants.",
-      "Record how many days each step took, and which step was slowest.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "fill-roles-faster",

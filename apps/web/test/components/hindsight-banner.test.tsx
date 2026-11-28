@@ -20,7 +20,7 @@ describe("HindsightBanner", () => {
     renderWithProviders(<HindsightBanner />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Memory service unreachable");
-    expect(alert).toHaveTextContent("Agents can't learn or remember until it is back.");
+    expect(alert).toHaveTextContent("A note from you cannot become a rule until it is back.");
     expect(alert).not.toHaveTextContent("ECONNREFUSED");
     expect(alert).not.toHaveTextContent("Hindsight");
     await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));

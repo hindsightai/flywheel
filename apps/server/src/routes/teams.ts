@@ -76,7 +76,7 @@ const removeRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/teams/{id}",
   tags,
-  summary: "Stop the team's work, delete the memory of each function, then delete the team and its functions",
+  summary: "Stop the team's work, delete the team's bank, then delete the team and its functions",
   request: { params: CompanyScopedIdParam },
   responses: {
     204: { description: "Deleted" },

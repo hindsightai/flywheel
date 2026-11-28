@@ -251,8 +251,7 @@ export function createPlanService(deps: PlanServiceDeps) {
        * Battlecards". The team's address now follows the name. The app has no redirect, so a link to the old
        * address stops working.
        *
-       * The function keeps its slug. Memory tags every item of the function `fn:<slug>`, and the install set the
-       * observation strategy on that tag. A new slug would hide them from the team.
+       * The function keeps its slug. The directive of each rule of the function carries the tag `fn:<slug>`.
        */
       const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
       const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));

@@ -3,7 +3,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty plan, the standard guardrails and an empty memory. The person gives a first task.
+ * One agent, an empty plan and the standard guardrails. The person gives a first task.
  * Part 9: the lead writes the plan from it. The plan is accepted. Then the lead hires the team it names.
  *
  * The entry declares no deliverable type, no stages, no routine, no number and no rule. The lead declares
@@ -99,16 +99,6 @@ const definition: SolutionInput = {
     },
   ],
   skills: LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
-  memory: {
-    observations: [
-      "Record one lesson for each reason the person sends work back more than once.",
-      "Record each instruction the person gave, and the change to the plan it caused.",
-      "Record which roles, deliverable types and routines the team added, and why.",
-      "Record which work the person approved with no change, and what that work had in common.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "start-new-work",

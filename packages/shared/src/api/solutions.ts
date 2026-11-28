@@ -859,19 +859,6 @@ export const SolutionGoal = z
   .meta({ id: "SolutionGoal" });
 export type SolutionGoal = z.infer<typeof SolutionGoal>;
 
-/**
- * Part 5, Task 5.4: what the team's memory learns from its work.
- *
- * `observations` is the team's observations mission in the organization's bank. The install sets it as the
- * consolidation strategy for the scope `fn:<function slug>`. Another team's strategy stays as it was.
- */
-export const SolutionMemory = z
-  .object({
-    observations: z.string().trim().min(1).max(4000),
-  })
-  .meta({ id: "SolutionMemory" });
-export type SolutionMemory = z.infer<typeof SolutionMemory>;
-
 // ---- the whole thing ----
 
 /**
@@ -924,8 +911,6 @@ export const Solution = z
      * Optional only so that an object written before Task 9.4 still parses. Every catalog entry declares one.
      */
     plan: SolutionDraftPlan.optional(),
-    /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
-    memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
     /** The measures a north star of this entry can read. Null: the install sets no north star. */
     northStar: SolutionNorthStar.nullable().default(null),

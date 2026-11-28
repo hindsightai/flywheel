@@ -251,15 +251,6 @@ const definition: SolutionInput = {
       template: ["# Onboarding record", "", "One block per hire: the start date, what was ready, what was late, and what they said was missing.", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each item that was still missing on a first day, with the count of hires.",
-      "Record which accounts waited longest for a person to grant them, and how many days.",
-      "Record one lesson for each reason a person sends a checklist step back more than once.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "ready-on-day-one",

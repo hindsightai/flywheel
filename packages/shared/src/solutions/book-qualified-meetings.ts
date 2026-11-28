@@ -266,15 +266,6 @@ const definition: SolutionInput = {
       template: ["# Outreach record", "", "## This week", "", "## What replied", "", "## What did not", "", "## What we changed", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a person sends a message back more than once.",
-      "Record which leads replied and booked a meeting, and what those leads had in common.",
-      "Record which messages got a reply, with the reply count for each kind of message.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "fill-the-calendar",

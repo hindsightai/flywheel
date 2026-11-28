@@ -150,20 +150,6 @@ function difference(after: Map<string, number> | null, before: Map<string, numbe
 const total = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 const listed = (counts: Map<string, number>) => [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ");
 
-/** Waits until the bank has no pending operation, so the LLM count holds the work the fixture started. */
-async function settle(client: HindsightBanks, bankId: string, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      if ((await client.getBankStats(bankId)).pendingOperations === 0) return true;
-    } catch {
-      return false;
-    }
-    await new Promise((r) => setTimeout(r, 2000));
-  }
-  return false;
-}
-
 /** The SKILL.md of a fixture skill. A body with no front matter gets one. */
 function catalogSkill(skill: Fixture["skills"][number]): CatalogSkill {
   const body = skill.body.startsWith("---\n") ? skill.body : `---\nname: ${skill.slug}\ndescription: ${skill.description}\nversion: 1\n---\n\n${skill.body}`;
@@ -281,13 +267,12 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
   const extra = amendments.filter((a) => !fixture.contradicted.some((line) => skillIds.get(line.skill) === a.skillId && quoteMatches(a.quote, line.line)));
   if (extra.length > 0) console.log(`  The sweep also amended ${extra.length} line(s) that the fixture does not mark.`);
 
-  const settled = await settle(client, bankId, 180_000);
   const after = await llmCalls(url);
   const used = difference(after, before);
   const ops = new Map<string, number>();
   for (const [op, n] of counts) if (n - (calls.get(op) ?? 0) > 0) ops.set(op, n - (calls.get(op) ?? 0));
   console.log(`  Hindsight calls by the server: ${listed(ops)}`);
-  console.log(`  LLM calls in Hindsight: ${used ? `${total(used)} (${listed(used)})` : "unknown: the server has no /metrics page"}${settled ? "" : ". The bank still had pending work, so the count is low"}`);
+  console.log(`  LLM calls in Hindsight: ${used ? `${total(used)} (${listed(used)})` : "unknown: the server has no /metrics page"}`);
 
   const result: FixtureResult = { name: fixture.name, repeats, news, nones, sweep, failed: false };
   result.failed = [repeats, news, nones, sweep].some((share) => {

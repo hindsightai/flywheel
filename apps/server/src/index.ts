@@ -60,11 +60,11 @@ export async function main() {
       ? createFakeHindsight()
       : createRealHindsight({ baseUrl: config.hindsightUrl, apiKey: config.hindsightApiKey });
   if (config.hindsightMode === "fake") {
-    log.warn("HOS_HINDSIGHT_MODE=fake: bank provisioning and memory stats are simulated in memory; no banks are created in Hindsight");
+    log.warn("HOS_HINDSIGHT_MODE=fake: the banks are simulated in memory; no bank is created in Hindsight");
   } else {
     void hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }).then((probe) => {
       if (probe.ok) log.info(`Hindsight reachable at ${config.hindsightUrl}`, { latencyMs: probe.latencyMs });
-      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); company creation and memory stats answer 502 until it is up; run \`hindsight-os doctor\``);
+      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); a team create answers 502 until it is up, and no note becomes a rule; run \`hindsight-os doctor\``);
     });
   }
   // Built once: the fake harness exists outside production (and whenever HOS_FAKE_ADAPTER=1 asks for it).
@@ -126,13 +126,10 @@ export async function main() {
   // with a time cap. A refresh writes `{}` for a tool with no annotations, so the next boot opens no session.
   void services.toolCatalogStart.run().catch((err) => log.error("could not read the tool catalogs and the waiting calls again", { error: describeError(err) }));
 
-  // PRD 4.15.2: a team bank made before the label groups existed gets them now. Each later change writes them again.
-  void services.memory.syncAllLabels().catch((err) => log.error("could not write the label groups of the team banks", { error: describeError(err) }));
-
-  // Task I1: every team bank gets the bank template. Then Task C3: each person rule is a directive in its team's
-  // bank, and a failed write waits for this resync. The template writes `person-outranks` too, so the two run one
-  // after the other. Neither one holds the start of the server, and each logs a bank that fails.
-  void services.memory
+  // Every team bank gets the bank template. Then each person rule is a directive in its team's bank, and a failed
+  // write waits for this resync. The template writes `person-outranks` too, so the two run one after the other.
+  // Neither one holds the start of the server, and each logs a bank that fails.
+  void services.teamBanks
     .syncAllTemplates()
     .catch((err) => log.error("could not write the bank template", { error: describeError(err) }))
     .then(() => services.personRules.syncAllDirectives())

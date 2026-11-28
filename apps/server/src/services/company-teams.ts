@@ -18,7 +18,7 @@ import { createTeamBanks } from "./team-banks";
 export interface TeamServiceDeps {
   db: Database;
   log: Logger;
-  /** Part A: each team gets its own Hindsight bank when it is made. With none, a team gets its bank on its first memory. */
+  /** Part A: each team gets its own Hindsight bank when it is made. With none, a team gets its bank when a note of the person needs it. */
   banks?: OrganizationBanks | undefined;
   /** Part C: a change of the team lead gives the kept routines of each function to the new lead. */
   keptRoutines?: KeptRoutineHook | undefined;

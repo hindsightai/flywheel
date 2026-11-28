@@ -272,15 +272,6 @@ const definition: SolutionInput = {
       template: ["# Where visitors leave", "", "## The steps a visitor takes", "", "## Where most of them stop", "", "## What we have already tried", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each test that ended, with the arm that won, the number and the window.",
-      "Record which kinds of change raised the signup rate, and which did not.",
-      "Record one lesson for each reason the Checker or a person stopped a test before it went live.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   goals: [
     {
       key: "more-signups",

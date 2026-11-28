@@ -114,8 +114,8 @@ A test compares two values of one choice and has a review date. The lead keeps t
 </tr>
 <tr>
 <td align="center">
-<h3>🧠 Memory that compounds</h3>
-The server saves each review, result and correction to Hindsight. An agent searches that memory when its work needs it.
+<h3>🧠 Notes that become rules</h3>
+A note from you becomes a rule. Hindsight writes the rule from your words, and each later run reads it.
 </td>
 <td align="center">
 <h3>📊 Readings tied to work</h3>
@@ -236,21 +236,21 @@ agents do the work through the tools the server gives them.
          ▲              ▲              ▲              ▲
    ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐
    │  Postgres │  │ Hindsight │  │Claude Code│  │   Codex   │
-   │   facts   │  │   memory  │  │ agent CLI │  │ agent CLI │
+   │   facts   │  │   rules   │  │ agent CLI │  │ agent CLI │
    └───────────┘  └───────────┘  └───────────┘  └───────────┘
 ```
 
 ### Architecture
 
-Hindsight OS is built on Hindsight agent memory. It keeps three kinds of information, each in its own place:
+Hindsight OS keeps three kinds of information, each in its own place:
 
 | What | Where it lives |
 | --- | --- |
 | **Facts:** tasks, work products, readings, every version of the plan | Postgres |
 | **Arithmetic:** medians, sample sizes, change over time | Server code. Agents never do the math. |
-| **Experience:** what worked, what failed, what you corrected | Hindsight |
+| **Rules:** what you told the team to do and what you forbade | Postgres. Hindsight writes each rule from your note. |
 
-Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. A note from you becomes a rule, and each later run reads the rule. If you send a post back as "too salesy," you won't have to say it again.
+A note from you becomes a rule, and each later run reads the rule. Hindsight writes the rule from your words and finds each skill line that conflicts with it. If you send a post back as "too salesy," you won't have to say it again.
 
 ### Where agents run
 
@@ -351,7 +351,7 @@ HOS_HINDSIGHT_URL=http://localhost:8888
 **How is Hindsight OS different from Claude Code or Codex?**
 
 Hindsight OS uses them. Each agent runs on the coding agent CLI you already have. Hindsight OS gives the agents a
-plan, a team, the numbers, memory and your rules.
+plan, a team, the numbers and your rules.
 
 **What does it cost to run?**
 
@@ -365,7 +365,7 @@ No. An agent wakes for an assignment, a comment, an answer or a routine. A super
 
 **Does it remember across runs?**
 
-Yes. The server saves every review, result, correction and plan change to Hindsight. Your notes become rules, and each run reads its rules.
+Yes. The goals, the tests, the results and the documents of the team are in Postgres. An agent reads them with its tools. Your notes become rules, and each run reads its rules.
 
 **Can I run more than one function?**
 
@@ -397,7 +397,7 @@ pnpm check       # every check, then the build
 
 ```
 apps/
-  server/            Hono API, the scheduler, the agent runtime, the memory service    :4800
+  server/            Hono API, the scheduler, the agent runtime                        :4800
   web/               Next.js web app                                                    :3200
 packages/
   agent-mcp/         The tools agents call: record_reading, read_progress, write_plan, …

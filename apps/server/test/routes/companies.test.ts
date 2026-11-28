@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import { companies } from "@hindsight-os/db";
-import { HindsightError } from "@hindsight-os/hindsight-client";
-import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
+import { MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
 import { createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -119,36 +118,6 @@ describe("POST /api/v1/companies", () => {
     expect(overview.policies).toContainEqual(
       expect.objectContaining({ scopeKind: "company", scopeId: body.id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }),
     );
-  });
-
-  /** Part 5, Task 5.4 and Part A: one bank for each team, set up for what the team learns from. */
-  it("sets the team bank's retain mission and turns on redaction", async () => {
-    const { res, body } = await create();
-    expect(res.status).toBe(201);
-    expect((await aTeam(body.id)).id).toBeTruthy();
-    const config = await ctx.hindsight.getBankConfig(teamBank);
-    expect(config.retainMission).toBe(BANK_RETAIN_MISSION);
-    for (const kept of ["Keep each decision, with who made it and why.", "Keep each result, with its number and the date it was true.", "Keep each correction from a person.", "Keep each lesson from an agent's look-back"]) expect(config.retainMission).toContain(kept);
-    for (const never of ["status change", "greeting", "an instruction that only repeats an earlier one", "raw tool output", "a secret"]) expect(config.retainMission).toContain(never);
-    expect(config.memoryDefense).toEqual({ enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] });
-    // No team is installed yet, so the bank has no observation strategy.
-    expect(config.observationStrategies).toEqual([]);
-  });
-
-  it("creates no team when Hindsight refuses the team bank's config", async () => {
-    const { body: company } = await create();
-    const real = ctx.hindsight.updateBankConfig;
-    ctx.hindsight.updateBankConfig = async (bankId) => {
-      throw new HindsightError({ operation: "updateBankConfig", bankId, message: "Hindsight updateBankConfig failed with HTTP 422" });
-    };
-    try {
-      const res = await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Studio", slug: "studio" });
-      expect(res.status).toBe(502);
-      expect((await res.json()).error.details).toEqual({ operation: "updateBankConfig", bankId: teamBank });
-    } finally {
-      ctx.hindsight.updateBankConfig = real;
-    }
-    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/teams`)).json()).items).toEqual([]);
   });
 
   it("accepts an explicit task key and disposition, and a team bank takes the disposition", async () => {
@@ -319,54 +288,5 @@ describe("DELETE /api/v1/companies/{id}", () => {
     ctx.hindsight.setUnreachable(null);
     expect((await ctx.request("GET", `/api/v1/companies/${created.id}`)).status).toBe(200);
     expect((await ctx.request("DELETE", `/api/v1/companies/${UNKNOWN}`)).status).toBe(404);
-  });
-});
-
-describe("GET /api/v1/companies/{companyId}/memory", () => {
-  it("returns the sum of the team banks' stats and mental-model counts", async () => {
-    const { body: created } = await create();
-    await aTeam(created.id);
-    await createTeam(ctx, created.id, { name: "Search", slug: "search" });
-    ctx.hindsight.addDocument(teamBank, ["company"]);
-    ctx.hindsight.addDocument("hos-acme-video-search", ["company"]);
-    ctx.hindsight.setMentalModels(teamBank, 2);
-    const res = await ctx.request("GET", `/api/v1/companies/${created.id}/memory`);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect({ ...body, bankIds: [...body.bankIds].sort() }).toEqual({
-      bankIds: ["hos-acme-video-search", teamBank],
-      memories: 0,
-      documents: 2,
-      observations: 0,
-      // The 2 set here, and the bank template's "What the person told us" in each of the 2 banks (Task I1).
-      mentalModels: 4,
-      lastMemoryWriteAt: null,
-      lastConsolidatedAt: null,
-      pendingOperations: 0,
-      failedOperations: 0,
-    });
-  });
-
-  it("maps a Hindsight failure to 502 and an unknown company to 404", async () => {
-    const { body: created } = await create();
-    await aTeam(created.id);
-    ctx.hindsight.setUnreachable("down");
-    const res = await ctx.request("GET", `/api/v1/companies/${created.id}/memory`);
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.details.operation).toMatch(/getBankStats|countMentalModels/);
-    expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN}/memory`)).status).toBe(404);
-  });
-
-  it("adds the Hindsight link when HOS_HINDSIGHT_UI_URL is configured", async () => {
-    const linked = await createTestContext({ hindsightUiUrl: "http://localhost:3001/" });
-    try {
-      const res = await linked.request("POST", "/api/v1/companies", acme);
-      const created = await res.json();
-      await createTeam(linked, created.id, { name: "Studio", slug: "studio" });
-      const memory = await (await linked.request("GET", `/api/v1/companies/${created.id}/memory`)).json();
-      expect(memory.hindsightUrl).toBe(`http://localhost:3001/banks/${teamBank}`);
-    } finally {
-      await linked.close();
-    }
   });
 });

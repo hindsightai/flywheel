@@ -18,7 +18,6 @@ import { measureGoalStartsWithin } from "./goals";
 import { defineKpiWithin, kpiOf } from "./kpis";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { ConnectTasksService } from "./connect-tasks";
-import type { MemoryService } from "./memory";
 
 export interface FactServiceDeps {
   db: Database;
@@ -32,8 +31,6 @@ export interface FactServiceDeps {
    * agent-written fact records `agent`, which is what the server does when it cannot prove anything better.
    */
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
-  /** The label groups of the team bank follow each measure. */
-  memory?: Pick<MemoryService, "syncLabelsOf"> | undefined;
   /** A reading through a signed-in browser or a connector closes the setup task that asked to connect that tool. */
   connectTasks?: Pick<ConnectTasksService, "readThroughWithin"> | undefined;
 }
@@ -460,8 +457,6 @@ export function createFactService(deps: FactServiceDeps) {
         await defineKpiWithin(tx, companyId, functionId, kpiOf(made, position));
         return made;
       });
-      // PRD 4.15.2: the key of the measure goes into the label groups of the team bank.
-      void deps.memory?.syncLabelsOf(companyId, functionId);
       return measure;
     },
 

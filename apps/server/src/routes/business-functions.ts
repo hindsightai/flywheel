@@ -112,7 +112,7 @@ const r = {
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/removal",
     tags,
-    summary: "What a delete of the function removes: its agents, tasks, routines, measures, rules, documents and memory",
+    summary: "What a delete of the function removes: its agents, tasks, routines, measures, rules and documents",
     request: { params: CompanyScopedIdParam },
     responses: { 200: json("What the delete removes", RemovalPreview), 400: errorResponse("Malformed id"), 403: errorResponse("Only a person can delete a function"), 404: notFound },
   }),
@@ -120,7 +120,7 @@ const r = {
     method: "delete",
     path: "/api/v1/companies/{companyId}/business-functions/{id}",
     tags,
-    summary: "Stop the function's work, delete its memory in the bank, then delete it. Closed tasks and runs stay",
+    summary: "Stop the function's work, then delete it. Closed tasks and runs stay",
     request: { params: CompanyScopedIdParam },
     responses: {
       204: { description: "Deleted" },

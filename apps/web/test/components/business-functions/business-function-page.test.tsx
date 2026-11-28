@@ -380,7 +380,7 @@ describe("BusinessFunctionPage", () => {
   /** The delete plan of 2026-11-02, Task 7: the delete sits at the foot, and after it the page goes to the team. */
   it("deletes the function from the foot of the page and goes to its team", async () => {
     const fnPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`);
-    const preview = { name: "Example channel", agents: 1, openTasks: 0, closedTasks: 2, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
+    const preview = { name: "Example channel", agents: 1, openTasks: 0, closedTasks: 2, routines: 0, measures: 0, rules: 0, documents: 0, toolsToOrganization: [] };
     const calls = mockFetch([
       ...routes(),
       { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
@@ -391,8 +391,7 @@ describe("BusinessFunctionPage", () => {
     const section = await screen.findByTestId("delete-section");
     expect(section.parentElement?.lastElementChild).toBe(section);
     await userEvent.click(within(section).getByRole("button", { name: "Delete this function" }));
-    expect(await screen.findByText("The function has no memory documents.")).toBeInTheDocument();
-    expect(screen.getByText("2 closed tasks and the run history stay.")).toBeInTheDocument();
+    expect(await screen.findByText("2 closed tasks and the run history stay.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Type Example channel to confirm"), "Example channel");
     await userEvent.click(screen.getByRole("button", { name: "Delete Example channel" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));

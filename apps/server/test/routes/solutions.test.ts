@@ -47,11 +47,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty-four parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-three parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "goals", "identity", "key", "memory", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "goals", "identity", "key", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -168,15 +168,12 @@ describe("purposeOfPlan", () => {
 /** Part A: the bank of the team an install made or joined. */
 const bankOf = (installed: { teamSlug: string }) => `hos-acme-${installed.teamSlug}`;
 
-/** Part 5, Task 5.4 and Part A: each team's bank learns the team's work under the team's own instruction. */
-describe("the team's observation strategy", () => {
-  const strategies = async (bank: string) => (await ctx.hindsight.getBankConfig(bank)).observationStrategies;
-
-  it("an install makes the team's bank and adds the team's strategy, scoped to fn:<function slug>, from the entry's memory", async () => {
+/** Part A: an install makes the bank of its team. */
+describe("the bank of an installed team", () => {
+  it("an install makes the team's bank, with the directive of the template", async () => {
     const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     expect(res.status).toBe(201);
-    expect(await strategies(bankOf(body))).toEqual([{ scopes: [["fn:battlecards"]], mission: SOLUTIONS["watch-competitors"]!.memory!.observations }]);
-    expect((await ctx.hindsight.getBankConfig(bankOf(body))).retainMission).toContain("Keep each decision");
+    expect([...ctx.hindsight.banks.get(bankOf(body))!.directives.keys()]).toContain("person-outranks");
   });
 
   it("the team bank's reflect mission is the purpose in the team's plan", async () => {
@@ -217,13 +214,12 @@ describe("the team's observation strategy", () => {
     expect(mission()).toBe("Sales teams read a card before each call.");
   });
 
-  it("a second team's install goes into its own bank, and leaves the first team's strategy as it was", async () => {
+  it("a second team's install goes into its own bank", async () => {
     const one = (await instantiate({ name: "Battlecards" }, companyId, "watch-competitors")).body;
-    const first = await strategies(bankOf(one));
     const two = (await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel")).body;
     expect(bankOf(two)).not.toBe(bankOf(one));
-    expect(await strategies(bankOf(one))).toEqual(first);
-    expect(await strategies(bankOf(two))).toEqual([{ scopes: [["fn:channel"]], mission: SOLUTIONS["run-a-youtube-channel"]!.memory!.observations }]);
+    expect(ctx.hindsight.banks.has(bankOf(one))).toBe(true);
+    expect(ctx.hindsight.banks.has(bankOf(two))).toBe(true);
   });
 
   it("a Hindsight failure is logged, and the install stands", async () => {
@@ -239,19 +235,6 @@ describe("the team's observation strategy", () => {
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
     expect(functions.items.map((fn: { slug: string }) => fn.slug)).toEqual(["battlecards"]);
     expect(ctx.hindsight.banks.has(bankOf(installed!))).toBe(false);
-  });
-});
-
-describe("an install while Hindsight fails", () => {
-  it("keeps the install, and makes no model", async () => {
-    ctx.hindsight.setUnreachable("timeout");
-    try {
-      const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-      expect(res.status).toBe(201);
-    } finally {
-      ctx.hindsight.setUnreachable(null);
-    }
-    expect([...ctx.hindsight.banks.values()].every((b) => b.models.size === 0)).toBe(true);
   });
 });
 

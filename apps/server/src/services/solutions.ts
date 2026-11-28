@@ -114,10 +114,7 @@ export interface SolutionServiceDeps {
    * harness cannot run gives way to that default.
    */
   harnessModels: (kind: string) => Promise<HarnessModels>;
-  /**
-   * Part 5, Task 5.4: the team's observation strategy in the organization's bank, scoped to `fn:<function slug>`.
-   * Absent, an install sets none.
-   */
+  /** The bank of the team an install made or joined. Absent, an install makes none. */
   banks?: OrganizationBanks | undefined;
   /** Part C: the routines the server keeps for the lead of each function. */
   keptRoutines?: Pick<KeptRoutineHook, "ensureKeptRoutinesWithin"> | undefined;
@@ -939,28 +936,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   /**
-   * Part 5, Task 5.4: after the commit, the team's observation strategy goes into the team's bank.
-   *
-   * Part A: the team's bank is made or updated first, with the purpose of the plan the install wrote. The strategy
-   * claims the scopes tagged `fn:<function slug>`. It replaces only this function's earlier strategy, so another
-   * function of the team keeps its own. A Hindsight failure is logged and the install stands. The first memory of
-   * the team makes the bank then.
-   */
-  async function setTeamObservations(companyId: string, solution: Solution, teamId: string, functionSlug: string): Promise<void> {
-    if (!deps.banks) return;
-    try {
-      const organization = await findCompanyById(db, companyId);
-      const team = organization ? await findTeam(db, companyId, teamId) : null;
-      if (!organization || !team) return;
-      const { hindsight, bankId } = await createTeamBanks({ db, banks: deps.banks, log }).ensure(organization, team);
-      if (solution.memory) await hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
-    } catch (err) {
-      log.warn("the team's bank or observation strategy did not reach Hindsight", { companyId, solutionKey: solution.key, teamId, functionSlug, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-
-  /**
    * What the hires run on.
    *
    * The person chooses it on the discovery screen. With no choice the registry probes the machine for its
@@ -971,9 +946,19 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return { harness, known: await deps.harnessModels(harness.kind) };
   }
 
-  /** The steps after a pick commits. Each one reaches Hindsight, and a failure is logged inside, so the install stands. */
+  /**
+   * After a pick commits, the team's bank is made or updated, with the purpose of the plan the install wrote. A
+   * Hindsight failure is logged and the install stands.
+   */
   async function afterPick(companyId: string, solution: Solution, installed: SolutionInstantiated): Promise<void> {
-    await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
+    if (!deps.banks) return;
+    try {
+      const organization = await findCompanyById(db, companyId);
+      const team = organization ? await findTeam(db, companyId, installed.teamId) : null;
+      if (organization && team) await createTeamBanks({ db, banks: deps.banks, log }).ensure(organization, team);
+    } catch (err) {
+      log.warn("the team's bank did not reach Hindsight", { companyId, solutionKey: solution.key, teamId: installed.teamId, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */

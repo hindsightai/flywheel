@@ -20,14 +20,12 @@ import {
   type Database,
   type Executor,
 } from "@hindsight-os/db";
-import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { Actor, RemovalPreview } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest } from "../repos/access-requests";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { deleteDocumentsByOwner } from "../repos/documents";
-import { deleteLinks } from "../repos/hindsight-links";
 import type { OrganizationBanks } from "../slots/banks";
 import { toolsOfConnection } from "./connection-reach";
 import { createTeamBanks } from "./team-banks";
@@ -36,8 +34,8 @@ import { createTeamBanks } from "./team-banks";
  * The delete of a business function, and of a team.
  *
  * The order is fixed. First the work stops: the agents pause, their runs are asked to stop, the routines go off.
- * Then the function's memory goes from the bank. Then the rows go, in one transaction. A bank failure stops the
- * delete after the first step. The function stays, stopped, and a second delete finishes the job.
+ * Then the rows go, in one transaction. A team also loses its bank between the two steps. A bank failure stops the
+ * delete of the team there. The team stays, stopped, and a second delete finishes the job.
  */
 export interface FunctionRemovalDeps {
   db: Database;
@@ -49,7 +47,7 @@ export interface FunctionRemovalDeps {
   };
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
   tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean> };
-  /** How long the delete waits for a running run to end before it deletes memory. Tests set it short. */
+  /** How long the delete waits for a running run to end before it deletes the rows. Tests set it short. */
   runsEndWithinMs?: number;
 }
 
@@ -74,8 +72,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     if (!row) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
     return row;
   }
-
-  const tagOf = (fn: FunctionRow) => `fn:${fn.slug}`;
 
   async function requireTeam(executor: Executor, companyId: string, teamId: string): Promise<TeamRow> {
     const [row] = await executor.select().from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
@@ -171,8 +167,8 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   /**
    * Stop the runs, and wait until none of them runs.
    *
-   * A cancel only asks a running run to stop. Until it ends, it can still write memory under the function's tag.
-   * So the delete waits for the end before it deletes memory. A run that has not ended in time stops the delete.
+   * A cancel only asks a running run to stop. Until it ends, it can still write rows of the function.
+   * So the delete waits for the end before it deletes the rows. A run that has not ended in time stops the delete.
    * The function stays stopped, and a second delete tries again.
    */
   async function cancelRuns(companyId: string, agentIds: string[]): Promise<void> {
@@ -203,39 +199,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   }
 
   /**
-   * Step 2: delete every document and every mental model tagged `fn:<slug>` in the bank of the function's team.
-   *
-   * A Hindsight failure throws, and the delete stops here. A bank that does not exist holds nothing to delete.
-   * Hindsight lists a model with no tags under any tag filter, so each model is checked for the tag itself.
-   */
-  async function forgetFunction(companyId: string, fn: FunctionRow): Promise<number> {
-    const company = await requireCompany(db, companyId);
-    const target = await teamBanks.existing(company, fn.teamId);
-    if (!target) return 0;
-    const { hindsight, bankId } = target;
-    const tag = tagOf(fn);
-    let ids: string[];
-    try {
-      ids = await hindsight.listDocumentIds(bankId, [tag]);
-    } catch (err) {
-      if (err instanceof HindsightError && err.status === 404) return 0;
-      throw err;
-    }
-    for (const id of ids) await hindsight.deleteDocument(bankId, id);
-    for (const model of await hindsight.listMentalModels(bankId, { tags: [tag] })) {
-      if (!model.tags.includes(tag)) continue;
-      try {
-        await hindsight.deleteMentalModel(bankId, model.id);
-      } catch (err) {
-        if (!(err instanceof HindsightError && err.status === 404)) throw err;
-      }
-    }
-    log.info("function memory deleted", { companyId, businessFunctionId: fn.id, documents: ids.length });
-    return ids.length;
-  }
-
-  /**
-   * Step 3, on the caller's transaction: delete the function's rows.
+   * Step 2, on the caller's transaction: delete the function's rows.
    *
    * The open tasks close through the task service, so their requests and blockers close the usual way. A pending
    * sign-in request on such a task is declined. The agents retire after their tasks close. The function's work
@@ -248,8 +212,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     await tx.delete(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, fn.id)));
     await tx.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, fn.id)));
     for (const pipelineId of await pipelineIdsOf(tx, companyId, fn)) {
-      const documentIds = await deleteDocumentsByOwner(tx, companyId, "pipeline", pipelineId);
-      await deleteLinks(tx, companyId, "document", documentIds);
+      await deleteDocumentsByOwner(tx, companyId, "pipeline", pipelineId);
       await tx.delete(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId)));
     }
     // The function's tests, goals and hypotheses go first, each in its own statement. An agent hired for one of them
@@ -281,7 +244,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   }
 
   /** The counts for one function, with no writes. */
-  async function countFunction(companyId: string, fn: FunctionRow): Promise<Omit<RemovalPreview, "name" | "memoryDocuments" | "toolsToOrganization"> & { agentIds: string[] }> {
+  async function countFunction(companyId: string, fn: FunctionRow): Promise<Omit<RemovalPreview, "name" | "toolsToOrganization"> & { agentIds: string[] }> {
     const agentIds = await agentIdsOf(db, companyId, fn);
     const open = await openTaskIdsOf(db, companyId, [fn.id], agentIds);
     const [closed] = await db.select({ n: count() }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), inArray(tasks.status, [...CLOSED])));
@@ -305,25 +268,11 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     };
   }
 
-  /** How many documents in the team's bank carry the function's tag. A bank that does not exist holds none. */
-  async function countMemory(companyId: string, fn: FunctionRow): Promise<number> {
-    const company = await requireCompany(db, companyId);
-    const target = await teamBanks.existing(company, fn.teamId);
-    if (!target) return 0;
-    const { hindsight, bankId } = target;
-    try {
-      return await hindsight.countDocuments(bankId, [tagOf(fn)]);
-    } catch (err) {
-      if (err instanceof HindsightError && err.status === 404) return 0;
-      throw err;
-    }
-  }
-
   /** The sum of the function counts, with the team's own agents and their open tasks counted once. */
   async function countTeam(companyId: string, team: TeamRow): Promise<RemovalPreview> {
     const fns = await functionsOf(db, companyId, team.id);
     const agentIds = new Set(await teamAgentIdsOf(db, companyId, team, fns.map((fn) => fn.id)));
-    const total: RemovalPreview = { name: team.name, agents: 0, openTasks: 0, closedTasks: 0, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
+    const total: RemovalPreview = { name: team.name, agents: 0, openTasks: 0, closedTasks: 0, routines: 0, measures: 0, rules: 0, documents: 0, toolsToOrganization: [] };
     for (const fn of fns) {
       const counts = await countFunction(companyId, fn);
       for (const id of counts.agentIds) agentIds.add(id);
@@ -332,7 +281,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       total.measures += counts.measures;
       total.rules += counts.rules;
       total.documents += counts.documents;
-      total.memoryDocuments += await countMemory(companyId, fn);
     }
     total.agents = agentIds.size;
     total.openTasks = (await openTaskIdsOf(db, companyId, fns.map((fn) => fn.id), [...agentIds])).length;
@@ -347,7 +295,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
 
   return {
     stopFunction,
-    forgetFunction,
     removeFunctionWithin,
 
     /** What a delete of the function removes. It reads and writes nothing. */
@@ -355,14 +302,13 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       await requireCompany(db, companyId);
       const fn = await requireFunction(db, companyId, functionId);
       const { agentIds: _agentIds, ...counts } = await countFunction(companyId, fn);
-      return { name: fn.name, ...counts, memoryDocuments: await countMemory(companyId, fn), toolsToOrganization: [] };
+      return { name: fn.name, ...counts, toolsToOrganization: [] };
     },
 
-    /** Stop the work, delete the memory, then delete the rows. A second call after a bank failure finishes the job. */
+    /** Stop the work, then delete the rows. */
     async removeFunction(companyId: string, functionId: string, by: Actor): Promise<void> {
       await requireCompany(db, companyId);
-      const fn = await stopFunction(companyId, functionId);
-      await forgetFunction(companyId, fn);
+      await stopFunction(companyId, functionId);
       await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         await removeFunctionWithin(tx, companyId, await requireFunction(tx, companyId, functionId), by);
@@ -398,7 +344,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
         return { fns, agentIds: [...stopped] };
       });
       await cancelRuns(companyId, agentIds);
-      // Part A: the team's bank holds every memory of its functions, so the whole bank goes.
+      // The team's bank goes before the rows.
       const company = await requireCompany(db, companyId);
       const bankId = await teamBanks.remove(company, await requireTeam(db, companyId, teamId));
       await db.transaction(async (tx) => {

@@ -24,7 +24,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
 import { milestonesOf } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
-import type { MemoryService } from "./memory";
+import type { TeamBanks } from "./team-banks";
 import type { RuleService } from "./rules";
 import { isOnTeam, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
@@ -34,7 +34,7 @@ export interface BusinessFunctionServiceDeps {
   /** Writes the guardrails of each new function. */
   rules: Pick<RuleService, "createWithin">;
   /** Task I1: a new function's team bank gets the template, after the commit. */
-  memory?: Pick<MemoryService, "prepareFunctionBank"> | undefined;
+  teamBanks?: Pick<TeamBanks, "syncMissionOfFunction"> | undefined;
   /** Part C: each function with a lead gets the routines the server keeps. */
   keptRoutines?: KeptRoutineHook | undefined;
   now?: () => Date;
@@ -315,7 +315,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     async create(companyId: string, input: BusinessFunctionCreate, actor: Actor): Promise<BusinessFunction> {
       await requireCompany(companyId);
       const { id } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
-      await deps.memory?.prepareFunctionBank(companyId, id);
+      await deps.teamBanks?.syncMissionOfFunction(companyId, id);
       return one(companyId, id);
     },
 

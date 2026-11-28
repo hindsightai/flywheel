@@ -13,7 +13,6 @@ const EnvSchema = z.object({
   HOS_HINDSIGHT_API_KEY: z.string().min(1).optional(),
   /** With a value, a browser gets in only with this token. See `auth/access-gate.ts`. */
   HOS_ACCESS_TOKEN: z.string().min(32).optional(),
-  HOS_HINDSIGHT_UI_URL: z.url().optional(),
   HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   /** Cap on a run's stored output; past it the log keeps a truncation marker (Decisions: run logs). */
@@ -87,7 +86,6 @@ export interface Config {
   databaseUrl: string;
   hindsightUrl: string;
   hindsightApiKey: string | undefined;
-  hindsightUiUrl: string | undefined;
   hindsightMode: "real" | "fake";
   logLevel: "debug" | "info" | "warn" | "error";
   runLogMaxBytes: number;
@@ -145,7 +143,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hindsightUrl: e.HOS_HINDSIGHT_URL,
     hindsightApiKey: e.HOS_HINDSIGHT_API_KEY,
     accessToken: e.HOS_ACCESS_TOKEN,
-    hindsightUiUrl: e.HOS_HINDSIGHT_UI_URL,
     hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,
     runLogMaxBytes: e.HOS_RUN_LOG_MAX_BYTES,

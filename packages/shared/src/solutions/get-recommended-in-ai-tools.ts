@@ -269,16 +269,6 @@ const definition: SolutionInput = {
       template: ["# Publish record", "", "One line per page published: the date, the question, the title and the URL.", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason the lead or a person sends a source page back more than once.",
-      "Record which pages an AI tool started to cite, and what those pages had in common.",
-      "Record which sources each AI tool cites most often, and what those sources have in common.",
-      "Record which pages no AI tool cites two months after they went out.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
   northStar: {
     measures: [

@@ -157,22 +157,6 @@ export type OrgChartNode = z.infer<typeof OrgChartNode>;
 export const OrgChart = z.object({ roots: z.array(OrgChartNode) }).meta({ id: "OrgChart" });
 export type OrgChart = z.infer<typeof OrgChart>;
 
-/** §7a: read scope, permitted write targets (the same set), and the default write target `agent:<slug>`. */
-export const AgentScope = z
-  .object({ readTags: z.array(z.string()), writeTargets: z.array(z.string()), defaultWriteTag: z.string() })
-  .meta({ id: "AgentScope" });
-export type AgentScope = z.infer<typeof AgentScope>;
-
-export const AgentMemory = z
-  .object({
-    bankId: z.string(),
-    hindsightUrl: z.url().optional(),
-    scope: AgentScope,
-    documents: z.number().int().nonnegative(),
-  })
-  .meta({ id: "AgentMemory" });
-export type AgentMemory = z.infer<typeof AgentMemory>;
-
 /** The agent door's hire (`POST /api/v1/agents/me/hires`): a role, an optional name, why, and the task the hire is for. */
 /** The longest charter a lead may write for a hire. */
 export const HIRE_CHARTER_MAX_CHARS = 2000;

@@ -266,15 +266,6 @@ const definition: SolutionInput = {
       template: ["# What we may say", "", "## Claims we can source", "", "## Claims we never make", "", "## How we name a competitor", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a person or a reviewer sends a battlecard back more than once.",
-      "Record which competitor changes the team rewrote a card for, and which needed no card.",
-      "Record which cards sellers used to win deals, and what those cards had in common.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of published cards is an output. */
   northStar: null,
   goals: [

@@ -406,10 +406,9 @@ describe("the lead of a team declares a deliverable type", () => {
 describe("the delete of a business function", () => {
   it("previews the counts, deletes the function, and then answers 404 for it", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());
-    ctx.hindsight.addDocument([...ctx.hindsight.banks.keys()][0]!, [`fn:${made.slug}`]);
     const preview = await ctx.request("GET", `${base()}/${made.id}/removal`);
     expect(preview.status).toBe(200);
-    expect(await preview.json()).toMatchObject({ name: "Example channel", agents: 0, openTasks: 0, memoryDocuments: 1, toolsToOrganization: [] });
+    expect(await preview.json()).toMatchObject({ name: "Example channel", agents: 0, openTasks: 0, toolsToOrganization: [] });
     expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(204);
     expect((await ctx.request("GET", `${base()}/${made.id}`)).status).toBe(404);
     expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(404);

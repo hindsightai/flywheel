@@ -137,13 +137,9 @@ export async function deleteDocument(db: Executor, companyId: string, id: string
   return rows.length > 0;
 }
 
-/** Removes every document an entity owns (used when the owner is deleted); returns the removed ids so links can be cleaned. */
-export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<string[]> {
-  const rows = await tx
-    .delete(documents)
-    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)))
-    .returning({ id: documents.id });
-  return rows.map((row) => row.id);
+/** Removes every document an entity owns. The delete of the owner calls it. */
+export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
+  await tx.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)));
 }
 
 /**

@@ -523,7 +523,7 @@ describe("the directive of a person rule", () => {
 
   it("leaves a rule directive alone when its name holds no rule key", async () => {
     await aRule();
-    await ctx.hindsight.upsertDirective(BANK, { name: "rule:my own", content: "A directive a person made.", priority: 5, isActive: true, tags: [] });
+    await ctx.hindsight.writeDirective(BANK, { name: "rule:my own", content: "A directive a person made.", priority: 5, isActive: true, tags: [] }, null);
     await ctx.services.personRules.syncAllDirectives();
     expect(directivesOf().get("rule:my own")).toMatchObject({ content: "A directive a person made." });
   });
@@ -534,9 +534,9 @@ describe("the directive of a person rule", () => {
     const [row] = await ctx.db.select().from(teams).where(eq(teams.id, other.id));
     const otherBank = row!.hindsightBankId!;
     // A function that moved left its directive in the old bank. A deleted rule left one too.
-    await ctx.hindsight.upsertDirective(otherBank, { name: `rule:${key}`, content: "Never praise a competitor.", priority: 101, isActive: true, tags: ["fn:videos"] });
+    await ctx.hindsight.writeDirective(otherBank, { name: `rule:${key}`, content: "Never praise a competitor.", priority: 101, isActive: true, tags: ["fn:videos"] }, null);
     const gone = newId();
-    await ctx.hindsight.upsertDirective(BANK, { name: `rule:${gone}`, content: "An old rule.", priority: 101, isActive: true, tags: [] });
+    await ctx.hindsight.writeDirective(BANK, { name: `rule:${gone}`, content: "An old rule.", priority: 101, isActive: true, tags: [] }, null);
     await ctx.services.personRules.syncAllDirectives();
     expect(ctx.hindsight.banks.get(otherBank)!.directives.has(`rule:${key}`)).toBe(false);
     expect(directivesOf().has(`rule:${gone}`)).toBe(false);

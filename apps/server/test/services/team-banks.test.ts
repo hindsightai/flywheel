@@ -18,11 +18,9 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 describe("one bank for each team", () => {
-  it("a new team gets its own bank, with the retain mission and the memory defense of every bank", async () => {
+  it("a new team gets its own bank, with the disposition of the organization", async () => {
     const bank = ctx.hindsight.banks.get("hos-acme-media-network");
-    expect(bank).toBeTruthy();
-    expect(bank?.retainMission).toBeTruthy();
-    expect(bank?.memoryDefense?.enabled).toBe(true);
+    expect(bank?.disposition).toEqual({ skepticism: 3, literalism: 3, empathy: 3 });
     const [row] = await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, teamId) });
     expect(row?.hindsightBankId).toBe("hos-acme-media-network");
     // The organization keeps no bank.

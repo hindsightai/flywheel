@@ -27,7 +27,7 @@ export interface LiveAmendment {
 /**
  * The functions each agent works for. An agent of a function works for that function. An agent with no function
  * works for each function of its team, each function it leads, and each function of a team it leads. A team's lead
- * can have no team of its own, as `teamOfAgent` in the memory reads it. The sweep and the reads use this one scope.
+ * can have no team of its own. The sweep and the reads use this one scope.
  */
 export async function functionsOfAgents(exec: Executor, companyId: string, agentIds: readonly string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();

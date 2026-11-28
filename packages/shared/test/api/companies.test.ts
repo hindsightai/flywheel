@@ -1,5 +1,5 @@
 import { BrowserEgressPut, ProxyUrl } from "../../src/api/browsers";
-import { CompanyCreate, CompanyMemory, CompanyPatch, CompanySettings, DEFAULT_DISPOSITION } from "../../src/api/companies";
+import { CompanyCreate, CompanyPatch, CompanySettings, DEFAULT_DISPOSITION } from "../../src/api/companies";
 
 const DEFAULT_BROWSERS = { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } };
 
@@ -69,23 +69,6 @@ describe("CompanyPatch", () => {
     expect(CompanyPatch.safeParse({ slug: "other" }).success).toBe(false);
     expect(CompanyPatch.safeParse({ taskKey: "OPS" }).success).toBe(false);
     expect(CompanyPatch.parse({ description: "Ship videos" })).toEqual({ description: "Ship videos" });
-  });
-});
-
-describe("CompanyMemory", () => {
-  it("round-trips the §7 shape with nullable timestamps and an optional link", () => {
-    const m = CompanyMemory.parse({
-      bankIds: ["hos-acme-video"],
-      memories: 0,
-      documents: 0,
-      observations: 0,
-      mentalModels: 0,
-      lastMemoryWriteAt: null,
-      lastConsolidatedAt: null,
-      pendingOperations: 0,
-      failedOperations: 0,
-    });
-    expect(m.hindsightUrl).toBeUndefined();
   });
 });
 

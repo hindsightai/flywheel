@@ -18,7 +18,6 @@ export const RemovalPreview = z
     measures: Count,
     rules: Count,
     documents: Count,
-    memoryDocuments: Count,
     toolsToOrganization: z.array(z.string()),
   })
   .meta({ id: "RemovalPreview" });

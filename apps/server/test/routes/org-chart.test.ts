@@ -22,7 +22,6 @@ async function hire(body: Record<string, unknown>) {
 }
 
 /** The bank of the team "Content". Part A: one bank for each team. */
-const bank = "hos-acme-content";
 
 /** cmo ← content-lead ← writer-1, writer-2, all in the team "Content"; plus solo with no manager, no reports and no team. */
 async function team() {
@@ -61,64 +60,10 @@ describe("GET .../org-chart", () => {
   });
 });
 
-describe("GET .../agents/{id}/memory", () => {
-  it("derives the scope for nested teams from the org chart", async () => {
-    const { cmo, lead, w1, solo } = await team();
-    const memory = async (id: string) => (await ctx.request("GET", `${base()}/agents/${id}/memory`)).json();
-    expect(await memory(w1.id)).toEqual({
-      bankId: bank,
-      scope: {
-        readTags: ["agent:writer-1", "team:content-lead", "team:cmo", "company"],
-        writeTargets: ["agent:writer-1", "team:content-lead", "team:cmo", "company"],
-        defaultWriteTag: "agent:writer-1",
-      },
-      documents: 0,
-    });
-    expect((await memory(lead.id)).scope.readTags).toEqual(["agent:content-lead", "team:content-lead", "team:cmo", "company"]);
-    expect((await memory(cmo.id)).scope.readTags).toEqual(["agent:cmo", "team:cmo", "company"]);
-    expect((await memory(solo.id)).scope.readTags).toEqual(["agent:solo", "company"]);
-    // An agent on no team has no bank, and no memory.
-    expect(await memory(solo.id)).toMatchObject({ bankId: "", documents: 0 });
-  });
-
-  it("counts the bank's documents tagged agent:<slug>", async () => {
-    const { w1 } = await team();
-    ctx.hindsight.addDocument(bank, ["agent:writer-1", "team:content-lead", "company"]);
-    ctx.hindsight.addDocument(bank, ["agent:writer-1", "kind:work"]);
-    ctx.hindsight.addDocument(bank, ["agent:writer-2"]);
-    const body = await (await ctx.request("GET", `${base()}/agents/${w1.id}/memory`)).json();
-    expect(body.documents).toBe(2);
-    expect(ctx.hindsight.calls.at(-1)).toEqual({ operation: "countDocuments", bankId: bank });
-  });
-
-  it("maps Hindsight failures to 502 and unknown agents to 404", async () => {
-    const { w1 } = await team();
-    ctx.hindsight.setUnreachable("down");
-    const res = await ctx.request("GET", `${base()}/agents/${w1.id}/memory`);
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.details).toEqual({ operation: "countDocuments", bankId: bank });
-    ctx.hindsight.setUnreachable(null);
-    expect((await ctx.request("GET", `${base()}/agents/${UNKNOWN}/memory`)).status).toBe(404);
-  });
-
-  it("adds the Hindsight link when HOS_HINDSIGHT_UI_URL is configured", async () => {
-    const linked = await createTestContext({ hindsightUiUrl: "http://localhost:3001" });
-    try {
-      const company = await (await linked.request("POST", "/api/v1/companies", { name: "Acme", slug: "acme" })).json();
-      const agent = await (await linked.request("POST", `/api/v1/companies/${company.id}/agents`, { name: "Solo", title: "T" })).json();
-      await createTeam(linked, company.id, { name: "Content", slug: "content", agentIds: [agent.id] });
-      const body = await (await linked.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/memory`)).json();
-      expect(body.hindsightUrl).toBe(`http://localhost:3001/banks/${bank}`);
-    } finally {
-      await linked.close();
-    }
-  });
-});
-
 describe("OpenAPI document", () => {
   it("names every phase 2 response schema as a component, references OrgChartNode recursively, and keeps every phase 2 path", async () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
-    for (const name of ["MeResponse", "User", "Company", "CompanyList", "CompanyMemory", "Agent", "AgentList", "OrgChart", "OrgChartNode", "AgentMemory", "AgentScope"]) {
+    for (const name of ["MeResponse", "User", "Company", "CompanyList", "Agent", "AgentList", "OrgChart", "OrgChartNode"]) {
       expect(doc.components.schemas[name], name).toBeDefined();
     }
     expect(doc.components.schemas.OrgChartNode.properties.reports.items).toEqual({ $ref: "#/components/schemas/OrgChartNode" });
@@ -127,9 +72,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/by-slug/{slug}",
       "/api/v1/companies/{companyId}/agents",
       "/api/v1/companies/{companyId}/agents/{id}",
-      "/api/v1/companies/{companyId}/agents/{id}/memory",
       "/api/v1/companies/{companyId}/agents/{id}/retire",
-      "/api/v1/companies/{companyId}/memory",
       "/api/v1/companies/{companyId}/org-chart",
       "/api/v1/companies/{id}",
       "/api/v1/health",

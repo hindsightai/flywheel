@@ -208,7 +208,6 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsightUrl: "http://hs.test",
     hindsightApiKey: undefined,
     accessToken: undefined,
-    hindsightUiUrl: undefined,
     hindsightMode: "fake",
     // A key is configured, so secret writes work; it is this suite's own, never an instance's.
     secretsKey: "b".repeat(64),

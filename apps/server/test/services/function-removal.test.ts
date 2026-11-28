@@ -25,7 +25,6 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const fnTag = () => `fn:${made.businessFunctionSlug}`;
 const remove = () => ctx.services.functionRemoval.removeFunction(companyId, made.businessFunctionId, actor);
 const countWhere = async (table: typeof measures | typeof kpis | typeof rules | typeof facts | typeof deliverableTypes) =>
   (await ctx.db.select({ id: table.id }).from(table).where(eq(table.businessFunctionId, made.businessFunctionId))).length;
@@ -87,54 +86,34 @@ describe("delete one business function", () => {
     expect(pendingAfter).toEqual([]);
   });
 
-  it("retires its agents, asks a running run to stop, and deletes memory only after the run ends", async () => {
+  it("retires its agents, asks a running run to stop, and deletes the rows only after the run ends", async () => {
     const agentId = made.agentIds[0]!;
     await ctx.db.update(agents).set({ status: "active" }).where(eq(agents.id, agentId));
     const run = await startRun(ctx, companyId, agentId, made.taskIds[0]!);
-    const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
-    const doc = ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
+    const functionRows = () => ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     const removing = remove();
-    // The run is still running: the delete waits, and the memory is still there.
+    // The run is still running: the delete waits, and the function is still there.
     await new Promise((resolve) => setTimeout(resolve, 600));
     const [asked] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
     expect(asked?.cancelRequestedAt).not.toBeNull();
-    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(before + 1);
+    expect(await functionRows()).toHaveLength(1);
     // The run ends. The delete goes on.
     await ctx.db.update(runs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runs.id, run.id));
     await removing;
     for (const row of await agentsOf()) expect(row).toMatchObject({ status: "retired", teamId: null });
-    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(0);
-    expect(doc).toBeDefined();
+    expect(await functionRows()).toEqual([]);
   });
 
-  it("deletes every bank document and mental model tagged with the function, and keeps those of another function", async () => {
-    ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
-    ctx.hindsight.addDocument(bankId, [fnTag()]);
-    const other = ctx.hindsight.addDocument(bankId, ["fn:another-function"]);
-    const model = (id: string, tags: string[]) => ({ id, name: "A model", sourceQuery: "What does the team know?", tags, maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
-    await ctx.hindsight.importTemplate(bankId, { mentalModels: [model("model-test", [fnTag()]), model("model-other", ["fn:another-function"])] });
-    await remove();
-    expect(await ctx.hindsight.listDocumentIds(bankId, [fnTag()])).toEqual([]);
-    expect(await ctx.hindsight.listDocumentIds(bankId, ["fn:another-function"])).toEqual([other]);
-    expect((await ctx.hindsight.listMentalModels(bankId, { tags: [fnTag()] })).map((m) => m.id)).toEqual([]);
-    expect((await ctx.hindsight.listMentalModels(bankId)).map((m) => m.id)).toContain("model-other");
-  });
-
-  it("deletes no row when the bank fails, leaves the work stopped, and a second delete finishes the job", async () => {
-    ctx.hindsight.addDocument(bankId, [fnTag()]);
+  it("deletes the function while Hindsight is down, because the delete of a function calls no bank", async () => {
     ctx.hindsight.setUnreachable("connect ECONNREFUSED 127.0.0.1:8888");
-    await expect(remove()).rejects.toMatchObject({ name: "HindsightError" });
-    expect(await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId))).toHaveLength(1);
-    expect(await countWhere(measures)).toBeGreaterThan(0);
-    for (const row of await agentsOf()) expect(row.status).toBe("paused");
-    const offs = await routinesOf();
-    expect(offs).toHaveLength(made.routineIds.length);
-    for (const row of offs) expect(row.enabled).toBe(false);
-    ctx.hindsight.setUnreachable(null);
-    await remove();
+    try {
+      await remove();
+    } finally {
+      ctx.hindsight.setUnreachable(null);
+    }
     expect(await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId))).toEqual([]);
-    expect(await ctx.hindsight.listDocumentIds(bankId, [fnTag()])).toEqual([]);
     for (const row of await agentsOf()) expect(row.status).toBe("retired");
+    expect(ctx.hindsight.banks.has(bankId)).toBe(true);
   });
 
   it("answers 404 for a function that is already gone", async () => {
@@ -143,9 +122,6 @@ describe("delete one business function", () => {
   });
 
   it("counts what goes before the delete, and writes nothing", async () => {
-    const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
-    ctx.hindsight.addDocument(bankId, [fnTag()]);
-    ctx.hindsight.addDocument(bankId, [fnTag()]);
     const enabledBefore = (await routinesOf()).map((row) => row.enabled);
     const preview = await ctx.services.functionRemoval.preview(companyId, made.businessFunctionId);
     const open = (await tasksOf()).filter((row) => row.status !== "done" && row.status !== "cancelled").length;
@@ -158,7 +134,6 @@ describe("delete one business function", () => {
       measures: made.measureIds.length,
       rules: made.ruleIds.length,
       documents: made.documentIds.length,
-      memoryDocuments: before + 2,
       toolsToOrganization: [],
     });
     expect(preview.name.length).toBeGreaterThan(0);

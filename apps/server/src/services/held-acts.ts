@@ -53,7 +53,7 @@ import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
-import type { MemoryService } from "./memory";
+import type { TeamBanks } from "./team-banks";
 import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
@@ -443,8 +443,8 @@ interface HeldActServiceDeps {
   teams: Pick<TeamService, "createWithin" | "ensureBankAfterCreate">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
-  /** The bank of a new function, and the label groups of the team bank after a decided hypothesis. */
-  memory?: Pick<MemoryService, "syncLabelsOf" | "prepareFunctionBank">;
+  /** The bank of the team takes the purpose again after a new function. */
+  teamBanks?: Pick<TeamBanks, "syncMissionOfFunction">;
   /** PRD 4.6 and Task C4: runs "Plan the schedule" soon when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
@@ -534,9 +534,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       }
       case "function": {
         const { id } = await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }), actor);
-        // Task I1: the team's bank gets the template and the function's observation strategy, as an install does.
-        const memory = deps.memory;
-        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: memory ? () => memory.prepareFunctionBank(companyId, id) : null };
+        const teamBanks = deps.teamBanks;
+        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: teamBanks ? () => teamBanks.syncMissionOfFunction(companyId, id) : null };
       }
       case "install": {
         const { installed, after } = await solutionsOrThrow().installWithin(tx, companyId, create.solutionKey, pick!, actor, prepared!);
@@ -812,9 +811,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           await requireDecisionFits(tx, companyId, fn, row, change);
           const rule = await actHold(tx, companyId, fn.id, "decide_hypothesis", placeOf(open));
           if (!rule) {
-            const decided = await decideHypothesisWithin(tx, companyId, hypothesisId, change, today);
-            if (!decided) throw new NotFoundError("Hypothesis not found", { hypothesisId });
-            return { kind: "done" as const, decided };
+            if (!(await decideHypothesisWithin(tx, companyId, hypothesisId, change, today))) throw new NotFoundError("Hypothesis not found", { hypothesisId });
+            return { kind: "done" as const };
           }
           const waiting = waitingEffectOf(open, "decide_hypothesis");
           const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
@@ -826,7 +824,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: HYPOTHESIS_SAME };
       if (outcome.kind === "done") {
         log.info("an agent decided a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, status: change.status, reason });
-        if (outcome.decided.changed) void deps.memory?.syncLabelsOf(companyId, outcome.decided.hypothesis.businessFunctionId);
         return { held: false, request: null, message: HYPOTHESIS_DECIDED };
       }
       log.info("a rule held a decision on a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -1102,10 +1099,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return null;
         }
         case "decide_hypothesis": {
-          const decided = await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date()));
-          if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
-          const memory = deps.memory;
-          return decided.changed && memory ? () => memory.syncLabelsOf(companyId, decided.hypothesis.businessFunctionId) : null;
+          if (!(await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date())))) throw new Error("That hypothesis no longer exists, so its status did not change.");
+          return null;
         }
         case "set_goal": {
           // The function lock first, as the agent's path takes it: function, goal, hypothesis.

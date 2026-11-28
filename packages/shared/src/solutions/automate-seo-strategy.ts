@@ -407,15 +407,6 @@ const definition: SolutionInput = {
       template: ["# Ranked terms", "", "The Researcher writes this list in each run of the routine \"Term ranking\".", "", "## Terms the evidence supports", "", "## Terms the evidence does not support", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a reviewer or a person sends a page back more than once.",
-      "Record which pages gained clicks and position, and what those pages had in common.",
-      "Record which search terms brought no clicks after the page went out.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
   northStar: {
     measures: [

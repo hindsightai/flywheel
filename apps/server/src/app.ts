@@ -139,6 +139,7 @@ import { createWaitingService } from "./services/waiting";
 import { createSolutionService, type CatalogRoleSeam, type SolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createExperimentService } from "./services/experiments";
+import { createTeamBanks } from "./services/team-banks";
 import { createTeamTestService } from "./services/team-tests";
 import { createDecisionService } from "./services/decisions";
 import { createProgressService } from "./services/progress";
@@ -152,8 +153,6 @@ import { loadHarnessSecrets } from "./runtime/executor";
 import { createSetupChangeService } from "./services/setup-changes";
 import { createTaskSkillService } from "./services/task-skill";
 import { createFeedbackRouter } from "./services/feedback-router";
-import { createMemoryAudit } from "./services/memory-audit";
-import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
 import { createReplayNotes } from "./services/replay-notes";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
@@ -198,7 +197,6 @@ import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
 import { createSetupService } from "./services/setup";
-import { createMemoryService } from "./services/memory";
 import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -308,9 +306,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const slots = deps.slots ?? defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator: localOperator(deps.db) });
   const provides: SlotProvides = deps.provides ?? { signIn: false, organizationSwitch: false, members: false, billing: false };
   // Task 7.1: every bank id and every Hindsight client for an organization comes from the MEMORY slot through this.
-  // Plan Task G1: the memory service logs each tag set it reads and writes, so the weekly audit finds a write that nothing reads.
-  const tagLog = createTagLog({ db: deps.db, log: deps.log });
-  const banks = withTagLog(createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" }), tagLog);
+  const banks = createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" });
   const currentActor = createActorResolver(principal);
   /** The shipped skills. A test passes its own. Each reader of the built-in set gets this 1 function. */
   const skillCatalog = deps.skillCatalog ?? shippedSkills;
@@ -362,7 +358,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     banks,
     tenancy: slots.TENANCY,
     log: deps.log,
-    hindsightUiUrl: config.hindsightUiUrl,
     environments,
     budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) },
   });
@@ -404,13 +399,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
   // Part 9, Task 9.4: a hire by role key reads the catalog entry. The solution service is built below.
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
-  // Memory underneath (spec §7a): each event retained once. Nothing of it is on screen.
-  const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
+  // The bank of each team. A new function and the boot resync write through it.
+  const teamBanks = createTeamBanks({ db: deps.db, banks, log: deps.log });
   const agents = createAgentService({
     db: deps.db,
-    banks,
     log: deps.log,
-    hindsightUiUrl: config.hindsightUiUrl,
     keys,
     blockers,
     wakes,
@@ -459,7 +452,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // An agent sets the skill of its task.
   const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
-  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks });
   // Work products carry the stage. A given stage task goes through the task create path.
   const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, runs });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves });
@@ -476,7 +469,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
-  // The delete of a business function and of a team: stop the work, delete the memory, then delete the rows.
+  // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
   const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
@@ -652,8 +645,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Every place where the person writes a note calls this seam. The router sends the note to a rule, a setup change
   // or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
   const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks });
-  // The weekly check of the memory writes that no read can return. It only counts and logs.
-  const memoryAudit = createMemoryAudit({ db: deps.db, log: deps.log, banks, tagLog });
   personRulesRef.fromNote = (source) => feedbackRouter.route(source);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
@@ -717,7 +708,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C: the routines the server keeps for each lead. They need the skill service, which is built below.
   const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, teamChangedWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef });
-  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, memory, keptRoutines: keptRoutinesRef });
+  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
   const waiting = createWaitingService({ db: deps.db });
   /**
@@ -726,12 +717,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // P3.3: a fact says `browser` only when a live browser of that agent is on the page the measure names. The
   // browser service is the only thing that can read a page's origin, so `facts` takes it.
-  const facts = createFactService({ db: deps.db, log: deps.log, browsers, memory, connectTasks });
+  const facts = createFactService({ db: deps.db, log: deps.log, browsers, connectTasks });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /** Task 4.4: the function's numbers per day and the changes made to the team, on one timeline. */
   const progress = createProgressService({ db: deps.db });
   /** Part F: the tests a team runs. The medians come from the progress service. */
-  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
+  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks });
   const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
@@ -766,9 +757,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, memory, solutions: heldSolutionsRef });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, teamBanks, solutions: heldSolutionsRef });
   const northStars = createNorthStarService({ db: deps.db, log: deps.log });
-  const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
+  const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log });
   const goalsService = createGoalService({ db: deps.db });
   const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks, blockers });
   const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs, wakes });
@@ -871,9 +862,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Task C2: a restart can lose the distillation after the commit. Every 5 minutes the sweep distils what it missed.
   runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
-  // Plan Task G1: the tag log reaches the database once a minute. Once an hour, the audit runs for each organization whose week is over.
-  runtime.registerPhase("memory-tag-log", { everyMs: TAG_LOG_FLUSH_MS, run: () => tagLog.flush() });
-  runtime.registerPhase("memory-audit", { everyMs: 3_600_000, run: (now) => memoryAudit.weekly(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
@@ -929,7 +917,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, taskSkill, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, taskSkill, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

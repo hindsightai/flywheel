@@ -162,7 +162,7 @@ describe("TeamSettings", () => {
   it("deletes the team from its Delete page, goes to Home, and the team list no longer holds it", async () => {
     let deleted = false;
     const teamPath = api(`/companies/${ids.company}/teams/${team().id}`);
-    const preview = { name: "Video Production", agents: 2, openTasks: 1, closedTasks: 0, routines: 1, measures: 3, rules: 0, documents: 0, memoryDocuments: 4, toolsToOrganization: [] };
+    const preview = { name: "Video Production", agents: 2, openTasks: 1, closedTasks: 0, routines: 1, measures: 3, rules: 0, documents: 0, toolsToOrganization: [] };
     mockFetch([
       { path: api("/me"), body: me() },
       { path: api(`/companies/${ids.company}/routines`), body: { items: [routine()] } },
@@ -181,7 +181,7 @@ describe("TeamSettings", () => {
     const { client } = renderWithProviders(<TeamSettings teamSlug="video-production" section="delete" />, { company: company() });
     const section = await screen.findByTestId("delete-section");
     await userEvent.click(within(section).getByRole("button", { name: "Delete this team" }));
-    expect(await screen.findByText("4 memory documents are deleted, with what the team learned from them.")).toBeInTheDocument();
+    expect(await screen.findByText("3 measures are deleted.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Type Video Production to confirm"), "Video Production");
     await userEvent.click(screen.getByRole("button", { name: "Delete Video Production" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/overview"));

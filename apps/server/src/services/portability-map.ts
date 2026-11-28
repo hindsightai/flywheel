@@ -85,7 +85,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   goal_paces: "exported",
   /** A short target that tests a hypothesis. Part of how the function works, so it travels, as a test does. */
   goals: "exported",
-  hindsight_links: "runtime",
   /** What the team believes moves a measure. Part of how the function works, so it travels, as a test does. */
   hypotheses: "exported",
   instance_database_backups: "instance",
@@ -93,12 +92,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Which facts a number reads, over what period. Part of the function's definition, so it travels. */
   kpis: "exported",
   labels: "exported",
-  /** The team's research and look-back reports. It stands in for a Hindsight knowledge bank, and memory does not travel. */
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
-  /** Plan Task G1: the weekly count of memory writes that nothing reads, and the log it counts from. Memory does not travel. */
-  memory_audits: "runtime",
-  memory_tag_log: "runtime",
   /** A north star's daily values. Classed as the north star is. */
   north_star_days: "exported",
   /** The outcome the function works toward. Part of its definition, so it travels. */

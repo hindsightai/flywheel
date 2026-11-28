@@ -20,7 +20,6 @@ const preview = (overrides: Partial<RemovalPreview> = {}): RemovalPreview => ({
   measures: 0,
   rules: 0,
   documents: 0,
-  memoryDocuments: 12,
   toolsToOrganization: [],
   ...overrides,
 });
@@ -36,13 +35,12 @@ const renderFunction = (routes: MockRoute[]) => {
 beforeEach(() => jest.mocked(useRouter().push).mockClear());
 
 describe("DeleteDialog", () => {
-  it("names each count above zero in a sentence, and the memory documents that go", async () => {
+  it("names each count above zero in a sentence", async () => {
     renderFunction([{ path: `${fnPath}/removal`, body: preview() }]);
     const counts = await screen.findByTestId("delete-counts");
     expect(counts).toHaveTextContent("3 agents stop and retire.");
     expect(counts).toHaveTextContent("2 open tasks are cancelled.");
     expect(counts).toHaveTextContent("1 routine is deleted.");
-    expect(counts).toHaveTextContent("12 memory documents are deleted, with what the function learned from them.");
     expect(counts).toHaveTextContent("5 closed tasks and the run history stay.");
     expect(counts).not.toHaveTextContent(/measure|rule is|rules are|documents of its stages/);
   });
@@ -95,12 +93,11 @@ describe("DeleteDialog", () => {
   it("deletes a team with the team route and names the tools that go to the organization", async () => {
     const teamPath = api(`/companies/${ids.company}/teams/${teamId}`);
     const calls = mockFetch([
-      { path: `${teamPath}/removal`, body: preview({ name: "Video Production", memoryDocuments: 1, toolsToOrganization: ["Slack"] }) },
+      { path: `${teamPath}/removal`, body: preview({ name: "Video Production", toolsToOrganization: ["Slack"] }) },
       { method: "DELETE", path: teamPath },
     ]);
     renderWithProviders(<DeleteDialog kind="team" id={teamId} name="Video Production" next="/c/acme/overview" open onOpenChange={() => {}} />, { company: company() });
     const counts = await screen.findByTestId("delete-counts");
-    expect(counts).toHaveTextContent("1 memory document is deleted, with what the team learned from it.");
     expect(counts).toHaveTextContent("Only this team can use Slack. After the delete, the whole organization can use it.");
     await userEvent.type(screen.getByLabelText("Type Video Production to confirm"), "Video Production");
     await userEvent.click(screen.getByRole("button", { name: "Delete Video Production" }));

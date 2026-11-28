@@ -74,8 +74,6 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   "transitioned",
   "reopened",
 ]);
-export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "document"]);
-export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
 
 // ---- P2 runtime core ----
 export const wakeReason = hos.enum("wake_reason", [
@@ -725,24 +723,6 @@ export const taskInboxDismissals = hos.table(
     dismissedAt: tz("dismissed_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_inbox_dismissals_company_user_idx").on(t.companyId, t.userId)],
-);
-
-export const hindsightLinks = hos.table(
-  "hindsight_links",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    entityKind: hindsightEntityKind("entity_kind").notNull(),
-    entityId: uuid("entity_id").notNull(),
-    bankId: text("bank_id").notNull(),
-    hindsightKind: hindsightKind("hindsight_kind").notNull(),
-    hindsightId: text("hindsight_id").notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique("hindsight_links_unique").on(t.entityKind, t.entityId, t.hindsightKind, t.hindsightId),
-    index("hindsight_links_company_idx").on(t.companyId),
-  ],
 );
 
 // ---- P2 runtime core tables ----
@@ -5378,48 +5358,6 @@ export type DecideOutcome = (typeof DECIDE_OUTCOMES)[number];
 
 /** The SQL list of a set of values, for a check. The values are constants of this file. */
 const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
-
-/**
- * Spec §9.1 and plan Task G1: the log of the tag sets that the memory service reads and writes, one row per tag set,
- * team, direction and day. A tag that names one record, such as `skill:<id>`, is kept as `skill:*`, so the log stays
- * small. A read row's `signature` is its tag groups as JSON. A write row's `signature` is its tags, sorted and joined
- * with commas. The weekly job deletes the rows older than 45 days.
- */
-export const memoryTagLog = hos.table(
-  "memory_tag_log",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    teamId: uuid("team_id")
-      .notNull()
-      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
-    direction: text("direction").$type<"read" | "write">().notNull(),
-    signature: text("signature").notNull(),
-    day: date("day", { mode: "string" }).notNull(),
-    count: integer("count").notNull().default(0),
-  },
-  (t) => [
-    uniqueIndex("memory_tag_log_uq").on(t.companyId, t.teamId, t.direction, t.signature, t.day),
-    index("memory_tag_log_day_idx").on(t.companyId, t.day),
-    check("memory_tag_log_direction_check", sql`${t.direction} in ('read', 'write')`),
-  ],
-);
-
-/**
- * The weekly check of the memory writes that no read can return, one row per organization. `nextAt` is when the next
- * check runs. `ranAt` is when the last one ran. Null until the first one runs.
- */
-export const memoryAudits = hos.table(
-  "memory_audits",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    nextAt: tz("next_at").notNull(),
-    ranAt: tz("ran_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex("memory_audits_company_uq").on(t.companyId)],
-);
 
 /** What a decision row keeps of its question: the state, the instructions and the options sent to the model. */
 export interface DecideState {

@@ -1,9 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Company, CompanyCreate, CompanyList, CompanyMemory, CompanyPatch } from "@hindsight-os/shared";
+import { Company, CompanyCreate, CompanyList, CompanyPatch } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { CompanyService } from "../services/companies";
-import { CompanyIdParam, IdParam, SlugParam } from "./params";
+import { IdParam, SlugParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface CompanyRouteDeps {
@@ -90,19 +90,6 @@ const deleteRoute = createRoute({
   },
 });
 
-const memoryRoute = createRoute({
-  method: "get",
-  path: "/api/v1/companies/{companyId}/memory",
-  tags,
-  summary: "Company bank stats and mental-model count from Hindsight",
-  request: { params: CompanyIdParam },
-  responses: {
-    200: { description: "Memory stats", content: { "application/json": { schema: CompanyMemory } } },
-    404: errorResponse("Not found"),
-    502: errorResponse("Hindsight unavailable"),
-  },
-});
-
 export function companyRoutes(deps: CompanyRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.companies.list(await requireUser(deps.principal, c)) }, 200));
@@ -122,6 +109,5 @@ export function companyRoutes(deps: CompanyRouteDeps) {
     await deps.companies.remove(c.req.valid("param").id, { deleteBank: c.req.valid("query").deleteBank === "true" });
     return c.body(null, 204);
   });
-  app.openapi(memoryRoute, async (c) => c.json(await deps.companies.memory(c.req.valid("param").companyId), 200));
   return app;
 }

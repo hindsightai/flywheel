@@ -1,14 +1,14 @@
 import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
-import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsight-os/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
+import { teamOfFunctionId } from "../repos/function-of-task";
 import { findTeam, listTeams, type TeamRow } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { PERSON_TOLD_US_MODEL_ID, bankTemplate } from "./bank-template";
-import { labelsOfTeam } from "./memory-labels";
+import { BANK_TEMPLATE } from "./bank-template";
 import { activeNorthStarOf } from "./north-stars";
 
 export interface TeamBankDeps {
@@ -62,8 +62,8 @@ export function purposeOfPlan(body: string, northStar: string | null): string {
 /**
  * Part A: one Hindsight bank for each team.
  *
- * The bank's reflect mission is the purpose of the team's plans. The disposition is the organization's. The retain
- * mission and the memory defense are the same for every bank. The organization keeps no bank.
+ * The bank's reflect mission is the purpose of the team's plans. The disposition is the organization's. The
+ * organization keeps no bank.
  */
 export function createTeamBanks(deps: TeamBankDeps) {
   const { db, banks, log } = deps;
@@ -94,22 +94,6 @@ export function createTeamBanks(deps: TeamBankDeps) {
   }
 
   /**
-   * Task I1: the bank template goes into the team's bank. The model is left out when the bank holds it, because
-   * Hindsight refreshes each model that an import updates. So a held model is never updated, and a new source query
-   * does not reach an old bank. Throws on a Hindsight failure.
-   */
-  async function applyTemplate(target: OrganizationBank): Promise<void> {
-    let held = true;
-    try {
-      await target.hindsight.getMentalModel(target.bankId, PERSON_TOLD_US_MODEL_ID);
-    } catch (err) {
-      if (!(err instanceof HindsightError && err.status === 404)) throw err;
-      held = false;
-    }
-    await target.hindsight.importTemplate(target.bankId, bankTemplate(held));
-  }
-
-  /**
    * Makes the team's bank and stores its id on the team. A second call finds the same id and changes nothing more.
    * Throws on a Hindsight failure, and the team keeps no bank id. A team that the caller has not inserted yet gets
    * its bank here, and the caller stores the id with the insert.
@@ -117,18 +101,16 @@ export function createTeamBanks(deps: TeamBankDeps) {
   async function ensure(company: CompanyRow, team: Pick<TeamRow, "id" | "slug" | "hindsightBankId">): Promise<OrganizationBank> {
     const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
     await writeBank(target, company, team.id);
-    // PRD 4.15.2: the label groups go on the bank when it is made, and again on each resync.
-    await target.hindsight.updateBankConfig(target.bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE, entityLabels: await labelsOfTeam(db, company.id, team.id, new Date()) });
-    // Task I1: a failed import does not fail the create. It is logged, and the next boot resync applies the template.
+    // A failed import does not fail the create. It is logged, and the next boot resync applies the template.
     try {
-      await applyTemplate(target);
+      await target.hindsight.importTemplate(target.bankId, BANK_TEMPLATE);
     } catch (err) {
       log.error("the bank template did not reach a team bank", { companyId: company.id, teamId: team.id, bankId: target.bankId, error: err instanceof Error ? err.message : String(err) });
     }
     if (team.hindsightBankId !== target.bankId) {
       const stored = await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id))).returning({ id: teams.id });
       log.info("team bank created", { companyId: company.id, teamId: team.id, bankId: target.bankId });
-      // Plan Part C, Task C3: the new bank gets the directives of the person rules, after this call answers. A team
+      // The new bank gets the directives of the person rules, after this call answers. A team
       // that the caller has not inserted yet has no row here. The caller fires `bankCreated` after its insert.
       if (stored.length > 0) banks.bankCreated?.(company.id, team.id);
     }
@@ -182,6 +164,20 @@ export function createTeamBanks(deps: TeamBankDeps) {
     teamsOf: (company: CompanyRow) => listTeams(db, company.id),
 
     /**
+     * A function is new: the bank of its team takes the purpose again. A team with no bank yet gets one now. A
+     * Hindsight failure is logged. This never throws.
+     */
+    async syncMissionOfFunction(companyId: string, functionId: string): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        const teamId = await teamOfFunctionId(db, companyId, functionId);
+        if (company && teamId) await syncMission(company, teamId);
+      } catch (err) {
+        log.warn("the bank of a new function did not reach Hindsight", { companyId, functionId, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    /**
      * The plan of a pipeline changed: the bank of each team with a function on the pipeline takes the new purpose.
      * A team that fails is logged, and the next team goes on. This never throws.
      */
@@ -203,7 +199,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
     },
 
     /**
-     * Task I1, at boot: each team bank, one after the other, gets the template. A bank that fails is logged, and the
+     * At boot: each team bank, one after the other, gets the template. A bank that fails is logged, and the
      * next bank goes on. Answers the number of banks that took it. This never throws.
      */
     async syncAllTemplates(): Promise<number> {
@@ -217,7 +213,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
             const company = companies.get(team.companyId);
             if (!company) continue;
             const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
-            await applyTemplate(target);
+            await target.hindsight.importTemplate(target.bankId, BANK_TEMPLATE);
             synced += 1;
           } catch (err) {
             log.error("the bank template did not reach a team bank", { companyId: team.companyId, teamId: team.id, bankId: team.hindsightBankId, error: err instanceof Error ? err.message : String(err) });
@@ -234,16 +230,6 @@ export function createTeamBanks(deps: TeamBankDeps) {
       for (const { team, target } of await everyBank(company)) await writeBank(target, company, team.id, disposition);
     },
 
-    /**
-     * PRD 4.15.2: writes the label groups of the team again, from its hypotheses, measures and tests. A team with no
-     * bank gets none: the bank takes the groups when it is made. Throws on a Hindsight failure.
-     */
-    async syncLabels(company: CompanyRow, teamId: string): Promise<void> {
-      const target = await existing(company, teamId);
-      if (!target) return;
-      await target.hindsight.updateBankConfig(target.bankId, { entityLabels: await labelsOfTeam(db, company.id, teamId, new Date()) });
-    },
-
     /** Deletes the team's bank. A bank that Hindsight does not hold is already gone. */
     async remove(company: CompanyRow, team: TeamRow): Promise<string | null> {
       if (team.hindsightBankId === null) return null;
@@ -257,3 +243,4 @@ export function createTeamBanks(deps: TeamBankDeps) {
     },
   };
 }
+export type TeamBanks = ReturnType<typeof createTeamBanks>;

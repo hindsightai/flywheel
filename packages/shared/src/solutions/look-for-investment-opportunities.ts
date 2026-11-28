@@ -310,15 +310,6 @@ const definition: SolutionInput = {
       template: ["# Source record", "", "One block per source: what it produced, and the companies from it that we looked into.", ""].join("\n"),
     },
   ],
-  memory: {
-    observations: [
-      "Record one lesson for each reason a person sends a memo back more than once.",
-      "Record which screening points rejected the most opportunities, with the count.",
-      "Record which sources found the opportunities that passed the screen.",
-      "Give each lesson the number of times it happened and the date it last happened.",
-      "A status change is not a lesson.",
-    ].join("\n"),
-  },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of screened opportunities is an output. */
   northStar: null,
   goals: [

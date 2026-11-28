@@ -9,7 +9,6 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
 import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
-import type { MemoryService } from "./memory";
 import { numberWords, paceWords } from "./pace";
 import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
@@ -201,8 +200,6 @@ export interface OutcomeLoopDeps {
   log: Logger;
   tasks: Pick<TaskService, "addCommentInTx" | "openTriggered">;
   now?: () => Date;
-  /** The label groups of each team bank, written again after the daily check. */
-  memory?: Pick<MemoryService, "syncLabels"> | undefined;
 }
 
 /** The day of a function lives in `schedule.ts`. Other modules import it from here. */
@@ -509,11 +506,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
      * else UTC. A function that fails is logged, and the others go on. Answers how many functions it checked.
      */
     async daily(now: Date): Promise<number> {
-      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId, teamId: businessFunctions.teamId }).from(businessFunctions).where(or(isNull(businessFunctions.outcomeDailyOn), lte(businessFunctions.outcomeDailyOn, dayIn("UTC", now))));
+      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId }).from(businessFunctions).where(or(isNull(businessFunctions.outcomeDailyOn), lte(businessFunctions.outcomeDailyOn, dayIn("UTC", now))));
       let checkedCount = 0;
-      // The label groups of each team with a function checked today, written once per team. A decision
-      // leaves the list when its window ends, also on a day with no other change.
-      const teamsToSync = new Map<string, { companyId: string; teamId: string }>();
       for (const candidate of candidates) {
         try {
           const today = dayIn(await zoneOf(db, candidate.id), now);
@@ -528,13 +522,11 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
             checked = true;
             await checkFunction(tx, candidate.companyId, candidate.id, today, now);
           });
-          if (checked && candidate.teamId) teamsToSync.set(candidate.teamId, { companyId: candidate.companyId, teamId: candidate.teamId });
           if (checked) checkedCount += 1;
         } catch (err) {
           log.warn("the daily check of a function failed", { companyId: candidate.companyId, businessFunctionId: candidate.id, error: err instanceof Error ? err.message : String(err) });
         }
       }
-      for (const team of teamsToSync.values()) await deps.memory?.syncLabels(team.companyId, team.teamId);
       return checkedCount;
     },
 

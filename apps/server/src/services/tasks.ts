@@ -41,7 +41,6 @@ import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
-import { deleteLinks } from "../repos/hindsight-links";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countNoProgressContinuations } from "../repos/runs";
@@ -1330,11 +1329,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             data: { relationId: relation.id, kind: relation.kind, taskId: relation.taskId, relatedTaskId: relation.relatedTaskId },
           });
         }
-        const commentIds = (await comments.listCommentsForTask(tx, companyId, id)).map((row) => row.id);
-        const documentIds = await deleteDocumentsByOwner(tx, companyId, "task", id);
-        await deleteLinks(tx, companyId, "task", [id]);
-        await deleteLinks(tx, companyId, "comment", commentIds);
-        await deleteLinks(tx, companyId, "document", documentIds);
+        await deleteDocumentsByOwner(tx, companyId, "task", id);
         if (!(await repo.deleteTask(tx, companyId, id))) throw new NotFoundError("Task not found", { companyId, taskId: id });
         // A deleted setup task owes nothing. Its request went with it, so the function may start.
         if (deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, gone.businessFunctionId);

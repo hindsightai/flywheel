@@ -599,23 +599,6 @@ describe("the watch-competitors entry agrees with itself", () => {
   });
 });
 
-/** Part 5, Task 5.4: every entry tells the team's memory what to learn from its work. */
-describe("what each team's memory learns", () => {
-  it("every entry declares an observations instruction, and says a status change is not a lesson", () => {
-    for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution.memory, solution.key).not.toBeNull();
-      expect(solution.memory!.observations, solution.key).toContain("Record one lesson for each");
-      expect(solution.memory!.observations, solution.key).toContain("the number of times it happened");
-      expect(solution.memory!.observations, solution.key).toContain("A status change is not a lesson.");
-    }
-  });
-
-  it("an entry with no memory parses, and its memory is null", () => {
-    const { memory: _memory, ...rest } = SOLUTIONS["watch-competitors"]!;
-    expect(Solution.parse(rest).memory).toBeNull();
-  });
-});
-
 /**
  * Part 6, Task 6.1: start from nothing.
  *
@@ -675,12 +658,6 @@ describe("the entry that starts from nothing", () => {
     for (const skill of entry().skills) expect(skill.roles, skill.slug).toEqual(["lead"]);
     expect(slugs).not.toContain("writing-and-checking-a-battlecard");
     expect(slugs).not.toContain("answering-a-chat-message");
-  });
-
-  it("tells the team's memory what to learn, in general terms", () => {
-    const observations = entry().memory!.observations;
-    expect(observations).toContain("instruction the person gave");
-    expect(observations).not.toMatch(/video|card|invoice|ticket|competitor|channel/i);
   });
 
   /** The charter teaches a method. It names no domain and holds nothing an agent could copy. */

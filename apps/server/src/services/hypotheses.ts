@@ -7,7 +7,6 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
-import type { MemoryService } from "./memory";
 import { requireDeclaredMeasure } from "./north-stars";
 import { requireOnTeam } from "./team-lead";
 
@@ -114,20 +113,20 @@ export async function requireDecisionFits(tx: Executor, companyId: string, fn: B
 /**
  * The write of a decision, for an agent with no rule that holds it and for the yes to a held decision. It locks the
  * function row and then the hypothesis row. A decided status sets `decidedOn` to `today` and keeps the decision. An
- * open status clears both. `changed` is false when the hypothesis has these values already. Null when the hypothesis
+ * open status clears both. It writes nothing when the hypothesis has these values already. False when the hypothesis
  * or its function no longer exists.
  */
-export async function decideHypothesisWithin(tx: Executor, companyId: string, hypothesisId: string, change: HypothesisChange, today: string): Promise<{ hypothesis: Hypothesis; changed: boolean } | null> {
+export async function decideHypothesisWithin(tx: Executor, companyId: string, hypothesisId: string, change: HypothesisChange, today: string): Promise<boolean> {
   const seen = await findHypothesis(tx, companyId, hypothesisId);
-  if (!seen) return null;
+  if (!seen) return false;
   const fn = await findFunctionForUpdate(tx, companyId, seen.businessFunctionId);
-  if (!fn) return null;
+  if (!fn) return false;
   const row = await findHypothesis(tx, companyId, hypothesisId, true);
-  if (!row) return null;
-  if (sameDecision(row, change)) return { hypothesis: toHypothesis(row), changed: false };
+  if (!row) return false;
+  if (sameDecision(row, change)) return true;
   await requireDecisionFits(tx, companyId, fn, row, change);
   const decided = isDecided(change.status);
-  const [updated] = await tx
+  await tx
     .update(hypotheses)
     .set({
       status: change.status,
@@ -136,9 +135,8 @@ export async function decideHypothesisWithin(tx: Executor, companyId: string, hy
       evidence: evidenceWith(row.evidence as HypothesisEvidence[], change.evidence),
       updatedAt: new Date(),
     })
-    .where(eq(hypotheses.id, row.id))
-    .returning();
-  return { hypothesis: toHypothesis(updated!), changed: true };
+    .where(eq(hypotheses.id, row.id));
+  return true;
 }
 
 /**
@@ -175,7 +173,6 @@ async function freeSlugFrom(tx: Executor, teamId: string, title: string): Promis
 export interface HypothesisServiceDeps {
   db: Database;
   log: Logger;
-  memory?: Pick<MemoryService, "syncLabels">;
 }
 
 export function createHypothesisService(deps: HypothesisServiceDeps) {
@@ -249,8 +246,6 @@ export function createHypothesisService(deps: HypothesisServiceDeps) {
       }
       const hypothesis = toHypothesis(row);
       log.info("an agent proposed a hypothesis", { companyId, businessFunctionId: found.id, agentId, hypothesisId: hypothesis.id, slug: hypothesis.slug });
-      // PRD 4.15.2: the new slug goes into the label groups of the team bank.
-      void deps.memory?.syncLabels(companyId, hypothesis.teamId);
       return hypothesis;
     },
   };
