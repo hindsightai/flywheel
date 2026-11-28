@@ -128,7 +128,6 @@ const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "se
   change_pacing: "change_pacing",
   change_north_star: "change_north_star",
   decide_hypothesis: "decide_hypothesis",
-  keep_page: "keep_page",
   set_goal: "set_goal",
   decide_goal: "decide_goal",
   schedule_work: "schedule_work",

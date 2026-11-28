@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, businessFunctions as businessFunctionsTable, deliverableTypes as deliverableTypesTable, memoryPages, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
-import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
+import { agents as agentsTable, businessFunctions as businessFunctionsTable, deliverableTypes as deliverableTypesTable, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
+import { type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, aWrittenTask, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -60,16 +60,6 @@ async function retainedAs(documentId: string): Promise<RetainItem | undefined> {
 /** Every item whose document id starts with `prefix`. */
 const retainedWith = (prefix: string) => ctx.hindsight.retained(bankId).filter((i) => i.documentId?.startsWith(prefix));
 const settle = () => new Promise((r) => setTimeout(r, 50));
-/** Wait for the fake bank to hold a mental model with this id, bounded. Model creation runs after the commit. */
-async function modelAs(id: string) {
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    const model = ctx.hindsight.banks.get(bankId)?.models.get(id);
-    if (model || Date.now() > deadline) return model;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-const createdModels = () => ctx.hindsight.calls.filter((c) => c.operation === "createMentalModel").length;
 
 describe("memory underneath", () => {
   it("a person's comment on an agent's task is retained once, as comment:<id>, with the scope tags and kind:feedback", async () => {
@@ -212,49 +202,6 @@ describe("retainEvent", () => {
   });
 });
 
-/** Part 5: the models a run reads, when Hindsight is slow or another caller races the create. */
-describe("models under a slow or racing Hindsight", () => {
-  const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
-  const aFunction = async () => {
-    const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
-    bankId = "hos-acme-battlecards-team";
-    return (await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards" })).id;
-  };
-
-  it("reads the models together, each with a 1,500 ms timeout, so a slow Hindsight holds the run about 1.5 s", async () => {
-    const functionId = await aFunction();
-    await ctx.services.memory.createWhatWorks(companyId, functionId);
-    ctx.hindsight.setMentalModelContent(bankId, `what-works-${functionId}`, "Cards that name the pricing pass.");
-    await ctx.db.insert(taskActivity).values({ id: newId(), companyId, taskId: (await createTask(ctx, companyId, { title: "T", businessFunctionId: functionId })).id, actorKind: "user", actorId: ctx.operator.id, kind: "approval_decided", data: { status: "accepted" } });
-    ctx.hindsight.setMentalModelDelay(5000);
-    try {
-      const started = Date.now();
-      expect(await ctx.services.memory.learnedForRun({ company: await company(), functionId, task: null })).toEqual([]);
-      expect(Date.now() - started).toBeLessThan(2500);
-    } finally {
-      ctx.hindsight.setMentalModelDelay(null);
-    }
-    // With Hindsight fast again, the same call reads What works.
-    expect(await ctx.services.memory.learnedForRun({ company: await company(), functionId, task: null })).toEqual([expect.objectContaining({ name: "What works" })]);
-  }, 10_000);
-
-  it("takes a 409 from the create as a model that exists, and logs no failure", async () => {
-    const functionId = await aFunction();
-    // The bank template made the model with the function. It goes, so the create runs.
-    ctx.hindsight.banks.get(bankId)!.models.delete(`what-works-${functionId}`);
-    const create = vi.spyOn(ctx.hindsight, "createMentalModel").mockRejectedValueOnce(new HindsightError({ operation: "createMentalModel", bankId, status: 409, message: "exists" }));
-    const warn = vi.spyOn(silentLog, "warn");
-    try {
-      await ctx.services.memory.createWhatWorks(companyId, functionId);
-      expect(create).toHaveBeenCalledTimes(1);
-      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("What works was not created"), expect.anything());
-    } finally {
-      create.mockRestore();
-      warn.mockRestore();
-    }
-  });
-});
-
 /** Part 5: the events of a deliverable carry the team and the deliverable's identity value. */
 describe("events of a deliverable", () => {
   let functionId: string;
@@ -303,89 +250,6 @@ describe("events of a deliverable", () => {
     expect(item?.tags).toEqual(expect.arrayContaining(["competitor:mem0", `person:${ctx.operator.id}`]));
     expect(item?.scopes).not.toEqual(expect.arrayContaining([["competitor:mem0"]]));
     expect(item?.scopes).not.toEqual(expect.arrayContaining([[`person:${ctx.operator.id}`]]));
-  });
-
-  /** Part 5, Task 5.5: the models of a deliverable's identity value and of the person who decides. */
-  describe("the team's models", () => {
-    it("a task with no work product creates no entity model", async () => {
-      await createTask(ctx, companyId, { title: "Plain work", businessFunctionId: functionId });
-      await settle();
-      expect([...(ctx.hindsight.banks.get(bankId)?.models.keys() ?? [])].filter((id) => id.startsWith("entity-"))).toEqual([]);
-    });
-
-    it("a person's first verdict creates What <person> sends back, and why; the verdict carries person:<user id>", async () => {
-      await holdEveryCard();
-      const card = await aCard();
-      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
-      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
-      const model = await modelAs(`person-${ctx.operator.id}`);
-      expect(model).toMatchObject({ tags: [`person:${ctx.operator.id}`], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-      expect(model?.name).toMatch(/^What .+ sends back, and why$/);
-      expect((await retainedAs(`verdict:${card.id}:r1`))?.tags).toEqual(expect.arrayContaining([`person:${ctx.operator.id}`]));
-      const made = createdModels();
-
-      // The second verdict finds the model and creates nothing.
-      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
-      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
-      await retainedAs(`verdict:${card.id}:r2`);
-      await settle();
-      expect(createdModels()).toBe(made);
-    });
-
-    /**
-     * Run six, fault 7: "What works" said for 14 minutes after a send-back that no card was sent back. The models
-     * refresh after a consolidation, and the consolidation queued at the send-back ran 18 minutes later. A verdict
-     * and a look-back now refresh the team's models at once.
-     */
-    it("a send-back refreshes What works, the card's model and the person's model at once", async () => {
-      await holdEveryCard();
-      await ctx.services.memory.createWhatWorks(companyId, functionId);
-      const card = await aCard();
-      await modelAs(`entity-${functionId}-mem0`);
-      const refreshesOf = (id: string) => ctx.hindsight.banks.get(bankId)?.models.get(id)?.refreshes ?? 0;
-      const before = { works: refreshesOf(`what-works-${functionId}`), entity: refreshesOf(`entity-${functionId}-mem0`) };
-      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
-      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
-      const deadline = Date.now() + 2000;
-      while (refreshesOf(`what-works-${functionId}`) === before.works && Date.now() < deadline) await settle();
-      expect(refreshesOf(`what-works-${functionId}`)).toBeGreaterThan(before.works);
-      expect(refreshesOf(`entity-${functionId}-mem0`)).toBeGreaterThan(before.entity);
-      // The person model exists after the first verdict. The second verdict refreshes it.
-      await modelAs(`person-${ctx.operator.id}`);
-      const person = refreshesOf(`person-${ctx.operator.id}`);
-      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
-      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing tier." })).status).toBe(200);
-      const later = Date.now() + 2000;
-      while (refreshesOf(`person-${ctx.operator.id}`) === person && Date.now() < later) await settle();
-      expect(refreshesOf(`person-${ctx.operator.id}`)).toBeGreaterThan(person);
-    });
-
-    it("a look-back refreshes What works at once", async () => {
-      await ctx.services.memory.createWhatWorks(companyId, functionId);
-      const card = await aCard();
-      const refreshes = () => ctx.hindsight.banks.get(bankId)?.models.get(`what-works-${functionId}`)?.refreshes ?? 0;
-      const before = refreshes();
-      expect((await ctx.request("POST", "/api/v1/agents/me/lookbacks", { taskId: card.id, whatWentWrong: "a", why: "b", nextTime: "c" }, asAgent(agentKey))).status).toBe(201);
-      const deadline = Date.now() + 2000;
-      while (refreshes() === before && Date.now() < deadline) await settle();
-      expect(refreshes()).toBeGreaterThan(before);
-    });
-
-    it("a Hindsight outage does not fail the filing or the verdict, and no model is made", async () => {
-      await holdEveryCard();
-      // The bank template made its models with the function, before the outage.
-      const before = ctx.hindsight.banks.get(bankId)?.models.size ?? 0;
-      ctx.hindsight.setUnreachable("down");
-      try {
-        const card = await aCard();
-        const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
-        expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
-        await settle();
-      } finally {
-        ctx.hindsight.setUnreachable(null);
-      }
-      expect(ctx.hindsight.banks.get(bankId)?.models.size ?? 0).toBe(before);
-    });
   });
 
   it("a person sends a held card back, then approves it: verdict r1 and r2, then the card goes out", async () => {
@@ -730,24 +594,6 @@ describe("events of a deliverable", () => {
       await read(piece.id, 10, 60);
       expect((await lookBack({ workProductId: piece.id })).status).toBe(201);
       expect((await retainedAs(`result:${piece.id}:win-rate`))?.tags).toContain(`routine:${routine.id}`);
-    });
-
-    /** Team pages PRD AC 7: a team page whose tags are all on the look-back refreshes now. Another does not. */
-    it("refreshes each team page whose tags are all on the look-back", async () => {
-      const [fn] = await ctx.db.select().from(businessFunctionsTable).where(eq(businessFunctionsTable.id, functionId));
-      const page = async (slug: string, tags: string[]) => {
-        const made = await ctx.hindsight.createPage(bankId, { name: slug, sourceQuery: "q", parentId: null, tags, maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-        await ctx.db.insert(memoryPages).values({ id: newId(), companyId, teamId: fn!.teamId, businessFunctionId: functionId, kind: "team", slug: `team-${slug}`, pageId: made.pageId, modelId: made.modelId, name: slug, sourceQuery: "q", tags });
-        return made.modelId;
-      };
-      const matching = await page("results", ["fn:battlecards", "kind:result"]);
-      const other = await page("answers", ["fn:battlecards", "kind:answer"]);
-      const piece = await aPiece("Mem0");
-      await read(piece.id, 10, 60);
-      expect((await lookBack({ workProductId: piece.id })).status).toBe(201);
-      await settle();
-      expect(ctx.hindsight.banks.get(bankId)!.models.get(matching)!.refreshes).toBe(1);
-      expect(ctx.hindsight.banks.get(bankId)!.models.get(other)!.refreshes).toBe(0);
     });
 
     it("a piece with no reading is refused with a sentence that names record_reading, and nothing is retained", async () => {

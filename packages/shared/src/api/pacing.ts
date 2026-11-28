@@ -17,10 +17,8 @@ export const PACING_DEFAULTS = {
   reviewEveryDays: 28,
   reviewGapDays: 14,
   decisionWindowDays: 28,
-  maxTeamPages: 8,
   outcomePromptChars: 6000,
   outcomePagesChars: 6000,
-  learnedPromptChars: 6000,
   pageMaxTokens: 1500,
 } as const;
 
@@ -41,10 +39,8 @@ export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string
   reviewEveryDays: "Days between strategy reviews",
   reviewGapDays: "Fewest days between two strategy reviews",
   decisionWindowDays: "Days before and after a decision that the server compares",
-  maxTeamPages: "Most team pages",
   outcomePromptChars: "Most characters of the north star and the goals in a prompt",
   outcomePagesChars: "Most characters of outcome pages in a prompt",
-  learnedPromptChars: "Most characters of what the team learned in a prompt",
   pageMaxTokens: "Most tokens in one page",
 };
 
@@ -83,10 +79,8 @@ export const PacingSettings = z
     reviewEveryDays: Days,
     reviewGapDays: Days,
     decisionWindowDays: Days,
-    maxTeamPages: count,
     outcomePromptChars: chars,
     outcomePagesChars: chars,
-    learnedPromptChars: chars,
     pageMaxTokens: z.number().int().min(200).max(8000),
   })
   .meta({ id: "PacingSettings" });

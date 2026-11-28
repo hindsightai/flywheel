@@ -5,8 +5,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Plan Task O1: a team that owns an outcome. The person sets the north star and the pacing in the team's settings.
 // The lead proposes a goal, and the person approves it from Waiting on you. The person removes the goal guardrail,
 // and the next goal is active at once. The lead schedules work, and the work starts at its time. The team page
-// shows the north star, the goals, the hypotheses and the decisions. The function page lists the pages Hindsight
-// keeps. The lead calls the agent API with its own key and a live run.
+// shows the north star, the goals, the hypotheses and the decisions. The lead calls the agent API with its own key
+// and a live run.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E outcome ${stamp}`;
@@ -47,7 +47,7 @@ interface Goal {
   endOn: string;
 }
 
-test.describe.serial("a team owns an outcome: north star, goals, schedule, and what the team learned", () => {
+test.describe.serial("a team owns an outcome: north star, goals, schedule and decisions", () => {
   let companyId = "";
   let functionId = "";
   let lead: Hired;
@@ -238,17 +238,5 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     await expect(row).toContainText("Hypothesis");
     await expect(row.getByTestId("decision-effect")).toHaveText("Not settled");
     await expect(decisions.getByTestId("decision-counts")).toHaveText("0 of 1 decisions were followed by a gain in the north star.");
-  });
-
-  test("the function page lists the north star page, the hypothesis page and the goal pages under What the team learned", async ({ page }) => {
-    await page.goto(`/c/${company.slug}/f/outcome-work-${stamp}`);
-    const learned = page.getByTestId("team-learned");
-    await expect(learned.getByRole("heading", { name: "What the team learned" })).toBeVisible();
-    const names = [
-      "What moves readers",
-      `Evidence on: ${HYPOTHESIS.title} (${HYPOTHESIS.slug})`,
-      ...goals.map((goal) => `How readers to ${goal.target} by ${goal.endOn} is going (${goal.id})`),
-    ];
-    for (const pageName of names) await expect(learned.getByTestId("learned-model").getByRole("heading", { name: pageName, exact: true })).toBeVisible();
   });
 });

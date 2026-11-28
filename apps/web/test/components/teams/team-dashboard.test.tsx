@@ -617,14 +617,6 @@ describe("TeamDashboard and the team settings page", () => {
     expect(screen.queryByTestId("team-plans")).toBeNull();
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });
-
-  /** Task 9: what the team learned stays on the function page. */
-  it("leaves what the team learned off the dashboard", async () => {
-    render();
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
-    expect(screen.queryByTestId("team-learned")).toBeNull();
-    expect(screen.queryByText("What the team learned")).toBeNull();
-  });
 });
 
 describe("TeamDashboard routines", () => {

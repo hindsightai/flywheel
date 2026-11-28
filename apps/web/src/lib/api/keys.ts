@@ -56,7 +56,6 @@ export const queryKeys = {
   toolPolicies: (companyId: string) => ["company", companyId, "tool-policies"] as const,
   /** Task C1: the permission of each tool, for one team, or for every team with a null function. */
   toolPermissions: (companyId: string, businessFunctionId: string | null) => ["company", companyId, "tool-permissions", businessFunctionId ?? "every-team"] as const,
-  toolAudit: (companyId: string, filters: unknown) => ["company", companyId, "tool-audit", filters] as const,
   toolInvocations: (companyId: string, filters: unknown) => ["company", companyId, "tool-invocations", filters] as const,
   toolsForAgent: (companyId: string, agentId: string) => ["company", companyId, "tool-profiles", "effective", agentId] as const,
   secretsVault: (companyId: string) => ["company", companyId, "secrets"] as const,
@@ -84,8 +83,6 @@ export const queryKeys = {
   runLog: (companyId: string, runId: string, offset: number) => ["company", companyId, "runs", "detail", runId, "log", offset] as const,
   taskRuns: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs"] as const,
   taskRunsElsewhere: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs", "elsewhere"] as const,
-  taskBlockers: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "blockers"] as const,
-  queuedComments: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "queued-comments"] as const,
   agentRuns: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "runs"] as const,
   agentKeys: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "api-keys"] as const,
   activity: (companyId: string) => ["company", companyId, "activity"] as const,
@@ -104,7 +101,6 @@ export const queryKeys = {
   instanceStacks: ["instance", "stacks"] as const,
   sidebarBadges: (companyId: string) => ["company", companyId, "sidebar-badges"] as const,
   attention: (companyId: string) => ["company", companyId, "attention"] as const,
-  inboxAgentPolicy: (companyId: string) => ["company", companyId, "inbox-agent-policy"] as const,
   announcements: ["announcements"] as const,
   // P6b W4: labels, attachments and folders.
   labels: (companyId: string) => ["company", companyId, "labels"] as const,
@@ -196,11 +192,7 @@ export const queryKeys = {
   measures: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "measures"] as const,
   /** The tests one function runs. Under the function, as the tiles are. */
   experiments: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "experiments"] as const,
-  /**
-   * Task 1.7: the rules. One prefix, because a change retires a row in every list that shows it, and in its history.
-   * A list without a function reads every rule of the organization.
-   */
-  rulesRoot: (companyId: string) => ["company", companyId, "rules"] as const,
+  /** Task 1.7: the rules. A list without a function reads every rule of the organization. */
   rules: (companyId: string, functionId: string | null) => ["company", companyId, "rules", "list", functionId ?? "all"] as const,
   /** Plan Part C, Task C4: what one team learned from the person. */
   learnedRules: (companyId: string, teamId: string) => ["company", companyId, "rules", "learned", teamId] as const,
@@ -215,8 +207,6 @@ export const queryKeys = {
   /** Task 9.5: the plan of one function. Under the function, so an answer to its request refreshes it. */
   plan: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "plan"] as const,
   records: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "records"] as const,
-  /** Task 5.6: what one function's team learned, the mental models Hindsight writes. */
-  learned: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "learned"] as const,
   /**
    * Part 1: ways to do better. The open setup tasks that hold nothing. Under the organization, so an answer to a
    * request, which invalidates the whole organization, refreshes both lists.

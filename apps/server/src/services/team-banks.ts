@@ -7,7 +7,7 @@ import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { findTeam, listTeams, type TeamRow } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { bankTemplate, templateModels } from "./bank-template";
+import { PERSON_TOLD_US_MODEL_ID, bankTemplate } from "./bank-template";
 import { labelsOfTeam } from "./memory-labels";
 import { activeNorthStarOf } from "./north-stars";
 
@@ -94,26 +94,19 @@ export function createTeamBanks(deps: TeamBankDeps) {
   }
 
   /**
-   * Task I1: the bank template goes into the team's bank. A model the bank holds is left out, because Hindsight
-   * refreshes each model that an import updates. Throws on a Hindsight failure.
+   * Task I1: the bank template goes into the team's bank. The model is left out when the bank holds it, because
+   * Hindsight refreshes each model that an import updates. So a held model is never updated, and a new source query
+   * does not reach an old bank. Throws on a Hindsight failure.
    */
-  async function applyTemplate(target: OrganizationBank, companyId: string, teamId: string): Promise<void> {
-    const fns = await db
-      .select({ id: businessFunctions.id, slug: businessFunctions.slug })
-      .from(businessFunctions)
-      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)))
-      .orderBy(businessFunctions.createdAt);
-    const held = new Set<string>();
-    // Known limit: a held model is never updated. A new source query does not reach an old bank, and a renamed slug leaves "What works" on the old `fn:` tag.
-    for (const model of templateModels(fns)) {
-      try {
-        await target.hindsight.getMentalModel(target.bankId, model.id);
-        held.add(model.id);
-      } catch (err) {
-        if (!(err instanceof HindsightError && err.status === 404)) throw err;
-      }
+  async function applyTemplate(target: OrganizationBank): Promise<void> {
+    let held = true;
+    try {
+      await target.hindsight.getMentalModel(target.bankId, PERSON_TOLD_US_MODEL_ID);
+    } catch (err) {
+      if (!(err instanceof HindsightError && err.status === 404)) throw err;
+      held = false;
     }
-    await target.hindsight.importTemplate(target.bankId, bankTemplate(fns, held));
+    await target.hindsight.importTemplate(target.bankId, bankTemplate(held));
   }
 
   /**
@@ -128,7 +121,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
     await target.hindsight.updateBankConfig(target.bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE, entityLabels: await labelsOfTeam(db, company.id, team.id, new Date()) });
     // Task I1: a failed import does not fail the create. It is logged, and the next boot resync applies the template.
     try {
-      await applyTemplate(target, company.id, team.id);
+      await applyTemplate(target);
     } catch (err) {
       log.error("the bank template did not reach a team bank", { companyId: company.id, teamId: team.id, bankId: target.bankId, error: err instanceof Error ? err.message : String(err) });
     }
@@ -203,7 +196,7 @@ export function createTeamBanks(deps: TeamBankDeps) {
             const company = companies.get(team.companyId);
             if (!company) continue;
             const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
-            await applyTemplate(target, company.id, team.id);
+            await applyTemplate(target);
             synced += 1;
           } catch (err) {
             log.error("the bank template did not reach a team bank", { companyId: team.companyId, teamId: team.id, bankId: team.hindsightBankId, error: err instanceof Error ? err.message : String(err) });

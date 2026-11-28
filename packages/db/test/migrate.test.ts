@@ -1687,7 +1687,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
       ["alternate", "business_function_id", "change", "company_id", "created_at", "decided_at", "decision", "hypothesis_id", "id", "measure_key", "other_causes_checked", "period_days", "reason", "result", "review_on", "review_task_id", "start_on", "status"],
     );
     expect(await columnNames("memory_pages")).toEqual(
-      ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "read_by", "reason", "retired_at", "slug", "source_query", "tags", "team_id", "updated_at"],
+      ["business_function_id", "company_id", "created_at", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "slug", "source_query", "tags", "team_id", "updated_at"],
     );
   });
 

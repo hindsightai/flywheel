@@ -568,29 +568,6 @@ describe("createRealHindsight", () => {
       last_refreshed_at: "2026-10-31T09:00:00.5+00:00",
     };
 
-    it("createMentalModel POSTs the name, source query, tags, token limit and trigger", async () => {
-      const { fetch, calls } = scriptedFetch([{ status: 200, body: { mental_model_id: "what-works-battlecards", operation_id: "op-1" } }]);
-      const created = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).createMentalModel("hos-acme", {
-        id: "what-works-battlecards",
-        name: "What works",
-        sourceQuery: "What makes a battlecard win?",
-        tags: ["team:battlecards"],
-        maxTokens: 800,
-        trigger: { refreshAfterConsolidation: true },
-      });
-      expect(created).toEqual({ id: "what-works-battlecards", operationId: "op-1" });
-      expect(calls[0]?.method).toBe("POST");
-      expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/mental-models");
-      expect(calls[0]?.body).toEqual({
-        id: "what-works-battlecards",
-        name: "What works",
-        source_query: "What makes a battlecard win?",
-        tags: ["team:battlecards"],
-        max_tokens: 800,
-        trigger: { refresh_after_consolidation: true },
-      });
-    });
-
     it("getMentalModel reads the content, the name, the tags and the refresh time in UTC", async () => {
       const { fetch, calls } = scriptedFetch([{ status: 200, body: model }]);
       expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getMentalModel("hos-acme", "what-works-battlecards")).toEqual({
@@ -623,15 +600,6 @@ describe("createRealHindsight", () => {
       expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("POST /v1/default/banks/hos-acme/mental-models/what-works-battlecards/refresh");
     });
 
-    it("getMentalModelHistory reads each earlier content and its time", async () => {
-      const { fetch, calls } = scriptedFetch([{ status: 200, body: [{ previous_content: "Lead with features.", changed_at: "2026-10-31T09:00:00+00:00" }, { previous_content: null, changed_at: "2026-10-30T09:00:00+00:00" }] }]);
-      expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getMentalModelHistory("hos-acme", "what-works-battlecards")).toEqual([
-        { previousContent: "Lead with features.", changedAt: "2026-10-31T09:00:00.000Z" },
-        { previousContent: null, changedAt: "2026-10-30T09:00:00.000Z" },
-      ]);
-      expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("GET /v1/default/banks/hos-acme/mental-models/what-works-battlecards/history");
-    });
-
     it("deleteMentalModel sends DELETE to the model path", async () => {
       const { fetch, calls } = scriptedFetch([{ status: 200, body: {} }]);
       await expect(createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteMentalModel("hos-acme", "what-works-battlecards")).resolves.toBeUndefined();
@@ -640,13 +608,12 @@ describe("createRealHindsight", () => {
 
     it("maps a 404 on every model call to HindsightError with status 404", async () => {
       const notFound = { status: 404, body: { detail: "Mental model not found" } };
-      const { fetch } = scriptedFetch([notFound, notFound, notFound, notFound, notFound]);
+      const { fetch } = scriptedFetch([notFound, notFound, notFound, notFound]);
       const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
       const runs: [string, () => Promise<unknown>][] = [
         ["getMentalModel", () => hs.getMentalModel("hos-acme", "nope")],
         ["listMentalModels", () => hs.listMentalModels("hos-nope")],
         ["refreshMentalModel", () => hs.refreshMentalModel("hos-acme", "nope")],
-        ["getMentalModelHistory", () => hs.getMentalModelHistory("hos-acme", "nope")],
         ["deleteMentalModel", () => hs.deleteMentalModel("hos-acme", "nope")],
       ];
       for (const [operation, run] of runs) {
@@ -683,12 +650,11 @@ describe("createRealHindsight labels and pages", () => {
     expect(calls[2]?.body).toEqual({ name: "Hypotheses", parent_id: "f-site" });
   });
 
-  it("createPage, getPage, updatePage and searchPages use the knowledge-base routes", async () => {
+  it("createPage, getPage and updatePage use the knowledge-base routes", async () => {
     const { fetch, calls } = scriptedFetch([
       { status: 201, body: { page_id: "p1", mental_model_id: "m1", operation_id: "op" } },
       { status: 200, body: { id: "p1", name: "What we tried", type: "page", tags: ["kind:hypothesis"], timestamp: "2026-11-17T10:00:00+00:00", body: "Two facts.", markdown: "# x" } },
       { status: 200, body: { id: "p1", kind: "page", name: "What we tried" } },
-      { status: 200, body: { results: [{ id: "p1", name: "What we tried", mental_model_id: "m1", snippet: "Two", score: 0.5 }], total: 1 } },
     ]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
     expect(await hs.createPage("b", { name: "What we tried", sourceQuery: "q", parentId: "f1", tags: ["kind:hypothesis"], maxTokens: 1500, trigger })).toEqual({ pageId: "p1", modelId: "m1" });
@@ -699,8 +665,5 @@ describe("createRealHindsight labels and pages", () => {
     expect(calls[2]).toMatchObject({ method: "PATCH", body: { trigger: { refresh_after_consolidation: false, mode: "delta", fact_types: ["world", "experience"] } } });
     expect(calls[2]!.body).not.toHaveProperty("tags");
     expect(calls[2]!.url.pathname).toBe("/v1/default/banks/b/knowledge-base/nodes/p1");
-    expect(await hs.searchPages("b", "tried", 3)).toEqual([{ pageId: "p1", modelId: "m1", name: "What we tried", snippet: "Two", score: 0.5 }]);
-    expect(calls[3]!.url.searchParams.get("q")).toBe("tried");
-    expect(calls[3]!.url.searchParams.get("limit")).toBe("3");
   });
 });

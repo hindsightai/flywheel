@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
-version: 4
+version: 5
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -14,7 +14,7 @@ Any agent of the team may propose a hypothesis. The lead decides each one.
 
 ## 1. Read what the team knows first
 
-Read the pages of the team in your prompt first. Read the page on what the team tried and the page of each open hypothesis. A page that did not fit is listed by name and id. Read it with `read_team_page`.
+Read the pages of the team in your prompt first. Read the page on what the team tried and the page of each open hypothesis. A page that did not fit is listed by name. Search the memory with `recall` for what that page covers.
 
 When a page does not answer your question, search the memory with `recall`. Give the tag `hypothesis:<slug>` of the hypothesis you ask about. Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.
 
@@ -83,5 +83,3 @@ A failed hypothesis tells the team what does not work. Without it, a later agent
 The server records each decision in the team's memory. A later agent finds it with `list_hypotheses` and with `recall`.
 
 Change the plan, the skill or the routine that the decision affects. Name the hypothesis in the reason of that change.
-
-The team keeps its own pages as `keeping-team-pages` teaches.

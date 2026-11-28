@@ -1,8 +1,7 @@
 /**
  * The words of a deliverable as a short text: its first heading, and its first paragraph that is a sentence.
  *
- * The gallery card that drew these is gone: the gallery reads work products now. What the team learned still
- * shows the summary of a skill's content.
+ * The week block and the card of a sent-out work product read them.
  */
 
 /** Fewer words than this is a label, such as "Scope", and no summary. */

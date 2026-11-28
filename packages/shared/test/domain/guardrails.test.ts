@@ -106,13 +106,13 @@ describe("standard guardrails", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("lists twenty-two act kinds", () => {
+  it("lists twenty-one act kinds", () => {
     expect([...ACT_KINDS]).toEqual([
       "send_out_deliverable", "outside_tool_write", "message_many", "spend", "delete_outside",
       "account_change", "accept_terms", "new_kind_of_act", "hire_agent", "change_skill",
       "accept_plan", "cancel_task", "change_testing", "create_function", "retire_agent",
       "change_north_star", "set_goal", "decide_goal", "change_pacing", "schedule_work",
-      "decide_hypothesis", "keep_page",
+      "decide_hypothesis",
     ]);
   });
 

@@ -4,7 +4,6 @@ import { ORGANIZATION_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { OBSERVATIONS_MISSION, PERSON_TOLD_US_MODEL_ID, PERSON_TOLD_US_QUERY } from "../../src/services/bank-template";
-import { whatWorksModelId } from "../../src/services/memory";
 
 /** Task I1: every team bank gets one template, whoever created the function. */
 
@@ -37,7 +36,7 @@ describe("the bank template", () => {
     expect(bank.models.get(PERSON_TOLD_US_MODEL_ID)).toMatchObject({ name: "What the person told us", sourceQuery: PERSON_TOLD_US_QUERY, tags: ["kind:feedback"] });
   });
 
-  it("gives a function that an agent creates through held-acts the model What works and the observation strategy", async () => {
+  it("gives a function that an agent creates through held-acts the observation strategy", async () => {
     const lead = (await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
     const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id] });
     const first = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
@@ -49,10 +48,8 @@ describe("the bank template", () => {
     const run = await startRun(ctx, companyId, lead.id, null);
     const res = await ctx.request("POST", "/api/v1/agents/me/business-functions", { teamId: team.id, name: "Docs", slug: "docs", reason: "The plan needs docs that no function writes now." }, boundAgent(lead.apiKey.token, run.id));
     expect(res.status, await res.clone().text()).toBe(200);
-    const made = (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId))).find((row) => row.slug === "docs")!;
 
     const bank = ctx.hindsight.banks.get(await bankIdOf(team.id))!;
-    expect(bank.models.get(whatWorksModelId(made.id))).toMatchObject({ name: "What works", tags: ["fn:docs"] });
     expect(bank.observationStrategies).toContainEqual({ scopes: [["fn:docs"]], mission: OBSERVATIONS_MISSION });
   });
 

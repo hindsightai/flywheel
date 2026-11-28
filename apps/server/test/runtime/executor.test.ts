@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
@@ -850,106 +850,6 @@ describe("rules in the run prompt", () => {
     await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)!.prompt).not.toContain("## Rules");
-  });
-});
-
-/** Part 5, Task 5.5: a run of a team reads what the team learned, right after the Plan. */
-describe("what the team learned in the run prompt", () => {
-  /** Part A: the bank of the team whose run it is. Each test sets it. */
-  let bankId = "";
-  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const sectionOf = (prompt: string) => sectionNamed(prompt, "## What the team learned\n");
-  /** Model creation runs after the commit, so wait for it, bounded. */
-  async function modelAs(id: string) {
-    const deadline = Date.now() + 2000;
-    for (;;) {
-      const model = ctx.hindsight.banks.get(bankId)?.models.get(id);
-      if (model || Date.now() > deadline) return model;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-
-  it("an installed team's run carries What works after the Plan, named, with its refresh time", async () => {
-    const { made } = await anOpenedTeam("One subject, one video each.");
-    bankId = `hos-acme-${made.teamSlug}`;
-    expect(await modelAs(`what-works-${made.businessFunctionId}`)).toBeDefined();
-    ctx.hindsight.setMentalModelContent(bankId, `what-works-${made.businessFunctionId}`, "# What works\n\n## Hooks\n\nShort hooks keep viewers. 4 results, last on 2026-10-30.");
-    const refreshed = ctx.hindsight.banks.get(bankId)!.models.get(`what-works-${made.businessFunctionId}`)!.lastRefreshedAt!;
-    await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID && c.prompt.includes("## Plan\n"));
-    expect(call, "a run on a task of the team").toBeDefined();
-    const prompt = call!.prompt;
-    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned\n"));
-    expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Skills"));
-    const section = sectionOf(prompt);
-    expect(section).toContain(`### "What works" (last refreshed ${refreshed})`);
-    expect(section).toContain("Short hooks keep viewers.");
-    expect(section).toContain("#### Hooks");
-  });
-
-  describe("on a deliverable", () => {
-    let functionId: string;
-    let cardTypeId: string;
-    beforeEach(async () => {
-      const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
-      bankId = "hos-acme-battlecards-team";
-      const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, {
-        teamId,
-        name: "Battlecards",
-        slug: "battlecards",
-        deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
-      });
-      functionId = made.id;
-      cardTypeId = made.deliverableTypes[0]!.id;
-    });
-
-    it("carries What works and the model of the card's competitor, in that order, and not the model of the last person who decided", async () => {
-      const card = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, task: { assignee: me(), status: "todo" } })).task!;
-      expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
-      await ctx.hindsight.createMentalModel(bankId, { id: `what-works-${functionId}`, name: "What works", sourceQuery: "q", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-      await ctx.hindsight.createMentalModel(bankId, { id: `person-${ctx.operator.id}`, name: "What Chris sends back, and why", sourceQuery: "q", tags: [`person:${ctx.operator.id}`], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-      ctx.hindsight.setMentalModelContent(bankId, `what-works-${functionId}`, "Cards that name the pricing pass.");
-      ctx.hindsight.setMentalModelContent(bankId, `entity-${functionId}-mem0`, "Mem0 raised its price in October.");
-      ctx.hindsight.setMentalModelContent(bankId, `person-${ctx.operator.id}`, "Chris sends back cards with no source.");
-      // Plan Part E, Task E1: the person decided a request on a task of this function. The Rules section holds what the
-      // person said, so the run does not read that person's model.
-      await ctx.db.insert(taskActivity).values({ id: newId(), companyId, taskId: card.id, actorKind: "user", actorId: ctx.operator.id, kind: "approval_decided", data: { status: "accepted" } });
-      await run();
-      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === card.id);
-      expect(call, "a run on the card").toBeDefined();
-      const section = sectionOf(call!.prompt);
-      const at = (name: string) => section.indexOf(`### ${JSON.stringify(name)} (last refreshed `);
-      expect(at("What works")).toBeGreaterThan(-1);
-      expect(at("What works")).toBeLessThan(at("What we know about Mem0"));
-      expect(section).toContain("Mem0 raised its price in October.");
-      expect(at("What Chris sends back, and why")).toBe(-1);
-      expect(call!.prompt).not.toContain("Chris sends back cards with no source.");
-    });
-
-    it("a missing model is left out, and a model with no content is left out", async () => {
-      const card = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, task: { assignee: me(), status: "todo" } })).task!;
-      expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
-      // What works does not exist, and the Mem0 model has no content yet. Nobody decided a request.
-      await run();
-      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === card.id);
-      expect(call!.prompt).not.toContain("## What the team learned");
-      expect((await latestRun(card.id)).status).toBe("completed");
-    });
-
-    it("a Hindsight failure leaves the section out, and the run goes on", async () => {
-      const card = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, task: { assignee: me(), status: "todo" } })).task!;
-      expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
-      ctx.hindsight.setMentalModelContent(bankId, `entity-${functionId}-mem0`, "Mem0 raised its price in October.");
-      ctx.hindsight.setUnreachable("down");
-      try {
-        await run();
-      } finally {
-        ctx.hindsight.setUnreachable(null);
-      }
-      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === card.id);
-      expect(call!.prompt).not.toContain("## What the team learned");
-      expect((await latestRun(card.id)).status).toBe("completed");
-    });
   });
 });
 

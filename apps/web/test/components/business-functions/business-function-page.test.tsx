@@ -160,7 +160,6 @@ describe("BusinessFunctionPage", () => {
   it("draws no tiles for a function whose numbers nothing has read", async () => {
     render("example-channel");
     expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
-    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.queryByTestId("kpi-tiles")).toBeNull();
   });
 
@@ -168,7 +167,6 @@ describe("BusinessFunctionPage", () => {
   it("shows no stage block for a function that has no stages", async () => {
     render("example-channel");
     expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
-    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.queryByText("Pipeline by stage")).toBeNull();
     expect(screen.queryByText("This function has no stages")).toBeNull();
   });
@@ -179,18 +177,6 @@ describe("BusinessFunctionPage", () => {
     expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByText("What it promises")).toBeNull();
     expect(screen.queryByText("It promises nothing yet.")).toBeNull();
-  });
-
-  /** UX spec section 5.3, and Task 9: what the team learned is on the function page, above its published work. */
-  it("shows what the team learned in the left column, and the published work below both columns", async () => {
-    const whatWorks = { id: `what-works-${functionIds.shorts}`, name: "What works", content: "A household name carries a video.", lastRefreshedAt: "2026-10-31T07:12:00.000Z" };
-    render("example-channel", { learned: { [functionIds.shorts]: [whatWorks] } });
-    const block = await screen.findByTestId("team-learned");
-    expect(await within(block).findByText("What works")).toBeInTheDocument();
-    const publishedLabel = screen.getByText("Published work");
-    expect(block.compareDocumentPosition(publishedLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The guide of 2026-11-02: the published work runs the full width below both columns.
-    expect(publishedLabel.closest("section")!.parentElement).not.toBe(block.parentElement);
   });
 
   it("names what it promises", async () => {

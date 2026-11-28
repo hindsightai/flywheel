@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, findSolution, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -52,10 +52,8 @@ import type { RunService } from "./runs";
 import { failsTheRun, fixOf, runtimeFaultOf } from "./runtime-faults";
 import type { Watchdog } from "./watchdog";
 
-/** Task 11's memory service as the executor sees it; without one the prompt holds nothing from memory. */
+/** The memory service as the executor sees it. Without one the prompt holds no page. */
 export interface RunMemory {
-  /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
-  learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
   /** PRD 4.15.5: the bodies of the pages a run reads, by row id. A page that fails to load is left out. */
   readPagesForRun?(company: CompanyRow, rows: readonly MemoryPageRow[]): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>>;
 }
@@ -563,31 +561,20 @@ export function createExecutor(deps: ExecutorDeps) {
     // An agent with no function, on a team that runs two or more functions, gets no plan on a check-in,
     // because the server cannot choose one.
     if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
-    // Part 5, Task 5.5: what the team learned, for the task's function or, on a check-in, the team's one function.
-    const learnedFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
-    const learned =
-      deps.memory?.learnedForRun && learnedFunctionId
-        ? await deps.memory.learnedForRun({ company, functionId: learnedFunctionId, task }).catch((err) => {
-            log.warn("the team's models were not read; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-            return [];
-          })
-        : [];
-    // PRD 4.7: the north star and the goals of the same function the run reads its models for.
+    // PRD 4.7: the north star and the goals of the task's function or, on a check-in, of the team's one function.
+    const runFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
     const memoryDeps = deps.memory;
     const readPages = memoryDeps?.readPagesForRun ? (rows: readonly MemoryPageRow[]) => memoryDeps.readPagesForRun!(company, rows) : undefined;
     // Task C4: a task of the kept routine "Plan the schedule" reads the pages as a plan_ahead task does.
     const outcomeTask = task ? { id: task.id, openedWith: task.openedWith ?? null, goalId: task.goalId ?? null, description: task.description, keptKey: routineOfTask?.keptKey ?? null } : null;
-    const outcome = learnedFunctionId
-      ? await outcomeOfRun(db, run.companyId, learnedFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, ...(readPages ? { readPages } : {}) }).catch((err) => {
+    const outcome = runFunctionId
+      ? await outcomeOfRun(db, run.companyId, runFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, ...(readPages ? { readPages } : {}) }).catch((err) => {
           log.warn("the north star was not read; prompt built without it", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
           return null;
         })
       : null;
     // Plan 2026-11-24, Task G2: the lead of the run's function reads its team's records. Another agent reads none.
-    const records = learnedFunctionId && (await leadOfFunction(db, run.companyId, learnedFunctionId)) === agent.id ? await quietly("the team's records", null as FunctionRecords | null, () => recordsOfFunction(db, run.companyId, learnedFunctionId)) : null;
-    // The settings of the run's function. A run with no function uses the organization's settings.
-    const pacingFunction = learnedFunctionId ? await findFunction(db, run.companyId, learnedFunctionId) : null;
-    const pacing = pacingOf(pacingFunction?.pacing, company.pacing);
+    const records = runFunctionId && (await leadOfFunction(db, run.companyId, runFunctionId)) === agent.id ? await quietly("the team's records", null as FunctionRecords | null, () => recordsOfFunction(db, run.companyId, runFunctionId)) : null;
     const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
     const input: PromptInput = {
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
@@ -624,8 +611,6 @@ export function createExecutor(deps: ExecutorDeps) {
       plan,
       outcome,
       records,
-      learned,
-      pacing,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.

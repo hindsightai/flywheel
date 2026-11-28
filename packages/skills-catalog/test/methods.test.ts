@@ -57,7 +57,6 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["getting-stopped-work-moving-again", "A comment does not wake the lead."],
   ["getting-stopped-work-moving-again", "Do not ask the person for a different setup."],
   ["memory-protocol", "`search_library`"],
-  ["memory-protocol", "`read_team_page`"],
   ["handing-work-to-another-agent", "as a numbered list"],
   ["handing-work-to-another-agent", "file 1 task for the result first"],
   ["handing-work-to-another-agent", "do not move the work product forward"],

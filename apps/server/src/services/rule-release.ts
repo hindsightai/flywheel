@@ -107,7 +107,6 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   decide_goal: { acts: ["decide_goal"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "decide_goal", placeIn(row, read), read.ignoreRuleIds)) },
   schedule_work: { acts: ["schedule_work"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "schedule_work", placeIn(row, read), read.ignoreRuleIds)) },
   change_north_star: { acts: ["change_north_star"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_north_star", placeIn(row, read), read.ignoreRuleIds)) },
-  keep_page: { acts: ["keep_page"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "keep_page", placeIn(row, read), read.ignoreRuleIds)) },
   decide_hypothesis: { acts: ["decide_hypothesis"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "decide_hypothesis", placeIn(row, read), read.ignoreRuleIds)) },
   retire_agent: {
     acts: ["retire_agent"],

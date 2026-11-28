@@ -1,7 +1,7 @@
-import { agents, businessFunctions, deliverableTypes, facts, measures, memoryPages, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
-import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
+import { agents, businessFunctions, deliverableTypes, facts, measures, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, WORK_PRODUCT_DELIVERABLE_KEY, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
@@ -13,7 +13,6 @@ import type { MemoryPageRow } from "../repos/memory-pages";
 import type { LibraryService } from "./library";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
-import { findUserById } from "../repos/users";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
@@ -24,27 +23,22 @@ import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags,
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
-import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksModelId } from "./bank-template";
+import { OBSERVATIONS_MISSION } from "./bank-template";
 import { createTeamBanks } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
-import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
 
 export interface MemoryServiceDeps {
   db: Database;
   /** Task 7.1: the MEMORY slot gives each team its client and bank. */
   banks: OrganizationBanks;
   log: Logger;
-  /** Task L3: the least time between two refreshes of one team's models after comments and answers. */
-  modelRefreshGapMs?: number;
   /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
   /** Plan Task E2: each look-back report goes to the library, with its team as its tag. */
   library?: Pick<LibraryService, "write"> | undefined;
 }
 
 /**
- * Part 5: what kind of event a memory records. The bank and the mental models filter on `kind:<kind>`.
- *
- * A person writes a `correction` on the team page (Task 5.6).
+ * Part 5: what kind of event a memory records. A search of the bank filters on `kind:<kind>`.
  */
 export type EventKind =
   | "feedback"
@@ -54,7 +48,6 @@ export type EventKind =
   | "published"
   | "change"
   | "result"
-  | "correction"
   | "lookback"
   | "experiment"
   | "hypothesis"
@@ -66,8 +59,6 @@ export type EventKind =
   | "plan"
   | "strategy"
   | "effect"
-  // PRD 4.15.4: a team page made, changed or retired.
-  | "page-change"
   // Task B4: a deliverable that a person wrote, as an example of the voice and the shape.
   | "exemplar"
   // Task C2: a rule from a note of the person.
@@ -107,7 +98,7 @@ export interface TaskEventInput {
   speaker: Speaker;
   /** Whose scope the event goes into. The default is the agent assigned to the task. */
   agentId?: string | null | undefined;
-  /** Part 5, Task 5.5: the person whose words the event holds. It adds `person:<user id>`, which the person's model reads. */
+  /** Part 5, Task 5.5: the person whose words the event holds. It adds `person:<user id>`. */
   personId?: string | null | undefined;
   timestamp?: string | undefined;
   /** More tags the caller knows, such as `measure:<key>` of a reading. They are tags, not scopes. */
@@ -116,54 +107,10 @@ export interface TaskEventInput {
   scopes?: string[][] | undefined;
 }
 
-/** Part 5, Task 5.5: one model's block in the prompt. A team page has the `id` that `read_team_page` takes. */
-export interface LearnedBlock {
-  name: string;
-  content: string;
-  lastRefreshedAt: string | null;
-  id?: string | undefined;
-}
-
-/** Part 5, Task 5.6: one model on the team page. A page of the function has its page id and kind. */
-export interface LearnedModel extends LearnedBlock {
-  id: string;
-  tags: string[];
-  page: { id: string; kind: MemoryPageRow["kind"]; team: boolean } | null;
-}
-
-/** PRD 4.15.4: `readBy` as the row stores it. */
-export type StoredReadBy = { all: true } | { routines: string[] };
-export const readByOf = (stored: Record<string, unknown>): "all" | string[] => (Array.isArray(stored.routines) ? (stored.routines as string[]) : "all");
-
 /** Part D1: the most a `recall` answers. */
 const AGENT_RECALL_TOKENS = 2000;
-/** Part 5: how long a run's prompt waits for one model. The three reads run together. */
-export const MODEL_READ_TIMEOUT_MS = 1500;
-
-/** Part 5, Task 5.5: the stable ids of the three models. Task I1 moved "What works" into the bank template. */
-export { whatWorksModelId };
-export const entityModelId = (functionId: string, value: string) => `entity-${idPart(functionId)}-${idPart(value)}`;
-export const personModelId = (userId: string) => `person-${idPart(userId)}`;
-
-/**
- * The source queries. Hindsight runs each one as a reflect on every refresh.
- *
- * Each asks for evidence counts and dates, so a reader can see how strong each point is.
- */
-const entityQuery = (value: string) =>
-  [
-    `What does the team know about ${value}?`,
-    `List the facts, results, verdicts and reviews about ${value}.`,
-    "For each point, give the number of events that show it and the date of the last one.",
-    "Do not guess. Leave out a point that no event shows.",
-  ].join(" ");
-const personQuery = (name: string) =>
-  [
-    `What does ${name} send back, and why?`,
-    `List what ${name} approves, refuses and asks to change. Use ${name}'s own words where you can.`,
-    "For each point, give the number of verdicts and comments that show it and the date of the last one.",
-    "Do not guess. Leave out a point that no event shows.",
-  ].join(" ");
+/** How long a run's prompt waits for one page. The reads run together. */
+const PAGE_READ_TIMEOUT_MS = 1500;
 
 /** A body longer than this is cut in a memory. The reason and the start of the text are what an agent learns from. */
 const BODY_IN_MEMORY = 2000;
@@ -291,61 +238,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
   const isNotFound = (err: unknown) => err instanceof HindsightError && err.status === 404;
 
-  /** Creates the model when the bank has none with this id. True when this call created it. Throws on a Hindsight failure. */
-  async function ensureModel(company: CompanyRow, teamId: string, input: MentalModelInput & { id: string }): Promise<boolean> {
-    const target = await bankOf(company, teamId);
-    try {
-      await target.hindsight.getMentalModel(target.bankId, input.id);
-      return false;
-    } catch (err) {
-      if (!isNotFound(err)) throw err;
-    }
-    try {
-      await target.hindsight.createMentalModel(target.bankId, input);
-    } catch (err) {
-      // Another caller created the model between the read and the create. The model exists.
-      if (err instanceof HindsightError && err.status === 409) return false;
-      throw err;
-    }
-    return true;
-  }
-
-  /**
-   * The model, or null when the team's bank has none with this id. Throws on any other Hindsight failure.
-   * `timeoutMs` replaces the client's request timeout. A run's prompt uses it, so a slow Hindsight cannot hold the run.
-   * A team with no bank holds no model, so this makes no bank.
-   */
-  async function modelOrNull(company: CompanyRow, teamId: string, id: string, timeoutMs?: number): Promise<MentalModel | null> {
-    try {
-      const target = await teamBanks.existing(company, teamId);
-      if (!target) return null;
-      return await target.hindsight.getMentalModel(target.bankId, id, timeoutMs === undefined ? {} : { timeoutMs });
-    } catch (err) {
-      if (isNotFound(err)) return null;
-      throw err;
-    }
-  }
-
-  /**
-   * The person whose model a run of this function reads: the last person who decided an `approve` request on a
-   * task of the function. Null when no person decided one yet, so no person's model exists for it.
-   */
-  async function deciderOf(companyId: string, functionId: string): Promise<string | null> {
-    const [row] = await db
-      .select({ userId: taskActivity.actorId })
-      .from(taskActivity)
-      .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
-      .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.kind, "approval_decided"), eq(taskActivity.actorKind, "user"), eq(tasks.businessFunctionId, functionId)))
-      .orderBy(desc(taskActivity.createdAt))
-      .limit(1);
-    return row?.userId ?? null;
-  }
-
   /**
    * The tags, scopes and entities of an event about one task.
    *
-   * The entity is a tag too. A mental model reads only the memories that carry all its tags, so the model
-   * "What we know about <value>" needs the tag. A person's words carry `person:<user id>` for the person's model.
+   * The entity is a tag too, so a search can filter on it. A person's words carry `person:<user id>`.
    * Neither is a scope: consolidation runs per team and per agent, never per entity or per person.
    *
    * Part A: a task that a routine run wrote carries `routine:<routine id>`. It is a tag, so a read can filter on it.
@@ -446,86 +342,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
-  /**
-   * Run six, fault 7: the team's models after a verdict or a look-back on a task, refreshed now.
-   *
-   * Each model refreshes after a consolidation. The consolidation queued at the send-back ran 18 minutes later, so
-   * the next run read a "What works" that said no card was sent back. The verdict is retained before this runs, and
-   * a refresh reads the retained facts. The models are "What works", the model of the task's identity value and the
-   * model of the person. A model the bank does not hold yet is skipped. This never throws.
-   */
-  async function refreshModelsOf(companyId: string, taskId: string, personId: string | null = null): Promise<void> {
-    try {
-      const [company, task] = await Promise.all([findCompanyById(db, companyId), findTask(db, companyId, taskId)]);
-      if (!company || !task?.businessFunctionId) return;
-      const identity = await identityOf(companyId, task);
-      const person = personId ?? (await deciderOf(companyId, task.businessFunctionId));
-      const ids = [whatWorksModelId(task.businessFunctionId), ...(identity ? [entityModelId(task.businessFunctionId, identity.value)] : []), ...(person ? [personModelId(person)] : [])];
-      const teamId = await teamOfFunction(companyId, task.businessFunctionId);
-      const target = teamId ? await teamBanks.existing(company, teamId) : null;
-      if (!target) return;
-      await Promise.all(
-        ids.map(async (id) => {
-          try {
-            await target.hindsight.refreshMentalModel(target.bankId, id);
-          } catch (err) {
-            if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId, taskId, modelId: id, error: errorOf(err) });
-          }
-        }),
-      );
-    } catch (err) {
-      log.warn("the models were not refreshed", { companyId, taskId, error: errorOf(err) });
-    }
-  }
-
-  /**
-   * Task L3: one gate for each set of models a refresh picks: the function and the person. Two functions of one team
-   * have their own models, so a comment on one never replaces the waiting refresh of the other.
-   */
-  const refreshGate = createRefreshGate<{ companyId: string; taskId: string; personId: string | null }>({
-    gapMs: deps.modelRefreshGapMs ?? MODEL_REFRESH_GAP_MS,
-    run: ({ companyId, taskId, personId }) => refreshModelsOf(companyId, taskId, personId),
-  });
-
-  /**
-   * Memory that learns, Task L3: a person's comment or answer refreshes the team's models, like a verdict does. A burst
-   * of comments must not make a burst of LLM calls, so the gate allows one refresh of one function's models, for one
-   * person, in each 10 minutes. A later call in the gap makes one refresh at the end of the gap. This never throws.
-   */
-  async function refreshModelsSoon(companyId: string, taskId: string, personId: string | null = null): Promise<void> {
-    try {
-      const task = await findTask(db, companyId, taskId);
-      if (!task?.businessFunctionId) return;
-      await refreshGate.request(`${task.businessFunctionId}:${personId ?? "-"}`, { companyId, taskId, personId });
-    } catch (err) {
-      log.warn("the models were not refreshed", { companyId, taskId, error: errorOf(err) });
-    }
-  }
-
-  /**
-   * Plan Part D, Task D2: the models of one function, refreshed now: "What works" and the model of the person who
-   * decides for the function. A model the bank does not hold yet is skipped. This never throws.
-   */
-  async function refreshModelsOfFunction(companyId: string, functionId: string): Promise<void> {
-    try {
-      const company = await findCompanyById(db, companyId);
-      const teamId = company ? await teamOfFunction(companyId, functionId) : null;
-      const target = company && teamId ? await teamBanks.existing(company, teamId) : null;
-      if (!target) return;
-      const person = await deciderOf(companyId, functionId);
-      const ids = [whatWorksModelId(functionId), ...(person ? [personModelId(person)] : [])];
-      for (const id of ids) {
-        try {
-          await target.hindsight.refreshMentalModel(target.bankId, id);
-        } catch (err) {
-          if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId, businessFunctionId: functionId, modelId: id, error: errorOf(err) });
-        }
-      }
-    } catch (err) {
-      log.warn("the models of a function were not refreshed", { companyId, businessFunctionId: functionId, error: errorOf(err) });
-    }
-  }
-
   /** Part E1: the `routine:<routine id>` tags of the tasks of a piece: the task that created it and the tasks of its stages. */
   async function routineTagsOfWork(companyId: string, work: WorkProductRow): Promise<string[]> {
     const ofPiece = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, work.id)));
@@ -611,62 +427,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     ].join("\n");
     await lookbackToLibrary({ companyId, teamId, documentId, title: `Look-back on the result of ${work.title}`, body: content, taskId: work.createdByTaskId, workProductId: work.id });
     await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, speaker: agentSpeaker(agent), tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
-    // Run six: the team's models read the look-back now, not after the next consolidation.
-    // Team pages PRD 3.5: a team page whose tags are all on the look-back reads it now.
-    const onLookback = new Set([...tags, "kind:result"]);
-    const pageModels = (await activeTeamPages(fn.id)).filter((row) => row.modelId && row.tags.every((tag) => onLookback.has(tag))).map((row) => row.modelId!);
-    void refreshModelIds(company, teamId, [whatWorksModelId(fn.id), ...(identity ? [entityModelId(fn.id, identity.value)] : []), ...pageModels]);
     return { taskId: work.createdByTaskId, documentId, workProductId: work.id, measureKey: key, median: mid, result };
-  }
-
-  /**
-   * PRD 4.15.5: the bodies of pages, by row id. Each page is read by its model id, with the short timeout of the
-   * models of the run. A page with no body yet, or one that fails to load, is left out and logged. This never throws.
-   */
-  async function readPagesOf(company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>> {
-    const read = async (row: (typeof rows)[number]) => {
-      if (!row.modelId) return null;
-      try {
-        const model = await modelOrNull(company, row.teamId, row.modelId, MODEL_READ_TIMEOUT_MS);
-        if (!model?.content?.trim()) {
-          log.info("a page is left out: it has no body yet", { companyId: company.id, slug: row.slug });
-          return null;
-        }
-        return [row.id, { content: model.content, lastRefreshedAt: model.lastRefreshedAt }] as const;
-      } catch (err) {
-        log.warn("a page is left out: Hindsight failed", { companyId: company.id, slug: row.slug, error: errorOf(err) });
-        return null;
-      }
-    };
-    return new Map((await Promise.all(rows.map(read))).filter((entry) => entry !== null));
-  }
-
-  /** PRD 4.15.4: the team pages of a function that are not retired, oldest first. */
-  async function activeTeamPages(businessFunctionId: string): Promise<MemoryPageRow[]> {
-    return db
-      .select()
-      .from(memoryPages)
-      .where(and(eq(memoryPages.businessFunctionId, businessFunctionId), eq(memoryPages.kind, "team"), isNull(memoryPages.retiredAt)))
-      .orderBy(asc(memoryPages.createdAt), asc(memoryPages.id));
-  }
-
-  /** Refreshes these models of the team's bank now. A model the bank does not hold is skipped. This never throws. */
-  async function refreshModelIds(company: CompanyRow, teamId: string, ids: string[]): Promise<void> {
-    try {
-      const target = await teamBanks.existing(company, teamId);
-      if (!target) return;
-      await Promise.all(
-        ids.map(async (id) => {
-          try {
-            await target.hindsight.refreshMentalModel(target.bankId, id);
-          } catch (err) {
-            if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId: company.id, modelId: id, error: errorOf(err) });
-          }
-        }),
-      );
-    } catch (err) {
-      log.warn("the models were not refreshed", { companyId: company.id, error: errorOf(err) });
-    }
   }
 
   return {
@@ -674,24 +435,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     retainTaskEvent,
 
     /**
-     * Part 5, Task 5.5: the install's model "What works", `what-works-<function id>`, tagged `fn:<function slug>`.
-     *
-     * Hindsight refreshes it after each consolidation. A Hindsight failure is logged and never fails the install.
-     */
-    async createWhatWorks(companyId: string, functionId: string): Promise<void> {
-      try {
-        const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
-        if (!company || !fn) return;
-        await ensureModel(company, fn.teamId, whatWorksModel(fn));
-      } catch (err) {
-        log.warn("the model What works was not created", { companyId, functionId, error: errorOf(err) });
-      }
-    },
-
-    /**
      * Task I1: a function made outside an install gets what `afterPick` gives an install. The team's bank takes the
-     * template, which holds "What works" of each function of the team. The function's scopes get the observation
-     * strategy of the template. A Hindsight failure is logged and never fails the create.
+     * template. The function's scopes get the observation strategy
+     * of the template. A Hindsight failure is logged and never fails the create.
      */
     async prepareFunctionBank(companyId: string, functionId: string): Promise<void> {
       try {
@@ -709,187 +455,29 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     syncAllTemplates: () => teamBanks.syncAllTemplates(),
 
     /**
-     * Part 5, Task 5.5: the first work product for an identity value creates "What we know about <value>".
-     *
-     * The id is `entity-<function id>-<value>`. The tags are `fn:<function slug>` and `<field>:<value>`, and each
-     * event of a task of the work product carries both. A later work product for the same value finds the model
-     * and creates nothing. A Hindsight failure is logged and never fails the create.
-     *
-     * The work product create calls this inside its transaction, so this reads only the type and the function.
+     * PRD 4.15.5: the bodies of the pages a run reads, by row id. Each page is read by its model id, with a short
+     * timeout, so a slow Hindsight cannot hold the run. A page with no body yet, or one that fails to load, is left
+     * out and logged. A team with no bank holds no page, so this makes no bank. This never throws.
      */
-    async createEntityModel(companyId: string, work: { functionId: string; typeId: string; fields: Record<string, unknown> }): Promise<void> {
-      try {
-        const [company, identity, fn] = await Promise.all([findCompanyById(db, companyId), identityOfWork(companyId, work), findFunction(db, companyId, work.functionId)]);
-        if (!company || !identity || !fn) return;
-        await ensureModel(company, fn.teamId, {
-          id: entityModelId(fn.id, identity.value),
-          name: `What we know about ${identity.value}`,
-          sourceQuery: entityQuery(identity.value),
-          tags: [`fn:${fn.slug}`, identity.tag],
-          maxTokens: MODEL_TOKENS,
-          trigger: { refreshAfterConsolidation: true },
-        });
-      } catch (err) {
-        log.warn("the entity model was not created", { companyId, functionId: work.functionId, typeId: work.typeId, error: errorOf(err) });
-      }
-    },
-
-    /**
-     * Part 5, Task 5.5: the first verdict of a person creates "What <person> sends back, and why", `person-<user id>`.
-     *
-     * The tag is `person:<user id>`. The person's verdicts, comments and answers carry it. A Hindsight failure is
-     * logged and never fails the verdict. Part A: the model is in the bank of the task's team, so there is one model
-     * for each person and team.
-     */
-    async createPersonModel(companyId: string, userId: string, taskId: string): Promise<void> {
-      try {
-        const [company, user, task] = await Promise.all([findCompanyById(db, companyId), findUserById(db, userId), findTask(db, companyId, taskId)]);
-        if (!company || !user || !task) return;
-        const assignee = task.assigneeKind === "agent" && task.assigneeId ? await findAgent(db, companyId, task.assigneeId) : null;
-        const teamId = await teamOfTask(companyId, task, assignee);
-        if (!teamId) return;
-        const name = user.displayName.trim() || "The person";
-        await ensureModel(company, teamId, { id: personModelId(user.id), name: `What ${name} sends back, and why`, sourceQuery: personQuery(name), tags: [`person:${user.id}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
-      } catch (err) {
-        log.warn("the person's model was not created", { companyId, userId, error: errorOf(err) });
-      }
-    },
-
-    /**
-     * Part 5, Task 5.5: what a run of the function reads under "What the team learned".
-     *
-     * In order: "What works", then the model of the task's identity value. A model that is missing or has no content
-     * yet is left out. A Hindsight failure leaves that model out and is logged. This never throws. Plan Part E, Task
-     * E1: the model of the person who decided is not read. The Rules section holds what the person said.
-     */
-    async learnedForRun(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<LearnedBlock[]> {
-      const ids: string[] = [whatWorksModelId(input.functionId)];
-      // Part A: the models are in the bank of the function's team.
-      const teamId = await teamOfFunction(input.company.id, input.functionId).catch(() => null);
-      if (!teamId) return [];
-      try {
-        const identity = input.task ? await identityOf(input.company.id, input.task) : null;
-        if (identity) ids.push(entityModelId(input.functionId, identity.value));
-      } catch (err) {
-        log.warn("the models of the run were not all found", { companyId: input.company.id, functionId: input.functionId, error: errorOf(err) });
-      }
-      // The reads run together, each with its own short timeout. A slow Hindsight delays a run by one timeout at most.
-      const read = async (id: string): Promise<LearnedBlock | null> => {
+    async readPagesForRun(company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>> {
+      const read = async (row: (typeof rows)[number]) => {
+        if (!row.modelId) return null;
         try {
-          const model = await modelOrNull(input.company, teamId, id, MODEL_READ_TIMEOUT_MS);
-          if (!model) {
-            log.info("a model is left out of the prompt: the bank has none", { companyId: input.company.id, modelId: id });
+          const target = await teamBanks.existing(company, row.teamId);
+          const model = target ? await target.hindsight.getMentalModel(target.bankId, row.modelId, { timeoutMs: PAGE_READ_TIMEOUT_MS }) : null;
+          if (!model?.content?.trim()) {
+            log.info("a page is left out: it has no body yet", { companyId: company.id, slug: row.slug });
             return null;
           }
-          if (!model.content?.trim()) {
-            log.info("a model is left out of the prompt: it has no content yet", { companyId: input.company.id, modelId: id });
-            return null;
-          }
-          return { name: model.name, content: model.content, lastRefreshedAt: model.lastRefreshedAt };
+          return [row.id, { content: model.content, lastRefreshedAt: model.lastRefreshedAt }] as const;
         } catch (err) {
-          log.warn("a model is left out of the prompt: Hindsight failed", { companyId: input.company.id, modelId: id, error: errorOf(err) });
+          if (isNotFound(err)) log.info("a page is left out: it has no body yet", { companyId: company.id, slug: row.slug });
+          else log.warn("a page is left out: Hindsight failed", { companyId: company.id, slug: row.slug, error: errorOf(err) });
           return null;
         }
       };
-      const fixed = (await Promise.all(ids.map(read))).filter((block): block is LearnedBlock => block !== null);
-      // PRD 4.15.5, first row: the team pages whose readBy matches the run, oldest first, after the fixed models.
-      try {
-        const routine = input.task ? (await routineTagOf(input.company.id, input.task.id))[0]?.slice("routine:".length) : undefined;
-        const rows = (await activeTeamPages(input.functionId)).filter((row) => {
-          const readBy = readByOf(row.readBy);
-          return readBy === "all" || (routine !== undefined && readBy.includes(routine));
-        });
-        const bodies = await readPagesOf(input.company, rows);
-        const pages = rows.flatMap((row) => {
-          const body = bodies.get(row.id);
-          return body ? [{ id: row.id, name: row.name, content: body.content, lastRefreshedAt: body.lastRefreshedAt }] : [];
-        });
-        return [...fixed, ...pages];
-      } catch (err) {
-        log.warn("the team pages of the run were not read", { companyId: input.company.id, functionId: input.functionId, error: errorOf(err) });
-        return fixed;
-      }
+      return new Map((await Promise.all(rows.map(read))).filter((entry) => entry !== null));
     },
-
-    /**
-     * PRD 4.15.5: the bodies of the pages a run reads, by row id. Each page is read by its model id, with the short
-     * timeout of the models of the run. A page with no body yet, or one that fails to load, is left out and logged.
-     * This never throws.
-     */
-
-    readPagesForRun: (company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>) => readPagesOf(company, rows),
-
-    /**
-     * Part 5, Task 5.6: the models the team page shows. "What works", the entity models of the function, and the
-     * caller's own model. A Hindsight failure throws, so the page says it could not read them.
-     */
-    async listLearned(companyId: string, functionId: string, userId: string): Promise<LearnedModel[]> {
-      const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
-      if (!company) throw new NotFoundError("Company not found", { companyId });
-      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: functionId });
-      const whatWorks = whatWorksModelId(fn.id);
-      const entityPrefix = `entity-${idPart(fn.id)}-`;
-      const target = await teamBanks.existing(company, fn.teamId);
-      if (!target) return [];
-      const ofTeam = await target.hindsight.listMentalModels(target.bankId, { tags: [`fn:${fn.slug}`] });
-      const entities = ofTeam.filter((m) => m.id.startsWith(entityPrefix)).sort((a, b) => a.name.localeCompare(b.name));
-      const person = await modelOrNull(company, fn.teamId, personModelId(userId));
-      const ordered = [...ofTeam.filter((m) => m.id === whatWorks), ...entities, ...(person ? [person] : [])];
-      const models: LearnedModel[] = ordered.map((m) => ({ id: m.id, name: m.name, content: m.content ?? "", lastRefreshedAt: m.lastRefreshedAt, tags: [...m.tags], page: null }));
-      // PRD 4.15.3 and 4.15.4: then every page of the function that is not retired, oldest first.
-      const rows = await db
-        .select()
-        .from(memoryPages)
-        .where(and(eq(memoryPages.businessFunctionId, fn.id), isNull(memoryPages.retiredAt), isNotNull(memoryPages.modelId)))
-        .orderBy(asc(memoryPages.createdAt), asc(memoryPages.id));
-      const pageModels = await Promise.all(
-        rows.map(async (row): Promise<LearnedModel> => {
-          const model = await modelOrNull(company, row.teamId, row.modelId!);
-          return { id: row.modelId!, name: row.name, content: model?.content ?? "", lastRefreshedAt: model?.lastRefreshedAt ?? null, tags: [...row.tags], page: { id: row.id, kind: row.kind, team: row.kind === "team" } };
-        }),
-      );
-      return [...models, ...pageModels];
-    },
-
-    /**
-     * Part 5, Task 5.6: a person corrects a model. The words are retained as `correction:<id>`, with `fn:<slug>` and
-     * the model's own tags, so the model reads them. Then the model is refreshed.
-     *
-     * The model must be one the team page shows to this person. A Hindsight failure throws: the person must know
-     * that the correction did not land.
-     */
-    async correct(companyId: string, userId: string, input: { businessFunctionId: string; modelId: string; text: string }): Promise<{ documentId: string; modelId: string }> {
-      const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, input.businessFunctionId)]);
-      if (!company) throw new NotFoundError("Company not found", { companyId });
-      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
-      // PRD 4.15.3: any page of the function that is not retired, by its model id, as the list gives it.
-      const [page] = await db
-        .select({ id: memoryPages.id })
-        .from(memoryPages)
-        .where(and(eq(memoryPages.businessFunctionId, fn.id), eq(memoryPages.modelId, input.modelId), isNull(memoryPages.retiredAt)))
-        .limit(1);
-      const allowed = page !== undefined || input.modelId === whatWorksModelId(fn.id) || input.modelId.startsWith(`entity-${idPart(fn.id)}-`) || input.modelId === personModelId(userId);
-      const model = allowed ? await modelOrNull(company, fn.teamId, input.modelId) : null;
-      if (!model) throw new NotFoundError("Model not found", { modelId: input.modelId });
-      const documentId = `correction:${newId()}`;
-      const team = `fn:${fn.slug}`;
-      // A page reads facts with all its tags, so the correction of a page carries them all, `kind:` tags too. A
-      // fixed model keeps the earlier rule: its `kind:` tags stay off, so the correction counts as no other kind.
-      const modelTags = page ? model.tags : model.tags.filter((t) => !t.startsWith("kind:"));
-      const tags = [...new Set([team, ...modelTags, `person:${userId}`, "kind:correction"])];
-      const target = await bankOf(company, fn.teamId);
-      // Task A4: the person who wrote the correction is its speaker.
-      const speaker = await speakerOf(db, companyId, { kind: "user", id: userId });
-      const content = `${speakerLine(speaker)}\n${input.text.trim()}`;
-      const metadata = { authority: speaker.kind, speaker: speaker.name };
-      await target.hindsight.retain(target.bankId, [{ content, tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId, metadata }]);
-      await target.hindsight.refreshMentalModel(target.bankId, model.id);
-      return { documentId, modelId: model.id };
-    },
-
-    refreshModelsOf,
-    refreshModelsSoon,
-    refreshModelsOfFunction,
 
     /**
      * Part D1: `recall`. The agent searches its team's bank. The search keeps the agent's read scope, and each tag the
@@ -944,8 +532,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       ].join("\n");
       await lookbackToLibrary({ companyId, teamId: await teamOfTask(companyId, task, agent), documentId, title: `Look-back on ${task.identifier}: ${task.title}`, body: content, taskId: task.id, workProductId: task.workProductId });
       await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}`, speaker: agentSpeaker(agent) });
-      // Run six: the team's models read the look-back now, not after the next consolidation.
-      void refreshModelsOf(companyId, task.id);
       return { taskId: task.id, documentId };
     },
 
@@ -1340,45 +926,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       return written;
     },
 
-    /** PRD 4.15.4: Hindsight's part of a team page. Each call throws on a Hindsight failure. */
-    teamPageHindsight: pages.teamPage,
-
-    /** PRD 4.15.4: the tags an agent may give a team page: the tags its `recall` accepts. */
-    async readableTagsFor(companyId: string, agentId: string, teamId: string): Promise<{ accepts: (tag: string) => boolean; sentence: string }> {
-      const scope = await scopeFor(companyId, agentId);
-      return readableTagsOf(companyId, teamId, scope.readTags);
-    },
-
-    /**
-     * Team pages PRD 3.6: a create, change or retire of a team page, `page-change:<id>`, with `kind:page-change` and
-     * `fn:<slug>`. The content holds the actor, the reason, and the recipe before and after. This never throws.
-     */
-    async retainPageChange(input: {
-      companyId: string;
-      businessFunctionId: string;
-      actor: { kind: "agent" | "user"; id: string };
-      op: "create" | "change" | "retire";
-      reason: string | null;
-      before: { name: string; sourceQuery: string; tags: string[]; readBy: "all" | string[] } | null;
-      after: { name: string; sourceQuery: string; tags: string[]; readBy: "all" | string[] } | null;
-    }): Promise<void> {
-      try {
-        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, input.businessFunctionId)]);
-        if (!company || !fn) return;
-        const words = (page: NonNullable<typeof input.before>) => `name ${JSON.stringify(page.name)}, query ${JSON.stringify(cut(page.sourceQuery, FIELD_IN_MEMORY))}, tags ${page.tags.join(", ") || "none"}, read by ${page.readBy === "all" ? "every run" : `the routines ${page.readBy.join(", ")}`}`;
-        const name = input.after?.name ?? input.before?.name ?? "a page";
-        const content = [
-          `${input.actor.kind === "agent" ? "An agent of the team" : "The person"} ${input.op === "create" ? "made" : input.op === "change" ? "changed" : "retired"} the team page ${JSON.stringify(name)} of ${fn.name}.`,
-          ...(input.reason ? [`Reason: ${cut(input.reason)}`] : []),
-          ...(input.before ? [`Before: ${words(input.before)}.`] : []),
-          ...(input.after ? [`After: ${words(input.after)}.`] : []),
-        ].join("\n");
-        await retainEvent({ company, teamId: fn.teamId, documentId: `page-change:${newId()}`, kind: "page-change", content, context: `team page of ${fn.slug} ${input.op}`, speaker: await speakerOf(db, input.companyId, input.actor), tags: [fnTag(fn.slug)] });
-      } catch (err) {
-        log.warn("retain page change skipped", { companyId: input.companyId, businessFunctionId: input.businessFunctionId, error: errorOf(err) });
-      }
-    },
-
     /**
      * PRD 4.15.1: the north star is set or changed, `north-star:<north star id>`. The content holds the statement, the
      * measure, the done value and the reason. The tags are the actor's read tags, `fn:<slug>` and `measure:<key>`. A
@@ -1543,7 +1090,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
     /**
      * A reading for a deliverable: `reading:<fact id>`. The content names the measure, the value, the read time and
-     * the deliverable's choices, so "What works" can tie a number to the choices behind it.
+     * the deliverable's choices, so a recall can tie a number to the choices behind it.
      *
      * Each reading carries `measure:<key>`, `fn:<slug>`, `wp:<id>` when it has a work product, and one
      * `choice:<field>=<value>` for each choice. A reading with a task also carries the tags of the task. A reading of
@@ -1569,7 +1116,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
             [`${input.measure.name} for ${subject}${comparison ? ` at ${offsetWords(comparison.offsetHours)}` : ""}: ${input.fact.value}${unit}.`, ...(comparison ? [comparisonText(comparison.comparison, input.measure.unit)] : [])].join(" "),
             ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : []),
           ].join("\n");
-        // PRD 4.15.1: a reading carries the tag of its measure. "What works" links the choices to the number.
+        // A reading carries the tag of its measure and of each choice. A recall by tag links the choices to the number.
         const choiceTags = Object.entries(input.fact.dimensions).map(([name, value]) => choiceTag(name, value));
         if (input.fact.taskId) {
           const task = await findTask(db, input.companyId, input.fact.taskId);

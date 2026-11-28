@@ -82,67 +82,6 @@ async function retainedAs(documentId: string): Promise<RetainItem | undefined> {
 }
 const settle = () => new Promise((r) => setTimeout(r, 100));
 
-/**
- * Memory that learns, Task L3: a verdict refreshed the team's models, and a comment or an answer did not. The next
- * run then read models that left out what the person just said. A refresh is an LLM call, so one team refreshes at
- * most once in 10 minutes after comments and answers.
- */
-describe("a comment and an answer refresh the team's models", () => {
-  const refreshesOfWhatWorks = () => ctx.hindsight.banks.get(BANK)?.models.get(`what-works-${functionId}`)?.refreshes ?? 0;
-  async function refreshedFrom(before: number): Promise<number> {
-    const deadline = Date.now() + 5000;
-    while (refreshesOfWhatWorks() === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    return refreshesOfWhatWorks();
-  }
-
-  it("a person's comment refreshes What works, and a burst of comments refreshes it once", async () => {
-    await ctx.services.memory.createWhatWorks(companyId, functionId);
-    const task = await aTask();
-    const before = refreshesOfWhatWorks();
-    const comment = (body: string) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body });
-    expect((await comment("Never praise a competitor.")).status).toBe(201);
-    expect(await refreshedFrom(before)).toBe(before + 1);
-    for (const body of ["Again: never praise a competitor.", "Put ours first.", "Same metric only."]) expect((await comment(body)).status).toBe(201);
-    await ofKind("feedback", 4);
-    await settle();
-    expect(refreshesOfWhatWorks()).toBe(before + 1);
-  });
-
-  /** The review of L3: a team holds two functions. A comment on A, then B, then A must refresh the models of both. */
-  it("comments on two functions of one team, in the order A, B, A, refresh the models of both", async () => {
-    const [fn] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
-    const other = await createBusinessFunction(ctx, companyId, { teamId: fn!.teamId, name: "Docs", slug: "docs", deliverableTypes: [{ key: "doc", label: "Doc", isDeliverable: true, fields: [{ name: "topic", kind: "text", required: true, identity: true }] }] });
-    await ctx.services.memory.createWhatWorks(companyId, functionId);
-    await ctx.services.memory.createWhatWorks(companyId, other.id);
-    const refreshesOf = (id: string) => ctx.hindsight.banks.get(BANK)?.models.get(`what-works-${id}`)?.refreshes ?? 0;
-    const onA = await aTask();
-    const onB = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "A docs task", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: other.id }, null, { silentAssign: true }),
-    );
-    const before = { a: refreshesOf(functionId), b: refreshesOf(other.id) };
-    const comment = (taskId: string, body: string) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${taskId}/comments`, { body });
-    for (const [taskId, body] of [[onA.id, "Put ours first."], [onB.id, "Name the version."], [onA.id, "Same metric only."]] as const) expect((await comment(taskId, body)).status).toBe(201);
-    const deadline = Date.now() + 5000;
-    while ((refreshesOf(functionId) === before.a || refreshesOf(other.id) === before.b) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    expect(refreshesOf(functionId)).toBe(before.a + 1);
-    expect(refreshesOf(other.id)).toBe(before.b + 1);
-  });
-
-  it("a person's answer to an agent's question refreshes What works", async () => {
-    await ctx.services.memory.createWhatWorks(companyId, functionId);
-    const task = await aTask();
-    const asked = await ctx.services.interactions.ask(companyId, writer.id, task.id, null, {
-      kind: "questions",
-      title: "Which hook?",
-      payload: { questions: [{ id: "hook", prompt: "Which hook leads?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "price", label: "The price" }] }] },
-    } as never);
-    const before = refreshesOfWhatWorks();
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "hook", optionIds: ["price"], otherText: "Lead with the problem." }] });
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(await refreshedFrom(before)).toBe(before + 1);
-  });
-});
-
 describe("the events of the loop", () => {
   it("the north star set by the person is retained once, with kind:north-star, fn and measure", async () => {
     const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", measureKey: "readers", doneValue: 1000 });

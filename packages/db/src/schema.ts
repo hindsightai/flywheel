@@ -244,7 +244,6 @@ export const actKind = hos.enum("act_kind", [
   "change_pacing",
   "schedule_work",
   "decide_hypothesis",
-  "keep_page",
 ]);
 // ---- A team that owns an outcome: the north star, goals, hypotheses and team tests ----
 export const goalStatus = hos.enum("goal_status", ["proposed", "active", "declined", "met", "missed", "dropped"]);
@@ -5188,8 +5187,8 @@ export const teamTests = hos.table(
 );
 
 /**
- * A memory page of a function: a Hindsight knowledge page. The server holds the recipe of the page and who made it.
- * Hindsight holds the body.
+ * A memory page of a function: a Hindsight knowledge page. The server holds the recipe of the page. Hindsight holds
+ * the body.
  */
 export const memoryPages = hos.table(
   "memory_pages",
@@ -5198,7 +5197,7 @@ export const memoryPages = hos.table(
     companyId: companyId(),
     teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
     businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"north-star" | "tried" | "effects" | "hypothesis" | "goal" | "team">().notNull(),
+    kind: text("kind").$type<"north-star" | "tried" | "effects" | "hypothesis" | "goal">().notNull(),
     /** The hypothesis or the goal of the page. No foreign key, because it names either table. Null for the other kinds. */
     ownerId: uuid("owner_id"),
     slug: text("slug").notNull(),
@@ -5208,22 +5207,15 @@ export const memoryPages = hos.table(
     name: text("name").notNull(),
     sourceQuery: text("source_query").notNull(),
     tags: jsonb("tags").$type<string[]>().notNull().default([]),
-    /** Which runs read the page. */
-    readBy: jsonb("read_by").$type<Record<string, unknown>>().notNull().default({}),
-    createdByKind: actorKind("created_by_kind"),
-    createdById: uuid("created_by_id"),
-    reason: text("reason"),
     /** When the page stopped its refresh. */
     frozenAt: tz("frozen_at"),
-    retiredAt: tz("retired_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("memory_pages_function_slug_uq").on(t.businessFunctionId, t.slug),
     index("memory_pages_owner_idx").on(t.ownerId),
-    check("memory_pages_kind", sql`${t.kind} in ('north-star', 'tried', 'effects', 'hypothesis', 'goal', 'team')`),
-    actorPair("memory_pages_created_by_pair", t.createdByKind, t.createdById),
+    check("memory_pages_kind", sql`${t.kind} in ('north-star', 'tried', 'effects', 'hypothesis', 'goal')`),
   ],
 );
 

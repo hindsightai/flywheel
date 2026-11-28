@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, BankTemplate, Directive, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
+import type { BankStats, BankTemplate, Directive, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -14,7 +14,7 @@ export interface FakeBank {
   documents: { id: string; tags: string[] }[];
   /** A count set by setMentalModels, added to the stored models by countMentalModels. */
   mentalModels: number;
-  /** The models createMentalModel stored, by id. */
+  /** The models importTemplate and createPage stored, by id. */
   models: Map<string, FakeMentalModel>;
   stats: BankStats;
   /** Every item retained into the bank, oldest first. A retain with a document id replaces the item that had it. */
@@ -47,8 +47,6 @@ export interface FakePage {
 export interface FakeMentalModel extends MentalModel {
   maxTokens: number;
   trigger: MentalModelInput["trigger"];
-  /** Most recent first, like Hindsight's history endpoint. */
-  history: MentalModelVersion[];
   /** How many times refreshMentalModel ran on this model. */
   refreshes: number;
 }
@@ -72,13 +70,8 @@ export interface FakeHindsight extends HindsightBanks {
   /** Test helper: a document with these tags exists in the bank (creating the bank if needed). Returns its id. */
   addDocument(bankId: string, tags: readonly string[]): string;
   setMentalModels(bankId: string, count: number): void;
-  /** Test helper: writes a model's content as a refresh would, saving the earlier content in its history. */
+  /** Test helper: writes a model's content as a refresh would. */
   setMentalModelContent(bankId: string, id: string, content: string): void;
-  /**
-   * Test helper: getMentalModel waits this many milliseconds before it answers; `null` answers at once. A call
-   * with a shorter `timeoutMs` throws HindsightError after `timeoutMs`, as the real client does.
-   */
-  setMentalModelDelay(ms: number | null): void;
   /** Test helper: reflect on this bank returns `result` for the first answer whose `match` accepts the query. Answers set earlier come first. */
   setReflectAnswer(bankId: string, match: (query: string) => boolean, result: ReflectResult): void;
   /** Test helper: the next reflect on this bank throws `error`. Later calls work again. */
@@ -105,7 +98,6 @@ export function createFakeHindsight(): FakeHindsight {
   const banks = new Map<string, FakeBank>();
   const calls: FakeCall[] = [];
   let unreachable: string | null = null;
-  let modelDelayMs: number | null = null;
   const reflectAnswers = new Map<string, { match: (query: string) => boolean; result: ReflectResult }[]>();
   const reflectErrors = new Map<string, Error>();
 
@@ -187,12 +179,10 @@ export function createFakeHindsight(): FakeHindsight {
     content: model.content,
     lastRefreshedAt: model.lastRefreshedAt,
   });
-  /** Saves the content before the change, most recent first, and stamps the refresh time. */
+  /** Writes the content and stamps the refresh time. */
   const change = (model: FakeMentalModel, content: string | null) => {
-    const now = new Date().toISOString();
-    model.history.unshift({ previousContent: model.content, changedAt: now });
     model.content = content;
-    model.lastRefreshedAt = now;
+    model.lastRefreshedAt = new Date().toISOString();
   };
 
   return {
@@ -207,14 +197,10 @@ export function createFakeHindsight(): FakeHindsight {
     setReflectError(bankId, error) {
       reflectErrors.set(bankId, error);
     },
-    setMentalModelDelay(ms) {
-      modelDelayMs = ms;
-    },
     reset() {
       banks.clear();
       calls.length = 0;
       unreachable = null;
-      modelDelayMs = null;
       reflectAnswers.clear();
       reflectErrors.clear();
       nextOperation = 1;
@@ -314,48 +300,19 @@ export function createFakeHindsight(): FakeHindsight {
       bank.stats.lastMemoryWriteAt = new Date().toISOString();
       banks.set(bankId, bank);
     },
-    async createMentalModel(bankId, input) {
-      const bank = existing("createMentalModel", bankId);
-      const id = input.id ?? `fake-model-${bank.models.size + 1}`;
-      bank.models.set(id, {
-        id,
-        name: input.name,
-        sourceQuery: input.sourceQuery,
-        tags: [...input.tags],
-        content: null,
-        lastRefreshedAt: null,
-        maxTokens: input.maxTokens,
-        trigger: { ...input.trigger },
-        history: [],
-        refreshes: 0,
-      });
-      return { id, operationId: operationId() };
-    },
-    async getMentalModel(bankId, id, options = {}) {
-      if (modelDelayMs !== null) {
-        const timeoutMs = options.timeoutMs;
-        if (timeoutMs !== undefined && timeoutMs < modelDelayMs) {
-          await new Promise((resolve) => setTimeout(resolve, timeoutMs));
-          calls.push({ operation: "getMentalModel", bankId });
-          throw new HindsightError({ operation: "getMentalModel", bankId, message: `Hindsight getMentalModel timed out after ${timeoutMs} ms` });
-        }
-        await new Promise((resolve) => setTimeout(resolve, modelDelayMs ?? 0));
-      }
+    async getMentalModel(bankId, id) {
       return view(existingModel("getMentalModel", bankId, id));
     },
     async listMentalModels(bankId, options = {}) {
       const tags = options.tags ?? [];
       return [...existing("listMentalModels", bankId).models.values()].filter((m) => tags.every((t) => m.tags.includes(t))).map(view);
     },
-    /** A refresh keeps the content (the fake has no reflect), saves it in the history and stamps the time. */
+    /** A refresh keeps the content (the fake has no reflect) and stamps the time. */
     async refreshMentalModel(bankId, id) {
       const model = existingModel("refreshMentalModel", bankId, id);
       model.refreshes += 1;
       change(model, model.content);
       return { operationId: operationId() };
-    },
-    async getMentalModelHistory(bankId, id) {
-      return existingModel("getMentalModelHistory", bankId, id).history.map((entry) => ({ ...entry }));
     },
     async deleteMentalModel(bankId, id) {
       existingModel("deleteMentalModel", bankId, id);
@@ -410,7 +367,7 @@ export function createFakeHindsight(): FakeHindsight {
           change(held, held.content);
           result.mentalModelsUpdated.push(input.id);
         } else {
-          bank.models.set(input.id, { id: input.id, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { ...input.trigger }, history: [], refreshes: 0 });
+          bank.models.set(input.id, { id: input.id, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { ...input.trigger }, refreshes: 0 });
           result.mentalModelsCreated.push(input.id);
         }
       }
@@ -465,7 +422,7 @@ export function createFakeHindsight(): FakeHindsight {
       const modelId = `fake-page-model-${pageId}`;
       bank.pages.set(pageId, { pageId, modelId, name: input.name, sourceQuery: input.sourceQuery, parentId: input.parentId, tags: [...input.tags], maxTokens: input.maxTokens, trigger: copyTrigger(input.trigger) });
       // Like Hindsight, a page is a mental model too, so refreshMentalModel and getMentalModel reach it.
-      bank.models.set(modelId, { id: modelId, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { refreshAfterConsolidation: input.trigger.refreshAfterConsolidation }, history: [], refreshes: 0 });
+      bank.models.set(modelId, { id: modelId, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { refreshAfterConsolidation: input.trigger.refreshAfterConsolidation }, refreshes: 0 });
       return { pageId, modelId };
     },
     async findPage(bankId, { name, parentId }) {
@@ -484,22 +441,7 @@ export function createFakeHindsight(): FakeHindsight {
       if (update.sourceQuery !== undefined) page.sourceQuery = update.sourceQuery;
       if (update.tags !== undefined) page.tags = [...update.tags];
       if (update.trigger !== undefined) page.trigger = copyTrigger(update.trigger);
-      if (update.parentId !== undefined) page.parentId = update.parentId;
       if (model) Object.assign(model, { name: page.name, sourceQuery: page.sourceQuery, tags: [...page.tags], trigger: { refreshAfterConsolidation: page.trigger.refreshAfterConsolidation } });
-    },
-    /** A page matches when its name or body shares a word with the query. The score is the count of shared words. */
-    async searchPages(bankId, q, limit) {
-      const bank = existing("searchPages", bankId);
-      const words = q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
-      return [...bank.pages.values()]
-        .map((page) => {
-          const text = `${page.name}\n${bodyOf(bank, page) ?? ""}`.toLowerCase();
-          return { page, score: words.filter((w) => text.includes(w)).length };
-        })
-        .filter((hit) => hit.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, limit)
-        .map(({ page, score }) => ({ pageId: page.pageId, modelId: page.modelId, name: page.name, snippet: (bodyOf(bank, page) ?? page.name).slice(0, 200), score }));
     },
   };
 }

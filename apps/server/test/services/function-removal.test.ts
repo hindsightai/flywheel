@@ -112,13 +112,13 @@ describe("delete one business function", () => {
     ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
     ctx.hindsight.addDocument(bankId, [fnTag()]);
     const other = ctx.hindsight.addDocument(bankId, ["fn:another-function"]);
-    await ctx.hindsight.createMentalModel(bankId, { id: "what-works-test", name: "What works", sourceQuery: "What works?", tags: [fnTag()], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
-    await ctx.hindsight.createMentalModel(bankId, { id: "what-works-other", name: "What works", sourceQuery: "What works?", tags: ["fn:another-function"], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
+    const model = (id: string, tags: string[]) => ({ id, name: "A model", sourceQuery: "What does the team know?", tags, maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
+    await ctx.hindsight.importTemplate(bankId, { mentalModels: [model("model-test", [fnTag()]), model("model-other", ["fn:another-function"])] });
     await remove();
     expect(await ctx.hindsight.listDocumentIds(bankId, [fnTag()])).toEqual([]);
     expect(await ctx.hindsight.listDocumentIds(bankId, ["fn:another-function"])).toEqual([other]);
     expect((await ctx.hindsight.listMentalModels(bankId, { tags: [fnTag()] })).map((m) => m.id)).toEqual([]);
-    expect((await ctx.hindsight.listMentalModels(bankId)).map((m) => m.id)).toContain("what-works-other");
+    expect((await ctx.hindsight.listMentalModels(bankId)).map((m) => m.id)).toContain("model-other");
   });
 
   it("deletes no row when the bank fails, leaves the work stopped, and a second delete finishes the job", async () => {

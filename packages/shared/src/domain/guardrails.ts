@@ -27,7 +27,6 @@ export const ACT_KINDS = [
   "change_pacing", // An agent changes the pacing settings of its function.
   "schedule_work", // An agent puts work on the schedule of its function.
   "decide_hypothesis", // An agent marks a hypothesis as held, failed or dropped.
-  "keep_page", // An agent writes or changes a team page.
 ] as const;
 export const ActKind = z.enum(ACT_KINDS);
 export type ActKind = z.infer<typeof ActKind>;
@@ -146,7 +145,6 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "set_goal",
   "decide_goal",
   "schedule_work",
-  "keep_page",
 ] as const;
 
 /**

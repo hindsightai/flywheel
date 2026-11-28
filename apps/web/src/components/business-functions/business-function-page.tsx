@@ -29,7 +29,6 @@ import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { CommitmentLine, deliverableLabels, promises } from "@/components/business-functions/commitment";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
-import { TeamLearned } from "@/components/teams/team-learned";
 import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
 import { FunctionHypotheses } from "@/components/teams/team-outcome";
 import { EFFECT_WORDS, effectOf } from "@/components/teams/team-rules";
@@ -46,8 +45,8 @@ const RULES_ON_THE_PAGE = 5;
  * One business function, as the guide of 2026-11-02 orders it.
  *
  * The status, the name, the agents and who approves its work. Then the plan, the agent team, its own numbers and
- * its stages. Two columns follow: what the team learned on the left; the approver, the rules, the connections, the open
- * questions and the work products on the right. The published work runs the full width at the end.
+ * its stages. Then the approver, the rules, the connections, the open questions and the work products. A function
+ * that shows media has the hypotheses and the decisions from results in a column on their left. The published work runs the full width at the end.
  *
  * The deliverables block is absent, not empty, for a function whose traits say there is nothing to look at.
  * Zero is a real answer: a function like that is judged by its numbers alone.
@@ -240,17 +239,13 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       {/* Only a clock slot promise has slots to show. Its numbers above judge a rate or a response window. */}
       {fn.commitment?.kind === "clock_slot" ? <PublishSlots companyId={company.id} functionId={fn.id} commitment={fn.commitment} /> : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          {/* UX spec section 5.3: the left column holds what the team learned. */}
-          {showsMedia ? (
-            <>
-              <FunctionHypotheses fn={fn} />
-              <DecisionsFromResults functions={[fn]} />
-            </>
-          ) : null}
-          <TeamLearned functions={[fn]} />
-        </div>
+      <div className={showsMedia ? "grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : undefined}>
+        {showsMedia ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            <FunctionHypotheses fn={fn} />
+            <DecisionsFromResults functions={[fn]} />
+          </div>
+        ) : null}
 
         <div className="flex min-w-0 flex-col gap-4">
           <section data-testid="final-approver" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">

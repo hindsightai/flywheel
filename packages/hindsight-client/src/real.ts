@@ -59,9 +59,7 @@ const MentalModelBody = z.object({
   last_refreshed_at: z.string().nullish(),
 });
 const MentalModelListBody = z.object({ items: z.array(MentalModelBody) });
-const CreatedModelBody = z.object({ mental_model_id: z.string().nullish(), operation_id: z.string() });
 const OperationBody = z.object({ operation_id: z.string() });
-const HistoryBody = z.array(z.object({ previous_content: z.string().nullish(), changed_at: z.string() }));
 const NodeBody: z.ZodType<NodeShape> = z.lazy(() =>
   z.object({ id: z.string(), kind: z.string(), name: z.string(), parent_id: z.string().nullish(), mental_model_id: z.string().nullish(), children: z.array(NodeBody).optional() }),
 );
@@ -70,7 +68,7 @@ const TreeBody = z.object({ roots: z.array(NodeBody) });
 const FolderBody = z.object({ id: z.string() });
 const CreatedPageBody = z.object({ page_id: z.string(), mental_model_id: z.string() });
 const PageBody = z.object({ id: z.string(), name: z.string(), tags: z.array(z.string()).nullish(), timestamp: z.string().nullish(), body: z.string().nullish(), mental_model_id: z.string().nullish() });
-const SearchBody = z.object({ results: z.array(z.object({ id: z.string(), name: z.string(), mental_model_id: z.string().nullish(), snippet: z.string(), score: z.number() })) });
+
 const RecallBody = z.object({
   results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish(), tags: z.array(z.string()).nullish(), occurred_start: z.string().nullish(), mentioned_at: z.string().nullish() })),
 });
@@ -293,28 +291,6 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       );
     },
 
-    async createMentalModel(bankId, input) {
-      const body = await call("createMentalModel", bankId, (signal) =>
-        sdk.createMentalModel({
-          client,
-          signal,
-          path: path(bankId),
-          body: {
-            ...(input.id !== undefined ? { id: input.id } : {}),
-            name: input.name,
-            source_query: input.sourceQuery,
-            tags: input.tags,
-            max_tokens: input.maxTokens,
-            trigger: { refresh_after_consolidation: input.trigger.refreshAfterConsolidation },
-          },
-        }),
-      );
-      const created = parse("createMentalModel", bankId, CreatedModelBody, body);
-      const id = created.mental_model_id ?? input.id;
-      if (!id) throw new HindsightError({ operation: "createMentalModel", bankId, message: "Hindsight createMentalModel returned no model id" });
-      return { id, operationId: created.operation_id };
-    },
-
     async getMentalModel(bankId, id, options = {}) {
       const body = await call(
         "getMentalModel",
@@ -343,16 +319,6 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         sdk.refreshMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id } }),
       );
       return { operationId: parse("refreshMentalModel", bankId, OperationBody, body).operation_id };
-    },
-
-    async getMentalModelHistory(bankId, id) {
-      const body = await call("getMentalModelHistory", bankId, (signal) =>
-        sdk.getMentalModelHistory({ client, signal, path: { bank_id: bankId, mental_model_id: id } }),
-      );
-      return parse("getMentalModelHistory", bankId, HistoryBody, body).map((entry) => ({
-        previousContent: entry.previous_content ?? null,
-        changedAt: isoOrNull(entry.changed_at) ?? entry.changed_at,
-      }));
     },
 
     async deleteMentalModel(bankId, id) {
@@ -519,15 +485,10 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       if (update.sourceQuery !== undefined) body.source_query = update.sourceQuery;
       if (update.tags !== undefined) body.tags = update.tags;
       if (update.trigger !== undefined) body.trigger = triggerBody(update.trigger);
-      if (update.parentId !== undefined) body.parent_id = update.parentId;
       if (Object.keys(body).length === 0) return;
       await call("updatePage", bankId, (signal) => sdk.updateKnowledgeNode({ client, signal, path: { bank_id: bankId, node_id: pageId }, body }));
     },
 
-    async searchPages(bankId, q, limit) {
-      const body = await call("searchPages", bankId, (signal) => sdk.searchKnowledgeBase({ client, signal, path: path(bankId), query: { q, limit } }));
-      return parse("searchPages", bankId, SearchBody, body).results.map((hit) => ({ pageId: hit.id, modelId: hit.mental_model_id ?? null, name: hit.name, snippet: hit.snippet, score: hit.score }));
-    },
   };
 }
 

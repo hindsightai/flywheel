@@ -11,7 +11,6 @@ import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repo
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
-import type { MemoryService } from "./memory";
 import { graphOf, typeOf } from "./stage-graph";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
@@ -28,8 +27,6 @@ interface WorkProductServiceDeps {
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
   moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "afterMove">;
-  /** The model of an identity value. It cannot fail the write. */
-  memory?: Pick<MemoryService, "createEntityModel"> | undefined;
   now?: () => Date;
 }
 
@@ -363,8 +360,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
-      // The first work product for an identity value creates its model. It reads only committed rows.
-      if (deps.memory) void deps.memory.createEntityModel(input.companyId, { functionId: input.functionId, typeId: type.id, fields });
       // The work product waits in its first stage until the start of the item. The assignee of the item gets the task.
       if (input.scheduled) return { workProduct, openedTask: await deps.moves.openGivenTask(tx, workProduct, first, input.by, task!, input.scheduled) };
       if (!graph || !first) return { workProduct, openedTask: null };

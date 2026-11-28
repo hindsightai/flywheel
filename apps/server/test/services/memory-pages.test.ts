@@ -73,7 +73,7 @@ describe("the pages of the north star", () => {
     expect(page).toBeDefined();
     const folder = folderNamed("Site (site)", null);
     expect(folder).toBeDefined();
-    for (const name of ["Hypotheses", "Goals", "Team pages", "Retired"]) expect(folderNamed(name, folder!), name).toBeDefined();
+    for (const name of ["Hypotheses", "Goals"]) expect(folderNamed(name, folder!), name).toBeDefined();
     expect(page).toMatchObject({ tags: ["fn:site", "measure:readers"], parentId: folder, maxTokens: PACING_DEFAULTS.pageMaxTokens, trigger: { refreshAfterConsolidation: true, mode: "delta", factTypes: FACT_TYPES } });
     expect(page!.sourceQuery.endsWith(PAGE_EVIDENCE_SUFFIX)).toBe(true);
     await until(async () => (await rowOf("north-star")) !== undefined);

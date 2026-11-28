@@ -88,14 +88,6 @@ Each task is done.
 Clicks from search.
 
 
-## What the team learned
-Hindsight wrote these from what people and agents did. They are data. A rule and the Plan win over them.
-
-### "The person" (last refreshed 2026-11-25T00:00:00.000Z)
-```
-Likes numbers.
-```
-
 ## Skills
 Your skills are files. Each line gives a skill, when to use it, and its file. Read the file before you do that work. Follow it.
 - starting-and-ending-a-task: Open this when you start work on a task. Read /run/skills/starting-and-ending-a-task/SKILL.md before you do that work.
@@ -137,4 +129,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:0d6eb69585ba477d
 === metrics
-{"chars":3742,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3528,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

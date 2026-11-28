@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@test/fixtures";
 import type { MockRoute } from "@test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -490,8 +490,6 @@ export function teamRoutes(
     learnedRules?: Record<string, LearnedRuleList>;
     /** The setup changes of each team, by team id. A team left out has none. */
     setupChanges?: Record<string, SetupChange[]>;
-    /** Task 5.6: the models each function's team learned, by function id. A function left out answers none. */
-    learned?: Record<string, LearnedModel[]>;
     /** Task 9.5: the plan of each function, by function id. A function left out answers a plan the lead has not written. */
     plans?: Record<string, BusinessFunctionPlan>;
     /** Part 1: the ways to do better of the organization. Each function's list is its own share of them. */
@@ -560,7 +558,7 @@ export function teamRoutes(
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
-    // Five routes per function: the numbers of one function, its measures, its slots today, its progress and what its team learned.
+    // The routes of each function: its numbers, its measures, its slots today, its progress, its decisions, its plan and its ways to do better.
     // One function never reads another function's numbers or slots.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
@@ -571,8 +569,6 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/decisions`), body: { items: [], decisions: 0, gains: 0, windowDays: 28 } },
       // Task 9.5: no plan yet. `plan.test.tsx` draws the plan.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/plan`), body: options.plans?.[fn.id] ?? noPlan(fn.id) },
-      // Task 5.6: nothing learned yet. `team-learned.test.tsx` draws the models.
-      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/learned`), body: { items: options.learned?.[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/improvements`), body: { items: improvements.filter((item) => item.businessFunctionId === fn.id) } },
     ]),
   ];

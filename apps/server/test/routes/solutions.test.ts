@@ -242,26 +242,8 @@ describe("the team's observation strategy", () => {
   });
 });
 
-/** Part 5, Task 5.5: an install creates the team's model "What works". */
-describe("the team's model What works", () => {
-  it("an install creates What works with the tag fn:<function slug>, refreshed after consolidation", async () => {
-    const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    expect(res.status).toBe(201);
-    const model = ctx.hindsight.banks.get(bankOf(body))?.models.get(`what-works-${body.businessFunctionId}`);
-    expect(model).toMatchObject({ name: "What works", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-    expect(model?.sourceQuery).toContain("look-backs");
-    expect(model?.sourceQuery).toContain("number of events");
-  });
-
-  it("a second team gets its own model in its own bank, and the first team's stays", async () => {
-    const first = (await instantiate({ name: "Battlecards" }, companyId, "watch-competitors")).body;
-    const second = (await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel")).body;
-    expect(ctx.hindsight.banks.get(bankOf(first))!.models.get(`what-works-${first.businessFunctionId}`)?.tags).toEqual(["fn:battlecards"]);
-    expect(ctx.hindsight.banks.get(bankOf(second))!.models.get(`what-works-${second.businessFunctionId}`)?.tags).toEqual(["fn:channel"]);
-    expect(ctx.hindsight.banks.get(bankOf(first))!.models.has(`what-works-${second.businessFunctionId}`)).toBe(false);
-  });
-
-  it("a Hindsight failure keeps the install, and no model is made", async () => {
+describe("an install while Hindsight fails", () => {
+  it("keeps the install, and makes no model", async () => {
     ctx.hindsight.setUnreachable("timeout");
     try {
       const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");

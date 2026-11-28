@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt } from "drizzle-orm";
 import { agents, goals, hypotheses, measures, memoryPages, taskComments, tasks, type Executor } from "@hindsight-os/db";
 import { pacingOf, type TaskStatus } from "@hindsight-os/shared";
 import { findFunction } from "../repos/business-functions";
@@ -42,11 +42,11 @@ export interface RunTaskOfOutcome {
  * A task of the kept routine "Plan the schedule" reads the pages of each active goal, then "What moves" (Task C4).
  * `goal_ended` reads the goal's pages, then "What we tried". `strategy_review` reads "What moves", "What we tried",
  * "Decisions and their effects", then the pages of each active goal. Another task with a goal reads the goal's pages.
- * A retired page is left out. A page that no longer refreshes stays.
+ * A page that no longer refreshes stays.
  */
 async function pagesOfRun(db: Executor, companyId: string, businessFunctionId: string, task: RunTaskOfOutcome | null, active: ReadonlyArray<Pick<GoalRow, "id" | "hypothesisId">>, readPages: ReadPages | undefined): Promise<OutcomePage[]> {
   if (!task || !readPages) return [];
-  const rows = await db.select().from(memoryPages).where(and(eq(memoryPages.companyId, companyId), eq(memoryPages.businessFunctionId, businessFunctionId), isNull(memoryPages.retiredAt), isNotNull(memoryPages.modelId)));
+  const rows = await db.select().from(memoryPages).where(and(eq(memoryPages.companyId, companyId), eq(memoryPages.businessFunctionId, businessFunctionId), isNotNull(memoryPages.modelId)));
   const byKind = (kind: MemoryPageRow["kind"], ownerId: string | null = null) => rows.find((row) => row.kind === kind && (ownerId === null || row.ownerId === ownerId));
   const goalsById = async (ids: readonly string[]) => (ids.length > 0 ? await db.select({ id: goals.id, hypothesisId: goals.hypothesisId }).from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), inArray(goals.id, [...ids]))) : []);
   const chosen: Array<{ row: MemoryPageRow | undefined; goalId: string | null }> = [];

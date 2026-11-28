@@ -60,7 +60,7 @@ describe("recall", () => {
   it("narrows by a function tag and a kind tag together", async () => {
     const body = (await (await recall(writer, { query: "hooks", tags: ["fn:videos", "kind:lookback"] })).json()) as { items: unknown[] };
     expect(body.items).toHaveLength(2);
-    const none = (await (await recall(writer, { query: "hooks", tags: ["kind:correction"] })).json()) as { items: unknown[] };
+    const none = (await (await recall(writer, { query: "hooks", tags: ["kind:answer"] })).json()) as { items: unknown[] };
     expect(none.items).toHaveLength(0);
   });
 

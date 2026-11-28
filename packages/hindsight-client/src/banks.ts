@@ -101,8 +101,6 @@ export interface PageUpdate {
   tags?: string[] | undefined;
   /** Replaces the whole trigger. */
   trigger?: PageTrigger | undefined;
-  /** Moves the page to this folder. */
-  parentId?: string | undefined;
 }
 /** A stored knowledge page, the fields Hindsight-OS reads. */
 export interface KnowledgePage {
@@ -116,15 +114,6 @@ export interface KnowledgePage {
   /** UTC ISO time of the last refresh. Before the first refresh it is null or the creation time, so a null body says that no refresh ran. */
   lastRefreshedAt: string | null;
 }
-/** One hit of searchPages. */
-export interface PageHit {
-  pageId: string;
-  modelId: string | null;
-  name: string;
-  snippet: string;
-  score: number;
-}
-
 export interface RetainItem {
   content: string;
   tags: string[];
@@ -139,10 +128,10 @@ export interface RetainItem {
   /** Key-value pairs Hindsight stores with the fact, such as `authority` and `speaker`. */
   metadata?: Record<string, string> | undefined;
 }
-/** What createMentalModel sends (`POST /mental-models`), camel-cased. */
+/** One mental model of a bank template, camel-cased. */
 export interface MentalModelInput {
-  /** Lowercase letters, digits and hyphens. Hindsight allocates one when it is absent. */
-  id?: string | undefined;
+  /** Lowercase letters, digits and hyphens. */
+  id: string;
   name: string;
   sourceQuery: string;
   /** The model reads only the memories that carry these tags. */
@@ -160,11 +149,6 @@ export interface MentalModel {
   content: string | null;
   /** UTC ISO time of the last refresh that finished. Before the first refresh it is null or the creation time, so a null content says that no refresh ran. */
   lastRefreshedAt: string | null;
-}
-/** One entry of a model's history: the content before a change, and when the change happened. */
-export interface MentalModelVersion {
-  previousContent: string | null;
-  changedAt: string;
 }
 /** One tag filter. Hindsight ANDs the groups of a query. */
 export interface TagGroup {
@@ -211,8 +195,7 @@ export interface BankTemplate {
     /** Only for a Hindsight that has Plan Part H, Task H4. */
     consolidationDedupThreshold?: number | undefined;
   } | undefined;
-  /** Each one needs an `id`. */
-  mentalModels?: (MentalModelInput & { id: string })[] | undefined;
+  mentalModels?: MentalModelInput[] | undefined;
   directives?: Omit<Directive, "id">[] | undefined;
 }
 /** What `POST /import` answers, camel-cased. */
@@ -279,8 +262,6 @@ export interface HindsightBanks {
    * An item with a document id replaces the document that has that id (`update_mode: "replace"`).
    */
   retain(bankId: string, items: RetainItem[], options?: { async?: boolean }): Promise<void>;
-  /** `POST /mental-models`; resolves when Hindsight accepts the model. The first content arrives with the refresh it queues. */
-  createMentalModel(bankId: string, input: MentalModelInput): Promise<{ id: string; operationId: string }>;
   /**
    * Throws HindsightError with status 404 for an unknown bank or model. `options.timeoutMs` replaces the client's
    * request timeout for this call. A call that runs longer throws HindsightError with no status.
@@ -290,8 +271,6 @@ export interface HindsightBanks {
   listMentalModels(bankId: string, options?: { tags?: readonly string[] }): Promise<MentalModel[]>;
   /** Queues a refresh; throws HindsightError with status 404 for an unknown model. */
   refreshMentalModel(bankId: string, id: string): Promise<{ operationId: string }>;
-  /** Most recent first; throws HindsightError with status 404 for an unknown model. */
-  getMentalModelHistory(bankId: string, id: string): Promise<MentalModelVersion[]>;
   /** Throws HindsightError with status 404 for an unknown model. */
   deleteMentalModel(bankId: string, id: string): Promise<void>;
   /** `POST /memories/recall` with `tag_groups` (Hindsight ANDs the groups), `max_tokens`, `budget: "mid"`. */
@@ -326,6 +305,4 @@ export interface HindsightBanks {
   getPage(bankId: string, pageId: string): Promise<KnowledgePage>;
   /** `PATCH /knowledge-base/nodes/{pageId}` with only the fields given. Throws HindsightError with status 404 for an unknown page. */
   updatePage(bankId: string, pageId: string, update: PageUpdate): Promise<void>;
-  /** `GET /knowledge-base/search`: the best pages for `q`, at most `limit`. */
-  searchPages(bankId: string, q: string, limit: number): Promise<PageHit[]>;
 }

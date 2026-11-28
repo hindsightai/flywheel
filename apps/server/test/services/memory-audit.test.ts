@@ -62,7 +62,7 @@ describe("the check of saved memories that no read could return", () => {
   it("counts the tags of a mental model of the team's bank as a read", async () => {
     await ctx.db.update(teams).set({ hindsightBankId: "bank-team-one" }).where(eq(teams.id, teamId));
     await ctx.hindsight.ensureBank({ bankId: "bank-team-one", reflectMission: "", disposition: { skepticism: 3, literalism: 3, empathy: 3 } });
-    await ctx.hindsight.createMentalModel("bank-team-one", { name: "Model", sourceQuery: "q", tags: ["kind:exemplar"], maxTokens: 100, trigger: { refreshAfterConsolidation: false } });
+    await ctx.hindsight.importTemplate("bank-team-one", { mentalModels: [{ id: "model-one", name: "Model", sourceQuery: "q", tags: ["kind:exemplar"], maxTokens: 100, trigger: { refreshAfterConsolidation: false } }] });
     await log("write", "kind:exemplar,team:*", ago(40));
     await log("write", "kind:exemplar,team:*", ago(5), 4);
     expect(await unread()).toEqual([]);

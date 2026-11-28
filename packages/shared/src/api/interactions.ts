@@ -9,7 +9,6 @@ import { ApprovalSubject } from "./approval-subject";
 import { PacingChange } from "./pacing";
 import { ReasonLinkFields } from "./reason-link";
 import { SkillFile } from "./skills";
-import { TeamPageAsked } from "./team-pages";
 
 /**
  * `approve` is the request to approve one thing. The server makes it: a rule hold, an agent's request, a held tool
@@ -211,20 +210,6 @@ export const RequestEffect = z
       asks: z.array(z.object({ agentId: Id, change: GoalAsked.nullable(), reason: z.string().min(1).max(2000) })).min(1),
     }),
     /**
-     * PRD 4.15.4: a person's rule with the act `keep_page` held this change of a team page. `pageKey` is
-     * `<function id>:<slug>`, one request for each page. `change` is of the last ask, and the yes does it. `asks` keeps
-     * each ask that waits, oldest first.
-     */
-    z.object({
-      kind: z.literal("keep_page"),
-      businessFunctionId: Id,
-      pageKey: z.string().min(1).max(200),
-      change: TeamPageAsked,
-      agentId: Id,
-      reason: z.string().min(1).max(2000),
-      asks: z.array(z.object({ agentId: Id, change: TeamPageAsked, reason: z.string().min(1).max(2000) })).min(1),
-    }),
-    /**
      * A rule with the act `decide_goal` held the end of this goal. `status` is of the last ask, and the yes writes it.
      * `agentId` and `reason` are of the last ask. `asks` keeps each ask, oldest first.
      */
@@ -291,7 +276,6 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   change_pacing: false,
   change_north_star: false,
   decide_hypothesis: false,
-  keep_page: false,
   set_goal: false,
   decide_goal: false,
   schedule_work: false,

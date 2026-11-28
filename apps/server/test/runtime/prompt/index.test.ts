@@ -1,4 +1,3 @@
-import { PACING_DEFAULTS } from "@hindsight-os/shared";
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, outsideFences } from "./base";
 import { kinds } from "./fixtures";
@@ -44,12 +43,6 @@ describe("the whole prompt", () => {
     const { prompt } = buildRunPrompt({ ...base, skills: [{ slug: "counting-words", description: "Open this when a task asks for a word count.", body: "# Counting words\n\n1. Count." }] });
     expect(prompt).toContain("\n## Skills\n");
   });
-
-  it("gives a page that did not fit by its name and its id, with no order", () => {
-    const { prompt } = buildRunPrompt({ ...base, pacing: { ...PACING_DEFAULTS, learnedPromptChars: 10 }, learned: [{ name: "What works", content: "A long page of the team.", lastRefreshedAt: null, id: "page-1" }] });
-    expect(prompt).toContain('- "What works" (page page-1).');
-    expect(prompt).not.toContain("read_team_page");
-  });
 });
 
 describe("the words of the whole prompt", () => {
@@ -88,7 +81,6 @@ const ORDER = [
   "## Plan",
   "## The north star and the goals",
   "## Your team, from its records",
-  "## What the team learned",
   "## Related documents in the library",
   "## Skills",
   "## Tools you can reach",

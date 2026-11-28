@@ -1,4 +1,4 @@
-import type { ActKind, AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, PacingSettings, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { ActKind, AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
@@ -133,14 +133,6 @@ export interface PromptInput {
    * other agent. The goals are in the outcome section, so the records section does not repeat them.
    */
   records?: FunctionRecords | null | undefined;
-  /**
-   * The mental models Hindsight wrote for the team, in order: "What works", the model of the
-   * deliverable's identity value, and the model of the person who decides. Hindsight wrote them from people's and
-   * agents' words, so the prompt quotes each one as data.
-   */
-  learned?: Array<{ name: string; content: string; lastRefreshedAt: string | null; id?: string | undefined }> | undefined;
-  /** The settings of the run's function, `pacingOf(fn.pacing, org.pacing)`. The defaults when the run has no function. */
-  pacing?: PacingSettings | undefined;
   /**
    * The fingerprints of the skills, documents and comments that a resumed session already holds. The
    * prompt leaves those out. Absent for a fresh session, which gets everything.
@@ -299,7 +291,7 @@ export interface OutcomeOfRun {
   maxChars: number;
   /**
    * The pages the run reads, in the order of the table. A page with `goalId` goes under that goal. The
-   * others go after the goals. `id` is the id `read_team_page` takes.
+   * others go after the goals.
    */
   pages?: readonly OutcomePage[] | undefined;
   /** The setting `outcomePagesChars`: the pages share it. A page that does not fit is listed by name and id. */

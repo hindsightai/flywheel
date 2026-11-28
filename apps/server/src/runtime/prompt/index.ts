@@ -4,7 +4,6 @@ import { librarySection } from "./capped-sections";
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
-import { learnedSection } from "./learned";
 import { lookBackSection } from "./look-back";
 import { outcomeSection } from "./outcome";
 import { planSection } from "./plan";
@@ -58,7 +57,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     // What the team knows. The memory work decides these sections.
     ...outcomeSection(input),
     ...recordsSection(input),
-    ...learnedSection(input),
     ...librarySection(input),
     ...skillsSection(input, held),
     ...toolsSection(input),

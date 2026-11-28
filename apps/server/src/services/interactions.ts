@@ -70,7 +70,7 @@ export interface InteractionServiceDeps {
    */
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "refreshModelsSoon" | "retainSkillChange" | "retainGoal"> | undefined;
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "retainSkillChange" | "retainGoal"> | undefined;
   /** Task C2: a person's verdict or answer with a note becomes a rule after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
 }
@@ -330,8 +330,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
             speaker,
           }),
         )
-        // Task L3: the team's models read the answer now. The gate keeps a burst of answers to one refresh.
-        .then(() => memory.refreshModelsSoon(companyId, asked.taskId, by.id))
         .catch((err: unknown) => deps.log.warn("the answer was not retained", { companyId, interactionId: asked.id, error: err instanceof Error ? err.message : String(err) }));
     }
     // Task C2: an answer with the person's own words can become a rule. The distiller reads the answer and skips one with no words.
@@ -676,10 +674,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
               speaker,
             }),
           )
-          .then(() => memory.refreshModelsOf(companyId, row.taskId, by.id)) // Run six: the models read the verdict now.
           .catch((err: unknown) => deps.log.warn("the verdict was not retained", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
-        // Part 5, Task 5.5: the person's first verdict creates the model of what this person sends back.
-        void deps.memory.createPersonModel(companyId, by.id, row.taskId);
       }
       const effect = (row.payload as unknown as ApprovePayload).effect;
       if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });

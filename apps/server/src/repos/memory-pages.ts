@@ -31,5 +31,5 @@ export async function refreshingMemoryPages(db: Executor, businessFunctionId: st
   return db
     .select()
     .from(memoryPages)
-    .where(and(eq(memoryPages.businessFunctionId, businessFunctionId), inArray(memoryPages.kind, [...kinds]), isNull(memoryPages.frozenAt), isNull(memoryPages.retiredAt)));
+    .where(and(eq(memoryPages.businessFunctionId, businessFunctionId), inArray(memoryPages.kind, [...kinds]), isNull(memoryPages.frozenAt)));
 }

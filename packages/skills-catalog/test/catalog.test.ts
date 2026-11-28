@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -35,7 +35,7 @@ describe("the shipped skills", () => {
 
   /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
-    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "writing-for-a-reader"]);
+    expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "writing-for-a-reader"]);
   });
 
   /** A run closes the set over `requires`. A required skill that is not built in can be missing in an organization. */
@@ -236,36 +236,7 @@ describe("the shipped skills", () => {
       expect(first, slug).toContain("Read the pages of the team in your prompt first.");
       expect(first, slug).toContain("When a page does not answer your question, search the memory with `recall`.");
       expect(first, slug).toContain("Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.");
-      expect(body, slug).toContain("`keeping-team-pages`");
     }
-  });
-
-  describe("keeping-team-pages", () => {
-    const body = () => shippedSkills().find((skill) => skill.slug === "keeping-team-pages")!.files[0]!.body;
-
-    it("teaches each point of the team pages PRD section 6 with the page tools", () => {
-      for (const tool of ["list_team_pages", "read_team_page", "search_team_pages", "keep_team_page", "change_team_page", "retire_team_page", "recall"]) expect(body(), tool).toContain(`\`${tool}\``);
-      expect(body()).toContain("Make a page for a question that the team asks again and again, and that results answer over time.");
-      expect(body()).toContain("Do not make a page for a fixed rule.");
-      expect(body()).toContain("Do not make a page that repeats a page the server keeps.");
-      expect(body()).toContain("Write the source query as a question about the events in the team's memory.");
-      expect(body()).toContain("Use `all` only when every run needs the page.");
-      expect(body()).toContain("Retire a page that has had no new evidence for 4 weeks.");
-      expect(body()).toContain("No fixed count of events is required.");
-      expect(body()).toContain("The rules decide whether a person approves first.");
-      for (const key of ["goal", "hypothesis", "measure", "test", "effect", "cause", "choice", "pace"]) expect(body(), key).toContain(`\`${key}\``);
-    });
-
-    it("supplies no answer an agent can copy, and names no domain", () => {
-      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
-      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
-    });
-
-    it("keeps each sentence under 20 words, with no em dash", () => {
-      expect(body()).not.toContain("\u2014");
-      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
-    });
   });
 
   describe("planning-the-schedule-of-a-goal", () => {
@@ -515,8 +486,8 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 8", () => {
-      expect(String(skill().frontmatter.version)).toBe("8");
+    it("is version 9", () => {
+      expect(String(skill().frontmatter.version)).toBe("9");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {
@@ -525,9 +496,9 @@ describe("the shipped skills", () => {
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });
 
-    it("says where the memory section is in the brief", () => {
-      expect(body()).toContain('"What the team learned"');
-      expect(body()).toMatch(/after the Plan/);
+    it("says the brief has no section of its own from the memory", () => {
+      expect(body()).toContain("Your brief has no section of its own from the memory.");
+      expect(body()).not.toContain("What the team learned");
     });
   });
 

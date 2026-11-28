@@ -70,7 +70,6 @@ const sweepQueries = () => ctx.hindsight.calls.filter((call) => call.operation =
 const promptOf = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === "hook-craft")?.body ?? "";
 const promptBody = () => promptOf(writer.id);
 const getSkillOf = async (agentId: string) => (await ctx.services.skills.readForAgent(companyId, agentId, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
-const refreshes = () => ctx.hindsight.calls.filter((call) => call.operation === "refreshMentalModel");
 const planTasksOpen = async () => (await leadTasks()).filter((task) => task.status !== "done" && task.status !== "cancelled");
 /** A second function of the team, and an agent that works only for it and holds the skill. */
 async function anotherFunctionAndAgent(): Promise<{ functionId: string; agentId: string }> {
@@ -396,19 +395,6 @@ describe("an edit of the rule", () => {
     await ctx.services.rules.change(companyId, key, { text: "Post in the morning." }, person());
     const closed = await eventually(leadTasks, (list) => list[0]?.status === "cancelled");
     expect(closed.map((task) => task.status)).toEqual(["cancelled"]);
-  });
-});
-
-describe("the mental models", () => {
-  it("are refreshed after a sweep that made an amendment, and not after a sweep that made nothing", async () => {
-    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes("Never name a rival."), conflicts([{ quote: OLD_LINE, replacement: NEW_LINE }]));
-    const key = await aPersonRule();
-    skillAnswer([]);
-    await ctx.services.personRules.sweepRule(companyId, key);
-    expect(refreshes()).toEqual([]);
-    const other = await aPersonRule("Never name a rival.");
-    await ctx.services.personRules.sweepRule(companyId, other);
-    expect(refreshes().map((call) => call.bankId)).toContain(BANK);
   });
 });
 

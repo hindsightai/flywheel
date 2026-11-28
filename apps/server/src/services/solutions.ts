@@ -119,8 +119,8 @@ export interface SolutionServiceDeps {
    * Absent, an install sets none.
    */
   banks?: OrganizationBanks | undefined;
-  /** Part 5, Task 5.5: the team's model "What works". Absent, an install creates none. */
-  memory?: Pick<MemoryService, "createWhatWorks" | "retainNorthStar"> | undefined;
+  /** The north star an install sets goes to the team's memory. Absent, an install retains none. */
+  memory?: Pick<MemoryService, "retainNorthStar"> | undefined;
   /** Part C: the routines the server keeps for the lead of each function. */
   keptRoutines?: Pick<KeptRoutineHook, "ensureKeptRoutinesWithin"> | undefined;
 }
@@ -975,8 +975,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   /** The steps after a pick commits. Each one reaches Hindsight, and a failure is logged inside, so the install stands. */
   async function afterPick(companyId: string, solution: Solution, installed: SolutionInstantiated): Promise<void> {
     await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
-    // After the strategy, so the model reads the team's observations.
-    if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
     // PRD 4.15.1: the north star the install set goes to the team's memory, as a change of it does.
     const star = deps.memory ? await activeNorthStarOf(db, companyId, installed.businessFunctionId) : null;
     if (star && deps.memory) await deps.memory.retainNorthStar({ companyId, agentId: null, northStar: star, reason: null });
