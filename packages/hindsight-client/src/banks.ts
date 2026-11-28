@@ -184,8 +184,6 @@ export interface ReflectInput {
   maxTokens?: number | undefined;
   /** A JSON Schema. When set, the result carries `structured`. */
   responseSchema?: Record<string, unknown> | undefined;
-  /** Replaces the default deadline of 30,000 ms for this call. */
-  timeoutMs?: number | undefined;
 }
 export interface ReflectResult {
   text: string;

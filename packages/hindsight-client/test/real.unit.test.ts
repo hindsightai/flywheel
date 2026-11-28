@@ -386,23 +386,17 @@ describe("createRealHindsight", () => {
     const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).reflect("hos-acme", { query: "q" }).catch((e: unknown) => e);
     expect(err).toMatchObject({ operation: "reflect", bankId: "hos-acme", status: 500 });
   });
-  it("reflect uses the default deadline of 30 seconds when timeoutMs is absent", async () => {
+  it("reflect uses its own deadline of 30 seconds and ignores the deadline of the client", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     try {
-      const { fetch } = scriptedFetch([{ status: 200, body: { text: "ok" } }, { status: 200, body: { text: "ok" } }]);
+      const { fetch } = scriptedFetch([{ status: 200, body: { text: "ok" } }]);
       const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch, timeoutMs: 5000 });
       await hs.reflect("hos-acme", { query: "q" });
-      await hs.reflect("hos-acme", { query: "q", timeoutMs: 20 });
-      expect(timeout.mock.calls.map((c) => c[0])).toEqual([DEFAULT_REFLECT_TIMEOUT_MS, 20]);
+      expect(timeout.mock.calls.map((c) => c[0])).toEqual([DEFAULT_REFLECT_TIMEOUT_MS]);
       expect(DEFAULT_REFLECT_TIMEOUT_MS).toBe(30_000);
     } finally {
       timeout.mockRestore();
     }
-  });
-  it("reflect times out after timeoutMs", async () => {
-    const hanging = ((input: RequestInfo | URL, init?: RequestInit) => new Promise((_, reject) => (init?.signal ?? (input as Request).signal).addEventListener("abort", () => reject((init?.signal ?? (input as Request).signal)?.reason)))) as unknown as typeof fetch;
-    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 5000 }).reflect("hos-acme", { query: "q", timeoutMs: 20 }).catch((e: unknown) => e);
-    expect((err as Error).message).toBe("Hindsight reflect failed: timed out after 20ms");
   });
   it("recall POSTs the query with tag groups and a token budget and returns texts", async () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: { results: [{ id: "m1", text: "The ICP dislikes jargon.", type: "world" }] } }]);
@@ -443,12 +437,6 @@ describe("createRealHindsight", () => {
     const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);
     const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).reflect("hos-acme", { query: "q" }).catch((e: unknown) => e);
     expect(err).toMatchObject({ operation: "reflect", bankId: "hos-acme", status: 500 });
-  });
-  it("reflect waits 30 seconds by default and obeys timeoutMs", async () => {
-    const hanging = ((input: RequestInfo | URL, init?: RequestInit) => new Promise((_, reject) => (init?.signal ?? (input as Request).signal).addEventListener("abort", () => reject((init?.signal ?? (input as Request).signal)?.reason)))) as unknown as typeof fetch;
-    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 5000 }).reflect("hos-acme", { query: "q", timeoutMs: 20 }).catch((e: unknown) => e);
-    expect((err as Error).message).toBe("Hindsight reflect failed: timed out after 20ms");
-    expect(DEFAULT_REFLECT_TIMEOUT_MS).toBe(30_000);
   });
   it("listDirectives GETs every page and maps each directive", async () => {
     const item = (n: number) => ({ id: `d${n}`, bank_id: "hos-acme", name: `rule:${n}`, content: "c", priority: 5, is_active: true, tags: ["fn:video"] });

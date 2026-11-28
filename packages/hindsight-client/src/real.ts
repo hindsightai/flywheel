@@ -389,7 +389,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
               include: { facts: {} },
             },
           }),
-        { timeoutMs: input.timeoutMs ?? DEFAULT_REFLECT_TIMEOUT_MS },
+        { timeoutMs: DEFAULT_REFLECT_TIMEOUT_MS },
       );
       const answer = parse("reflect", bankId, ReflectBody, body);
       if (answer.structured_output_error) {
