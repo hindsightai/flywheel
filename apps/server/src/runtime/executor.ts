@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ANSWERS_DOCUMENT, findSolution, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ANSWERS_DOCUMENT, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -423,47 +423,30 @@ export function createExecutor(deps: ExecutorDeps) {
     const attachedDocuments: FunctionDocumentLine[] = [];
     let plan: PlanOfRun | null = null;
     const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
-    const documentPromptChars = pacingOf(fn ? (await findFunction(db, run.companyId, fn.functionId))?.pacing : null, company.pacing).documentPromptChars;
     if (task) {
       // Each document of the function is 1 line. Only the person's answers print in full. One function had 21
       // documents of 321,251 characters, and each prompt of its agents held all of them.
       const ofFunction = (fn?.pipelineId ? await listDocumentLinesByOwner(db, run.companyId, "pipeline", fn.pipelineId) : []).filter((d) => d.key !== PLAN_DOCUMENT.key);
       const lineOf = (d: { id: string; key: string; title: string; chars: number; changedAt: Date; note: string | null; sourceTrust: SourceTrust | null }): FunctionDocumentLine => ({ id: d.id, key: d.key, title: d.title, chars: d.chars, changedOn: d.changedAt.toISOString().slice(0, 10), note: deps.trust.noteForAgent(d.note, d.sourceTrust ?? null, run.agentId) });
-      /** The current body of a document, as this agent may read it. Null when the revision is gone since the list was read. */
-      const bodyOf = async (d: { revisionId: string; sourceTrust: SourceTrust | null }): Promise<string | null> => {
-        const rev = await findRevisionById(db, run.companyId, d.revisionId);
-        return rev ? deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) : null;
-      };
       const answersDocument = ofFunction.find((d) => d.key === ANSWERS_DOCUMENT.key);
-      const answersBody = answersDocument ? await bodyOf(answersDocument) : null;
-      if (answersDocument && answersBody !== null) documents.push({ key: answersDocument.key, title: answersDocument.title, body: answersBody, source: "answers" });
+      const answersRevision = answersDocument ? await findRevisionById(db, run.companyId, answersDocument.revisionId) : null;
+      if (answersDocument && answersRevision) documents.push({ key: answersDocument.key, title: answersDocument.title, body: deps.trust.bodyForAgent(answersRevision.body, answersDocument.sourceTrust ?? null, run.agentId), source: "answers" });
       const own = await listDocumentsByOwner(db, run.companyId, "task", task.id);
       /*
-       * The documents that the maker of the task attached print in full, in the maker's order, inside the limit of the
-       * function. A document over the limit keeps its line. A document whose body this agent may not read never prints.
+       * Each document that the maker of the task attached is 1 line that says who attached it. No attached document prints.
        * The person's answers, the plan and the task's own documents print in their own place, so they are no attached document.
        */
       const elsewhere = new Set([...own.map((d) => d.id), ...(answersDocument ? [answersDocument.id] : [])]);
-      const left = new Map<string, FunctionDocumentLine>();
-      const printed = new Set<string>();
-      let room = documentPromptChars;
+      const attachedInFunction = new Map<string, FunctionDocumentLine>();
       for (const d of await listAttachedDocuments(db, run.companyId, task.id)) {
         const inFunction = d.ownerKind === "pipeline" && d.ownerId === fn?.pipelineId;
         if (elsewhere.has(d.id) || (inFunction && d.key === PLAN_DOCUMENT.key)) continue;
         const by = d.addedByKind && d.addedById ? await label(d.addedByKind, d.addedById) : null;
-        const hidden = deps.trust.hiddenFromAgent(d.sourceTrust ?? null, run.agentId);
-        const body = !hidden && d.chars <= room ? await bodyOf(d) : null;
-        if (body !== null) {
-          room -= d.chars;
-          printed.add(d.id);
-          documents.push({ key: d.key, title: d.title, body, source: "attached", attachedBy: by });
-          continue;
-        }
-        const line: FunctionDocumentLine = { ...lineOf(d), attached: { by, left: hidden ? "hidden" : "limit" } };
-        if (inFunction) left.set(d.id, line);
+        const line: FunctionDocumentLine = { ...lineOf(d), attached: { by, hidden: deps.trust.hiddenFromAgent(d.sourceTrust ?? null, run.agentId) } };
+        if (inFunction) attachedInFunction.set(d.id, line);
         else attachedDocuments.push(line);
       }
-      for (const d of ofFunction) if (!printed.has(d.id)) functionDocuments.push(left.get(d.id) ?? lineOf(d));
+      for (const d of ofFunction) functionDocuments.push(attachedInFunction.get(d.id) ?? lineOf(d));
       // The task's own documents print in full.
       for (const d of own) {
         const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
@@ -625,7 +608,6 @@ export function createExecutor(deps: ExecutorDeps) {
       documents,
       functionDocuments,
       attachedDocuments,
-      documentPromptChars,
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       connections,

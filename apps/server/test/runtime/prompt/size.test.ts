@@ -27,20 +27,14 @@ describe("the size of the prompt", () => {
     expect(prompt.length).toBeLessThan(40_000);
   });
 
-  it("a task with 2 attached documents of 10,000 characters each gets both texts, and the function lists the other documents", () => {
-    const [first, second] = ["b".repeat(10_000), "c".repeat(10_000)];
+  it("2 attached documents of 10,000 characters each add under 600 characters to the prompt", () => {
     const input = kinds["stage-task-middle"]!;
     const withNone = buildRunPrompt(input).prompt;
-    const { prompt, metrics } = buildRunPrompt({
-      ...input,
-      documents: [...input.documents, { key: "first", title: "First", body: first, source: "attached", attachedBy: "Ada" }, { key: "second", title: "Second", body: second, source: "attached", attachedBy: "Ada" }],
-    });
-    expect(prompt).toContain(first);
-    expect(prompt).toContain(second);
-    expect(prompt.indexOf(first)).toBeLessThan(prompt.indexOf(second));
-    expect(sectionNamed(prompt, "## Your business function")).toBe(sectionNamed(withNone, "## Your business function"));
-    expect(metrics.sections.Documents! - buildRunPrompt(input).metrics.sections.Documents!).toBeGreaterThan(20_000);
-    expect(prompt.length).toBeLessThan(withNone.length + 20_200);
+    const line = (key: string, title: string) => ({ id: `doc-${key}`, key, title, chars: 10_000, changedOn: "2026-11-20", note: "A note of the last change. ".repeat(10), attached: { by: "Ada", hidden: false } });
+    const { prompt } = buildRunPrompt({ ...input, functionDocuments: [...(input.functionDocuments ?? []), line("first", "First")], attachedDocuments: [line("second", "Second")] });
+    expect(prompt.split("\n").filter((one) => one.includes('10,000 characters, changed 2026-11-20. Attached by "Ada".'))).toHaveLength(2);
+    expect(prompt.length - withNone.length).toBeGreaterThan(0);
+    expect(prompt.length - withNone.length).toBeLessThan(600);
   });
 });
 

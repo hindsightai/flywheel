@@ -1,7 +1,7 @@
 import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
-import type { Actor, AgentInbox, AgentMe, Artifact, AttachedSize, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -38,7 +38,7 @@ import type { WakeService } from "./wakes";
 import { nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
 import { nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
-import { attachedSizeOf } from "./attached-documents";
+import { attachedCountOf } from "./attached-documents";
 import type { WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
@@ -123,7 +123,7 @@ export interface CreateTaskInput {
   moves?: string | undefined;
   /** Part E: with `workProductId`, the key of the next stage. The new task is the task of that stage, and it waits. */
   stageKey?: string | undefined;
-  /** The documents that the prompt of the new task prints in full, in this order. */
+  /** The documents that the prompt of the new task marks in its list of documents. */
   documentIds: string[];
 }
 
@@ -753,7 +753,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /** Rule 5: a move to a later stage needs a transition, and a move to an earlier stage is a send-back with its note. */
-    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined; task?: WrittenStageTask | undefined }): Promise<WorkProductDetail & { attachedToTask?: AttachedSize }> {
+    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined; task?: WrittenStageTask | undefined }): Promise<WorkProductDetail & { attachedToTask?: AttachedCount }> {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
@@ -782,7 +782,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
       }
       const detail = await deps.workProducts.get(p.companyId, id);
-      return moved.openedTask ? { ...detail, attachedToTask: await attachedSizeOf(db, p.companyId, moved.openedTask.id) } : detail;
+      return moved.openedTask ? { ...detail, attachedToTask: await attachedCountOf(db, p.companyId, moved.openedTask.id) } : detail;
     },
 
     /**

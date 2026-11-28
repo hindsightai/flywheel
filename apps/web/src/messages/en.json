@@ -766,7 +766,7 @@
       "parent": "Parent task",
       "dueDate": "Due date",
       "documents": "Documents",
-      "documentsHint": "The agent gets the checked documents in full.",
+      "documentsHint": "The prompt of the task marks the checked documents, and the agent reads one when it needs it.",
       "submit": "Create task",
       "submitting": "Creating…",
       "cancel": "Cancel",
@@ -823,7 +823,7 @@
     "attached": {
       "open": "Attach documents",
       "heading": "Attached documents",
-      "description": "Each run of this task gets the checked documents in full.",
+      "description": "The prompt of each run marks the checked documents, and the agent reads one when it needs it.",
       "saved": "Attached documents saved"
     },
     "descriptionSaved": "Description saved",
@@ -3120,7 +3120,7 @@
     },
     "documents": {
       "title": "Documents",
-      "hint": "Each task that this routine makes gets the checked documents in full."
+      "hint": "The prompt of each routine task marks the checked documents, and the agent reads one when it needs it."
     },
     "taskTitle": "Task title",
     "taskTitleHint": "'{'date'}', '{'time'}' and '{'name'}' are filled in, so a month of runs is not one repeated line.",
@@ -4960,8 +4960,7 @@
       "decisionWindowDays": "Days before and after a decision that the server compares",
       "outcomePromptChars": "Most characters of the north star and the goals in a prompt",
       "outcomePagesChars": "Most characters of outcome pages in a prompt",
-      "pageMaxTokens": "Most tokens in one page",
-      "documentPromptChars": "Most characters of attached documents printed in full in a prompt"
+      "pageMaxTokens": "Most tokens in one page"
     },
     "pacingDefault": "Default: {value}",
     "pacingDefaultPercent": "Default: {value}%",

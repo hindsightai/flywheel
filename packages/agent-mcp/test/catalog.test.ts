@@ -1185,7 +1185,7 @@ describe("the tools a team's lead shapes its work with", () => {
     const [unchanged] = await callOf("update_routine", { routineId: "r9", enabled: false, reason: "The work stopped." });
     expect(unchanged?.body).not.toHaveProperty("documentIds");
     for (const name of ["create_routine", "update_routine"]) {
-      expect(tool(name).description, name).toContain("the ids of the documents that each task of the routine needs in full");
+      expect(tool(name).description, name).toContain("the ids of the documents that each task of the routine needs.");
       expect(z.object(tool(name).input).safeParse({ ...base, routineId: "r9", documentIds: Array.from({ length: 21 }, (_, i) => `d${i}`) }).success, name).toBe(false);
     }
   });

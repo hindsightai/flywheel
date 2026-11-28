@@ -29,13 +29,6 @@ describe("pacingOf", () => {
     expect(PacingChange.safeParse({ pageMaxTokens: 8000 }).success).toBe(true);
     expect(PacingChange.safeParse({ pageMaxTokens: 8001 }).success).toBe(false);
   });
-  it("limits the attached documents that a prompt prints in full, from 1,000 to 200,000 characters", () => {
-    expect(PACING_DEFAULTS.documentPromptChars).toBe(40_000);
-    expect(PacingChange.safeParse({ documentPromptChars: 999 }).success).toBe(false);
-    expect(PacingChange.safeParse({ documentPromptChars: 1000 }).success).toBe(true);
-    expect(PacingChange.safeParse({ documentPromptChars: 200_000 }).success).toBe(true);
-    expect(PacingChange.safeParse({ documentPromptChars: 200_001 }).success).toBe(false);
-  });
   it("the defaults pass the schema", () => {
     expect(PacingSettings.safeParse(PACING_DEFAULTS).success).toBe(true);
   });

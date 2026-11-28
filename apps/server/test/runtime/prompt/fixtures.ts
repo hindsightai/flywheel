@@ -142,17 +142,15 @@ export const kinds: Record<string, PromptInput> = {
   "attached-documents": with_({
     documents: [
       ...stageTaskRun.documents,
-      { key: "fact-sheet", title: "Fact sheet", body: "# Fact sheet\nThe price is 12.", source: "attached", attachedBy: "Ada" },
-      { key: "checklist", title: "Checklist", body: "# Checklist\n- The links work.", source: "attached", attachedBy: null },
       { key: "draft", title: "Draft", body: "# Draft\nThe first line.", source: "task" },
     ],
     functionDocuments: [
-      { id: "doc-1", key: "style-guide", title: "Style guide", chars: 64346, changedOn: "2026-11-20", note: "Added the rule on headings.", attached: { by: "Ada", left: "limit" } },
+      { id: "doc-1", key: "style-guide", title: "Style guide", chars: 64346, changedOn: "2026-11-20", note: "Added the rule on headings.", attached: { by: "Ada", hidden: false } },
       { id: "doc-2", key: "answers", title: "What the person told the team", chars: 44, changedOn: "2026-11-18", note: null },
-      { id: "doc-3", key: "link-map", title: "Link map", chars: 25575, changedOn: "2026-11-21", note: null, attached: { by: null, left: "hidden" } },
+      { id: "doc-3", key: "link-map", title: "Link map", chars: 25575, changedOn: "2026-11-21", note: null, attached: { by: null, hidden: true } },
+      { id: "doc-5", key: "checklist", title: "Checklist", chars: 300, changedOn: "2026-11-22", note: null, attached: { by: null, hidden: false } },
     ],
-    attachedDocuments: [{ id: "doc-4", key: "brand", title: "Brand", chars: 51000, changedOn: "2026-11-19", note: "New colors.", attached: { by: "Ada", left: "limit" } }],
-    documentPromptChars: 40000,
+    attachedDocuments: [{ id: "doc-4", key: "brand", title: "Brand", chars: 51000, changedOn: "2026-11-19", note: "New colors.", attached: { by: "Ada", hidden: false } }],
   }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
   "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words. Short sentences.", source: "answers" }] }),

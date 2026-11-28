@@ -20,8 +20,8 @@
     "sha256": "83d5f289b441a8cf4cecc7092807ec349dc9d558bf8f5a2b73efd3b00e782e84"
   },
   "changing-the-plan": {
-    "version": "8",
-    "sha256": "9ec23fd1a91513b6e6a6f4e905af40c8efa354447e0ca9ba17207e90e360f844"
+    "version": "9",
+    "sha256": "fe259aa277d473b3564380c837e5f69fc4d8d0542cc8f54eb90e2f86597215ce"
   },
   "checking-a-search-page-before-it-goes-out": {
     "version": "3",
@@ -48,8 +48,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "23",
-    "sha256": "5cb717c2209f46b4564f9448a219fdee58aafccbab74b43ea8680aa433cf049f"
+    "version": "24",
+    "sha256": "c95dbf68d6067f04ce76325dbc6b363a841e5af0148fbe2d82f5ef4e559d6ced"
   },
   "hiring-an-agent": {
     "version": "9",
@@ -108,8 +108,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "22",
-    "sha256": "37694052feb5c40088e7372e98fb5e70cd80b7559be75c77ddd77938ec2cfcff"
+    "version": "23",
+    "sha256": "23935a504bce0bc851c00ed05b9cd0442c0a32c289490053b600db72030a301c"
   },
   "testing-two-values-of-a-choice": {
     "version": "7",

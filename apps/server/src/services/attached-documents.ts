@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { documentRevisions, documents, taskAttachedDocuments, type Executor } from "@hindsight-os/db";
-import type { Actor, AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
+import type { Actor, AttachedCount, AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { DomainError } from "../errors";
 import { hiddenFromAgent } from "./trust";
@@ -11,8 +11,8 @@ const ATTACHABLE_OWNERS: ReadonlySet<DocumentOwnerKind> = new Set(["pipeline", "
 const refused = (message: string, documentId: string) => new DomainError("validation_failed", 422, message, { field: "documentIds", documentId });
 
 /**
- * The attached documents of a task, in the order that the prompt prints them. Each row has the size, the day and the
- * note of the current revision. The query does not read a body.
+ * The attached documents of a task, in the order of the maker. Each row has the size, the day and the note of the
+ * current revision. The query does not read a body.
  */
 export async function listAttachedDocuments(db: Executor, companyId: string, taskId: string) {
   return db
@@ -41,10 +41,9 @@ export function toAttachedDocument(row: Awaited<ReturnType<typeof listAttachedDo
   return { id: row.id, key: row.key, title: row.title, chars: row.chars, changedOn: row.changedAt.toISOString().slice(0, 10), addedBy: toActor(row.addedByKind, row.addedById) };
 }
 
-/** The count and the characters of the attached documents of a task. */
-export async function attachedSizeOf(db: Executor, companyId: string, taskId: string): Promise<{ count: number; chars: number }> {
-  const rows = await listAttachedDocuments(db, companyId, taskId);
-  return { count: rows.length, chars: rows.reduce((sum, row) => sum + row.chars, 0) };
+/** The count of the attached documents of a task. */
+export async function attachedCountOf(db: Executor, companyId: string, taskId: string): Promise<AttachedCount> {
+  return { count: (await listAttachedDocuments(db, companyId, taskId)).length };
 }
 
 /**

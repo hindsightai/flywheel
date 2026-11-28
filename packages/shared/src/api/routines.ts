@@ -145,7 +145,7 @@ export const Routine = z
     keptKey: z.string().nullable(),
     /** Plan 2026-11-24, Part B: the skills the routine gives to the run of its task, with the agent's own skills. */
     skills: z.array(RoutineSkill),
-    /** The documents that each task of the routine gets as attached, in the order of the prompt. */
+    /** The documents that each task of the routine gets as attached, in the order of the list. */
     documentIds: z.array(Id),
     triggers: z.array(RoutineTrigger),
     /** The last firing, so the list can say when and how it went without a second request. */

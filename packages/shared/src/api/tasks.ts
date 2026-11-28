@@ -83,7 +83,7 @@ export type Task = z.infer<typeof Task>;
 
 /** The most documents that 1 task holds as attached. */
 const ATTACHED_DOCUMENTS_MAX = 20;
-/** The documents that the maker attaches to a task, in the order that the prompt prints them. */
+/** The documents that the maker attaches to a task, in the order of the maker. */
 export const AttachedDocumentIds = z.array(Id).max(ATTACHED_DOCUMENTS_MAX);
 
 /** 1 document that is attached to a task: its size, the day of its last change, and who attached it. */
@@ -92,12 +92,12 @@ export const AttachedDocument = z
   .meta({ id: "AttachedDocument" });
 export type AttachedDocument = z.infer<typeof AttachedDocument>;
 
-/** The count and the characters of the attached documents of 1 task. */
-export const AttachedSize = z.object({ count: z.number().int().min(0), chars: z.number().int().min(0) }).meta({ id: "AttachedSize" });
-export type AttachedSize = z.infer<typeof AttachedSize>;
+/** The count of the attached documents of 1 task. */
+export const AttachedCount = z.object({ count: z.number().int().min(0) }).meta({ id: "AttachedCount" });
+export type AttachedCount = z.infer<typeof AttachedCount>;
 
-/** What a create or a change of a task answers: the task, with the size of its attached documents. */
-export const TaskWritten = z.object({ ...taskShape, attached: AttachedSize }).meta({ id: "TaskWritten" });
+/** What a create or a change of a task answers: the task, with the count of its attached documents. */
+export const TaskWritten = z.object({ ...taskShape, attached: AttachedCount }).meta({ id: "TaskWritten" });
 
 /** The work product a task is a step of, named, with the stage it is in now. */
 export const TaskWorkProduct = z
@@ -167,7 +167,7 @@ export const TaskCreate = z
     fields: TaskFields.default({}),
     /** The work product this task is a step of. The task serves the work product's current stage. */
     workProductId: Id.nullable().default(null),
-    /** The documents that the prompt of this task prints in full, in this order. */
+    /** The documents that the prompt of this task marks in its list of documents. */
     documentIds: AttachedDocumentIds.default([]),
   })
   .meta({ id: "TaskCreate" });
@@ -328,7 +328,7 @@ export const TaskDetail = z
     createdByRunId: Id.nullable(),
     /** Part 4: the number this work moves, named. Null when it names none. */
     moves: z.object({ measureId: Id, key: z.string(), name: z.string() }).nullable(),
-    /** The documents that the maker attached, in the order that the prompt prints them. */
+    /** The documents that the maker attached, in the order of the maker. */
     attachedDocuments: z.array(AttachedDocument),
   })
   .meta({ id: "TaskDetail" });

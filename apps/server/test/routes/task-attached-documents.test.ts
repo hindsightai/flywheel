@@ -40,7 +40,7 @@ describe("the maker of a task attaches documents", () => {
     const res = await createAsLead({ documentIds: [facts.id, guide.id] });
     expect(res.status, await res.clone().text()).toBe(201);
     const created = (await res.json()) as { id: string; attached: unknown };
-    expect(created.attached).toEqual({ count: 2, chars: 500 });
+    expect(created.attached).toEqual({ count: 2 });
     const by = { kind: "agent", id: lead.id };
     expect(await attachedOf(created.id)).toEqual([
       { id: facts.id, key: "fact-sheet", title: "Title of fact-sheet", chars: 200, changedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), addedBy: by },
@@ -50,7 +50,7 @@ describe("the maker of a task attaches documents", () => {
 
   it("a task with no documentIds has no attached document", async () => {
     const created = (await (await createAsLead({})).json()) as { id: string; attached: unknown };
-    expect(created.attached).toEqual({ count: 0, chars: 0 });
+    expect(created.attached).toEqual({ count: 0 });
     expect(await attachedOf(created.id)).toEqual([]);
   });
 
@@ -112,7 +112,7 @@ describe("a change of the attached documents of a task", () => {
     const made = await aTaskOfTheWriter([guide.id, facts.id]);
     const res = await patch(made.id, { documentIds: [map.id, guide.id] }, made.asWriter);
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(((await res.json()) as { attached: unknown }).attached).toEqual({ count: 2, chars: 40 });
+    expect(((await res.json()) as { attached: unknown }).attached).toEqual({ count: 2 });
     expect((await attachedOf(made.id)).map((doc) => [doc.id, doc.addedBy])).toEqual([
       [map.id, { kind: "agent", id: writer.id }],
       [guide.id, { kind: "agent", id: lead.id }],
@@ -152,7 +152,7 @@ describe("a change of the attached documents of a task", () => {
   it("a person attaches documents when the person creates and changes a task", async () => {
     const [guide, facts] = [await aDocument("style-guide", "a".repeat(30)), await aDocument("fact-sheet", "b".repeat(20))];
     const created = (await createTask(ctx, companyId, { title: "Write the page", documentIds: [guide.id] })) as { id: string; attached: unknown };
-    expect(created.attached).toEqual({ count: 1, chars: 30 });
+    expect(created.attached).toEqual({ count: 1 });
     expect((await patch(created.id, { documentIds: [guide.id, facts.id] })).status).toBe(200);
     expect((await attachedOf(created.id)).map((doc) => [doc.id, doc.addedBy])).toEqual([guide.id, facts.id].map((id) => [id, operator()]));
     const rows = await ctx.db.select({ position: taskAttachedDocuments.position }).from(taskAttachedDocuments).where(eq(taskAttachedDocuments.taskId, created.id));

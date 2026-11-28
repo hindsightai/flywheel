@@ -104,9 +104,10 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("23");
+    expect(String(skill.frontmatter.version)).toBe("24");
     const body = skill.files[0]!.body;
-    expect(body).toContain("For each document, decide whether the assignee needs all of its text to do this task.");
+    expect(body).toContain("For each document, decide whether the assignee needs it to do this task.");
+    expect(body).toContain("The prompt holds no text of a listed document.");
     expect(body).toContain("Give its `documentId` in `documentIds` of `create_task`.");
     expect(body).toContain("A subtask does not get the documents of its parent.");
     expect(body).toContain("Give `workProductId` when you create it.");
@@ -150,10 +151,11 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("22");
+    expect(String(skill.frontmatter.version)).toBe("23");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
-    expect(body).toContain("each document that the maker of the task attached");
+    expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");
+    expect(body).toContain("The prompt holds no text of a listed document.");
     expect(body).toContain("Give `documentIds` on `update_task`. The new list replaces the old list, so give the id of each document that stays.");
     expect(body).toContain("Read another listed document with `get_document` only when the task needs it.");
     expect(body).toContain("When a document is long and the task needs 1 part of it, call `get_document` with `outline` first.");
@@ -318,10 +320,11 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
-    expect(body).toContain("For each routine, decide which documents each of its runs needs in full.");
+    expect(body).toContain("For each routine, decide which documents each of its runs needs.");
+    expect(body).toContain("The agent of the task reads an attached document with `get_document`.");
     expect(body).toContain("Give the ids of those documents in `documentIds` of `create_routine` or `update_routine`.");
     expect(body).toContain("When a run reads no document, give no document.");
     expect(body).toContain("Change the plan for these events only:");

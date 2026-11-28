@@ -98,20 +98,12 @@ export interface PromptInput {
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
-  /**
-   * The documents that print in full, in this order: the function's document of the person's answers, each attached
-   * document that fits the limit, and each document of the task.
-   */
+  /** The documents that print in full, in this order: the function's document of the person's answers, and each document of the task. */
   documents: PromptDocument[];
-  /**
-   * Each document of the run's function except the plan and the attached documents that print in full. The function
-   * section gives each one 1 line, with no body.
-   */
+  /** Each document of the run's function except the plan. The function section gives each one 1 line, with no body. */
   functionDocuments?: readonly FunctionDocumentLine[] | undefined;
-  /** Each attached document that does not print and is no document of the run's function. The documents section gives each one 1 line. */
+  /** Each attached document that is no document of the run's function. The documents section gives each one 1 line, with no body. */
   attachedDocuments?: readonly FunctionDocumentLine[] | undefined;
-  /** The setting `documentPromptChars`: the most characters of attached documents that 1 prompt prints in full. */
-  documentPromptChars?: number | undefined;
   /**
    * The skills this agent has been given, requirements first.
    *
@@ -205,12 +197,13 @@ export interface PromptInput {
     | undefined;
 }
 
-/**
- * 1 document that prints in full. `source` says why it prints: it holds the person's answers, the maker of the task
- * attached it, or it belongs to the task. `attachedBy` is the name of the agent or the person that attached it. It is
- * null when the routine of the task did.
- */
-export type PromptDocument = { key: string; title: string; body: string } & ({ source: "answers" | "task" } | { source: "attached"; attachedBy: string | null });
+/** 1 document that prints in full. `source` says why it prints: it holds the person's answers, or it belongs to the task. */
+export interface PromptDocument {
+  key: string;
+  title: string;
+  body: string;
+  source: "answers" | "task";
+}
 
 /** 1 document as the prompt lists it: its size, the day of its last change and the note of that change. */
 export interface FunctionDocumentLine {
@@ -224,10 +217,10 @@ export interface FunctionDocumentLine {
   /** The note of the current version. Null when it has none, or when the agent may not read it. */
   note: string | null;
   /**
-   * Set for an attached document that does not print: who attached it, and why it does not print. `limit`: the attached
-   * documents are over the limit. `hidden`: the agent may not read its body.
+   * Set for an attached document. `by` is the name of the agent or the person that attached it. It is null when the
+   * routine of the task did. `hidden`: the agent may not read its body.
    */
-  attached?: { by: string | null; left: "limit" | "hidden" } | undefined;
+  attached?: { by: string | null; hidden: boolean } | undefined;
 }
 
 export interface BuiltPrompt {

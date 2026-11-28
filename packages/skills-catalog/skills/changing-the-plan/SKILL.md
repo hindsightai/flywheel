@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
 description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
-version: 8
+version: 9
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -47,16 +47,16 @@ Change the routines that do the work of the plan. Give the numbers as the reason
 - When a routine fails, change its instructions with `update_routine`, or set `enabled` to false.
 - When 2 routines do the same work, delete 1 routine with `delete_routine`.
 
-A routine can hold a list of documents. The server attaches them to each task that the routine opens. The prompt of each of those tasks prints them in full.
+A routine can hold a list of documents. The server attaches them to each task that the routine opens. The line of each of those documents in the prompt of the task says that the routine attached it. The prompt holds no text of them. The agent of the task reads an attached document with `get_document`.
 
-For each routine, decide which documents each of its runs needs in full.
+For each routine, decide which documents each of its runs needs.
 
-1. Read the instructions of the routine. Find each document that a run must read from start to end.
+1. Read the instructions of the routine. Find each document that a run must read.
 2. Give the ids of those documents in `documentIds` of `create_routine` or `update_routine`. The new list replaces the old list.
-3. When a run needs 1 part of a document, do not give the document. Give its key and the heading of the part in the instructions.
+3. When a run needs 1 part of a document, give the document. Give the heading of the part in the instructions.
 4. When a run reads no document, give no document.
 
-The section "Your business function" of your prompt gives the id and the size of each document. A function has a limit for the attached documents of 1 task. A document over the limit does not print.
+The section "Your business function" of your prompt gives the id and the size of each document.
 
 Create a task for each new chance that the numbers show. Give each task an end that an agent can reach.
 

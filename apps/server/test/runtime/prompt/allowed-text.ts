@@ -147,7 +147,7 @@ export const FACTS: RegExp[] = [
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),
   line(`- Waiting to go out: ${N} of ${N}\\.`),
   line(`- Measure: ${V}, key ${V}(?:, read on ${V})?\\.`),
-  line(`- Document: ${V}, key ${V}, documentId ${V}, [\\d,]+ characters?, changed ${V}\\.(?: Attached by ${ATTACHER}\\. Not printed: (?:its text is hidden until a person publishes it|the attached documents are over the limit of [\\d,]+ characters)\\.)?(?: Last change: ${V})?`),
+  line(`- Document: ${V}, key ${V}, documentId ${V}, [\\d,]+ characters?, changed ${V}\\.(?: Attached by ${ATTACHER}\\.(?: Not printed: its text is hidden until a person publishes it\\.)?)?(?: Last change: ${V})?`),
   // task.ts
   line(`- Identifier: ${V}`),
   line(`- Title: ${V}`),
@@ -220,7 +220,7 @@ export const FACTS: RegExp[] = [
   line("(?:Oldest first|The earlier comments are in this conversation\\. These are new, oldest first)\\."),
   line(`${V} \\(${V}\\):`),
   line(`These documents are earlier in this conversation and did not change: ${LIST}\\.`),
-  line(`### ${V} \\(key: ${V}, (?:document of the business function|document of this task|attached by ${ATTACHER})\\)`),
+  line(`### ${V} \\(key: ${V}, (?:document of the business function|document of this task)\\)`),
 ];
 
 export const allowed = (text: string): boolean =>

@@ -43,6 +43,21 @@ describe("the business function in the prompt", () => {
     expect(section(fn, [{ ...guide, chars: 1, note: null }]).at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 1 character, changed 2026-11-20.');
   });
 
+  it("gives an attached document of 300 characters 1 line that says who attached it, and prints no text of it", () => {
+    const attached = { ...guide, chars: 300, note: null, attached: { by: "Ada" as string | null, hidden: false } };
+    const brand = { id: "doc-3", key: "brand", title: "Brand", chars: 300, changedOn: "2026-11-19", note: "New colors.", attached: { by: null, hidden: false } };
+    const { prompt } = buildRunPrompt({ ...base, businessFunction: fn, functionDocuments: [answers, attached], attachedDocuments: [brand] });
+    expect(sectionNamed(prompt, "## Your business function").trimEnd().split("\n").at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 300 characters, changed 2026-11-20. Attached by "Ada".');
+    const documents = prompt.slice(prompt.indexOf("\n## Documents\n"));
+    expect(documents.split("\n").filter((line) => line.startsWith("- Document: "))).toEqual(['- Document: "Brand", key "brand", documentId doc-3, 300 characters, changed 2026-11-19. Attached by the routine of this task. Last change: "New colors."']);
+    expect(documents.split("\n").filter((line) => line.startsWith("### "))).toEqual(['### "Script" (key: script, document of this task)']);
+    expect(prompt).not.toContain("Not printed");
+  });
+
+  it("says that the text of an attached document is hidden when the agent may not read it", () => {
+    expect(section(fn, [{ ...guide, note: null, attached: { by: "Ada", hidden: true } }]).at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 12,000 characters, changed 2026-11-20. Attached by "Ada". Not printed: its text is hidden until a person publishes it.');
+  });
+
   it("a listed document adds no fingerprint, so a resumed session gets its line again", () => {
     const first = buildRunPrompt({ ...base, businessFunction: fn, functionDocuments: [guide] });
     expect(first.held).toEqual(buildRunPrompt({ ...base, businessFunction: fn }).held);

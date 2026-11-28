@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 22
+version: 23
 tags: [doctrine]
 builtIn: true
 ---
@@ -16,7 +16,7 @@ builtIn: true
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
 5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
-7. The section "Documents" prints some documents in full: the person's answers, each document of your task, and each document that the maker of the task attached. The maker attached a document because the task needs all of it, so read it before you start. The section "Your business function" lists each other document of your team, with its size and its last change. A line can say that a document is attached and not printed. Read such a document by its outline and its sections. Read another listed document with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read. When a document is long and the task needs 1 part of it, call `get_document` with `outline` first. The outline gives each heading and the size of its section. Find the heading that the task needs. Then call `get_document` with `section` and the text of that heading.
+7. The section "Documents" prints the person's answers and each document of your task. The section "Your business function" lists each other document of your team in 1 line, with its size and its last change. The prompt holds no text of a listed document. When the maker of the task attached a document, its line says who attached it. The section "Documents" lists an attached document that is not a document of your team. The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it. A line can say that the text of a document is hidden until a person publishes it. You cannot read that text. Read another listed document with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read. When a document is long and the task needs 1 part of it, call `get_document` with `outline` first. The outline gives each heading and the size of its section. Find the heading that the task needs. Then call `get_document` with `section` and the text of that heading.
 8. When you read the same listed document in each run of your task, attach it to the task. Give `documentIds` on `update_task`. The new list replaces the old list, so give the id of each document that stays.
 9. When you follow 1 of your skills for the task, call `use_skill` with its slug. A task of a stage with a skill needs no call.
 

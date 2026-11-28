@@ -117,7 +117,7 @@ describe("POST .../tasks", () => {
 describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
   it("returns the detail with parent, children, and relations, by id and by identifier", async () => {
     const { attached, ...parent } = await createTask(ctx, companyId, { title: "Parent" });
-    expect(attached).toEqual({ count: 0, chars: 0 });
+    expect(attached).toEqual({ count: 0 });
     const child1 = await createTask(ctx, companyId, { title: "Child 1", parentTaskId: parent.id });
     const child2 = await createTask(ctx, companyId, { title: "Child 2", parentTaskId: parent.id });
     const res = await ctx.request("GET", `${base()}/${parent.id}`);

@@ -27,9 +27,10 @@ Shorter please
 - Stages: "Brief", key "brief", owner Researcher; "Draft", key "draft", owner Writer; "Review", key "review", owner Reviewer; "Published", key "published", owner Editor
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
-- Document: "Style guide", key "style-guide", documentId doc-1, 64,346 characters, changed 2026-11-20. Attached by "Ada". Not printed: the attached documents are over the limit of 40,000 characters. Last change: "Added the rule on headings."
+- Document: "Style guide", key "style-guide", documentId doc-1, 64,346 characters, changed 2026-11-20. Attached by "Ada". Last change: "Added the rule on headings."
 - Document: "What the person told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
 - Document: "Link map", key "link-map", documentId doc-3, 25,575 characters, changed 2026-11-21. Attached by the routine of this task. Not printed: its text is hidden until a person publishes it.
+- Document: "Checklist", key "checklist", documentId doc-5, 300 characters, changed 2026-11-22. Attached by the routine of this task.
 
 ## Your task
 - Identifier: ACME-7
@@ -105,24 +106,12 @@ Draft is up
 ```
 
 ## Documents
-- Document: "Brand", key "brand", documentId doc-4, 51,000 characters, changed 2026-11-19. Attached by "Ada". Not printed: the attached documents are over the limit of 40,000 characters. Last change: "New colors."
+- Document: "Brand", key "brand", documentId doc-4, 51,000 characters, changed 2026-11-19. Attached by "Ada". Last change: "New colors."
 
 ### "What the person told the team" (key: answers, document of the business function)
 ```
 # What the person told the team
 Plain words.
-```
-
-### "Fact sheet" (key: fact-sheet, attached by "Ada")
-```
-# Fact sheet
-The price is 12.
-```
-
-### "Checklist" (key: checklist, attached by the routine of this task)
-```
-# Checklist
-- The links work.
 ```
 
 ### "Draft" (key: draft, document of this task)
@@ -134,8 +123,6 @@ The first line.
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
-document:41aed2eda609d90b
-document:b355b5199199a90d
 document:36c8f0750c39ad9e
 === metrics
-{"chars":4257,"sections":{"Rules":144,"Why you run":162,"Your business function":986,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":115,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":650},"comments":1,"documents":4,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":4034,"sections":{"Rules":144,"Why you run":162,"Your business function":1043,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":115,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":370},"comments":1,"documents":2,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

@@ -2957,8 +2957,9 @@ export const taskAttachments = hos.table(
 );
 
 /**
- * A document that the maker of a task attached to it. The prompt of the task prints it in full, in the order of
- * `position`. `added_by` is the agent or the person that attached it. It is null when a routine did.
+ * A document that the maker of a task attached to it. The prompt of the task marks it in its list of documents.
+ * `position` keeps the order of the maker. `added_by` is the agent or the person that attached it. It is null when a
+ * routine did.
  */
 export const taskAttachedDocuments = hos.table(
   "task_attached_documents",
@@ -3887,7 +3888,7 @@ export const routines = hos.table(
      * exist yet. Null for a routine somebody wrote by hand, which answers to nobody and runs on its clock.
      */
     businessFunctionId: uuid("business_function_id").references(() => businessFunctions.id, { onDelete: "set null" }),
-    /** The documents that each task of the routine gets as attached, in the order of the prompt. A deleted document stays in the list, and a run leaves it out. */
+    /** The documents that each task of the routine gets as attached, in the order of the list. A deleted document stays in the list, and a run leaves it out. */
     documentIds: uuid("document_ids").array().notNull().default(sql`'{}'::uuid[]`),
     priority: integer("priority").notNull().default(0),
     /**

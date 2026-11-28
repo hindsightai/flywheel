@@ -196,7 +196,7 @@ describe("move_work_product", () => {
     const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Cite the pricing page.", task: { title: "Draft the Mem0 card again", description: "1. Cite the pricing page.", documentIds: [guide.id] } }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     const moved = (await res.json()) as WorkProductDetail & { attachedToTask: unknown };
-    expect(moved.attachedToTask).toEqual({ count: 1, chars: 300 });
+    expect(moved.attachedToTask).toEqual({ count: 1 });
     const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
     expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).attachedDocuments).toEqual([expect.objectContaining({ id: guide.id, chars: 300, addedBy: { kind: "agent", id: analyst.id } })]);
   });

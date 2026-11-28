@@ -28,7 +28,7 @@ import type { AppEnv } from "../env";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "../services/agent-api";
-import { attachedSizeOf } from "../services/attached-documents";
+import { attachedCountOf } from "../services/attached-documents";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import { CompanyIdParam, CompanyScopedIdentifierParam, CompanyScopedIdParam } from "./params";
@@ -270,7 +270,7 @@ export function taskRoutes(deps: TaskRouteDeps) {
     await deps.trust.assertCanAssign(deps.db, companyId, body.assignee ?? null);
     // Task B4: this route is where the person writes a task, so the task is the person's own words.
     const { reused, ...task } = await deps.tasks.create(companyId, body, await deps.currentActor(c), { fromPerson: true });
-    const written = { ...task, attached: await attachedSizeOf(deps.db, companyId, task.id) };
+    const written = { ...task, attached: await attachedCountOf(deps.db, companyId, task.id) };
     return reused ? c.json(written, 200) : c.json(written, 201);
   });
   // Static segment before `{id}`.
@@ -290,7 +290,7 @@ export function taskRoutes(deps: TaskRouteDeps) {
     if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
     if (body.assignee !== undefined) await deps.trust.assertCanAssign(deps.db, companyId, body.assignee);
     const task = await deps.tasks.patch(companyId, id, body, await deps.currentActor(c));
-    return c.json({ ...task, attached: await attachedSizeOf(deps.db, companyId, id) }, 200);
+    return c.json({ ...task, attached: await attachedCountOf(deps.db, companyId, id) }, 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

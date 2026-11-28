@@ -39,7 +39,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "`get_document`"],
   ["starting-and-ending-a-task", "The outline gives each heading and the size of its section."],
   ["starting-and-ending-a-task", "## A change to a document"],
-  ["starting-and-ending-a-task", "A line can say that a document is attached and not printed."],
+  ["starting-and-ending-a-task", "When the maker of the task attached a document, its line says who attached it."],
   ["handing-work-to-another-agent", "## The documents of the task"],
   ["handing-work-to-another-agent", "`documentIds`"],
   ["starting-and-ending-a-task", "the refusal gives the count of the places that match"],

@@ -652,7 +652,7 @@ describe("result contract", () => {
       expect(line).toMatch(new RegExp(`documentId ${guide.id}, 12,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\.$`));
     });
   });
-  /** The maker of a task attaches documents. They print in full inside the limit of the function. */
+  /** The maker of a task attaches documents. Each one is 1 line that says who attached it. No attached document prints. */
   describe("the attached documents of a task in the prompt", () => {
     const operator = () => ({ kind: "user" as const, id: ctx.operator.id });
     const documentsOf = (prompt: string) => prompt.slice(prompt.indexOf("\n## Documents\n"));
@@ -669,40 +669,23 @@ describe("result contract", () => {
       return { made, begun, id: (key: string) => ids.get(key)!, attach, promptOfTheTask };
     }
 
-    it("prints each attached document in full, in the order of the maker, and does not list it again", async () => {
+    it("gives each attached document 1 line that says who attached it, and prints no text of it", async () => {
       const guide = "Short words. ".repeat(100);
-      const facts = "The price is 12. ".repeat(100);
+      const facts = "The price is 12.".repeat(1000);
       const { id, attach, promptOfTheTask } = await aTaskWithDocuments({ "style-guide": guide, "fact-sheet": facts, "link-map": "Home links to Prices." });
-      await attach([id("style-guide"), id("fact-sheet")]);
+      const brand = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "brand", title: "Brand", body: "c".repeat(300) }, operator());
+      await attach([id("fact-sheet"), brand.id, id("style-guide")]);
       const prompt = await promptOfTheTask();
       const documents = documentsOf(prompt);
-      const [answersAt, guideAt, factsAt] = ['(key: answers, document of the business function)', `### "Title of style-guide" (key: style-guide, attached by ${JSON.stringify(ctx.operator.displayName)})`, `### "Title of fact-sheet" (key: fact-sheet, attached by ${JSON.stringify(ctx.operator.displayName)})`].map((text) => documents.indexOf(text));
-      expect(answersAt).toBeGreaterThan(-1);
-      expect(guideAt).toBeGreaterThan(answersAt!);
-      expect(factsAt).toBeGreaterThan(guideAt!);
-      expect(documents).toContain(guide);
-      expect(documents).toContain(facts);
-      expect(documents).not.toContain("Home links to Prices.");
+      const by = `Attached by ${JSON.stringify(ctx.operator.displayName)}.`;
+      const lineOf = (title: string, key: string, documentId: string, size: string) => `- Document: ${JSON.stringify(title)}, key ${JSON.stringify(key)}, documentId ${documentId}, ${size} characters, changed ${new Date().toISOString().slice(0, 10)}. ${by}`;
       const lines = documentLines(prompt);
-      expect(lines.some((line) => line.includes('key "style-guide"') || line.includes('key "fact-sheet"'))).toBe(false);
+      expect(lines.filter((line) => line.includes('key "style-guide"'))).toEqual([lineOf("Title of style-guide", "style-guide", id("style-guide"), "1,300")]);
+      expect(lines.filter((line) => line.includes('key "fact-sheet"'))).toEqual([lineOf("Title of fact-sheet", "fact-sheet", id("fact-sheet"), "16,000")]);
       expect(lines.filter((line) => line.includes('key "link-map"'))).toEqual([expect.not.stringContaining("Attached by")]);
-    });
-
-    it("prints the attached documents that fit the limit of the function, and gives each other one 1 line that says so", async () => {
-      const { made, id, attach, promptOfTheTask } = await aTaskWithDocuments({ first: "a".repeat(8000), second: "b".repeat(8000) });
-      const brand = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "brand", title: "Brand", body: "c".repeat(9000) }, operator());
-      await ctx.db.update(businessFunctions).set({ pacing: { documentPromptChars: 10_000 } }).where(eq(businessFunctions.id, made.businessFunctionId));
-      await attach([id("first"), id("second"), brand.id]);
-      const prompt = await promptOfTheTask();
-      const documents = documentsOf(prompt);
-      expect(documents).toContain("a".repeat(8000));
-      expect(prompt).not.toContain("b".repeat(100));
-      expect(prompt).not.toContain("c".repeat(100));
-      const why = `Attached by ${JSON.stringify(ctx.operator.displayName)}. Not printed: the attached documents are over the limit of 10,000 characters.`;
-      expect(documentLines(prompt).filter((line) => line.includes('key "second"'))).toEqual([expect.stringMatching(new RegExp(`^- Document: "Title of second", key "second", documentId ${id("second")}, 8,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\. ${why.replace(/[.]/g, "\\.")}$`))]);
-      expect(documentLines(prompt).some((line) => line.includes('key "first"'))).toBe(false);
-      expect(documents.split("\n").filter((line) => line.startsWith("- Document: "))).toEqual([expect.stringContaining(`"Brand", key "brand", documentId ${brand.id}, 9,000 characters`)]);
-      expect(documents).toContain(why);
+      expect(documents.split("\n").filter((line) => line.startsWith("- Document: "))).toEqual([lineOf("Brand", "brand", brand.id, "300")]);
+      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the person told the team" (key: answers, document of the business function)']);
+      for (const text of ["Short words. Short words.", "The price is 12.", "c".repeat(100), "Home links to Prices.", "Not printed"]) expect(prompt).not.toContain(text);
     });
 
     it("never prints an attached document that an agent under review wrote", async () => {

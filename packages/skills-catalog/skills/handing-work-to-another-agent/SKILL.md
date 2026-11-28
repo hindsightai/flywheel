@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 23
+version: 24
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -54,15 +54,15 @@ When several tasks serve 1 result, file 1 task for the result first. Give its id
 
 ## The documents of the task
 
-The prompt of the assignee lists each document of the team in 1 line, with its size. The assignee reads a listed document with `get_document`, whole or by section. A document that you attach to the task prints in full in that prompt, in each run of the task.
+The prompt of the assignee lists each document of the team in 1 line, with its size. The prompt holds no text of a listed document. The assignee reads a listed document with `get_document`, whole or by section. When you attach a document to the task, its line says that you attached it, in each run of the task.
 
-For each document, decide whether the assignee needs all of its text to do this task.
+For each document, decide whether the assignee needs it to do this task.
 
-1. When the assignee needs all of it, attach it. Give its `documentId` in `documentIds` of `create_task`. Give the ids in the order in which the assignee reads them.
-2. When the assignee needs 1 part of it, do not attach it. Give its key and the heading of that part in the description.
-3. When the task does not need it, do not attach it.
+1. When the assignee needs it, attach it. Give its `documentId` in `documentIds` of `create_task`.
+2. When the assignee needs 1 part of it, attach it. Give the heading of that part in the description.
+3. When the task does not need it, do not attach it. When you attach each document, the assignee cannot tell which documents the task needs.
 
-The section "Your business function" of your prompt gives the size of each document. The answer of `create_task` gives the count and the characters of the documents that you attached. A function has a limit for the attached documents of 1 task. A document over the limit does not print, and its line in the prompt of the assignee says so.
+The section "Your business function" of your prompt gives the id and the size of each document. The answer of `create_task` gives the count of the documents that you attached.
 
 A subtask does not get the documents of its parent. Decide again for each task.
 

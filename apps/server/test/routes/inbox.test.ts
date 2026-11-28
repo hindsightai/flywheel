@@ -18,7 +18,7 @@ const me = () => ({ kind: "user" as const, id: ctx.operator.id });
 describe("GET .../inbox", () => {
   it("lists open tasks assigned to the current user as assigned_to_you, excluding done, cancelled, and other assignees", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    // The answer of the create also gives the size of the attached documents. The inbox gives the task alone.
+    // The answer of the create also gives the count of the attached documents. The inbox gives the task alone.
     const { attached: _attached, ...mine } = await createTask(ctx, companyId, { title: "Mine", assignee: me(), status: "todo" });
     await createTask(ctx, companyId, { title: "Done", assignee: me(), status: "done" });
     await createTask(ctx, companyId, { title: "Cancelled", assignee: me(), status: "cancelled" });
