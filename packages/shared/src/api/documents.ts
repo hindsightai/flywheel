@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { SourceTrust } from "./trust";
@@ -90,8 +91,49 @@ export type DocumentRevise = z.infer<typeof DocumentRevise>;
 export const DocumentPatch = z.object({ title: DocumentTitle }).strict().meta({ id: "DocumentPatch" });
 export type DocumentPatch = z.infer<typeof DocumentPatch>;
 
-export const DocumentList = z.object({ items: z.array(Document) }).meta({ id: "DocumentList" });
+/** A document as a list gives it: with the size, the day and the note of its current revision, and with no body. */
+export const DocumentListItem = z
+  .object({
+    ...documentShape,
+    /** The characters of the current revision. */
+    chars: z.number().int().min(0),
+    /** The day of the current revision. */
+    changedOn: CalendarDate,
+    /** The note of the current revision. Null when it has none, or when the reader may not read it. */
+    note: z.string().nullable(),
+  })
+  .meta({ id: "DocumentListItem" });
+export type DocumentListItem = z.infer<typeof DocumentListItem>;
+
+export const DocumentList = z.object({ items: z.array(DocumentListItem) }).meta({ id: "DocumentList" });
 export type DocumentList = z.infer<typeof DocumentList>;
+
+/** 1 heading of a document, as the outline lists it. */
+export const DocumentHeading = z
+  .object({
+    heading: z.string(),
+    /** 1 for `#`, to 6 for `######`. */
+    level: z.number().int().min(1).max(6),
+    /** The characters of its section: what a read of the section returns. */
+    chars: z.number().int().min(0),
+  })
+  .meta({ id: "DocumentHeading" });
+export type DocumentHeading = z.infer<typeof DocumentHeading>;
+
+/** `GET .../documents/{id}/outline`: the headings of the current revision, and no body. */
+export const DocumentOutline = z.object({ id: Id, key: DocumentKey, title: DocumentTitle, chars: z.number().int().min(0), outline: z.array(DocumentHeading) }).meta({ id: "DocumentOutline" });
+export type DocumentOutline = z.infer<typeof DocumentOutline>;
+
+/** The text under 1 heading: from the heading line to the next heading of the same or a higher level. */
+export const DocumentSection = z.object({ heading: z.string(), level: z.number().int().min(1).max(6), body: z.string() }).meta({ id: "DocumentSection" });
+export type DocumentSection = z.infer<typeof DocumentSection>;
+
+/** `GET .../documents/{id}/sections?heading=`: each section whose heading has that text, in the order of the document. */
+export const DocumentSections = z.object({ id: Id, key: DocumentKey, title: DocumentTitle, sections: z.array(DocumentSection) }).meta({ id: "DocumentSections" });
+export type DocumentSections = z.infer<typeof DocumentSections>;
+
+/** The query of a section read. No `.meta`: it is a query object. */
+export const DocumentSectionQuery = z.object({ heading: z.string().trim().min(1).max(500) });
 
 export const DocumentRevisionList = z.object({ items: z.array(DocumentRevisionSummary) }).meta({ id: "DocumentRevisionList" });
 export type DocumentRevisionList = z.infer<typeof DocumentRevisionList>;

@@ -4,14 +4,19 @@ import {
   DocumentCreate,
   DocumentDetail,
   DocumentList,
+  DocumentOutline,
   DocumentOwnerQuery,
   DocumentPatch,
   DocumentRevise,
   DocumentRevision,
   DocumentRevisionList,
+  DocumentSectionQuery,
+  DocumentSections,
 } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ValidationError } from "../errors";
+import { outlineOf, sectionsOf } from "../services/document-sections";
 import type { DocumentService } from "../services/documents";
 import type { TrustService } from "../services/trust";
 import { CompanyIdParam, CompanyScopedIdParam, RevisionParam } from "./params";
@@ -64,6 +69,28 @@ const getRoute = createRoute({
   summary: "Get a document with its current body and author",
   request: { params: CompanyScopedIdParam },
   responses: { 200: detailJson("Document"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
+const outlineRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/documents/{id}/outline",
+  tags,
+  summary: "The headings of a document, each with its level and the size of its section, and no body",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Outline", content: { "application/json": { schema: DocumentOutline } } }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
+const sectionsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/documents/{id}/sections",
+  tags,
+  summary: "The text under 1 heading of a document, to the next heading of the same or a higher level",
+  request: { params: CompanyScopedIdParam, query: DocumentSectionQuery },
+  responses: {
+    200: { description: "Each section whose heading has that text", content: { "application/json": { schema: DocumentSections } } },
+    400: errorResponse("Malformed id, no heading, or a heading that the document does not have"),
+    404: errorResponse("Not found"),
+  },
 });
 
 const reviseRoute = createRoute({
@@ -143,7 +170,10 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   };
   app.openapi(listRoute, async (c) => {
     const { ownerKind, ownerId } = c.req.valid("query");
-    return c.json({ items: await deps.documents.list(c.req.valid("param").companyId, ownerKind, ownerId) }, 200);
+    const items = await deps.documents.list(c.req.valid("param").companyId, ownerKind, ownerId);
+    const p = await deps.principal(c);
+    // The note is the writer's own words. An agent that may not read the body does not read the note.
+    return c.json({ items: p.kind === "agent" ? items.map((item) => ({ ...item, note: deps.trust.noteForAgent(item.note, item.sourceTrust, p.agentId) })) : items }, 200);
   });
   app.openapi(createDocumentRoute, async (c) => {
     const { companyId } = c.req.valid("param");
@@ -153,6 +183,27 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   app.openapi(getRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await readable(c, await deps.documents.get(companyId, id)), 200);
+  });
+  app.openapi(outlineRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { key, title, currentRevision } = await readable(c, await deps.documents.get(companyId, id));
+    return c.json({ id, key, title, chars: currentRevision.body.length, outline: outlineOf(currentRevision.body) }, 200);
+  });
+  app.openapi(sectionsRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { heading } = c.req.valid("query");
+    const detail = await deps.documents.get(companyId, id);
+    // The headings come from the text that the reader may read, so a hidden document gives none.
+    const visible = (await readable(c, detail)).currentRevision.body;
+    const sections = sectionsOf(visible, heading);
+    if (sections.length === 0) {
+      const headings = outlineOf(visible).map((entry) => entry.heading);
+      const message = headings.length > 0 ? `No heading of this document has the text ${JSON.stringify(heading)}. Its headings: ${headings.map((text) => JSON.stringify(text)).join(", ")}.` : "This document has no heading. Read the whole document.";
+      throw new ValidationError(message, { field: "heading", headings });
+    }
+    const p = await deps.principal(c);
+    // A section of a text from outside the product starts with the same warning as the whole text.
+    return c.json({ id, key: detail.key, title: detail.title, sections: sections.map((section) => ({ ...section, body: deps.trust.redactForAgent({ body: section.body, sourceTrust: detail.sourceTrust }, p).body })) }, 200);
   });
   app.openapi(reviseRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

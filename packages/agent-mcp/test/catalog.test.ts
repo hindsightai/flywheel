@@ -113,6 +113,36 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
   });
 
+  it("get_document reads the whole document, its outline, or the sections under 1 heading", async () => {
+    const get = CATALOG.find((t) => t.name === "get_document")!;
+    const calls: string[] = [];
+    const api = (async (method: string, path: string) => {
+      calls.push(`${method} ${path}`);
+      return {};
+    }) as Parameters<typeof get.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const call = (args: Record<string, unknown>) => get.call(z.object(get.input).parse(args), api, env);
+    await call({ documentId: "d1" });
+    await call({ documentId: "d1", outline: false, section: null });
+    await call({ documentId: "d1", outline: true });
+    await call({ documentId: "d1", section: "Tone & voice" });
+    expect(calls).toEqual([
+      "GET /api/v1/companies/c1/documents/d1",
+      "GET /api/v1/companies/c1/documents/d1",
+      "GET /api/v1/companies/c1/documents/d1/outline",
+      "GET /api/v1/companies/c1/documents/d1/sections?heading=Tone%20%26%20voice",
+    ]);
+    expect(() => call({ documentId: "d1", outline: true, section: "Voice" })).toThrow("A call takes outline or section.");
+    expect(calls).toHaveLength(4);
+    expect(get.sideEffect).toBe("read");
+    expect(get.claims).toEqual([]);
+  });
+
+  it("list_documents says that each document has its size, the day of its last change and the note of that change", () => {
+    const description = CATALOG.find((t) => t.name === "list_documents")!.description;
+    for (const field of ["chars", "changedOn", "note"]) expect(description, field).toContain(field);
+  });
+
   /** Part 9 pass test, M2: an agent could not find a deliverable type's ID. It reads its own team's types. */
   it("list_deliverable_types reads the types of the agent's own team", async () => {
     const list = CATALOG.find((t) => t.name === "list_deliverable_types")!;

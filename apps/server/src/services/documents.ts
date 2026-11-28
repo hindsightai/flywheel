@@ -9,6 +9,7 @@ import {
   type Document,
   type DocumentCreate,
   type DocumentDetail,
+  type DocumentListItem,
   type DocumentOwnerKind,
   type DocumentPatch,
   type DocumentRevise,
@@ -276,10 +277,11 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     createWithin,
     upsertWithin,
 
-    async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<Document[]> {
+    /** Each document of the owner with the size, the day and the note of its current revision. It reads no body. */
+    async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<DocumentListItem[]> {
       await requireCompany(companyId);
       await validateOwner(db, companyId, ownerKind, ownerId);
-      return (await repo.listDocumentsByOwner(db, companyId, ownerKind, ownerId)).map(repo.toDocument);
+      return (await repo.listDocumentLinesByOwner(db, companyId, ownerKind, ownerId)).map(repo.toDocumentListItem);
     },
 
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */

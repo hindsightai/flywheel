@@ -37,6 +37,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["learning-from-results", "Do not record them as a rule from the person."],
   ["asking-the-person-to-answer-or-approve", "What the person told the team"],
   ["starting-and-ending-a-task", "`get_document`"],
+  ["starting-and-ending-a-task", "The outline gives each heading and the size of its section."],
   ["handing-work-to-another-agent", "`create_work_product`"],
   ["asking-the-person-to-connect-a-tool", "Give only a tool that you can reach"],
   ["asking-the-person-to-connect-a-tool", "what goes unmeasured"],

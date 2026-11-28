@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
 import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
-import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsight-os/shared";
+import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type DocumentRow = typeof documents.$inferSelect;
@@ -75,10 +75,7 @@ export async function listDocumentsByOwner(db: Executor, companyId: string, owne
 export async function listDocumentLinesByOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string) {
   return db
     .select({
-      id: documents.id,
-      key: documents.key,
-      title: documents.title,
-      sourceTrust: documents.sourceTrust,
+      ...getTableColumns(documents),
       revisionId: documentRevisions.id,
       chars: sql<number>`char_length(${documentRevisions.body})`.mapWith(Number),
       changedAt: documentRevisions.createdAt,
@@ -88,6 +85,10 @@ export async function listDocumentLinesByOwner(db: Executor, companyId: string, 
     .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
     .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)))
     .orderBy(asc(documents.title), asc(documents.key));
+}
+
+export function toDocumentListItem(row: Awaited<ReturnType<typeof listDocumentLinesByOwner>>[number]): DocumentListItem {
+  return { ...toDocument(row), chars: row.chars, changedOn: row.changedAt.toISOString().slice(0, 10), note: row.note };
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */

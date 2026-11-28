@@ -18,9 +18,9 @@ import type {
   DetectedHarness,
   DetectedHarnessList,
   DocumentDetail,
+  DocumentListItem,
   DocumentRevision,
   DocumentRevisionSummary,
-  Document as DocumentRow,
   Environment,
   EnvironmentCapabilities,
   EnvironmentDeleteImpact,
@@ -353,7 +353,8 @@ export function artifact(overrides: Partial<Artifact> = {}): Artifact {
   };
 }
 
-export function documentRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
+/** A document as the list route gives it. */
+export function documentRow(overrides: Partial<DocumentListItem> = {}): DocumentListItem {
   return {
     id: ids.document,
     companyId: ids.company,
@@ -366,6 +367,9 @@ export function documentRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     sourceTrust: null,
     createdAt: at,
     updatedAt: at,
+    chars: 36,
+    changedOn: at.slice(0, 10),
+    note: null,
     ...overrides,
   };
 }

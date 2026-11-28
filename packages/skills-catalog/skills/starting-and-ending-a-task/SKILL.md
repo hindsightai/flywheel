@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 19
+version: 20
 tags: [doctrine]
 builtIn: true
 ---
@@ -16,7 +16,7 @@ builtIn: true
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
 5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
-7. The section "Your business function" lists each document of your team, with its size and its last change. Read one with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read.
+7. The section "Your business function" lists each document of your team, with its size and its last change. Read one with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read. When a document is long and the task needs 1 part of it, call `get_document` with `outline` first. The outline gives each heading and the size of its section. Find the heading that the task needs. Then call `get_document` with `section` and the text of that heading.
 8. When you follow 1 of your skills for the task, call `use_skill` with its slug. A task of a stage with a skill needs no call.
 
 ## The steps of the task
