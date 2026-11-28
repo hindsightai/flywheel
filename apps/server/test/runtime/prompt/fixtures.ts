@@ -43,7 +43,11 @@ const stageTaskRun: PromptInput = {
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-11-26T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-11-26T09:00:00.000Z" }],
   answers: [],
-  documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words.", id: "doc-1", ofFunction: true }],
+  documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words." }],
+  functionDocuments: [
+    { id: "doc-1", key: "style-guide", title: "Style guide", chars: 12000, changedOn: "2026-11-20", note: "Added the rule on headings." },
+    { id: "doc-2", key: "answers", title: "What the person told the team", chars: 44, changedOn: "2026-11-18", note: null },
+  ],
   skills: [
     { slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first.", path: "/run/skills/starting-and-ending-a-task/SKILL.md" },
     { slug: "writing-for-a-reader", description: "Open this when you write a message, a comment, a document or a summary.", body: "# Writing for a reader\n\nKeep each sentence under 20 words.", path: "/run/skills/writing-for-a-reader/SKILL.md", builtIn: true, always: true },
@@ -136,7 +140,7 @@ export const kinds: Record<string, PromptInput> = {
   "runtime-faults": with_({ teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: { setting: "Command", value: "claude" } }] }),
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
-  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences.", id: "doc-1", ofFunction: true }] }),
+  "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "answers", title: "What the person told the team", body: "# What the person told the team\nPlain words. Short sentences." }] }),
   "lead-with-outcome": with_({
     businessFunction: { ...stageTaskRun.businessFunction!, wipCap: 4, waitingToGoOut: 2, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },
     outcome: {

@@ -1,9 +1,12 @@
 import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 
+/** The most characters of the note of a document's last change that its line prints. */
+export const DOCUMENT_NOTE_MAX_CHARS = 120;
+
 /**
  * The business function section: rows only. Its name and ids, each stage with its key and its owner, each type with
- * its fields, the counts of the server, the work products that wait to go out against the cap, each measure that an agent reads, and the documents of the team. It prints only on a run with a task.
+ * its fields, the counts of the server, the work products that wait to go out against the cap, each measure that an agent reads, and each document of the function with its size and its last change. It prints only on a run with a task.
  */
 export function functionSection(input: PromptInput): string[] {
   const fn = input.businessFunction;
@@ -21,6 +24,10 @@ export function functionSection(input: PromptInput): string[] {
   if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
   if (typeof fn.wipCap === "number") lines.push(`- Waiting to go out: ${fn.waitingToGoOut ?? 0} of ${fn.wipCap}.`);
   for (const measure of fn.measures ?? []) lines.push(`- Measure: ${JSON.stringify(measure.name)}, key ${JSON.stringify(measure.key)}${measure.origin ? `, read on ${measure.origin}` : ""}.`);
-  for (const d of input.documents.filter((document) => document.ofFunction && document.id)) lines.push(`- Document: ${JSON.stringify(d.title)}, key ${JSON.stringify(d.key)}, documentId ${d.id}.`);
+  for (const d of input.functionDocuments ?? []) {
+    const note = d.note ? oneLine(d.note) : "";
+    const lastChange = note ? ` Last change: ${JSON.stringify(note.length > DOCUMENT_NOTE_MAX_CHARS ? `${note.slice(0, DOCUMENT_NOTE_MAX_CHARS - 1)}…` : note)}` : "";
+    lines.push(`- Document: ${JSON.stringify(d.title)}, key ${JSON.stringify(d.key)}, documentId ${d.id}, ${d.chars.toLocaleString("en-US")} ${d.chars === 1 ? "character" : "characters"}, changed ${d.changedOn}.${lastChange}`);
+  }
   return lines;
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ANSWERS_DOCUMENT, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -10,7 +10,7 @@ import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
+import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
@@ -41,7 +41,7 @@ import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
-import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type FunctionDocumentLine, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
@@ -82,7 +82,7 @@ export interface ExecutorDeps {
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
-  trust: Pick<TrustService, "bodyForAgent">;
+  trust: Pick<TrustService, "bodyForAgent" | "noteForAgent">;
   memory: RunMemory;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
   skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined;
@@ -415,23 +415,25 @@ export function createExecutor(deps: ExecutorDeps) {
       if (wakeIds.has(c.id)) wakeComments.push(entry);
       else thread.push(entry);
     }
-    const documents = [];
+    const documents: PromptInput["documents"] = [];
+    const functionDocuments: FunctionDocumentLine[] = [];
     let plan: PlanOfRun | null = null;
     const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
     if (task) {
-      // The task's own documents, then the function's. The function's answers document is the one that
-      // carries what the person said, and it was never read before this.
-      const owners: Array<["task" | "pipeline", string]> = [["task", task.id]];
-      if (fn?.pipelineId) owners.push(["pipeline", fn.pipelineId]);
-      for (const [kind, id] of owners) {
-        for (const d of await listDocumentsByOwner(db, run.companyId, kind, id)) {
-          const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
-          if (!rev) continue;
-          const body = deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId);
-          // The function's plan has its own section, right after the rules. Documents does not repeat it.
-          if (kind === "pipeline" && d.key === PLAN_DOCUMENT.key) continue;
-          documents.push({ key: d.key, title: d.title, body, id: d.id, ofFunction: kind === "pipeline" });
-        }
+      // The task's own documents print in full.
+      for (const d of await listDocumentsByOwner(db, run.companyId, "task", task.id)) {
+        const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
+        if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
+      }
+      // Each document of the function is 1 line. Only the person's answers print in full. One function had 21
+      // documents of 321,251 characters, and each prompt of its agents held all of them.
+      for (const d of fn?.pipelineId ? await listDocumentLinesByOwner(db, run.companyId, "pipeline", fn.pipelineId) : []) {
+        // The function's plan has its own section, right after the rules.
+        if (d.key === PLAN_DOCUMENT.key) continue;
+        functionDocuments.push({ id: d.id, key: d.key, title: d.title, chars: d.chars, changedOn: d.changedAt.toISOString().slice(0, 10), note: deps.trust.noteForAgent(d.note, d.sourceTrust ?? null, run.agentId) });
+        if (d.key !== ANSWERS_DOCUMENT.key) continue;
+        const rev = await findRevisionById(db, run.companyId, d.revisionId);
+        if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
       }
       if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId);
     }
@@ -587,6 +589,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
+      functionDocuments,
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       connections,

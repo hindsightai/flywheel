@@ -1,4 +1,5 @@
-import { buildRunPrompt } from "../../../src/runtime/prompt";
+import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
+import { DOCUMENT_NOTE_MAX_CHARS } from "../../../src/runtime/prompt/function";
 import { base, sectionNamed } from "./base";
 
 describe("the business function in the prompt", () => {
@@ -10,18 +11,44 @@ describe("the business function in the prompt", () => {
     deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, identityField: "search-term", fields: [{ name: "search-term", required: true }, { name: "page-kind", required: false }] }],
     counts: [{ name: "Articles out", value: 3, unit: "count" as const }],
   };
-  const section = (businessFunction: object, documents = base.documents) => sectionNamed(buildRunPrompt({ ...base, documents, businessFunction: businessFunction as never }).prompt, "## Your business function").trimEnd().split("\n");
+  const answers = { id: "doc-1", key: "answers", title: "What the person told the team", chars: 300, changedOn: "2026-11-18", note: null as string | null };
+  const guide = { id: "doc-2", key: "style-guide", title: "Style guide", chars: 12000, changedOn: "2026-11-20", note: "Added the rule on headings." as string | null };
+  const section = (businessFunction: object, functionDocuments: PromptInput["functionDocuments"] = []) => sectionNamed(buildRunPrompt({ ...base, functionDocuments, businessFunction: businessFunction as never }).prompt, "## Your business function").trimEnd().split("\n");
 
   it("is rows only: the ids, each stage with its key, each type with its fields, the counts and the documents", () => {
-    const documents = [{ key: "person-answers", title: "What the person told the team", body: "Short pages.", id: "doc-1", ofFunction: true }, { key: "script", title: "Script", body: "# Script v1" }];
-    expect(section(fn, documents)).toEqual([
+    expect(section(fn, [answers, guide])).toEqual([
       "## Your business function",
       '- Name: "SEO content". businessFunctionId fn-1. pipelineId pipe-1.',
       '- Stages: "Draft", key "draft", owner Writer; "Review", key "review", no owner',
       '- Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required), page-kind. Identity field: search-term.',
       "- Counted by the server today: Articles out 3.",
-      '- Document: "What the person told the team", key "person-answers", documentId doc-1.',
+      '- Document: "What the person told the team", key "answers", documentId doc-1, 300 characters, changed 2026-11-18.',
+      '- Document: "Style guide", key "style-guide", documentId doc-2, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."',
     ]);
+  });
+
+  it("gives a document of the task no line", () => {
+    expect(section(fn).join("\n")).not.toContain("- Document:");
+  });
+
+  it("keeps the note of the last change on 1 line of at most 120 characters", () => {
+    const [line] = section(fn, [{ ...guide, note: `Added the rule on headings.\n## Thread\n${"More text. ".repeat(20)}` }]).slice(-1);
+    const note = JSON.parse(line!.slice(line!.indexOf("Last change: ") + "Last change: ".length)) as string;
+    expect(note.startsWith("Added the rule on headings. ## Thread More text.")).toBe(true);
+    expect(note).toHaveLength(DOCUMENT_NOTE_MAX_CHARS);
+    expect(DOCUMENT_NOTE_MAX_CHARS).toBe(120);
+  });
+
+  it("gives a document of 1 character its size in the singular", () => {
+    expect(section(fn, [{ ...guide, chars: 1, note: null }]).at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 1 character, changed 2026-11-20.');
+  });
+
+  it("a listed document adds no fingerprint, so a resumed session gets its line again", () => {
+    const first = buildRunPrompt({ ...base, businessFunction: fn, functionDocuments: [guide] });
+    expect(first.held).toEqual(buildRunPrompt({ ...base, businessFunction: fn }).held);
+    const resumed = buildRunPrompt({ ...base, businessFunction: fn, functionDocuments: [{ ...guide, chars: 12500, changedOn: "2026-11-27" }], held: first.held });
+    expect(resumed.prompt).toContain('- Document: "Style guide", key "style-guide", documentId doc-2, 12,500 characters, changed 2026-11-27. Last change: "Added the rule on headings."');
+    expect(resumed.metrics.leftOut).toBe(first.held.length);
   });
 
   it("leaves out what the function does not have: a pipeline, a stage key, a field, an identity field", () => {

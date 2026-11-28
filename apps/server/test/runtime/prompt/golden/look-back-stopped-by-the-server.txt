@@ -40,7 +40,8 @@ Shorter please
 - Stages: "Brief", key "brief", owner Researcher; "Draft", key "draft", owner Writer; "Review", key "review", owner Reviewer; "Published", key "published", owner Editor
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
-- Document: "Style guide", key "style-guide", documentId doc-1.
+- Document: "Style guide", key "style-guide", documentId doc-1, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."
+- Document: "What the person told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
 
 ## Your task
 - Identifier: ACME-7
@@ -117,14 +118,14 @@ Draft is up
 
 ## Documents
 
-### "Style guide" (key: style-guide)
+### "What the person told the team" (key: answers)
 ```
-# Style guide
+# What the person told the team
 Plain words.
 ```
 === held
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
-document:0d6eb69585ba477d
+document:e6590e94a92b8a75
 === metrics
-{"chars":3546,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3773,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

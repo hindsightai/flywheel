@@ -68,6 +68,28 @@ export async function listDocumentsByOwner(db: Executor, companyId: string, owne
     .orderBy(asc(documents.title), asc(documents.key));
 }
 
+/**
+ * Each document of an owner that has a current revision, with the size, the day and the note of that revision.
+ * The query does not read the body.
+ */
+export async function listDocumentLinesByOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string) {
+  return db
+    .select({
+      id: documents.id,
+      key: documents.key,
+      title: documents.title,
+      sourceTrust: documents.sourceTrust,
+      revisionId: documentRevisions.id,
+      chars: sql<number>`char_length(${documentRevisions.body})`.mapWith(Number),
+      changedAt: documentRevisions.createdAt,
+      note: documentRevisions.summary,
+    })
+    .from(documents)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)))
+    .orderBy(asc(documents.title), asc(documents.key));
+}
+
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
 export async function findDocument(db: Executor, companyId: string, id: string): Promise<DocumentRow | null> {
   const [row] = await db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, id))).limit(1);

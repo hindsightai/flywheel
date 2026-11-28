@@ -145,7 +145,7 @@ export const FACTS: RegExp[] = [
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),
   line(`- Waiting to go out: ${N} of ${N}\\.`),
   line(`- Measure: ${V}, key ${V}(?:, read on ${V})?\\.`),
-  line(`- Document: ${V}, key ${V}, documentId ${V}\\.`),
+  line(`- Document: ${V}, key ${V}, documentId ${V}, [\\d,]+ characters?, changed ${V}\\.(?: Last change: ${V})?`),
   // task.ts
   line(`- Identifier: ${V}`),
   line(`- Title: ${V}`),

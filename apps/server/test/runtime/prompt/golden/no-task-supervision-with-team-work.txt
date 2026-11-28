@@ -60,14 +60,14 @@ Draft is up
 
 ## Documents
 
-### "Style guide" (key: style-guide)
+### "What the person told the team" (key: answers)
 ```
-# Style guide
+# What the person told the team
 Plain words.
 ```
 === held
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
-document:0d6eb69585ba477d
+document:e6590e94a92b8a75
 === metrics
-{"chars":1781,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":1813,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

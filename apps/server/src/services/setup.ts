@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SetupAsk, Solution, Task, TaskComment, TaskCommentCreate } from "@hindsight-os/shared";
-import { InteractionCreate, NorthStarAnswer, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { ANSWERS_DOCUMENT, InteractionCreate, NorthStarAnswer, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -245,7 +245,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     const [doc] = await tx
       .select({ id: documents.id })
       .from(documents)
-      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, "answers")))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, ANSWERS_DOCUMENT.key)))
       .limit(1);
     if (!doc) return;
     const stamp = now().toISOString().slice(0, 16).replace("T", " ");
@@ -318,7 +318,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       .select({ body: documentRevisions.body })
       .from(documents)
       .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
-      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, pipelineId), eq(documents.key, "answers")))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, pipelineId), eq(documents.key, ANSWERS_DOCUMENT.key)))
       .limit(1);
     return row?.body ?? null;
   }

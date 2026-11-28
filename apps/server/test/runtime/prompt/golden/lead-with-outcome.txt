@@ -30,7 +30,8 @@ Shorter please
 - Waiting to go out: 2 of 4.
 - Measure: "Clicks from search", key "clicks", read on https://search.google.com.
 - Measure: "Replies", key "replies".
-- Document: "Style guide", key "style-guide", documentId doc-1.
+- Document: "Style guide", key "style-guide", documentId doc-1, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."
+- Document: "What the person told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
 
 ## Your task
 - Identifier: ACME-7
@@ -137,14 +138,14 @@ Draft is up
 
 ## Documents
 
-### "Style guide" (key: style-guide)
+### "What the person told the team" (key: answers)
 ```
-# Style guide
+# What the person told the team
 Plain words.
 ```
 === held
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
-document:0d6eb69585ba477d
+document:e6590e94a92b8a75
 === metrics
-{"chars":4242,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":4469,"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

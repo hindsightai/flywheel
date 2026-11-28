@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
@@ -524,7 +524,7 @@ describe("result contract", () => {
     expect(call, "a run on the Editor's task").toBeDefined();
     expect(call!.prompt).toContain("## Your business function");
     expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
-    expect(call!.prompt).toMatch(/- Document: "What the person told the team", key "[a-z-]+", documentId [0-9a-f-]{36}\./);
+    expect(call!.prompt).toMatch(/- Document: "What the person told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
@@ -593,6 +593,44 @@ describe("result contract", () => {
     expect(documents).toContain("What the person told the team");
     expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("The measures that multiply into it");
+  });
+  /** The function's documents are lines of the function section. Only the person's answers print in full. */
+  describe("the documents of a function in the prompt", () => {
+    const GUIDE = "Short words.".repeat(1000);
+    const guideLine = (prompt: string) => sectionNamed(prompt, "## Your business function").split("\n").find((line) => line.includes('key "style-guide"'));
+    async function aTeamWithAStyleGuide() {
+      const { made, begun } = await anOpenedTeam("One subject, one video each.");
+      const guide = await ctx.services.documents.create(companyId, { ownerKind: "pipeline", ownerId: made.pipelineId!, key: "style-guide", title: "Style guide", body: GUIDE, summary: "Added the rule on headings." }, { kind: "user", id: ctx.operator.id });
+      const promptOfTheTask = async () => {
+        await run();
+        return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt;
+      };
+      return { made, guide, promptOfTheTask };
+    }
+
+    it("lists each document with its size and its last change, and prints only the person's answers in full", async () => {
+      const { made, guide, promptOfTheTask } = await aTeamWithAStyleGuide();
+      const answers = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find((doc) => doc.key === "answers")!;
+      const answersBody = (await ctx.services.documents.get(companyId, answers.id)).currentRevision.body;
+      const prompt = await promptOfTheTask();
+      expect(GUIDE).toHaveLength(12_000);
+      expect(answersBody).toContain("One subject, one video each.");
+      // The documents are the last section. A body can hold a heading inside its fence.
+      expect(prompt.slice(prompt.indexOf("\n## Documents\n"))).toContain(answersBody);
+      expect(prompt).not.toContain("Short words.Short words.");
+      expect(guideLine(prompt)).toMatch(new RegExp(`^- Document: "Style guide", key "style-guide", documentId ${guide.id}, 12,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\. Last change: "Added the rule on headings\\."$`));
+      const lines = sectionNamed(prompt, "## Your business function").split("\n").filter((line) => line.startsWith("- Document: "));
+      expect(lines.some((line) => line.includes(`key "answers", documentId ${answers.id}, ${answersBody.length.toLocaleString("en-US")} characters`))).toBe(true);
+      expect(lines.some((line) => line.includes('key "plan"'))).toBe(false);
+      expect(sectionNamed(prompt, "## Plan")).toContain("#### The measures that multiply into it");
+    });
+
+    it("leaves out the note of a document that an agent under review wrote", async () => {
+      const { guide, promptOfTheTask } = await aTeamWithAStyleGuide();
+      await ctx.db.update(documents).set({ sourceTrust: { state: "quarantined", sourceAgentId: agentId, sourceRunId: null, promotedBy: null, promotedAt: null } }).where(eq(documents.id, guide.id));
+      const line = guideLine(await promptOfTheTask());
+      expect(line).toMatch(new RegExp(`documentId ${guide.id}, 12,000 characters, changed \\d{4}-\\d{2}-\\d{2}\\.$`));
+    });
   });
   it("puts the tools the agent can reach in the prompt", async () => {
     const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });

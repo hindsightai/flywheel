@@ -41,6 +41,15 @@ export function bodyForAgent(body: string, sourceTrust: SourceTrust | null, read
 }
 
 /**
+ * The note of a document's last change, as an agent may read it. The decision needs the trust stamp and the reader only.
+ * Null where `bodyForAgent` hides the body, and for text from outside the product, because 1 line cannot carry the warning.
+ */
+export function noteForAgent(note: string | null, sourceTrust: SourceTrust | null, readerAgentId: string): string | null {
+  if (sourceTrust?.state === "external") return null;
+  return hiddenFromOtherAgents(sourceTrust) && sourceTrust?.sourceAgentId !== readerAgentId ? null : note;
+}
+
+/**
  * The rule `bodyForAgent` uses: a quarantined body is hidden from every other agent. A body the person keeps hidden
  * stays quarantined, so it is hidden too. A body the person publishes later is not.
  */
@@ -205,6 +214,9 @@ export function createTrustService(deps: TrustServiceDeps) {
 
     /** The same rule where there is no request and so no principal: the executor building a run's prompt. */
     bodyForAgent,
+
+    /** The same rule for the note of a document that the prompt lists with no body. */
+    noteForAgent,
 
     /** A protected agent takes no outside work. */
     async assertCanAssign(executor: Executor, companyId: string, assignee: Actor | null): Promise<void> {

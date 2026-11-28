@@ -98,8 +98,10 @@ export interface PromptInput {
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
-  /** `id` and `ofFunction` are set for a document of the function. The function section lists those. */
-  documents: { key: string; title: string; body: string; id?: string | undefined; ofFunction?: boolean | undefined }[];
+  /** The documents that print in full: each document of the task, and the function's document of the person's answers. */
+  documents: { key: string; title: string; body: string }[];
+  /** Each document of the run's function except the plan. The function section gives each one 1 line, with no body. */
+  functionDocuments?: readonly FunctionDocumentLine[] | undefined;
   /**
    * The skills this agent has been given, requirements first.
    *
@@ -169,8 +171,8 @@ export interface PromptInput {
   /**
    * The function this run works for, when it works for one.
    *
-   * The documents the person and the team wrote for the function are in `documents`. This gives the function, its
-   * stages and its types with their ids, so the agent never has to guess a UUID.
+   * The documents the person and the team wrote for the function are in `functionDocuments`. This gives the function,
+   * its stages and its types with their ids, so the agent never has to guess a UUID.
    */
   businessFunction?:
     | {
@@ -191,6 +193,19 @@ export interface PromptInput {
       }
     | null
     | undefined;
+}
+
+/** 1 document of the function as the prompt lists it: its size, the day of its last change and the note of that change. */
+export interface FunctionDocumentLine {
+  id: string;
+  key: string;
+  title: string;
+  /** The characters of the current version. */
+  chars: number;
+  /** The day of the current version, as YYYY-MM-DD. */
+  changedOn: string;
+  /** The note of the current version. Null when it has none, or when the agent may not read it. */
+  note: string | null;
 }
 
 export interface BuiltPrompt {
