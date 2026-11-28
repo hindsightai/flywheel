@@ -77,7 +77,7 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
     {
       method: "PATCH",
       path: new RegExp(`^${rulesUrl}/[0-9a-f-]+$`),
-      body: (body: Partial<Pick<Rule, "text" | "setting" | "act" | "effect" | "tool">>, url: string) => {
+      body: (body: Partial<Pick<Rule, "text" | "setting" | "act" | "effect" | "tool" | "stageKey">>, url: string) => {
         const id = url.split("/").pop()!;
         const old = store.find((candidate) => candidate.id === id)!;
         return replace(id, {
@@ -88,6 +88,7 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
           act: body.act === undefined ? old.act : body.act,
           effect: body.effect ?? old.effect,
           tool: body.tool === undefined ? old.tool : body.tool,
+          stageKey: body.stageKey === undefined ? old.stageKey : body.stageKey,
           offers: [],
         });
       },
@@ -645,6 +646,26 @@ describe("TeamRules", () => {
       await user.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(calls.find((call) => call.method === "PATCH")).toBeDefined());
       expect(calls.find((call) => call.method === "PATCH")!.body).toEqual({ text: "Use short words.", reason: null, stageKey: null, roleKey: null, checkQuestion: null });
+    });
+
+    it("shows the new sentence and opens the Change form with the new stage while the server has not sent the list again", async () => {
+      renderRules([fromPerson], [stagedFunction()], [pipelines]);
+      // After the change, the read of the list does not end. The row and the form have only the answer to the change.
+      const routed = global.fetch;
+      let changed = false;
+      global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") changed = true;
+        else if (changed && rulesPath.test(String(input))) return new Promise<never>(() => {});
+        return routed(input, init);
+      }) as unknown as typeof fetch;
+      const user = userEvent.setup();
+      await openChange("Never name a competing memory product in a post.");
+      await waitFor(() => expect(within(screen.getByLabelText("Stage")).getAllByRole("option")).toHaveLength(4));
+      await user.selectOptions(screen.getByLabelText("Stage"), "working");
+      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never name a competing product in a post." } });
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await openChange("Never name a competing product in a post.");
+      expect(screen.getByLabelText("Stage")).toHaveValue("working");
     });
 
     it("keeps a stage and a role that the team no longer has as choices", async () => {

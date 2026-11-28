@@ -11,13 +11,22 @@ import { queryKeys } from "./keys";
  *
  * A change writes a new row and retires the old one. So every list that shows the rule, and its history, changes.
  * The add and change forms show the server's sentence beside the field, so those two do not toast.
+ *
+ * `replaced` gives the id of the row that the answer replaces. The lists then show the answer before the server
+ * sends them again. So the person never reads the old row, and its Change form never opens with the old values.
  */
-function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => Promise<TResult>, options: { toast: boolean; onSuccess?: ((result: TResult) => void) | undefined }) {
+function useRuleWrite<TArgs, TResult>(
+  companyId: string,
+  call: (args: TArgs) => Promise<TResult>,
+  options: { toast: boolean; onSuccess?: ((result: TResult) => void) | undefined; replaced?: (args: TArgs, result: TResult) => { id: string; by: Rule } },
+) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: call,
-    onSuccess: (result) => {
+    onSuccess: (result, args) => {
+      const replaced = options.replaced?.(args, result);
+      if (replaced) queryClient.setQueriesData<RuleList>({ queryKey: queryKeys.ruleLists(companyId) }, (list) => list && { items: list.items.map((row) => (row.id === replaced.id ? replaced.by : row)) });
       // The mutation's own callback runs after the component that started it unmounts. A callback given to `mutate`
       // does not.
       options.onSuccess?.(result);
@@ -75,7 +84,7 @@ export function useCreateRule(companyId: string) {
 
 /** The server answers 400 when the change changes nothing. The form shows its sentence. */
 export function useChangeRule(companyId: string) {
-  return useRuleWrite(companyId, ({ ruleId, change }: { ruleId: string; change: RuleChange }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: change, schema: Rule }), { toast: false });
+  return useRuleWrite(companyId, ({ ruleId, change }: { ruleId: string; change: RuleChange }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: change, schema: Rule }), { toast: false, replaced: ({ ruleId }, rule) => ({ id: ruleId, by: rule }) });
 }
 
 /** The person removes a rule. The route is named drop. */
@@ -90,7 +99,7 @@ export function useAcceptRule(companyId: string) {
 
 /** The person takes the offer: the rule changes to the setting the server offers. */
 export function useTakeRuleOffer(companyId: string) {
-  return useRuleWrite(companyId, ({ ruleId, setting }: { ruleId: string; setting: RuleSetting }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: { setting }, schema: Rule }), { toast: true });
+  return useRuleWrite(companyId, ({ ruleId, setting }: { ruleId: string; setting: RuleSetting }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: { setting }, schema: Rule }), { toast: true, replaced: ({ ruleId }, rule) => ({ id: ruleId, by: rule }) });
 }
 
 /**

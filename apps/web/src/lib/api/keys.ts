@@ -194,6 +194,8 @@ export const queryKeys = {
   experiments: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "experiments"] as const,
   /** Task 1.7: the rules. A list without a function reads every rule of the organization. */
   rules: (companyId: string, functionId: string | null) => ["company", companyId, "rules", "list", functionId ?? "all"] as const,
+  /** Every list of rules of the organization. */
+  ruleLists: (companyId: string) => ["company", companyId, "rules", "list"] as const,
   /** The rules from the person's notes that the person removed, for one team. */
   learnedRules: (companyId: string, teamId: string) => ["company", companyId, "rules", "learned", teamId] as const,
   repeatRate: (companyId: string, teamId: string, days: number) => ["company", companyId, "rules", "repeat-rate", teamId, days] as const,
