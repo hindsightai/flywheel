@@ -354,9 +354,8 @@ export const BusinessFunctionPatch = z
 export type BusinessFunctionPatch = z.infer<typeof BusinessFunctionPatch>;
 
 /**
- * Plan 2026-11-24, Part G: the records of one function, in one read. The lead's prompt and the Plan page show them,
- * so the plan does not copy them. Each list holds what is current: the active goals, the running tests and the open
- * hypotheses.
+ * Plan 2026-11-24, Part G: the records of one function, in one read. The Plan page shows them, so the plan does
+ * not copy them. Each list holds what is current: the active goals, the running tests and the open hypotheses.
  */
 export const FunctionRecords = z
   .object({

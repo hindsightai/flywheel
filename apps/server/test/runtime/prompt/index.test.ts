@@ -80,7 +80,6 @@ const ORDER = [
   "## Your stage",
   "## Plan",
   "## The north star and the goals",
-  "## Your team, from its records",
   "## Skills",
   "## Tools you can reach",
   "## This run",

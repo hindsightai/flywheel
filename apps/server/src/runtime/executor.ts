@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -11,9 +11,8 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfFunction, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
-import { recordsOfFunction } from "../services/function-records";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -530,12 +529,6 @@ export function createExecutor(deps: ExecutorDeps) {
         log.warn("skill files unavailable", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    // A read that fails is logged, and the run starts.
-    const quietly = <T>(what: string, fallback: T, read: () => Promise<T>): Promise<T> =>
-      read().catch((err: unknown) => {
-        log.warn(`${what} were not read; prompt built without them`, { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-        return fallback;
-      });
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
@@ -567,8 +560,6 @@ export function createExecutor(deps: ExecutorDeps) {
           return null;
         })
       : null;
-    // Plan 2026-11-24, Task G2: the lead of the run's function reads its team's records. Another agent reads none.
-    const records = runFunctionId && (await leadOfFunction(db, run.companyId, runFunctionId)) === agent.id ? await quietly("the team's records", null as FunctionRecords | null, () => recordsOfFunction(db, run.companyId, runFunctionId)) : null;
     const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
     const input: PromptInput = {
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
@@ -603,7 +594,6 @@ export function createExecutor(deps: ExecutorDeps) {
       rules,
       plan,
       outcome,
-      records,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.

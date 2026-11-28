@@ -137,7 +137,7 @@ export const kinds: Record<string, PromptInput> = {
   "skills-in-the-prompt": with_({ skills: [{ slug: "starting-and-ending-a-task", description: "Open this when you start work on a task.", body: "# Starting and ending a task\nRead the task first." }] }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
   "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "style-guide", title: "Style guide", body: "# Style guide\nPlain words. Short sentences.", id: "doc-1", ofFunction: true }] }),
-  "lead-with-outcome-and-records": with_({
+  "lead-with-outcome": with_({
     businessFunction: { ...stageTaskRun.businessFunction!, wipCap: 4, waitingToGoOut: 2, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },
     outcome: {
       byLead: true,
@@ -150,13 +150,6 @@ export const kinds: Record<string, PromptInput> = {
       maxChars: 4000,
       pages: [{ id: "page-1", name: "What moves the north star", goalId: null, content: "Pages on page one.", lastRefreshedAt: null }],
       pagesMaxChars: 2000,
-    },
-    records: {
-      goals: [],
-      agents: [{ id: "agent-1", name: "Wren", stages: ["Draft"] }],
-      routines: [{ id: "routine-1", name: "Term ranking", schedule: "Every Monday at 06:00", agentName: "Researcher", skills: ["choosing-search-terms-from-evidence"], enabled: true }],
-      experiments: [],
-      hypotheses: [{ id: "hyp-1", title: "Comparison pages win clicks", statement: "A comparison page gets more clicks.", status: "testing" }],
     },
   }),
   "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),

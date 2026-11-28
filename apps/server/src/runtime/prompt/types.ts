@@ -1,4 +1,4 @@
-import type { ActKind, AgentAbilities, FunctionRecords, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { ActKind, AgentAbilities, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
@@ -104,7 +104,7 @@ export interface PromptInput {
    * The skills this agent has been given, requirements first.
    *
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
-   * them does not know it. They sit below the task, the outcome and the records.
+   * them does not know it. They sit below the task and the outcome.
    */
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
@@ -126,11 +126,6 @@ export interface PromptInput {
   plan?: PlanOfRun | null | undefined;
   /** The north star and the goals of the run's function. Null when the function has no north star. */
   outcome?: OutcomeOfRun | null | undefined;
-  /**
-   * The records of the function this agent leads. Only the lead gets them. Null for every
-   * other agent. The goals are in the outcome section, so the records section does not repeat them.
-   */
-  records?: FunctionRecords | null | undefined;
   /**
    * The fingerprints of the skills, documents and comments that a resumed session already holds. The
    * prompt leaves those out. Absent for a fresh session, which gets everything.

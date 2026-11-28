@@ -11,8 +11,7 @@ import { useCompany } from "@/components/company-context";
 import { agentsHref } from "@/components/nav-items";
 
 /**
- * Plan 2026-11-24, Task G3: the team's records, under the plan. The lead reads the same records in its prompt, so the
- * plan does not copy them. An agent and a routine link to their pages. A goal, a test and a hypothesis have no page of
+ * Plan 2026-11-24, Task G3: the team's records, under the plan. The plan does not copy them. An agent and a routine link to their pages. A goal, a test and a hypothesis have no page of
  * their own, so they show with no link. A list with no items is left out, and the block with no records.
  */
 export function PlanRecords({ functionId, teamSlug }: { functionId: string; teamSlug: string | null }) {

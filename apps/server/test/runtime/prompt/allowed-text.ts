@@ -19,7 +19,7 @@ export const fixed = (text: string) => line(escaped(text));
 /** Each heading that a section prints. A body of a person or an agent can hold a heading: the code prints it 2 levels down. */
 export const HEADINGS: RegExp[] = [
   line(`# ${V}, ${V}(?: of ${V})?`),
-  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|A person asked for a change|A person sent a deliverable back|A work product waits for you to choose its next stage|Look back on this deliverable|What the person answered|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Your team, from its records|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
+  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|A person asked for a change|A person sent a deliverable back|A work product waits for you to choose its next stage|Look back on this deliverable|What the person answered|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
   line(`#{1,6} ${M}`),
 ];
 
@@ -198,13 +198,6 @@ export const FACTS: RegExp[] = [
   line(`- ${V} \\(${WORD}\\)`),
   line(`#### ${V} \\(page ${V}, ${REFRESHED}\\)`),
   line(`- ${V} \\(page ${V}\\)\\.`),
-  // records.ts
-  fixed("These are records."),
-  line("(?:Agents|Routines|Running experiments|Open hypotheses):"),
-  line(`- ${V}: (?:owns ${LIST}|owns no stage)\\.`),
-  line(`- ${V}: (?:${V}|no schedule)(?:, ${V})?\\.(?: Skills: ${LIST}\\.)?(?: It is turned off\\.)?`),
-  line(`- ${V}, review on ${V}\\.`),
-  line(`- ${V}: ${V} \\(${WORD}\\)`),
   // skills.ts
   line(`These skills are earlier in this conversation and did not change: ${LIST}\\. Follow them as written there\\.`),
   line(`- ${V}: ${M} Read ${V} before you do that work\\.`),

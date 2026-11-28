@@ -6,7 +6,6 @@ import { createHeld } from "./held";
 import { lookBackSection } from "./look-back";
 import { outcomeSection } from "./outcome";
 import { planSection } from "./plan";
-import { recordsSection } from "./records";
 import { rulesSection } from "./rules";
 import { skillsSection } from "./skills";
 import { stageSection } from "./stage";
@@ -54,7 +53,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...planSection(input),
     // What the team knows.
     ...outcomeSection(input),
-    ...recordsSection(input),
     ...skillsSection(input, held),
     ...toolsSection(input),
     ...thisRunSection(input),

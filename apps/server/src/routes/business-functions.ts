@@ -110,7 +110,7 @@ const r = {
     request: { params: CompanyScopedIdParam },
     responses: { 200: json("The decisions of the function", DecisionList), 400: errorResponse("Malformed id"), 404: notFound },
   }),
-  /** Plan 2026-11-24, Task G1: what the Plan page shows under the plan. The lead's prompt reads the same records. */
+  /** Plan 2026-11-24, Task G1: what the Plan page shows under the plan. */
   records: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/records",

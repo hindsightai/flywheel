@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
@@ -1039,55 +1039,6 @@ describe("the north star and the goals in the run prompt", () => {
     const prompt = await promptOf(leadId, null);
     expect(prompt).toContain(heading);
     expect(prompt).toContain(`Goal ${goalId}`);
-  });
-});
-
-/** Plan 2026-11-24, Task G2: the lead reads its team's records in its prompt. Another agent does not. */
-describe("the team's records in the run prompt", () => {
-  const heading = "## Your team, from its records";
-  let functionId: string;
-  let leadId: string;
-  beforeEach(async () => {
-    leadId = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })).id;
-    const teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [leadId, agentId] })).id;
-    functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
-    const pipeline = await ctx.services.pipelines.createPipeline(
-      companyId,
-      { key: "site-steps", name: "Steps", description: "", intakeForm: [], stages: [{ key: "draft", name: "Draft", description: "", ownerAgentId: agentId, isTerminal: true, slaMinutes: null, position: 0 }] },
-      { kind: "user", id: ctx.operator.id },
-    );
-    await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running", pipelineId: pipeline.id }).where(eq(businessFunctions.id, functionId));
-    const measureId = (await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }))).id;
-    const hypothesisId = newId();
-    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Readers stay on pages that answer the whole question.", measureKey: "readers", expected: {}, scope: "piece", status: "proposed" });
-    await ctx.db.insert(experiments).values({ id: newId(), companyId, businessFunctionId: functionId, question: "Does a long title bring more readers?", choiceField: "title", values: ["long", "short"], measureId, expected: "Long titles win.", startedAt: "2026-11-20", reviewOn: "2026-12-04", status: "running" });
-    const trigger = { kind: "schedule", schedule: { kind: "cron", expression: "0 7 * * *", timeZone: "America/Denver" } };
-    await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Trend watch", taskTitle: "Trend watch", agentId, businessFunctionId: functionId, trigger }), null);
-  });
-  const promptOf = async (agent: string, taskId: string) => {
-    await run();
-    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === agent && c.env.HOS_TASK_ID === taskId).at(-1);
-    expect(call, "a run of the agent").toBeDefined();
-    return call!.prompt;
-  };
-
-  it("the lead's prompt lists the agents, routines, experiments and open hypotheses of its function", async () => {
-    const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
-    const prompt = await promptOf(leadId, t.id);
-    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("\n## ", prompt.indexOf(heading) + heading.length));
-    for (const needle of [
-      heading,
-      "- Editor: owns no stage.",
-      "- Writer: owns Draft.",
-      "- Trend watch: every day at 07:00 (America/Denver), Writer.",
-      '- "Does a long title bring more readers?", review on 2026-12-04.',
-      '- "Long pages keep readers": "Readers stay on pages that answer the whole question." (proposed)',
-    ]) expect(section, needle).toContain(needle);
-  });
-
-  it("another agent's prompt has no records section", async () => {
-    const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
-    expect(await promptOf(agentId, t.id)).not.toContain(heading);
   });
 });
 

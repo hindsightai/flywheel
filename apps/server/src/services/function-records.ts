@@ -10,8 +10,8 @@ import { describeSchedule } from "./routine-schedule";
 const OPEN_HYPOTHESIS = ["proposed", "testing"] as const;
 
 /**
- * Plan 2026-11-24, Task G1: the records of one business function. The lead's prompt and the Plan page read them, so
- * the plan does not copy them. The goals are the active ones, the tests are the running ones, and the hypotheses are
+ * Plan 2026-11-24, Task G1: the records of one business function. The Plan page reads them, so the plan
+ * does not copy them. The goals are the active ones, the tests are the running ones, and the hypotheses are
  * the open ones. The agents are the agents of the function's team, each with the stages it owns in the function's
  * pipeline. A retired agent is left out.
  */
