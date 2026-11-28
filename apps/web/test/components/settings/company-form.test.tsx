@@ -24,13 +24,6 @@ describe("CompanyForm", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
 
-  /** P19: the mission is a removed concept. */
-  it("has no Mission field", () => {
-    mockFetch([]);
-    renderWithProviders(<CompanyForm company={company()} />);
-    expect(screen.queryByLabelText("Mission")).toBeNull();
-  });
-
   /** A rule with no function, such as the guardrail on a new function, reads this setting of the organization. */
   it("saves the approvals before the offer with the organization patch", async () => {
     const user = userEvent.setup();

@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, facts, goals, lessonInputs, measures, memoryPages, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, WORK_PRODUCT_DELIVERABLE_KEY, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, WORK_PRODUCT_DELIVERABLE_KEY, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -1080,19 +1080,17 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * A plan, the organization's mission or a charter changed: `change:<document id>:r<revision>`, with the reason.
+     * A plan or a charter changed: `change:<document id>:r<revision>`, with the reason.
      *
      * Revision 1 is the text the install wrote, so it is not a change. Any other document is not a change either.
      * Part A: a plan change goes to its team's bank, and the bank takes the plan's new purpose. A charter change goes
-     * to the agent's team bank. A change of the organization's mission goes to every team bank, so each team keeps
-     * the reason.
+     * to the agent's team bank.
      */
     async retainChange(doc: DocumentRow, revision: RevisionRow): Promise<void> {
       try {
         const plan = doc.key === PLAN_DOCUMENT.key && doc.ownerKind === "pipeline";
-        const organization = doc.key === ORGANIZATION_MISSION_DOCUMENT.key && doc.ownerKind === "company";
         const charter = doc.key === CHARTER_DOCUMENT.key && doc.ownerKind === "agent";
-        if (!plan && !organization && !charter) return;
+        if (!plan && !charter) return;
         const company = await findCompanyById(db, doc.companyId);
         if (!company) return;
         let tags = ["company"];
@@ -1108,8 +1106,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
               log.warn("the team bank did not take the plan's purpose", { companyId: doc.companyId, teamId, error: errorOf(err) });
             }
           }
-        } else if (organization) {
-          teamIds = (await teamBanks.teamsOf(company)).map((team) => team.id);
         } else {
           const agent = await findAgent(db, doc.companyId, doc.ownerId);
           if (!agent) return;

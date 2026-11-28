@@ -64,7 +64,7 @@ const patchRoute = createRoute({
   method: "patch",
   path: "/api/v1/companies/{id}",
   tags,
-  summary: "Edit a company; mission or disposition changes resync the bank",
+  summary: "Edit a company; a disposition change resyncs every team bank",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: CompanyPatch } } } },
   responses: {
     200: companyJson("Updated"),
@@ -114,8 +114,8 @@ export function companyRoutes(deps: CompanyRouteDeps) {
   // An agent may read its own company (the company guard scopes it); editing and deleting stay the operator's.
   app.openapi(getRoute, async (c) => c.json(await deps.companies.get(c.req.valid("param").id), 200));
   app.openapi(patchRoute, async (c) => {
-    const user = await requireUser(deps.principal, c);
-    return c.json(await deps.companies.patch(c.req.valid("param").id, c.req.valid("json"), { kind: "user", id: user.id }), 200);
+    await requireUser(deps.principal, c);
+    return c.json(await deps.companies.patch(c.req.valid("param").id, c.req.valid("json")), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     await requireUser(deps.principal, c);

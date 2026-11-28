@@ -142,13 +142,6 @@ export interface PromptInput {
    */
   records?: FunctionRecords | null | undefined;
   /**
-   * The organization's mission: what every team works toward.
-   *
-   * It comes after the rules and directly before the team's plan. Only a team lead writes it. Null when the
-   * organization has no mission document.
-   */
-  organizationMission?: { body: string } | null | undefined;
-  /**
    * The mental models Hindsight wrote for the team, in order: "What works", the model of the
    * deliverable's identity value, and the model of the person who decides. Hindsight wrote them from people's and
    * agents' words, so the prompt quotes each one as data.

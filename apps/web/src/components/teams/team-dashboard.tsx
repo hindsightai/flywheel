@@ -52,7 +52,7 @@ const WIDE_COLUMN = "mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-8";
  * 4. All activity: one link to the audit log.
  *
  * The routines are on the function pages and the team's settings. What the team learned and the plan revisions
- * are on the function page. The mission and the rules are on the team's settings page (`TeamSettings`).
+ * are on the function page. The rules are on the team's settings page (`TeamSettings`).
  */
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();

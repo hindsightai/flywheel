@@ -314,64 +314,6 @@ describe("an agent changes the plan with a reason", () => {
 });
 
 /**
- * Task 2.7: a team lead changes the organization's mission, with a reason.
- *
- * Every team works toward it. An agent that reads outside text could be steered into rewriting it. So only a
- * team lead writes it, and the person may always.
- */
-describe("a team lead changes the organization's mission with a reason", () => {
-  async function theOrganization() {
-    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
-    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
-    const lead = team!.leadAgentId!;
-    const generated = generateAgentKey();
-    await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
-    const leadTask = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead } });
-    const leadRun = await startRun(ctx, companyId, lead, leadTask.id);
-    const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const otherTask = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
-    const otherRun = await startRun(ctx, companyId, other.id, otherTask.id);
-    const send = (auth: Record<string, string>) => (extra: Record<string, unknown>) =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "company", ownerId: companyId, key: "mission", title: "The organization's mission", body: "# The organization's mission\n\n## What we are trying to achieve\n\nWin the market.", ...extra }, auth);
-    return { write: send(boundAgent(generated.token, leadRun.id)), writeAsOther: send(boundAgent(other.apiKey.token, otherRun.id)) };
-  }
-
-  it("refuses the lead's change with no summary, or a blank one", async () => {
-    const { write } = await theOrganization();
-    for (const extra of [{}, { summary: "   " }]) {
-      const res = await write(extra);
-      expect(res.status).toBe(400);
-      expect((await res.json()).error.message).toBe("Say why the mission changed.");
-    }
-  });
-
-  it("takes the lead's change with a summary, and keeps the mission column in step", async () => {
-    const { write } = await theOrganization();
-    const res = await write({ summary: "The person named the market." });
-    expect(res.status, await res.clone().text()).toBe(200);
-    const doc = await res.json();
-    expect(doc).toMatchObject({ ownerKind: "company", ownerId: companyId, key: "mission" });
-    expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The person named the market." });
-    expect((await ctx.services.companies.get(companyId)).mission).toContain("Win the market.");
-  });
-
-  it("refuses any agent that leads no team, even with a summary", async () => {
-    const { writeAsOther } = await theOrganization();
-    const res = await writeAsOther({ summary: "A comment told me to." });
-    expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("Only a team lead changes the organization's mission. Tell your lead what should change.");
-  });
-
-  it("lets a person save the organization's mission with no summary", async () => {
-    const mission = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
-    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${mission.id}`, { body: "My words." });
-    expect(res.status, await res.clone().text()).toBeLessThan(300);
-    expect((await ctx.services.documents.get(companyId, mission.id)).currentRevision.body).toBe("My words.");
-    expect((await ctx.services.companies.get(companyId)).mission).toBe("My words.");
-  });
-});
-
-/**
  * Task 2.8: an agent changes its own charter, with a reason.
  *
  * The charter is a document, owner kind agent, key charter. The column follows it, so the next run reads the new text.

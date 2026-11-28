@@ -10,7 +10,7 @@ const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E ${stamp}`;
 // The form derives the slug from the name the same way, so the test and the app agree on the company's URL.
-const company = { name, slug: slugify(name), description: "Playwright's company.", mission: "Ship one great video a week." };
+const company = { name, slug: slugify(name), description: "Playwright's company.", newDescription: "Ship one great video a week." };
 /** The prefix of every team bank of the company. The UI never shows it. */
 const bankId = `hos-${company.slug}`;
 
@@ -71,7 +71,7 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       expect(body.hindsightBankId).toBeNull();
     });
 
-    await test.step("settings: save the mission; slug and task key behind Advanced; no memory internals", async () => {
+    await test.step("settings: save the description; slug and task key behind Advanced; no memory internals", async () => {
       await page.goto(`/c/${company.slug}/settings`);
       await expect(page.getByTestId("memory-card")).toHaveCount(0);
       await expect(page.getByRole("slider")).toHaveCount(0);
@@ -81,13 +81,12 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await page.locator("form").getByRole("button", { name: "Advanced" }).click();
       await expect(page.getByLabel("Slug")).toHaveValue(company.slug);
       await expect(page.getByLabel("Task key")).toHaveValue(deriveTaskKey(company.slug));
-      // The mission is a removed concept, so the form saves the description.
-      await page.getByLabel("Description", { exact: true }).fill(company.mission);
+      await page.getByLabel("Description", { exact: true }).fill(company.newDescription);
       await page.getByRole("button", { name: "Save changes" }).click();
       await expect(page.getByText("Organization saved")).toBeVisible();
       const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}`);
       expect(res.ok()).toBe(true);
-      expect(((await res.json()) as { description: string }).description).toBe(company.mission);
+      expect(((await res.json()) as { description: string }).description).toBe(company.newDescription);
     });
 
     await test.step("hire a CEO from the role alone, then an engineer by name whose manager defaults to the CEO", async () => {

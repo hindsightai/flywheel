@@ -7,8 +7,8 @@ import { createHeld } from "./held";
 import { knownSection } from "./known";
 import { learnedSection } from "./learned";
 import { lookBackSection } from "./look-back";
-import { missionSection, planSection } from "./mission-and-plan";
 import { outcomeSection } from "./outcome";
+import { planSection } from "./plan";
 import { recordsSection } from "./records";
 import { rulesSection } from "./rules";
 import { skillsSection } from "./skills";
@@ -25,7 +25,7 @@ import { workProductSection } from "./work-product";
 
 export * from "./types";
 export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit, teamInstructionsFit } from "./capped-sections";
-export { fence, lessonLine, missionBody } from "./safe-text";
+export { fence, lessonLine, safeBody } from "./safe-text";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 
 /**
@@ -39,7 +39,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const held = createHeld(input.held);
   const prompt = [
     ...titleLines(input),
-    ...missionSection(input),
     ...rulesSection(input),
     // Why the run exists: the wake, the team's stopped work, a change that a person asked for, a choice, the look-back, the answers.
     ...wakeSection(input),

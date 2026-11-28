@@ -19,8 +19,6 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["writing-the-first-plan", "`request_plan_approval`"],
   ["writing-the-first-plan", "`hire_agent`"],
   ["writing-the-first-plan", "Stop the work that the plan does not support"],
-  ["changing-the-plan", "`upsert_document`"],
-  ["changing-the-plan", "\"The organization's mission\""],
   ["changing-the-plan", "needs no approval"],
   ["changing-the-plan", "make it shorter"],
   ["handing-work-to-another-agent", "the key of the measure"],

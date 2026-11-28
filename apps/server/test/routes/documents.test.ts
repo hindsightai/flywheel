@@ -80,8 +80,7 @@ describe("GET .../documents", () => {
     const res = await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${task.id}`);
     expect(res.status).toBe(200);
     expect((await res.json()).items.map((d: { title: string }) => d.title)).toEqual(["Alpha", "Zeta"]);
-    // Every organization starts with its mission document, so the company owns two.
-    expect((await (await ctx.request("GET", `${base()}?ownerKind=company&ownerId=${companyId}`)).json()).items.map((d: { title: string }) => d.title)).toEqual(["Direction", "The organization's mission"]);
+    expect((await (await ctx.request("GET", `${base()}?ownerKind=company&ownerId=${companyId}`)).json()).items.map((d: { title: string }) => d.title)).toEqual(["Direction"]);
     expect((await ctx.request("GET", base())).status).toBe(400);
     expect((await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${UNKNOWN_ID}`)).status).toBe(404);
     expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN_ID}/documents?ownerKind=task&ownerId=${task.id}`)).status).toBe(404);
@@ -190,7 +189,6 @@ describe("PATCH and DELETE .../documents/{id}", () => {
     expect((await ctx.request("PATCH", `${base()}/${created.id}`, { body: "x" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${created.id}`, { title: "" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { title: "x" })).status).toBe(404);
-    // The organization's mission document is in every organization, so the counts look at this document only.
     const revisionsOf = () => ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, created.id));
     expect(await revisionsOf()).toHaveLength(1);
     expect((await ctx.request("DELETE", `${base()}/${created.id}`)).status).toBe(204);

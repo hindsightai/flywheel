@@ -9,7 +9,6 @@ export type NewCompanyRow = typeof companies.$inferInsert;
 export interface CompanyChanges {
   name?: string;
   description?: string;
-  mission?: string;
   settings?: CompanySettings;
   /** The stored overrides of the organization's pacing settings, checked before the write. */
   pacing?: OrganizationPacingChange;
@@ -28,7 +27,6 @@ export function toCompany(row: CompanyRow): Company {
     slug: row.slug,
     name: row.name,
     description: row.description,
-    mission: row.mission,
     settings: settingsOf(row),
     pacing: organizationPacingOf(row.pacing),
     taskKey: row.taskKey,

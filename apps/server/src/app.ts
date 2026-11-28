@@ -376,12 +376,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     hindsightUiUrl: config.hindsightUiUrl,
     environments,
     budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) },
-    // Late binding: the document service is built below.
-    documents: {
-      createWithin: (tx, companyId, input, actor) => documents.createWithin(tx, companyId, input, actor),
-      reviseOrganizationMissionWithin: (tx, companyId, body, summary, actor) => documents.reviseOrganizationMissionWithin(tx, companyId, body, summary, actor),
-      rememberOrganizationMissionChange: (companyId) => documents.rememberOrganizationMissionChange(companyId),
-    },
   });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
@@ -515,7 +509,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
   const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, personRules: personRulesRef, reflections: reflectionsRef });
-  // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   const setup = createSetupService({ log: deps.log, tasks, documents, interactions, memory });

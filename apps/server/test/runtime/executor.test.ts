@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, experiments, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, routineRuns, routines, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RoutineCreate, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
@@ -660,33 +660,6 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("## What you and your team already know");
     expect(call!.prompt).toContain("- The audience grew when each piece named one question.");
   });
-  /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
-  it("the prompt of a function's task carries the organization's mission before the rules and the team's plan", async () => {
-    const actor = { kind: "user" as const, id: ctx.operator.id };
-    await anOpenedTeam("One subject, one video each.");
-    const org = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
-    await ctx.services.documents.revise(companyId, org.id, { body: "# The organization's mission\n\n## What we are trying to achieve\n\nWin the market.", summary: "The person named the market." }, actor);
-    await run();
-    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
-    const byLead = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID === team!.leadAgentId && c.env.HOS_TASK_ID);
-    const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
-    expect(byLead, "a run of the lead").toBeDefined();
-    expect(byOther, "a run of another agent").toBeDefined();
-    const prompt = byLead!.prompt;
-    expect(prompt).toContain("## Mission\n- A team lead may change this text.");
-    expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
-    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Rules"));
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(byOther!.prompt).toContain("## Mission\n- A team lead may change this text.");
-  });
-  it("an organization with no mission document runs with no organization's mission section", async () => {
-    await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "company"), eq(documents.key, "mission")));
-    await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
-    await run();
-    const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call).toBeDefined();
-    expect(call.prompt).not.toContain("## Mission");
-  });
   /**
    * Live walk, WORKCH-6: the person answered the Writer's question and the task stayed blocked.
    *
@@ -801,7 +774,7 @@ describe("rules in the run prompt", () => {
     await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.\n");
+    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the plan and anything below.\n");
     expect(rulesOf(prompt)!.sort()).toEqual([...expected].sort());
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Your task\n"));
     for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);

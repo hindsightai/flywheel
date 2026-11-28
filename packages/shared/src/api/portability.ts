@@ -112,7 +112,7 @@ export const CompanyBundle = z
     generatedAt: z.iso.datetime(),
     source: z.object({ companyId: Id, companyName: z.string(), companySlug: Slug }),
     includes: BundleInclude,
-    company: z.object({ name: Name, slug: Slug, description: Text, mission: Text, taskKey: z.string(), settings: z.record(z.string(), z.unknown()) }).nullable(),
+    company: z.object({ name: Name, slug: Slug, description: Text, taskKey: z.string(), settings: z.record(z.string(), z.unknown()) }).nullable(),
     labels: z.array(z.object({ name: z.string().min(1).max(60), color: z.string() })),
     agents: z.array(BundleAgent),
     skills: z.array(BundleSkill),

@@ -78,7 +78,7 @@ describe("SettingsPage", () => {
     await user.type(screen.getByLabelText("Name"), "Acme");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
 
-    // What the provider hands down after another part of the app refreshes the company: same name, description, and mission.
+    // What the provider hands down after another part of the app refreshes the company: same name and description.
     const after = company({ updatedAt: "2026-10-18T13:00:00.000Z" });
     rerender(
       <CompanyContext.Provider value={after}>

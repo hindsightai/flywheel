@@ -36,7 +36,6 @@ describe("DELETE .../tasks/{id}", () => {
     await link("document", doomedDoc.id);
     await link("task", survivor.id);
 
-    const missionDocId = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")?.id;
     const res = await ctx.request("DELETE", `${base()}/tasks/${doomed.id}`);
     expect(res.status).toBe(204);
     expect((await ctx.request("GET", `${base()}/tasks/${doomed.id}`)).status).toBe(404);
@@ -44,10 +43,8 @@ describe("DELETE .../tasks/{id}", () => {
 
     expect((await ctx.db.select().from(taskComments)).map((row) => row.id)).toEqual([survivorComment.id]);
     expect(await ctx.db.select().from(taskRelations)).toHaveLength(0);
-    // The organization's mission document is in every organization. Only the task documents count here.
-    const taskDocs = (await ctx.db.select().from(documents).where(eq(documents.ownerKind, "task"))).map((row) => row.id);
-    expect(taskDocs).toEqual([survivorDoc.id]);
-    expect((await ctx.db.select().from(documentRevisions)).map((row) => row.documentId).filter((id) => id !== missionDocId)).toEqual([survivorDoc.id]);
+    expect((await ctx.db.select().from(documents)).map((row) => row.id)).toEqual([survivorDoc.id]);
+    expect((await ctx.db.select().from(documentRevisions)).map((row) => row.documentId)).toEqual([survivorDoc.id]);
     expect((await ctx.db.select().from(hindsightLinks)).map((row) => row.entityId)).toEqual([survivor.id]);
     expect(await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, doomed.id))).toHaveLength(0);
     // The surviving end of the relation learns about the removal in its own thread.

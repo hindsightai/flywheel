@@ -27,7 +27,7 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
   const config = async () => (await fetch(`${url}/v1/default/banks/${bankId}/config`, { headers })).json() as Promise<{ config: Record<string, unknown> }>;
 
   it("provisions the team bank on team create, serves live memory stats, resyncs on patch, and deletes the bank on request", async () => {
-    const created = await ctx.request("POST", "/api/v1/companies", { name: "Live", slug, mission: "Ship one great video a week" });
+    const created = await ctx.request("POST", "/api/v1/companies", { name: "Live", slug });
     expect(created.status).toBe(201);
     const company = await created.json();
     // Part A: the organization keeps no bank. Each team has its own.

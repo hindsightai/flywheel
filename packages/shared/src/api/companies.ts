@@ -66,7 +66,6 @@ export type CompanySettingsInput = z.input<typeof CompanySettings>;
 
 const CompanyName = z.string().trim().min(1).max(120);
 const Description = z.string().max(2000);
-const Mission = z.string().max(20000);
 
 export const Company = z
   .object({
@@ -74,7 +73,6 @@ export const Company = z
     slug: Slug,
     name: CompanyName,
     description: Description,
-    mission: Mission,
     settings: CompanySettings,
     /** The settings in effect for a rule with no function: the organization's stored values over the defaults. */
     pacing: OrganizationPacing,
@@ -94,7 +92,6 @@ export const CompanyCreate = z
     name: CompanyName,
     slug: Slug,
     description: Description.default(""),
-    mission: Mission.default(""),
     /** Derived from the slug by the server when omitted (spec §5); the form shows the derived value and lets the operator override it. */
     taskKey: TaskKey.optional(),
     settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION }, browsers: { maxOpen: DEFAULT_BROWSER_MAX_OPEN, pricePerMinuteCents: 0, egress: { kind: "none" as const } } })),
@@ -108,7 +105,6 @@ export const CompanyPatch = z
   .object({
     name: CompanyName.optional(),
     description: Description.optional(),
-    mission: Mission.optional(),
     settings: CompanySettings.optional(),
     /** The settings for a rule with no function. Each one is written over the stored values. */
     pacing: OrganizationPacingChange.optional(),

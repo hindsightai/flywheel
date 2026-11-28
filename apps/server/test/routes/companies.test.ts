@@ -1,12 +1,12 @@
 import { eq } from "drizzle-orm";
-import { companies, documentRevisions, newId } from "@hindsight-os/db";
+import { companies } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
 import { createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
-const acme = { name: "Acme Video", slug: "acme-video", mission: "Ship one great video a week" };
+const acme = { name: "Acme Video", slug: "acme-video" };
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -14,12 +14,6 @@ beforeAll(async () => {
 });
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
-
-/** The organization's mission document, with its current revision. */
-async function missionDoc(companyId: string) {
-  const found = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
-  return ctx.services.documents.get(companyId, found.id);
-}
 
 async function create(body: Record<string, unknown> = acme) {
   const res = await ctx.request("POST", "/api/v1/companies", body);
@@ -38,7 +32,7 @@ describe("agent keys on the company routes", () => {
     for (const [method, path, payload] of [
       ["GET", "/api/v1/companies", undefined],
       ["POST", "/api/v1/companies", { name: "Other", slug: "other" }],
-      ["PATCH", `/api/v1/companies/${company.id}`, { mission: "Take over" }],
+      ["PATCH", `/api/v1/companies/${company.id}`, { name: "Take over" }],
       ["DELETE", `/api/v1/companies/${company.id}`, undefined],
     ] as const) {
       const res = await ctx.request(method, path, payload, asAgent);
@@ -107,7 +101,6 @@ describe("POST /api/v1/companies", () => {
     expect(body).toMatchObject({
       slug: "acme-video",
       name: "Acme Video",
-      mission: acme.mission,
       description: "",
       taskKey: "ACMEVI",
       // A new company hires nobody and opens no task, so ACMEVI-1 is still free.
@@ -118,37 +111,6 @@ describe("POST /api/v1/companies", () => {
     expect(ctx.hindsight.calls).toEqual([]);
     const me = await (await ctx.request("GET", "/api/v1/me")).json();
     expect(me.memberships).toEqual([{ companyId: body.id, companySlug: "acme-video", companyName: "Acme Video", role: "owner" }]);
-  });
-
-  /** Task 2.7: the organization's mission is a document, so it has revisions and a reason for each change. */
-  it("writes the organization's mission as a document, from the mission text", async () => {
-    const { body } = await create();
-    const docs = await ctx.services.documents.list(body.id, "company", body.id);
-    const mission = docs.find((doc) => doc.key === "mission");
-    expect(mission).toMatchObject({ ownerKind: "company", ownerId: body.id, key: "mission", title: "The organization's mission" });
-    const detail = await ctx.services.documents.get(body.id, mission!.id);
-    expect(detail.currentRevision).toMatchObject({ revisionNumber: 1, body: acme.mission });
-  });
-
-  it("writes a short template as the organization's mission when the mission text is empty", async () => {
-    const { body } = await create({ name: "Blank", slug: "blank" });
-    const mission = (await ctx.services.documents.list(body.id, "company", body.id)).find((doc) => doc.key === "mission")!;
-    const detail = await ctx.services.documents.get(body.id, mission.id);
-    expect(detail.currentRevision.body).toBe("# The organization's mission\n\n## What we are trying to achieve\n");
-  });
-
-  /** The column follows the document. Part A: a team bank's reflect mission is the team's plan, so it stays. */
-  it("keeps the mission column in step with the document, and leaves the team bank's reflect mission alone", async () => {
-    const { body } = await create();
-    await aTeam(body.id);
-    const mission = (await ctx.services.documents.list(body.id, "company", body.id)).find((doc) => doc.key === "mission")!;
-    const res = await ctx.request("PUT", `/api/v1/companies/${body.id}/documents/${mission.id}`, { body: "Ship two great videos a week" });
-    expect(res.status, await res.clone().text()).toBeLessThan(300);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe("Ship two great videos a week");
-    expect(ctx.hindsight.banks.get(teamBank)?.reflectMission).toBe("");
-    const restored = await ctx.request("POST", `/api/v1/companies/${body.id}/documents/${mission.id}/revisions/1/restore`, {});
-    expect(restored.status, await restored.clone().text()).toBeLessThan(300);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe(acme.mission);
   });
 
   it("gives the company a month budget with a hard stop", async () => {
@@ -261,12 +223,12 @@ describe("PATCH /api/v1/companies/{id}", () => {
     const { body: created } = await create();
     await aTeam(created.id);
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, {
-      mission: "Ship two videos a week",
+      description: "Ship two videos a week",
       settings: { disposition: { skepticism: 4, literalism: 3, empathy: 3 } },
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.mission).toBe("Ship two videos a week");
+    expect(body.description).toBe("Ship two videos a week");
     expect(body.settings.disposition.skepticism).toBe(4);
     expect(new Date(body.updatedAt).getTime()).toBeGreaterThanOrEqual(new Date(created.updatedAt).getTime());
     expect(ctx.hindsight.banks.get(teamBank)).toMatchObject({ reflectMission: "", disposition: { skepticism: 4, literalism: 3, empathy: 3 } });
@@ -320,74 +282,12 @@ describe("PATCH /api/v1/companies/{id}", () => {
     const { body: created } = await create();
     await aTeam(created.id);
     ctx.hindsight.setUnreachable("timeout");
-    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "new", settings: { disposition: { skepticism: 5, literalism: 3, empathy: 3 } } });
+    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { name: "New name", settings: { disposition: { skepticism: 5, literalism: 3, empathy: 3 } } });
     expect(res.status).toBe(502);
     ctx.hindsight.setUnreachable(null);
     const after = await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json();
-    expect(after.mission).toBe(acme.mission);
+    expect(after.name).toBe(acme.name);
     expect(after.settings.disposition.skepticism).not.toBe(5);
-    expect((await missionDoc(created.id)).currentRevision.revisionNumber).toBe(1);
-  });
-
-  /** I1: every prompt reads the mission document. So a mission patch is a revision by the person, and the column follows. */
-  it("writes a mission change as a revision of the mission document by the person", async () => {
-    const { body: created } = await create();
-    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect((await res.json()).mission).toBe("Ship two videos a week");
-    expect((await missionDoc(created.id)).currentRevision).toMatchObject({
-      revisionNumber: 2,
-      body: "Ship two videos a week",
-      author: { kind: "user", id: ctx.operator.id },
-      summary: "The person changed the mission in the organization's settings.",
-    });
-    // The same text again writes no revision.
-    await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
-    expect((await missionDoc(created.id)).currentRevision.revisionNumber).toBe(2);
-  });
-
-  it("keeps the document and the column when Hindsight fails after a mission change", async () => {
-    const { body: created } = await create();
-    await aTeam(created.id);
-    ctx.hindsight.setUnreachable("timeout");
-    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
-    expect(res.status, await res.clone().text()).toBe(200);
-    const doc = await missionDoc(created.id);
-    const put = await ctx.request("PUT", `/api/v1/companies/${created.id}/documents/${doc.id}`, { body: "Ship three videos a week", summary: "More." });
-    expect(put.status, await put.clone().text()).toBe(200);
-    ctx.hindsight.setUnreachable(null);
-    expect((await missionDoc(created.id)).currentRevision).toMatchObject({ revisionNumber: 3, body: "Ship three videos a week" });
-    expect((await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json()).mission).toBe("Ship three videos a week");
-  });
-
-  it("brings the column back in step when the person restores the mission after a patch", async () => {
-    const { body: created } = await create();
-    await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
-    const doc = await missionDoc(created.id);
-    const res = await ctx.request("POST", `/api/v1/companies/${created.id}/documents/${doc.id}/revisions/1/restore`, {});
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json()).mission).toBe(acme.mission);
-  });
-
-  /** I4: the prompt and the column keep 20,000 characters. A longer mission is refused on every document path. */
-  it("refuses a mission over 20,000 characters on the document routes", async () => {
-    const { body: created } = await create();
-    const doc = await missionDoc(created.id);
-    const tooLong = "x".repeat(20_001);
-    const put = await ctx.request("PUT", `/api/v1/companies/${created.id}/documents/${doc.id}`, { body: tooLong, summary: "Longer." });
-    expect(put.status).toBe(400);
-    expect((await put.json()).error.message).toBe("The mission is too long. Keep it under 20,000 characters.");
-    // A revision written before the limit existed cannot come back either.
-    await ctx.db.insert(documentRevisions).values({ id: newId(), companyId: created.id, documentId: doc.id, revisionNumber: 2, body: tooLong, authorKind: "user", authorId: ctx.operator.id, summary: null, runId: null });
-    await ctx.request("PUT", `/api/v1/companies/${created.id}/documents/${doc.id}`, { body: "Short again.", summary: "Short." });
-    const restore = await ctx.request("POST", `/api/v1/companies/${created.id}/documents/${doc.id}/revisions/2/restore`, {});
-    expect(restore.status).toBe(400);
-    expect((await restore.json()).error.message).toBe("The mission is too long. Keep it under 20,000 characters.");
-    expect((await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json()).mission).toBe("Short again.");
-    // A team mission made by hand has the same limit.
-    await ctx.services.documents.remove(created.id, doc.id);
-    const post = await ctx.request("POST", `/api/v1/companies/${created.id}/documents`, { ownerKind: "company", ownerId: created.id, key: "mission", title: "The organization's mission", body: tooLong });
-    expect(post.status).toBe(400);
   });
 });
 

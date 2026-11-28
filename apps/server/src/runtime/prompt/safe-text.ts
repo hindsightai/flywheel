@@ -1,5 +1,3 @@
-import { MISSION_MAX_CHARS } from "@hindsight-os/shared";
-
 /** Fences user content with a backtick run longer than any inside it. */
 export function fence(text: string): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
@@ -10,32 +8,28 @@ export function fence(text: string): string {
 /**
  * True when the text has a line that is not a heading, an underline or blank.
  *
- * A plan or a mission with only empty headings tells the agent nothing.
+ * A plan with only empty headings tells the agent nothing.
  */
 export function hasText(body: string): boolean {
   return body.split("\n").some((line) => line.trim().length > 0 && !/^ {0,3}#{1,6}(\s|$)/.test(line) && !/^ {0,3}(=+|-+)\s*$/.test(line));
 }
 
-/** The line that ends a mission the prompt had to cut. */
-export const MISSION_CUT_NOTE = `(The prompt shows the first ${MISSION_MAX_CHARS.toLocaleString("en-US")} characters of the mission.)`;
-
 /**
- * The body of a plan, a mission or a charter, made safe to sit unquoted inside the prompt.
+ * The body of a plan, a charter or a skill, made safe to sit unquoted inside the prompt.
  *
- * - A mission over the limit is cut at a line end, and a last line says so.
- * - The title line goes, because the section heading names it.
+ * - With `cut`, a body over the limit is cut at a line end, and a last line says so.
+ * - The title line goes, because the section heading gives the title.
  * - Every other heading goes down two levels, so `## Our strategy now` becomes `#### Our strategy now`. No line
- *   of the mission opens a section of the prompt.
+ *   of the body opens a section of the prompt.
  * - A line of `=` or `-` under text makes that text a heading, so a blank line goes before it.
- * - A code fence the mission leaves open is closed at its end, so nothing after the mission is code.
+ * - A code fence the body leaves open is closed at its end, so nothing after the body is code.
  *   A line inside a fence is code, so it keeps its heading marks.
  */
-export function missionBody(body: string, options: { cutNote?: string; keepTitle?: boolean; maxChars?: number } = {}): string {
-  const maxChars = options.maxChars ?? MISSION_MAX_CHARS;
+export function safeBody(body: string, options: { keepTitle?: boolean; cut?: { maxChars: number; note: string } } = {}): string {
   let text = body.replace(/\r\n?/g, "\n");
-  const cut = text.length > maxChars;
+  const cut = options.cut && text.length > options.cut.maxChars ? options.cut : null;
   if (cut) {
-    text = text.slice(0, maxChars);
+    text = text.slice(0, cut.maxChars);
     const end = text.lastIndexOf("\n");
     if (end > 0) text = text.slice(0, end);
   }
@@ -67,13 +61,13 @@ export function missionBody(body: string, options: { cutNote?: string; keepTitle
   }
   let result = out.join("\n").trim();
   if (fence) result = `${result}\n${fence}`;
-  if (cut) result = `${result}\n\n${options.cutNote ?? MISSION_CUT_NOTE}`;
+  if (cut) result = `${result}\n\n${cut.note}`;
   return result;
 }
 
 /** Text that Hindsight wrote, whole and quoted as data. Its headings go down two levels. */
 export function quotedWhole(content: string): string {
-  return fence(missionBody(content, { keepTitle: true, maxChars: Math.max(content.length, 1) }));
+  return fence(safeBody(content, { keepTitle: true }));
 }
 
 /** One line of a record. A name or a text with a line break cannot open a section of its own. */

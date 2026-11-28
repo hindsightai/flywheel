@@ -50,7 +50,6 @@ const stageTaskRun: PromptInput = {
   ],
   rules: [{ text: "Hold every article for my approval before it goes out.", effect: "hold", tool: null }],
   plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
-  organizationMission: { body: "# Mission\n\nSell more." },
   learned: [{ name: "The person", content: "Likes numbers.", lastRefreshedAt: "2026-11-25T00:00:00.000Z" }],
   ownLessons: ["Give the source of each price."],
   teamInstructions: ["Use British spelling."],

@@ -4,9 +4,9 @@ import { CompanyCreate, CompanyMemory, CompanyPatch, CompanySettings, DEFAULT_DI
 const DEFAULT_BROWSERS = { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } };
 
 describe("CompanyCreate", () => {
-  it("applies defaults for description, mission, and settings", () => {
+  it("applies defaults for description and settings", () => {
     const c = CompanyCreate.parse({ name: "Acme", slug: "acme" });
-    expect(c).toEqual({ name: "Acme", slug: "acme", description: "", mission: "", settings: { disposition: DEFAULT_DISPOSITION, browsers: DEFAULT_BROWSERS } });
+    expect(c).toEqual({ name: "Acme", slug: "acme", description: "", settings: { disposition: DEFAULT_DISPOSITION, browsers: DEFAULT_BROWSERS } });
   });
 
   it("trims the name and accepts an explicit task key", () => {
@@ -68,7 +68,7 @@ describe("CompanyPatch", () => {
     expect(CompanyPatch.safeParse({}).success).toBe(false);
     expect(CompanyPatch.safeParse({ slug: "other" }).success).toBe(false);
     expect(CompanyPatch.safeParse({ taskKey: "OPS" }).success).toBe(false);
-    expect(CompanyPatch.parse({ mission: "Ship videos" })).toEqual({ mission: "Ship videos" });
+    expect(CompanyPatch.parse({ description: "Ship videos" })).toEqual({ description: "Ship videos" });
   });
 });
 

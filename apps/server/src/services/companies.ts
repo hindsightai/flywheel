@@ -1,8 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { OrganizationBanks } from "../slots/banks";
-import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
-import type { RequestActor } from "../auth/current-actor";
+import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyMemory, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -29,19 +28,9 @@ export interface CompanyServiceDeps {
    * policy spends without a ceiling and nothing tells the Boss until the bill arrives.
    */
   budgets: { createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<unknown> };
-  /** Every organization gets its mission as a document, in the same transaction that makes it. */
-  documents: {
-    createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor): Promise<unknown>;
-    reviseOrganizationMissionWithin(tx: Executor, companyId: string, body: string, summary: string, actor: RequestActor): Promise<boolean>;
-    /** Part 5: after the commit, the new revision goes to memory with its reason. */
-    rememberOrganizationMissionChange?(companyId: string): Promise<void>;
-  };
   /** Every organization gets the built-in skills, in the same transaction that makes it. Every agent reads them. */
   skills: { writeBuiltInWithin(tx: Executor, companyId: string): Promise<void> };
 }
-
-/** The reason on a revision of the organization's mission that the person wrote in the settings. */
-export const MISSION_CHANGED_IN_SETTINGS = "The person changed the mission in the organization's settings.";
 
 /** Part A: one bank for each team, id fixed at creation and stored on the team's row. Only the default MEMORY slot reads it. */
 export const bankIdFor = (organizationSlug: string, teamSlug: string): string => `hos-${organizationSlug}-${teamSlug}`;
@@ -115,7 +104,6 @@ export function createCompanyService(deps: CompanyServiceDeps) {
             slug: input.slug,
             name: input.name,
             description: input.description,
-            mission: input.mission,
             settings: input.settings,
             taskKey: input.taskKey ?? deriveTaskKey(input.slug),
             hindsightBankId: null,
@@ -127,9 +115,6 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         }
         await deps.environments.ensureLocal(id, tx);
         await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
-        // The mission text becomes revision 1. With no text, a short template gives a team lead a place to start.
-        const body = input.mission.trim().length > 0 ? input.mission : ORGANIZATION_MISSION_TEMPLATE;
-        await deps.documents.createWithin(tx, id, { ownerKind: "company", ownerId: id, key: ORGANIZATION_MISSION_DOCUMENT.key, title: ORGANIZATION_MISSION_DOCUMENT.title, body, summary: "Started with the organization." }, { kind: "user", id: user.id });
         await deps.skills.writeBuiltInWithin(tx, id);
         return inserted;
       });
@@ -147,14 +132,12 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       return repo.toCompany(row);
     },
 
-    async patch(id: string, patch: CompanyPatch, actor: RequestActor): Promise<Company> {
+    async patch(id: string, patch: CompanyPatch): Promise<Company> {
       const current = await load(id);
       const changes: repo.CompanyChanges = {};
       if (patch.name !== undefined) changes.name = patch.name;
       if (patch.description !== undefined) changes.description = patch.description;
       if (patch.settings !== undefined) changes.settings = patch.settings;
-      // Every prompt reads the mission document. So a mission change is a revision by the person, and the column follows it.
-      const mission = patch.mission !== undefined && patch.mission !== current.mission ? patch.mission : undefined;
       // Spec §7: a disposition edit resyncs every team bank. Hindsight first, so a failure changes nothing.
       // The browser cap lives in the same JSON and means nothing to the bank, so a change to it alone stays here.
       const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
@@ -163,14 +146,11 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         // The change goes over the stored values. The schema refuses a setting that belongs only to a function.
         // The row lock keeps a second change at the same time from being lost.
         if (patch.pacing !== undefined) changes.pacing = mergePacing(OrganizationPacingChange, (await repo.lockCompany(tx, id))?.pacing, patch.pacing);
-        const written = mission !== undefined && (await deps.documents.reviseOrganizationMissionWithin(tx, id, mission, MISSION_CHANGED_IN_SETTINGS, actor));
         const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
         if (!updated) throw new NotFoundError("Company not found", { companyId: id });
-        return { updated, written };
+        return updated;
       });
-      // Part A: the change goes to every team bank with its reason. A team bank's reflect mission is the team's plan.
-      if (row.written) await deps.documents.rememberOrganizationMissionChange?.(id);
-      return repo.toCompany(row.updated);
+      return repo.toCompany(row);
     },
 
     async remove(id: string, options: { deleteBank: boolean }): Promise<void> {

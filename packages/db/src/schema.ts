@@ -314,7 +314,6 @@ export const companies = hos.table(
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
-    mission: text("mission").notNull().default(""),
     /**
      * The input shape, not the parsed one: a key added to the settings after a row was written is absent from
      * that row's JSON until its next write, and the server fills the default on read (`settingsOf`). Typing the

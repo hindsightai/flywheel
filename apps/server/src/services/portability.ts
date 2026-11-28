@@ -20,7 +20,6 @@ import {
   BUNDLE_SCHEMA,
   CompanyBundle,
   CHARTER_DOCUMENT,
-  ORGANIZATION_MISSION_DOCUMENT,
   slugify,
   type ExportRequest,
   type ImportRequest,
@@ -301,8 +300,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       for (const p of pipelinesList) owners.push({ ownerKind: "pipeline", ownerId: p.id, ref: p.key });
       for (const owner of owners) {
         for (const doc of await deps.documents.list(companyId, owner.ownerKind, owner.ownerId)) {
-          // The company row carries the mission. The new organization writes it as its own document at create.
-          if (owner.ownerKind === "company" && doc.key === ORGANIZATION_MISSION_DOCUMENT.key) continue;
           // The agent row carries the charter. The hire on import writes it as the agent's document.
           if (owner.ownerKind === "agent" && doc.key === CHARTER_DOCUMENT.key) continue;
           const detail = await deps.documents.get(companyId, doc.id);
@@ -316,7 +313,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       generatedAt: new Date().toISOString(),
       source: { companyId, companyName: company.name, companySlug: company.slug },
       includes: include,
-      company: include.company ? { name: company.name, slug: company.slug, description: company.description, mission: company.mission, taskKey: company.taskKey, settings: company.settings as unknown as Record<string, unknown> } : null,
+      company: include.company ? { name: company.name, slug: company.slug, description: company.description, taskKey: company.taskKey, settings: company.settings as unknown as Record<string, unknown> } : null,
       labels: include.labels ? (await deps.attachments.listLabels(companyId)).map((l) => ({ name: l.name, color: l.color })) : [],
       agents,
       skills,
@@ -516,7 +513,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       try {
         let target: Company;
         if (request.target.mode === "new_company") {
-          target = await deps.companies.create({ name: planned.targetName, slug: planned.targetSlug, description: bundle.company?.description ?? "", mission: bundle.company?.mission ?? "", settings: (bundle.company?.settings as never) ?? { disposition: { skepticism: 50, literalism: 50, empathy: 50 } } }, user);
+          target = await deps.companies.create({ name: planned.targetName, slug: planned.targetSlug, description: bundle.company?.description ?? "", settings: (bundle.company?.settings as never) ?? { disposition: { skepticism: 50, literalism: 50, empathy: 50 } } }, user);
           result.company = { id: target.id, name: target.name, slug: target.slug, action: "created" };
         } else {
           target = planned.targetCompany!;

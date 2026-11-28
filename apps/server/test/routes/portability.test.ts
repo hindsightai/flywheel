@@ -187,8 +187,7 @@ describe("import", () => {
     // The stage has the skill that the import created, by its id in the new organization.
     expect(pipelines[0].stages.map((stage: { key: string; skillId: string | null }) => [stage.key, stage.skillId])).toEqual([["new", skills.find((s: { slug: string }) => s.slug === "house-style").id], ["done", null]]);
     const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
-    // The new organization writes its own mission document at create. The bundle does not carry one.
-    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook", "The organization's mission"]);
+    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook"]);
     const recorded: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${result.jobId}`)).json();
     expect(recorded).toMatchObject({ status: "applied", targetCompanyId: target });
     expect(recorded.result?.tasks).toHaveLength(2);

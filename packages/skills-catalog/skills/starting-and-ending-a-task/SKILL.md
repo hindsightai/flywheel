@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 16
+version: 17
 tags: [doctrine]
 builtIn: true
 ---
@@ -42,7 +42,7 @@ Then go on with the steps that you can do.
 
 When you wait on the work of another agent, find its task with `list_tasks`. Give its id in `blockedByTaskIds` of `block_task`. Your task then goes on when that task closes.
 
-The lead of your team owns the plan. A team lead changes the mission. When one of them must change, tell the lead of your team in a comment.
+The lead of your team owns the plan. When the plan must change, tell the lead of your team in a comment.
 
 ## Choices only the person makes
 

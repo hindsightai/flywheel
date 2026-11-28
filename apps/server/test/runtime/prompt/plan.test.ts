@@ -20,16 +20,10 @@ describe("the plan in the prompt", () => {
     expect(sectionNamed(prompt, "## Plan").split("\n").slice(1, 3)).toEqual(['- The lead of "SEO" owns the plan.', "- Plan: not accepted."]);
   });
 
-  it("is the heading, 1 fact line and the mission, for every agent", () => {
-    const { prompt } = buildRunPrompt({ ...base, organizationMission: { body: "# Mission\n\nSell more." } });
-    expect(sectionNamed(prompt, "## Mission").trimEnd().split("\n")).toEqual(["## Mission", "- A team lead may change this text.", "", "Sell more."]);
-  });
-
-  it("says how much of a long plan and of a long mission the prompt shows, as a fact", () => {
+  it("says how much of a long plan the prompt shows, as a fact", () => {
     const long = `# Long\n\n${"A line of the text.\n".repeat(1500)}`;
-    const { prompt } = buildRunPrompt({ ...base, plan: aPlan({ body: long }), organizationMission: { body: long } });
+    const { prompt } = buildRunPrompt({ ...base, plan: aPlan({ body: long }) });
     expect(sectionNamed(prompt, "## Plan")).toContain("(The prompt shows the first 20,000 characters of the plan.)");
-    expect(sectionNamed(prompt, "## Mission")).toContain("(The prompt shows the first 20,000 characters of the mission.)");
     expect(prompt).not.toContain("Shorten it.");
   });
 
@@ -42,7 +36,6 @@ describe("the plan in the prompt", () => {
     expect(section).not.toContain("```");
     expect(section).toContain("Part 1.");
     expect(section).toContain("Part 6.");
-    expect(prompt).not.toContain("## Mission");
   });
 
   it("demotes the plan's headings two levels, so no line of it opens a section of the prompt", () => {
@@ -67,6 +60,11 @@ describe("the plan in the prompt", () => {
     expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).not.toContain("Fill ");
   });
 
+  it("renders no section for another agent when the plan has only headings and an underline", () => {
+    const headings = ["# Plan", "", "## What we are trying to achieve", "", "## The team", "---", ""].join("\n");
+    expect(buildRunPrompt({ ...base, plan: { ...plan, body: headings, byLead: false } }).prompt).not.toContain("## Plan\n");
+  });
+
   it("shows the lead the section for an empty plan, and nobody else", () => {
     const empty = { ...plan, body: "# Plan\n\n## What we are trying to achieve\n", acceptedAt: null };
     expect(sectionOf(buildRunPrompt({ ...base, plan: empty }).prompt)).toContain("The plan has no text yet.");
@@ -86,48 +84,5 @@ describe("the plan in the prompt", () => {
 
   it("shows the plan on a check-in with no task", () => {
     expect(buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan }).prompt).toContain('## Plan\n- You lead "SEO content". businessFunctionId 01a1-fn.');
-  });
-});
-
-describe("the organization's mission in the prompt", () => {
-  const ORG_LEAD = "- A team lead may change this text.";
-  const orgBody = ["# The organization's mission", "", "## What we are trying to achieve", "", "Win the market.", "## How to work", "```js"].join("\n");
-  const organizationMission = { body: orgBody };
-  const plan = { body: "# Plan\n\n## What we are trying to achieve\n\nPost daily.", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, acceptedAt: "2026-11-20" };
-  const rules = [hold("Never name a customer.")];
-
-  it("comes before the rules and the team's plan", () => {
-    const { prompt } = buildRunPrompt({ ...base, rules, plan, organizationMission });
-    expect(prompt).toContain(`\n\n## Mission\n${ORG_LEAD}\n`);
-    const section = sectionNamed(prompt, "## Mission\n");
-    expect(section).toContain("Win the market.");
-    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Rules"));
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(section.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## Mission"]);
-  });
-
-  it("demotes its headings and closes its open fence, like the team's plan", () => {
-    const { prompt } = buildRunPrompt({ ...base, plan, organizationMission });
-    const section = sectionNamed(prompt, "## Mission\n").slice(1);
-    expect(section).toContain("#### What we are trying to achieve");
-    expect(section).toContain("#### How to work");
-    expect(prompt.split("\n").filter((line) => line === "## How to work")).toHaveLength(0);
-    expect(section.split("\n").filter((line) => line.trim().startsWith("```")).length % 2).toBe(0);
-  });
-
-  it("renders no section when the organization has no mission document", () => {
-    expect(buildRunPrompt(base).prompt).not.toContain("## Mission");
-    expect(buildRunPrompt({ ...base, organizationMission: null }).prompt).not.toContain("## Mission");
-    expect(buildRunPrompt({ ...base, organizationMission: { body: " \n" } }).prompt).not.toContain("## Mission");
-  });
-
-  /** M5: a section with only empty headings tells the agent nothing. */
-  it("renders no section when the mission has only headings, as the first template has", () => {
-    const template = "# The organization's mission\n\n## What we are trying to achieve\n";
-    expect(buildRunPrompt({ ...base, organizationMission: { body: template } }).prompt).not.toContain("## Mission");
-    const headings = ["# Plan", "", "## What we are trying to achieve", "", "## The team", "---", ""].join("\n");
-    expect(buildRunPrompt({ ...base, plan: { body: headings, businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, acceptedAt: "2026-11-20" } }).prompt).not.toContain("## Plan\n");
-    const oneLine = `${template}\nWin the market.\n`;
-    expect(buildRunPrompt({ ...base, organizationMission: { body: oneLine } }).prompt).toContain("Win the market.");
   });
 });

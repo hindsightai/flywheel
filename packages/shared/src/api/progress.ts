@@ -91,7 +91,7 @@ export type ProgressChangeKind = z.infer<typeof ProgressChangeKind>;
 /**
  * One change to the team, with its reason.
  *
- * `title` is the rule's sentence, or the name of the type, routine, measure or skill, and null for a revision. `revisionNumber` is the revision of the mission or
+ * `title` is the rule's sentence, or the name of the type, routine, measure or skill, and null for a revision. `revisionNumber` is the revision of the plan or
  * of a charter, or the version of a skill, and null for a rule. `agent` is the agent whose charter changed. The web builds the sentence
  * from these. `reason` is the reason the author gave, or null when the author gave none.
  */

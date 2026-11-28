@@ -1049,7 +1049,7 @@
     "title": "Documents",
     "new": "New document",
     "empty": "No documents yet",
-    "emptyHint": "Create the first document: the mission, a fact sheet, a script. Every save is a revision with its author.",
+    "emptyHint": "Create the first document: a fact sheet, a script. Every save is a revision with its author.",
     "select": "Select a document to read it.",
     "list": "Documents",
     "revisionLabel": "Revision {n}",

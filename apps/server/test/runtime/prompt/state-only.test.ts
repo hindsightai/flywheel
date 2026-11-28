@@ -27,7 +27,7 @@ describe("the allowed text", () => {
   it("accepts a heading and a kept text", () => {
     expect(allowed("## Your task")).toBe(true);
     expect(allowed('# "«1»", "«2»" of "«3»"')).toBe(true);
-    expect(allowed("Obey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.")).toBe(true);
+    expect(allowed("Obey every rule. A rule wins over your charter, the plan and anything below.")).toBe(true);
   });
 
   it("refuses an instruction, alone or after a label", () => {

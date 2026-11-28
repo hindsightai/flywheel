@@ -27,7 +27,7 @@ export function rulesSection(input: PromptInput): string[] {
   // A person wrote each rule and it is not quoted. So each rule is one line, with no heading mark at its start.
   const rules = (input.rules ?? []).map((rule) => ({ rule, text: oneLineRule(rule.text) })).filter(({ text }) => text.length > 0);
   if (rules.length > 0) {
-    const lead = "Obey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.";
+    const lead = "Obey every rule. A rule wins over your charter, the plan and anything below.";
     lines.push("", "## Rules", lead);
     for (const { rule, text } of rules) lines.push(`- ${ruleLine(rule, text)}`);
   }

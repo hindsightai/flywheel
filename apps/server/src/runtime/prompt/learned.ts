@@ -1,5 +1,5 @@
 import { PACING_DEFAULTS } from "@hindsight-os/shared";
-import { fence, missionBody, quotedWhole } from "./safe-text";
+import { fence, quotedWhole, safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /** A model with less room than this left is not shown. A few words of a model mislead. */
@@ -41,7 +41,7 @@ export function learnedSection(input: PromptInput): string[] {
     let maxChars = room - heading.length - LEARNED_CUT_NOTE.length - 16;
     let block = "";
     while (maxChars >= LEARNED_MIN_CHARS) {
-      const body = missionBody(model.content, { keepTitle: true, maxChars, cutNote: LEARNED_CUT_NOTE });
+      const body = safeBody(model.content, { keepTitle: true, cut: { maxChars, note: LEARNED_CUT_NOTE } });
       block = body ? fence(body) : "";
       if (heading.length + block.length <= room) break;
       maxChars -= heading.length + block.length - room;

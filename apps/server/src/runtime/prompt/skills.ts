@@ -1,5 +1,5 @@
 import { fingerprint, type Held } from "./held";
-import { missionBody } from "./safe-text";
+import { safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /** The most characters of the bodies that always print, in all. A person can give `always: true` to any organization skill. */
@@ -34,7 +34,7 @@ export function skillsSection(input: PromptInput, held: Held): string[] {
   // closed, as for the plan. No line of it opens a section of the prompt. The bodies share 1 limit.
   let room = ALWAYS_SKILLS_MAX_CHARS;
   for (const skill of always) {
-    lines.push("", `### Skill: ${skill.slug}`, skill.description, "", room > 0 ? missionBody(skill.body, { maxChars: room, cutNote: ALWAYS_SKILLS_CUT_NOTE }) : ALWAYS_SKILLS_CUT_NOTE);
+    lines.push("", `### Skill: ${skill.slug}`, skill.description, "", room > 0 ? safeBody(skill.body, { cut: { maxChars: room, note: ALWAYS_SKILLS_CUT_NOTE } }) : ALWAYS_SKILLS_CUT_NOTE);
     room = Math.max(0, room - skill.body.length);
   }
   return lines;

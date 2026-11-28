@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, findSolution, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, findSolution, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type FunctionRecords, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -371,14 +371,6 @@ export function createExecutor(deps: ExecutorDeps) {
     return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
   }
 
-  /** The organization's mission. Null for an organization made before the mission was a document. */
-  async function missionOfOrganization(companyId: string, agentId: string): Promise<{ body: string } | null> {
-    const d = (await listDocumentsByOwner(db, companyId, "company", companyId)).find((row) => row.key === ORGANIZATION_MISSION_DOCUMENT.key);
-    const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
-    if (!d || !rev) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId) };
-  }
-
   /**
    * Part E, Task E3b: the open runtime faults of the teams this agent leads, with the fix of each. A fault of the
    * lead itself is left out: the lead's own run is the one that failed. A read that fails gives none.
@@ -658,7 +650,6 @@ export function createExecutor(deps: ExecutorDeps) {
       plan,
       outcome,
       records,
-      organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
       pacing,
       memory,

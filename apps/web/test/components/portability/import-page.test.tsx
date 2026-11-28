@@ -12,7 +12,7 @@ const bundle = (): CompanyBundle => ({
   generatedAt: "2026-10-22T09:00:00.000Z",
   source: { companyId: ids.other, companySlug: "northwind", companyName: "Northwind" },
   includes: { company: true, labels: true, agents: true, skills: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true },
-  company: { name: "Northwind", slug: "northwind", description: "", mission: "", taskKey: "NORTHW", settings: {} },
+  company: { name: "Northwind", slug: "northwind", description: "", taskKey: "NORTHW", settings: {} },
   labels: [],
   agents: [{ slug: "ada", name: "Ada", role: "ceo", title: "CEO", charter: "", status: "active", reportsToSlug: null, harness: null, heartbeat: {}, skillSlugs: [] }],
   skills: [],

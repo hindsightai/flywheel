@@ -128,7 +128,7 @@ describe("planSections and planSummary", () => {
   });
 
   it("falls back to the first section with text when the plan has no first heading", () => {
-    expect(planSummary("# Mission\n\n## Our strategy now\n\n\n\n## What we learned\n\nMem0 first.")).toBe("Mem0 first.");
+    expect(planSummary("# Plan\n\n## Our strategy now\n\n\n\n## What we learned\n\nMem0 first.")).toBe("Mem0 first.");
   });
 });
 
@@ -428,7 +428,6 @@ describe("The plan on the team pages", () => {
     expect(await within(block).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
     expect(within(block).queryByTestId("plan-section")).toBeNull();
     expect(within(block).queryByTestId("plan-history")).toBeNull();
-    expect(screen.queryByText("Mission")).toBeNull();
     // Each settings part is its own page, so the rules are not on this one.
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });

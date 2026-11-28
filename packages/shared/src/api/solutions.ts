@@ -494,11 +494,6 @@ export const SolutionDocument = z
   .meta({ id: "SolutionDocument" });
 export type SolutionDocument = z.infer<typeof SolutionDocument>;
 
-// ---- MISSION ----
-
-/** The four sections every mission has, in order, under the title `# Mission`. */
-export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy now", "What we are testing", "What we learned"] as const;
-
 // ---- PLAN ----
 
 /**
@@ -623,26 +618,6 @@ export const SolutionDraftPlan = z
   .meta({ id: "SolutionDraftPlan" });
 export type SolutionDraftPlan = z.infer<typeof SolutionDraftPlan>;
 export type SolutionDraftPlanInput = z.input<typeof SolutionDraftPlan>;
-
-/** The key and the title of the organization's document that holds the organization's mission. */
-export const ORGANIZATION_MISSION_DOCUMENT = { key: "mission", title: "The organization's mission" } as const;
-
-/** The body of the organization's mission when the organization has no mission text. */
-export const ORGANIZATION_MISSION_TEMPLATE = "# The organization's mission\n\n## What we are trying to achieve\n";
-
-/** The longest mission an agent may write. The prompt shows at most this much of one. */
-export const MISSION_MAX_CHARS = 20_000;
-
-/**
- * A starting mission, from the two sections an entry writes.
- *
- * The entry writes what the team is trying to achieve and its strategy now. The two other sections start
- * empty: the team writes them as it tests and learns. Each argument is a list of lines.
- */
-export function startingMission(achieve: string[], strategy: string[]): string {
-  const [purpose, now, testing, learned] = MISSION_HEADINGS;
-  return ["# Mission", "", `## ${purpose}`, "", ...achieve, "", `## ${now}`, "", ...strategy, "", `## ${testing}`, "", `## ${learned}`, ""].join("\n");
-}
 
 // ---- STARTING WORK ----
 
@@ -946,11 +921,6 @@ export const Solution = z
      * Optional only so that an object written before Task 9.4 still parses. Every catalog entry declares one.
      */
     plan: SolutionDraftPlan.optional(),
-    /**
-     * Deprecated by Task 9.4. Nothing reads it. The web's test fixtures still write it, so the field stays until
-     * they drop it. An entry declares `plan` instead.
-     */
-    mission: z.string().max(50_000).optional(),
     /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
     memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
@@ -1046,7 +1016,7 @@ export const Solution = z
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
     });
     solution.documents.forEach((doc, index) => {
-      if (doc.key === PLAN_DOCUMENT.key || doc.key === "mission") at(["documents", index, "key"], "The plan is its own part, not a document");
+      if (doc.key === PLAN_DOCUMENT.key) at(["documents", index, "key"], "The plan is its own part, not a document");
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);
     });
     solution.startingWork.begins.forEach((begin, index) => {

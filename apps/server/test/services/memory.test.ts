@@ -820,32 +820,6 @@ describe("answers", () => {
 describe("changes", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
 
-  it("a change to the organization's mission, with its reason, is retained as change:<document id>:r<revision>", async () => {
-    const owned = await ctx.services.documents.list(companyId, "company", companyId);
-    const existing = owned.find((d) => d.key === "mission");
-    const doc = existing ?? (await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "mission", title: "The organization's mission", body: "Win deals." }, actor()));
-    await settle();
-    // Revision 1 is the text the install wrote. It is not a change.
-    expect(retainedWith("change:")).toHaveLength(0);
-    const revised = await ctx.services.documents.revise(companyId, doc.id, { body: "Win deals on price.", summary: "The last three losses were on price." }, actor());
-    const n = revised.currentRevision.revisionNumber;
-    const item = await retainedAs(`change:${doc.id}:r${n}`);
-    expect(item).toMatchObject({ tags: ["company", "kind:change"] });
-    expect(item?.content).toContain("Reason: The last three losses were on price.");
-    expect(item?.content).toContain("Win deals on price.");
-  });
-
-  it("a change to the organization's mission goes into every team bank", async () => {
-    await createTeam(ctx, companyId, { name: "Search", slug: "search" });
-    const doc = (await ctx.services.documents.list(companyId, "company", companyId)).find((d) => d.key === "mission")!;
-    const revised = await ctx.services.documents.revise(companyId, doc.id, { body: "Win deals on price.", summary: "The last three losses were on price." }, actor());
-    const documentId = `change:${doc.id}:r${revised.currentRevision.revisionNumber}`;
-    expect(await retainedAs(documentId)).toBeTruthy();
-    const deadline = Date.now() + 2000;
-    while (!ctx.hindsight.retained("hos-acme-search").some((i) => i.documentId === documentId) && Date.now() < deadline) await settle();
-    expect(ctx.hindsight.retained("hos-acme-search").filter((i) => i.documentId === documentId)).toHaveLength(1);
-  });
-
   it("a change to an agent's charter is retained in the agent's scope; any other document is not", async () => {
     const charter = (await ctx.services.documents.list(companyId, "agent", agentId)).find((d) => d.key === "charter");
     expect(charter).toBeTruthy();

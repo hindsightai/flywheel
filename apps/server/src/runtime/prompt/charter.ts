@@ -1,5 +1,5 @@
 import { CHARTER_MAX_CHARS, HOW_YOU_WORK } from "@hindsight-os/shared";
-import { missionBody } from "./safe-text";
+import { safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
 
 /** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
@@ -26,7 +26,7 @@ export const CHARTER_CUT_NOTE = `(The prompt shows the first ${CHARTER_MAX_CHARS
 
 /** The charter's body, made safe the same way as a plan. The title line stays, as a low heading. */
 export function charterBody(body: string): string {
-  return missionBody(body, { cutNote: CHARTER_CUT_NOTE, keepTitle: true, maxChars: CHARTER_MAX_CHARS });
+  return safeBody(body, { keepTitle: true, cut: { maxChars: CHARTER_MAX_CHARS, note: CHARTER_CUT_NOTE } });
 }
 
 /** The system prompt: who the agent is, and its charter with the rules of today. The writing rules are a skill that the task prompt prints in every run. */

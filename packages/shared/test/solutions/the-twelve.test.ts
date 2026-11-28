@@ -534,12 +534,10 @@ describe("the draft plan each entry declares", () => {
   });
 
   /** The install writes the plan as its own document. A declared document with the same key would collide. */
-  it.each(Object.keys(SOLUTIONS))("%s declares no other document called plan, mission or direction", (key) => {
+  it.each(Object.keys(SOLUTIONS))("%s declares no other document called plan or direction", (key) => {
     const keys = SOLUTIONS[key]!.documents.map((document) => document.key);
     expect(keys).not.toContain("plan");
-    expect(keys).not.toContain("mission");
     expect(keys).not.toContain("direction");
-    expect(SOLUTIONS[key]!.mission).toBeUndefined();
   });
 });
 
@@ -625,7 +623,7 @@ describe("what each team's memory learns", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty mission and the standard guardrails. The person's first answer is the lead's first task.
+ * One agent, an empty plan and the standard guardrails. The person's first answer is the lead's first task.
  * The entry declares no type, no routine, no number and no rule. The lead adds each one when the work needs it.
  */
 describe("the entry that starts from nothing", () => {

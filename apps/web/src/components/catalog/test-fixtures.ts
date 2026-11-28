@@ -54,7 +54,6 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     skills: [{ slug: "writing-a-hook", roles: ["producer"] }],
     routines: [],
     documents: [],
-    mission: "# Mission",
     memory: null,
     pacing: null,
     strategies: [],

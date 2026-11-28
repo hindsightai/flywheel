@@ -4,7 +4,7 @@
  *
  * The choice: a resume carries the whole charter in its message when the charter changed since the session last
  * saw it. A new session would lose what the agent already did on the task. The resume keeps that and adds the new
- * charter, and the words say the new charter replaces the old one. The mission, the rules and what the team learned
+ * charter, and the words say the new charter replaces the old one. The rules and what the team learned
  * are in every message already, so only the charter needs this.
  */
 export const CHARTER_CHANGED = [

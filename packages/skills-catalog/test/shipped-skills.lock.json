@@ -20,8 +20,8 @@
     "sha256": "83d5f289b441a8cf4cecc7092807ec349dc9d558bf8f5a2b73efd3b00e782e84"
   },
   "changing-the-plan": {
-    "version": "6",
-    "sha256": "7dc701bf2973d670828648f36831c3c3a471fc49333a41f5632a99d5dbe65094"
+    "version": "7",
+    "sha256": "eca1e59ca5a94e7712068f679be7a0503ea60bdb648604654ef5ace8d8e603c1"
   },
   "checking-a-search-page-before-it-goes-out": {
     "version": "3",
@@ -112,8 +112,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "16",
-    "sha256": "4c1b8b8b976eb4cca67d4d7ad7173c62c6d490f29803bd853a487602f2b78bc6"
+    "version": "17",
+    "sha256": "7d9f40d33e8f393025b3d52318b9bf8ff5250f180737a8861fd750a42470c5dd"
   },
   "testing-two-values-of-a-choice": {
     "version": "7",
