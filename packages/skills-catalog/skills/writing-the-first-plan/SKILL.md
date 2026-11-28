@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 4
+version: 5
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -10,7 +10,7 @@ requires: [starting-and-ending-a-task]
 
 Answer each question below in the plan, in your own words. Choose your own headings.
 
-Keep the goals, the hypotheses, the routines and the agents of your team out of the plan. The person sees those records on the Plan page. List in the plan only the agents that the team does not have yet. Put that list under the heading "Agents to hire". The person sees those agents on the approval card.
+Keep the goals, the hypotheses, the routines and the agents of your team out of the plan. List in the plan only the agents that the team does not have yet. Put that list under the heading "Agents to hire". The person sees those agents on the approval card.
 
 ## Before you write the plan
 

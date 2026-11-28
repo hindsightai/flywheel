@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
-import { Experiment } from "./experiments";
 import { RESULT_AFTER_HOURS_MAX, PacingChange, PacingSettings } from "./pacing";
 
 export const BUSINESS_FUNCTION_STATUSES = ["setting_up", "running", "paused"] as const;
@@ -352,20 +350,3 @@ export const BusinessFunctionPatch = z
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "BusinessFunctionPatch" });
 export type BusinessFunctionPatch = z.infer<typeof BusinessFunctionPatch>;
-
-/**
- * Plan 2026-11-24, Part G: the records of one function, in one read. The Plan page shows them, so the plan does
- * not copy them. Each list holds what is current: the active goals, the running tests and the open hypotheses.
- */
-export const FunctionRecords = z
-  .object({
-    goals: z.array(z.object({ id: Id, measureKey: z.string(), target: z.number(), endOn: CalendarDate, approach: z.string() })),
-    /** The agents of the function's team. `stages` holds the names of the stages each agent owns, in pipeline order. */
-    agents: z.array(z.object({ id: Id, name: z.string(), stages: z.array(z.string()) })),
-    /** `schedule` says when the routine runs, in words. Null for a routine with no schedule. `skills` holds slugs. */
-    routines: z.array(z.object({ id: Id, name: z.string(), schedule: z.string().nullable(), agentName: z.string().nullable(), skills: z.array(z.string()), enabled: z.boolean() })),
-    experiments: z.array(Experiment),
-    hypotheses: z.array(z.object({ id: Id, title: z.string(), statement: z.string(), status: z.enum(["proposed", "testing"]) })),
-  })
-  .meta({ id: "FunctionRecords" });
-export type FunctionRecords = z.infer<typeof FunctionRecords>;

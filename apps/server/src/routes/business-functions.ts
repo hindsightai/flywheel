@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DecisionList, DeliverableTypeCreate, FunctionProgress, FunctionRecords, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DecisionList, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
@@ -15,8 +15,6 @@ export interface BusinessFunctionRouteDeps {
   progress: ProgressService;
   decisions: Pick<DecisionService, "list">;
   functionRemoval: FunctionRemovalService;
-  /** Plan 2026-11-24, Task G1: the records of one function. */
-  records: (companyId: string, businessFunctionId: string) => Promise<FunctionRecords>;
   currentActor: CurrentActorResolver;
   principal: PrincipalResolver;
 }
@@ -110,15 +108,6 @@ const r = {
     request: { params: CompanyScopedIdParam },
     responses: { 200: json("The decisions of the function", DecisionList), 400: errorResponse("Malformed id"), 404: notFound },
   }),
-  /** Plan 2026-11-24, Task G1: what the Plan page shows under the plan. */
-  records: createRoute({
-    method: "get",
-    path: "/api/v1/companies/{companyId}/business-functions/{id}/records",
-    tags,
-    summary: "The records of the function: its active goals, its agents with their stages, its routines, its running tests and its open hypotheses",
-    request: { params: CompanyScopedIdParam },
-    responses: { 200: json("The records of the function", FunctionRecords), 400: errorResponse("Malformed id"), 404: notFound },
-  }),
   removal: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/removal",
@@ -201,10 +190,6 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.decisions, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.decisions.list(companyId, id), 200);
-  });
-  app.openapi(r.records, async (c) => {
-    const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.records(companyId, id), 200);
   });
   app.openapi(r.progress, async (c) => {
     const { companyId, id } = c.req.valid("param");

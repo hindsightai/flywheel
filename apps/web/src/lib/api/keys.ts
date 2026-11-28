@@ -206,7 +206,6 @@ export const queryKeys = {
   decisions: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "decisions"] as const,
   /** Task 9.5: the plan of one function. Under the function, so an answer to its request refreshes it. */
   plan: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "plan"] as const,
-  records: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "records"] as const,
   /**
    * Part 1: ways to do better. The open setup tasks that hold nothing. Under the organization, so an answer to a
    * request, which invalidates the whole organization, refreshes both lists.
