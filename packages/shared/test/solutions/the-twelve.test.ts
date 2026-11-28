@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
 import { slugify } from "../../src/domain/slug";
-import { AGENT_ROLE_CAPABILITIES, HOW_YOU_WORK } from "../../src/domain/roles";
+import { AGENT_ROLE_CAPABILITIES } from "../../src/domain/roles";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "../../src/solutions/index";
 import { connectionWorkTitle } from "../../src/solutions/connection-work";
 import { CONNECTOR_KINDS, findKind } from "../../src/connectors/kinds";
@@ -541,7 +541,7 @@ describe("the draft plan each entry declares", () => {
   });
 });
 
-/** P18: an agent reads every string of an entry, and the working rules. None of them calls the person "the Boss". */
+/** P18: an agent reads every string of an entry. None of them calls the person "the Boss". */
 describe("the words an agent reads", () => {
   it.each(Object.keys(SOLUTIONS))("%s never says Boss", (key) => {
     expect(JSON.stringify(SOLUTIONS[key])).not.toMatch(/\bBoss\b/);
@@ -549,10 +549,6 @@ describe("the words an agent reads", () => {
 
   it.each(Object.keys(SOLUTIONS))("%s never writes \"a\" before a role that starts with a vowel", (key) => {
     for (const role of SOLUTIONS[key]!.roles) expect(charterOfRole(SOLUTIONS[key]!, role.key), `${key}/${role.key}`).not.toMatch(/\b[Aa] [AEIOU][a-z]/);
-  });
-
-  it("the working rules never say Boss", () => {
-    expect(HOW_YOU_WORK).not.toMatch(/\bBoss\b/);
   });
 });
 

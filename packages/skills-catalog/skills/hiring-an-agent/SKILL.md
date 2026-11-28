@@ -1,7 +1,7 @@
 ---
 name: hiring-an-agent
 description: "Open this when the plan lists agents to hire, or when the work needs an agent that the plan does not list. Read here how to write the charter, and what to do while a rule holds the hire."
-version: 8
+version: 9
 tags: [doctrine, delegation]
 builtIn: true
 requires: [handing-work-to-another-agent]
@@ -21,7 +21,7 @@ Do not hire to avoid a task.
 
 Use `hire_agent` with the role, a name, the charter and one sentence on why.
 
-Write the charter for this job. Say what the agent owns. Say the rule that decides whether its work is good. Say which sources it trusts first, and what it does when a source cannot confirm a fact. Keep it under 2,000 characters. The shared working rules are added to every charter, so do not repeat them.
+Write the charter for this job. Say what the agent owns. Say the rule that decides whether its work is good. Say which sources it trusts first, and what it does when a source cannot confirm a fact. Keep it under 2,000 characters. Each agent reads the skills of its team. Do not repeat a method that a skill holds.
 
 Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When the job needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the agent does until the tool connects.
 

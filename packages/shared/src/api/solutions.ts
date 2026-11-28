@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
+import { AgentRole } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableFields, DeliverableMedia, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { ActKind, RuleSetting } from "../domain/guardrails";
@@ -1324,11 +1324,11 @@ export function instanceName(_role: Pick<SolutionRole, "count">, name: string, i
 /**
  * The charter one hire starts with.
  *
- * The role in the solution's words, then what it owns, then the working rules every hire shares. The person
- * reads the same job line in the catalog and in the agent's charter.
+ * The role in the solution's words, then what it owns. The person reads the same job line in the catalog and in
+ * the agent's charter.
  */
 export function composeRoleCharter(input: { roleTitle: string; roleCharter: string; job: string }): string {
-  return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}\n\n${HOW_YOU_WORK}`;
+  return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}`;
 }
 
 /**

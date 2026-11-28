@@ -144,12 +144,9 @@ describe("reading a template", () => {
     expect(instanceName({ count: 2 }, "Editor", 1)).toBe("Editor 2");
   });
 
-  it("puts the title, the role, the job and the shared rules in the charter", () => {
+  it("puts the title, the role and the job in the charter, and ends there", () => {
     const charter = composeRoleCharter({ roleTitle: "Producer", roleCharter: "You own the channel.", job: "Signs off every cut." });
-    expect(charter).toContain("# Producer");
-    expect(charter).toContain("You own the channel.");
-    expect(charter).toContain("Signs off every cut.");
-    expect(charter).toContain("## How you work");
+    expect(charter).toBe("# Producer\n\nYou own the channel.\n\n## What you own\nSigns off every cut.");
   });
 });
 

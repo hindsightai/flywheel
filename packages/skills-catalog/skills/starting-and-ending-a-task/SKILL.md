@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 17
+version: 18
 tags: [doctrine]
 builtIn: true
 ---
@@ -40,7 +40,11 @@ When a step needs something that you do not have:
 
 Then go on with the steps that you can do.
 
+A check can need something that you do not have. Finish and deliver each part that does not depend on the check. Write the check that you did not run in a document on the task. Write why, and who must run the check before someone uses the work.
+
 When you wait on the work of another agent, find its task with `list_tasks`. Give its id in `blockedByTaskIds` of `block_task`. Your task then goes on when that task closes.
+
+When your charter does not cover the task, do not do the work. Write on your task whose work it is, and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
 
 The lead of your team owns the plan. When the plan must change, tell the lead of your team in a comment.
 
@@ -55,6 +59,8 @@ The person decides 3 kinds of things:
 Ask about these with `ask_user_questions`, in the person's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
 
 Do not make one of these choices yourself.
+
+Write that the person approved, accepted, decided or confirmed a thing only when the thread or your prompt shows it. Otherwise write what you did and what you read.
 
 ## What this run can do
 

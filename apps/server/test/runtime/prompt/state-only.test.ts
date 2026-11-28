@@ -41,7 +41,7 @@ describe("the prompt prints state only", () => {
     expect(outsideFences(marked(input).prompt).filter((text) => text.trim() !== "" && !allowed(text))).toEqual([]);
   });
 
-  it.each(runs)("the system prompt of %s is the name line, the charter and the shared rules", (_name, input) => {
+  it.each(runs)("the system prompt of %s is the name line and the charter", (_name, input) => {
     const lines = marked(input).systemPrompt.split("\n").filter((text) => text.trim() !== "");
     expect(lines[0]).toMatch(/^You are «\d+», «\d+» at «\d+»\.$/);
     expect(lines.slice(1).filter((text) => !allowed(text))).toEqual([]);

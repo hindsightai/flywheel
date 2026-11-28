@@ -1,25 +1,6 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base } from "./base";
 
-describe("the rules of today in a charter", () => {
-  it("replaces a charter's frozen copy of the rules with the ones that read today", () => {
-    const stale = "# Trail Cartography\n\nYou make the maps.\n\n## How you work\n\n- Something we no longer say.";
-    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: stale } }).systemPrompt;
-    expect(prompt).toContain("You make the maps.");
-    expect(prompt).toContain("do not stop the company to wait for it");
-    expect(prompt).not.toContain("Something we no longer say");
-  });
-
-  it("gives the rules to a charter that never had them, and keeps the person's own words", () => {
-    const own = "# Route Research\n\nRead only sources the person named.";
-    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: own } }).systemPrompt;
-    expect(prompt).toContain("Read only sources the person named.");
-    expect(prompt).toContain("## How you work");
-    // One copy, not two.
-    expect(prompt.split("## How you work")).toHaveLength(2);
-  });
-});
-
 describe("the charter in the prompt", () => {
   const agent = { ...base.agent, id: "01a1-agent" };
 
@@ -30,24 +11,26 @@ describe("the charter in the prompt", () => {
     expect(systemPrompt).toContain("### Writer");
     expect(systemPrompt).toContain("#### How to work");
     expect(systemPrompt).toContain("##### Notes");
-    const own = systemPrompt.slice(0, systemPrompt.indexOf("## How you work"));
-    expect(own.split("\n").filter((line) => /^ {0,3}#{1,2}(\s|$)/.test(line))).toEqual([]);
+    expect(systemPrompt.split("\n").filter((line) => /^ {0,3}#{1,2}(\s|$)/.test(line))).toEqual([]);
     expect(systemPrompt.split("\n").filter((line) => line === "## How to work")).toEqual([]);
   });
 
-  it("closes a fence the charter left open, so the rules after it are not code", () => {
+  it("closes a fence the charter left open, so the text after the charter is not code", () => {
     const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...agent, charter: "Be brief.\n```js\nconst x = 1;" } });
-    const before = systemPrompt.slice(0, systemPrompt.indexOf("## How you work"));
-    expect(before.split("\n").filter((line) => line.trim().startsWith("```")).length % 2).toBe(0);
+    expect(systemPrompt.split("\n").filter((line) => line.trim().startsWith("```")).length % 2).toBe(0);
   });
 
   it("cuts a charter over 20,000 characters", () => {
     const long = Array.from({ length: 500 }, (_, i) => `Line ${i} of a charter that has grown far too long.`).join("\n");
     const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...agent, charter: long } });
-    const own = systemPrompt.slice(0, systemPrompt.indexOf("## How you work"));
-    expect(own.length).toBeLessThanOrEqual(20_000 + 200);
-    expect(own).toContain("(The prompt shows the first 20,000 characters of the charter.)");
-    expect(systemPrompt).toContain("## How you work");
+    expect(systemPrompt.length).toBeLessThanOrEqual(20_000 + 200);
+    expect(systemPrompt.endsWith("(The prompt shows the first 20,000 characters of the charter.)")).toBe(true);
+  });
+
+  it("prints in full a charter whose agent wrote its own section How you work", () => {
+    const charter = ["# Writer", "", "You write the scripts.", "", "## How you work", "", "- Read 3 sources first.", "", "## What you check", "", "- Each number has a source."].join("\n");
+    const { systemPrompt } = buildRunPrompt({ ...base, agent: { ...agent, charter } });
+    expect(systemPrompt).toBe([`You are ${agent.name}, ${agent.title} at ${base.company.name}.`, "", "### Writer", "", "You write the scripts.", "", "#### How you work", "", "- Read 3 sources first.", "", "#### What you check", "", "- Each number has a source."].join("\n"));
   });
 
   it("says how much of a long charter the system prompt shows, as a fact", () => {

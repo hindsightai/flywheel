@@ -147,7 +147,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("17");
+    expect(String(skill.frontmatter.version)).toBe("18");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
@@ -383,7 +383,7 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring-an-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     const body = skill.files[0]!.body;
     // Part F: the plan lists the agents the team does not have yet under one heading.
     expect(body).toContain("Hire the agents the plan lists under Agents to hire.");

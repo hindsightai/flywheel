@@ -52,8 +52,8 @@
     "sha256": "c164bbae36fa1f1cf6edf7cc0e306192a885971fd94ab537f2d119fe1b0f362c"
   },
   "hiring-an-agent": {
-    "version": "8",
-    "sha256": "ccfe9a9c0a62975d70a24a2bbb786a452af45ccadf6581479ce0d6568096754a"
+    "version": "9",
+    "sha256": "fa7e83db0e5ceb41359c9bfbaad0c4b4a9b8f1b6e4cd526b69ad43e4a4967fa2"
   },
   "inspecting-a-video-before-it-goes-out": {
     "version": "5",
@@ -112,8 +112,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "17",
-    "sha256": "7d9f40d33e8f393025b3d52318b9bf8ff5250f180737a8861fd750a42470c5dd"
+    "version": "18",
+    "sha256": "8854a45bbd11711670012aea90cca0f8a537024d037e74b866bbb91d79e6c568"
   },
   "testing-two-values-of-a-choice": {
     "version": "7",

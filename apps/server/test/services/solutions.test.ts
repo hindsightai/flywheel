@@ -436,12 +436,12 @@ describe("picking a solution", () => {
     for (const row of rows) expect(row.harness?.config).toMatchObject({ model: "gpt-6-astra" });
   });
 
-  it("fills the holes in the charter, and keeps the shared working rules", async () => {
+  it("fills the holes in the charter, and the charter ends after what the role owns", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
     expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
     // Task 2.1: the handle is an answer, so the charter points at the document that holds the answers.
     expect(producer?.charter).toContain('"What the person told the team" name its handle');
-    expect(producer?.charter).toContain("## How you work");
+    expect(producer?.charter.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What you own"]);
     expect(producer?.charter).not.toContain("{{");
   });
 

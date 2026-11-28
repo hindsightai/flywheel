@@ -184,7 +184,7 @@ export const AgentHireByAgent = z
     rationale: z.string().trim().max(2000).default(""),
     /**
      * Part 9, Task 9.3: the charter the lead writes for this job. The role's fixed charter is the fallback when
-     * it is left out. The shared working rules are added to it on every run.
+     * it is left out.
      */
     charter: z.string().trim().min(1).max(HIRE_CHARTER_MAX_CHARS).optional(),
     /**

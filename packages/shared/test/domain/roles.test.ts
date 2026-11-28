@@ -1,4 +1,4 @@
-import { DEFAULT_HIRE_HEARTBEAT, AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "../../src/domain/roles";
+import { DEFAULT_HIRE_HEARTBEAT, AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, harnessConfigForRole, pickDefaultManager } from "../../src/domain/roles";
 
 describe("agent roles", () => {
   it("lists the 12 presets, each with a name, a title, and a charter headed by the title", () => {
@@ -9,7 +9,7 @@ describe("agent roles", () => {
       expect(AGENT_ROLE_NAMES[role].length, role).toBeGreaterThan(0);
       expect(AGENT_ROLE_TITLES[role].length, role).toBeGreaterThan(0);
       expect(AGENT_ROLE_CHARTERS[role], role).toContain(`# ${AGENT_ROLE_TITLES[role]}`);
-      expect(AGENT_ROLE_CHARTERS[role], role).toContain("## How you work");
+      expect(AGENT_ROLE_CHARTERS[role], role).toMatch(/## What you own\n\n(- .+\n)+$/);
     }
     expect(AGENT_ROLE_NAMES.ceo).toBe("CEO");
     expect(AGENT_ROLE_TITLES.ceo).toBe("Chief Executive Officer");
@@ -101,44 +101,5 @@ describe("pickDefaultManager", () => {
   it("ignores a hirer who is gone, and a CEO never reports to anyone", () => {
     expect(pickDefaultManager("researcher", [{ ...chief, status: "retired" }, ceo], chief.id)).toBe(ceo.id);
     expect(pickDefaultManager("ceo", [chief], chief.id)).toBeNull();
-  });
-});
-
-/**
- * What to do when a check needs something nobody has.
- *
- * The rule against recording a sign-off nobody gave was right, and its remedy was "say what you need and wait".
- * So three companies in a row stopped dead: one agent waited six hours on a printer the Boss does not own,
- * another on QGIS, and a third wrote "The Boss accepted the physical print and fold test" instead, which is the
- * fabricated record the rule exists to prevent. Waiting was the only move the charter left.
- */
-describe("a check that needs something the agent does not have", () => {
-  it("tells the agent to deliver the rest and write down the gap, not to stop the company", () => {
-    expect(HOW_YOU_WORK).toContain("do not stop the company to wait for it");
-    expect(HOW_YOU_WORK).toContain("which check was not run");
-    expect(HOW_YOU_WORK).toContain("who has to run it");
-  });
-
-  it("still forbids recording a decision nobody made, and no longer answers it with waiting", () => {
-    expect(HOW_YOU_WORK).toContain("Never write that a person approved, accepted, decided or confirmed anything");
-    expect(HOW_YOU_WORK).not.toContain("say what you need and wait");
-  });
-});
-
-/**
- * A date nobody set.
- *
- * The rule once told an agent that a date ought to look real, so it chose one. A company finished every project
- * in one morning while its projects table read "target: 23 November" on five rows.
- */
-describe("the date on a project", () => {
-  it("is one somebody outside set, or empty, and never a deadline the agent chose", () => {
-    expect(HOW_YOU_WORK).toContain("A project's target date is one somebody outside this company set");
-    expect(HOW_YOU_WORK).toContain("leave it empty");
-    expect(HOW_YOU_WORK).toContain("Never choose a date because it looks like a reasonable");
-  });
-
-  it("no longer tells the agent that dates are real because the world has them", () => {
-    expect(HOW_YOU_WORK).not.toContain("because the outside world has them");
   });
 });

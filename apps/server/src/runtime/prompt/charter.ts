@@ -1,25 +1,6 @@
-import { CHARTER_MAX_CHARS, HOW_YOU_WORK } from "@hindsight-os/shared";
+import { CHARTER_MAX_CHARS } from "@hindsight-os/shared";
 import { safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
-
-/** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
-const RULES_HEADING = "## How you work";
-
-/**
- * The agent's own charter, with the company's working rules as they read today.
- *
- * `composeCharter` baked `HOW_YOU_WORK` into the charter at hire and the row never changed again, so fixing a
- * rule fixed it only for companies created afterwards. A rule that told agents to wait for a person stopped
- * three companies, and after it was corrected every agent already hired went on waiting, because each carried
- * its own frozen copy. Rules are the company's, not the hire's.
- *
- * The agent-specific part above the rules is kept exactly as it is, including any edit the Boss made to it.
- */
-export function withCurrentRules(charter: string): string {
-  const own = charter.split(RULES_HEADING)[0] ?? charter;
-  // The agent writes its own charter. So it gets the plan's safety: a limit, low headings and closed fences.
-  return `${charterBody(own)}\n\n${HOW_YOU_WORK}`.trim();
-}
 
 /** The line that ends a charter the prompt had to cut. */
 export const CHARTER_CUT_NOTE = `(The prompt shows the first ${CHARTER_MAX_CHARS.toLocaleString("en-US")} characters of the charter.)`;
@@ -29,8 +10,11 @@ export function charterBody(body: string): string {
   return safeBody(body, { keepTitle: true, cut: { maxChars: CHARTER_MAX_CHARS, note: CHARTER_CUT_NOTE } });
 }
 
-/** The system prompt: who the agent is, and its charter with the rules of today. The writing rules are a skill that the task prompt prints in every run. */
+/**
+ * The system prompt: who the agent is, and its charter. The agent writes its own charter, so the charter gets the
+ * plan's safety: a limit, low headings and closed fences.
+ */
 export function systemPrompt(input: PromptInput): string {
-  const charter = withCurrentRules(input.agent.charter);
+  const charter = charterBody(input.agent.charter);
   return [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, charter ? `\n${charter}` : ""].join("\n").trim();
 }

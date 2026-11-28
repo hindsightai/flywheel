@@ -1,4 +1,4 @@
-import { ActKind, CONNECTOR_KINDS, HOW_YOU_WORK, SOLUTIONS, TaskStatus } from "@hindsight-os/shared";
+import { ActKind, CONNECTOR_KINDS, SOLUTIONS, TaskStatus } from "@hindsight-os/shared";
 import { apiSection } from "../../../src/runtime/prompt/api";
 import { ALWAYS_SKILLS_CUT_NOTE } from "../../../src/runtime/prompt/skills";
 import { TEAM_RUNTIME_FAULTS_WORDS } from "../../../src/runtime/prompt/team-work";
@@ -245,7 +245,5 @@ export const FACTS: RegExp[] = [
   line(`### ${V} \\(key: ${V}\\)`),
 ];
 
-const SHARED_RULES = new Set(HOW_YOU_WORK.split("\n"));
-
 export const allowed = (text: string): boolean =>
-  KEPT.includes(text) || SHARED_RULES.has(text) || (IMPORTED.includes(text) && !instruction(text)) || [...HEADINGS, ...FACTS].some((pattern) => pattern.test(text));
+  KEPT.includes(text) || (IMPORTED.includes(text) && !instruction(text)) || [...HEADINGS, ...FACTS].some((pattern) => pattern.test(text));
