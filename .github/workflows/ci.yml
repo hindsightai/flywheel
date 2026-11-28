@@ -44,6 +44,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm lint
       - run: pnpm lint:tokens
+      - run: pnpm lint:dead
       - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
       - run: pnpm test:scripts
       - run: pnpm parity:test
