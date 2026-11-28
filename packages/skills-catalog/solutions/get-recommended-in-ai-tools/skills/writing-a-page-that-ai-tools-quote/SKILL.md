@@ -1,7 +1,7 @@
 ---
 name: writing-a-page-that-ai-tools-quote
 description: "Open this when you write a page that AI tools can quote in an answer. Read here which cited sources to read first, how to put the direct answer at the top, and which facts to add."
-version: 2
+version: 3
 tags: [solution, ai-answers, writing]
 requires: []
 ---
@@ -26,7 +26,7 @@ Read these, in this order:
 - Each cited source, in full. Note the facts it gives, the shape it uses and the questions it does not answer.
 - The site's pages on each product the page names: what it does, who it is for, the price and the limits.
 - Two published pages of the site. Read them to hear the voice, then write in it.
-- The lessons in memory about the pages AI tools started to cite.
+- What `recall` returns about the pages AI tools started to cite.
 
 When the notes or the cited sources are missing, tell the lead before you write.
 

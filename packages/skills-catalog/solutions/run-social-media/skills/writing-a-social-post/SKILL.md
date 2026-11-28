@@ -1,7 +1,7 @@
 ---
 name: writing-a-social-post
 description: "Open this when you write or revise a social post. Read here how to write the first line, keep 1 idea in the post, fit the network's form, and pass the edit and score checks."
-version: 1
+version: 2
 tags: [solution, social, writing]
 requires: []
 ---
@@ -24,7 +24,7 @@ Read these, in this order:
   for this network.
 - The examples in the voice guide, and the last ten posts on this network in the post record. Note which ones drew
   replies and shares.
-- The lessons in memory about this network: the subjects, the forms and the slots that worked.
+- What `recall` returns about this network: the subjects, the forms and the slots that worked.
 - Each page the post links to or quotes. Read it in full.
 
 When the voice guide has no voice or no section for this network, tell the Planner before you write. Do not invent a

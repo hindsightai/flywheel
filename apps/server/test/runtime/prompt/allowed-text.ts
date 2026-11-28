@@ -180,7 +180,7 @@ export const FACTS: RegExp[] = [
   line(`- Skill of this stage: ${V}\\.(?: File: ${V}| It is turned off, so this run does not have it\\.)?`),
   line(`- The work product is in ${V} now\\.`),
   line(`- The stages: ${V}(?: \\(${V}\\))?(?: → ${V}(?: \\(${V}\\))?)*`),
-  // capped-sections.ts
+  // library.ts
   line("- \\d+ (?:more document is|more documents are) left out\\."),
   line(`- ${V} \\(${WORD}, ${V}, team ${V}\\)`),
   // outcome.ts

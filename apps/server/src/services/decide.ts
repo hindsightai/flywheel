@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { DECIDE_KINDS, decisions, newId, type Database, type DecideKind, type DecideOutcome } from "@hindsight-os/db";
+import { DECIDE_KINDS, decisions, newId, type Database, type DecideKind } from "@hindsight-os/db";
 import { z } from "zod";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -62,12 +62,11 @@ export interface DecideInput {
   record?: boolean;
 }
 
-export interface DecideResult {
-  /** The model's answer, also when it is `asked`. Null when the model was unreachable. */
-  answer: string | null;
-  confidence: number | null;
-  outcome: DecideOutcome;
-}
+/** `decided` holds an answer. `asked` holds the answer below the threshold, or none from an unsure harness. */
+export type DecideResult =
+  | { outcome: "decided"; answer: string; confidence: number }
+  | { outcome: "asked"; answer: string | null; confidence: number | null }
+  | { outcome: "unreachable"; answer: null; confidence: null };
 
 export interface DecideService {
   decide(input: DecideInput): Promise<DecideResult>;

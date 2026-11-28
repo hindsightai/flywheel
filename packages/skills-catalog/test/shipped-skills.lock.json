@@ -68,8 +68,8 @@
     "sha256": "421d7f45c0fb47363774d39aa80a1928bca7c40907c3592171c400b6038b1ab7"
   },
   "memory-protocol": {
-    "version": "9",
-    "sha256": "dacf8749492383d7dbd0d9eb73de77b0b0a001be800d94b3cd51227d4efda58a"
+    "version": "10",
+    "sha256": "2474ce107071bcc6ddfc6a2dda5438e489209f6d6c6292d60f58adf328c2ac19"
   },
   "metrics-and-ledger": {
     "version": "4",
@@ -124,8 +124,8 @@
     "sha256": "50c24af275df6b746000acb64546bd13d013b9758c23c6da7cd6bada6831b45e"
   },
   "writing-a-channel-post-from-a-published-piece": {
-    "version": "1",
-    "sha256": "38220ab55add06a46087fb04ae380d36de6862ec17865e5e894f8345e9bf4958"
+    "version": "2",
+    "sha256": "0041f2928e04df058c5aef88b365d4a7b38b19fc33cd41ce475a053dfa84c7dc"
   },
   "writing-a-comparison-page": {
     "version": "2",
@@ -136,16 +136,16 @@
     "sha256": "9aad7a60692a87c09057a98342a862ccdef75e01d0edcdb835761fa5149cf548"
   },
   "writing-a-page-that-ai-tools-quote": {
-    "version": "2",
-    "sha256": "97278ce3e22cc909ab2da3d713ee8f05c6f53b480e2d871ff8b31f80f688de7d"
+    "version": "3",
+    "sha256": "86c590eb926ca683b2f05039834db687205a2f71936adc90f32aeaa0016b8db5"
   },
   "writing-a-search-page": {
     "version": "3",
     "sha256": "30131fa90bc9e95fe40d674bba49f204bd90795d03814fae76d5c37c3d901a7d"
   },
   "writing-a-social-post": {
-    "version": "1",
-    "sha256": "8f542652e1ff3445d53a0add4b0620bc292784cfe813c5fa5f94c5af6f5b8171"
+    "version": "2",
+    "sha256": "3f12fac1e346246c023bbddc51e54d045a1105b5638aa7e41fbe4765a0a49f65"
   },
   "writing-an-article": {
     "version": "3",

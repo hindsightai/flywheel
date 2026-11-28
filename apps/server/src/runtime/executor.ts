@@ -52,10 +52,10 @@ import type { RunService } from "./runs";
 import { failsTheRun, fixOf, runtimeFaultOf } from "./runtime-faults";
 import type { Watchdog } from "./watchdog";
 
-/** The memory service as the executor sees it. Without one the prompt holds no page. */
+/** The memory service as the executor sees it. */
 export interface RunMemory {
   /** PRD 4.15.5: the bodies of the pages a run reads, by row id. A page that fails to load is left out. */
-  readPagesForRun?(company: CompanyRow, rows: readonly MemoryPageRow[]): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>>;
+  readPagesForRun(company: CompanyRow, rows: readonly MemoryPageRow[]): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>>;
 }
 
 export interface ExecutorDeps {
@@ -86,7 +86,7 @@ export interface ExecutorDeps {
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
-  memory?: RunMemory | undefined;
+  memory: RunMemory;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
   skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
@@ -563,12 +563,11 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     // PRD 4.7: the north star and the goals of the task's function or, on a check-in, of the team's one function.
     const runFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
-    const memoryDeps = deps.memory;
-    const readPages = memoryDeps?.readPagesForRun ? (rows: readonly MemoryPageRow[]) => memoryDeps.readPagesForRun!(company, rows) : undefined;
+    const readPages = (rows: readonly MemoryPageRow[]) => deps.memory.readPagesForRun(company, rows);
     // Task C4: a task of the kept routine "Plan the schedule" reads the pages as a plan_ahead task does.
     const outcomeTask = task ? { id: task.id, openedWith: task.openedWith ?? null, goalId: task.goalId ?? null, description: task.description, keptKey: routineOfTask?.keptKey ?? null } : null;
     const outcome = runFunctionId
-      ? await outcomeOfRun(db, run.companyId, runFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, ...(readPages ? { readPages } : {}) }).catch((err) => {
+      ? await outcomeOfRun(db, run.companyId, runFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, readPages }).catch((err) => {
           log.warn("the north star was not read; prompt built without it", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
           return null;
         })

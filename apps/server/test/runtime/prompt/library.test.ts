@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { LIBRARY_LIST_MAX_CHARS } from "../../../src/runtime/prompt/capped-sections";
+import { LIBRARY_LIST_MAX_CHARS } from "../../../src/runtime/prompt/library";
 
 /**
  * The run prompt reads the library list of a task on a skill that reads the library. The section has a hard cap, and

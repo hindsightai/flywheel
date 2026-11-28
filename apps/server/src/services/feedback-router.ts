@@ -170,7 +170,6 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       if (d1.outcome === "unreachable") return void (await deps.personRules.fromNote(source));
       // An unsure harness gives `asked` with no answer. The person then chooses.
       if (d1.outcome === "asked") return void (await ask(c));
-      if (d1.answer === null) return void (await deps.personRules.fromNote(source));
       await take(c, d1.answer as NotePath, source);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });

@@ -32,8 +32,7 @@ export interface MemoryServiceDeps {
   /** Task 7.1: the MEMORY slot gives each team its client and bank. */
   banks: OrganizationBanks;
   log: Logger;
-  /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
-  /** Plan Task E2: each look-back report goes to the library, with its team as its tag. */
+  /** Each look-back report goes to the library, with its team as its tag. */
   library?: Pick<LibraryService, "write"> | undefined;
 }
 
@@ -119,8 +118,6 @@ const FIELD_IN_MEMORY = 500;
 /** A title in a list of a memory is cut at this many characters. */
 const TITLE_IN_MEMORY = 200;
 const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text.slice(0, max)}…` : text);
-/** Task B4: the tag of the brief of a task that the person wrote. */
-const briefTag = (taskId: string) => `brief:${taskId}`;
 
 /**
  * Task B4: the lines a person removed from the earlier body and the lines the person added. A line that is in both
@@ -681,9 +678,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * Task B4: a task that a person created: `brief:<task id>`, with the title and the description. The tags are the
-     * task's tags, `person:<user id>` and `brief:<task id>`. A run on the task leaves out its own brief by that tag. A
-     * task of a function scopes to `fn:<slug>`. A task of no function keeps the task's scopes. This never throws.
+     * A task that a person created: the document `brief:<task id>`, with the title and the description. The tags are
+     * the task's tags and `person:<user id>`. A task of a function scopes to `fn:<slug>`. A task of no function keeps
+     * the task's scopes. This never throws.
      */
     async retainBrief(companyId: string, taskId: string, userId: string): Promise<void> {
       try {
@@ -693,7 +690,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const description = task.description?.trim() ? ["", cut(task.description.trim())] : [];
         const content = [`${task.identifier}: ${task.title}`, ...description].join("\n");
         const speaker = await speakerOf(db, companyId, { kind: "user", id: userId });
-        await retainTaskEvent({ companyId, taskId, documentId: `brief:${task.id}`, kind: "feedback", content, context: `a task the person created, ${task.identifier}`, speaker, personId: userId, tags: [briefTag(task.id)], ...(fn ? { scopes: [[fnTag(fn.slug)]] } : {}), timestamp: task.createdAt.toISOString() });
+        await retainTaskEvent({ companyId, taskId, documentId: `brief:${task.id}`, kind: "feedback", content, context: `a task the person created, ${task.identifier}`, speaker, personId: userId, ...(fn ? { scopes: [[fnTag(fn.slug)]] } : {}), timestamp: task.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain brief skipped", { companyId, taskId, error: errorOf(err) });
       }

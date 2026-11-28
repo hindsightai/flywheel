@@ -104,8 +104,7 @@ export interface TaskServiceDeps {
   channels?: ChannelPublishSeam | undefined;
   /** Task C2: a person's comment and a person's task become rules after the commit. The service is built later. */
   personRules?: NoteSeam | undefined;
-  /** Plan Part D: a finding counts for the skill loop. `app.ts` fills the seam once the loop is built. */
-  /** Plan Task E2: a done task on a research skill adds its documents to the library, with its team as their tag. */
+  /** A done task on a research skill adds its documents to the library, with its team as their tag. */
   library?: LibraryResearchSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
@@ -1556,9 +1555,9 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     /**
      * P9 W4: a thumbs up or down on an agent's comment. Nothing is stored on the comment; what happens is the same
-     * thing that happens to an operator's comment — the verdict, with the words it was about, goes to memory in the
-     * agent's scope, so the next run starts knowing what the operator thought of the last one. A verdict on a
-     * person's comment is accepted and retains nothing, as an agent's own comment retains nothing.
+     * thing that happens to an operator's comment: the verdict, with the words it was about, goes to memory in the
+     * agent's scope. A verdict on a person's comment is accepted and retains nothing, as an agent's own comment
+     * retains nothing.
      */
     async reactToComment(companyId: string, commentId: string, reaction: CommentReaction, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);

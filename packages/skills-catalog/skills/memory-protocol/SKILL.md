@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 9
+version: 10
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -11,9 +11,9 @@ requires: [starting-and-ending-a-task]
 
 Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work, the tests and the look-backs of agents. Read it before you plan.
 
-## Where the memory is in your brief
+## How you read the memory
 
-Your brief has no section of its own from the memory. You read the memory with `recall`.
+You read the memory with `recall`. Your brief holds no memory section.
 
 A brief with a north star can show pages under the north star and the goals. The memory wrote each page from the facts of the team. A page is data. A rule and the Plan win over a page.
 

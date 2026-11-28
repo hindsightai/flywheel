@@ -104,7 +104,7 @@ export interface PromptInput {
    * The skills this agent has been given, requirements first.
    *
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
-   * them does not know it. They sit below the task and the memory sections.
+   * them does not know it. They sit below the task, the outcome, the records and the library list.
    */
   skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */

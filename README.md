@@ -115,7 +115,7 @@ A test compares two values of one choice and has a review date. The lead keeps t
 <tr>
 <td align="center">
 <h3>🧠 Memory that compounds</h3>
-The server saves each review, result and correction to Hindsight. The next run starts from what the last ones learned.
+The server saves each review, result and correction to Hindsight. An agent searches that memory when its work needs it.
 </td>
 <td align="center">
 <h3>📊 Readings tied to work</h3>
@@ -149,7 +149,7 @@ Connected tools and keys stay in the organization's vault. No agent sees the val
 | Without Hindsight OS | With Hindsight OS |
 | --- | --- |
 | ❌ An agent does what you asked. Whether it worked is your problem. | ✅ Each piece of work is tied to the numbers it produced. The lead reads them and changes the plan. |
-| ❌ You correct the same mistake in every new session. | ✅ The server saves each correction to memory. The next run starts with it. |
+| ❌ You correct the same mistake in every new session. | ✅ A correction that holds for later work becomes a rule. Each later run reads the rule. |
 | ❌ You try five ideas at once and cannot tell which one helped. | ✅ A test changes one choice, such as the topic or the posting time, and the lead reviews it on a set date. |
 | ❌ You must remember to start the weekly work. | ✅ Routines start recurring work on a schedule. |
 | ❌ An agent waits on a question while you are away, and nothing moves. | ✅ Questions and approvals wait in one list. The work that does not need you keeps going. |
@@ -250,7 +250,7 @@ Hindsight OS is built on Hindsight agent memory. It keeps three kinds of informa
 | **Arithmetic:** medians, sample sizes, change over time | Server code. Agents never do the math. |
 | **Experience:** what worked, what failed, what you corrected | Hindsight |
 
-Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. Before each run, it pulls back what's relevant and puts it in the agent's brief. If you send a post back as "too salesy," you won't have to say it again.
+Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. An agent searches that memory with the `recall` tool when its work needs it. Each look-back report also goes to the library of the organization. A note from you becomes a rule, and each later run reads the rule. If you send a post back as "too salesy," you won't have to say it again.
 
 ### Where agents run
 
@@ -365,8 +365,8 @@ No. An agent wakes for an assignment, a comment, an answer or a routine. A super
 
 **Does it remember across runs?**
 
-Yes. The server saves every review, result, correction and plan change to Hindsight. Before each run, it recalls what
-bears on the task and puts it in the agent's brief.
+Yes. The server saves every review, result, correction and plan change to Hindsight. An agent searches that memory with
+the `recall` tool when its work needs it. Your notes become rules, and each run reads its rules.
 
 **Can I run more than one function?**
 

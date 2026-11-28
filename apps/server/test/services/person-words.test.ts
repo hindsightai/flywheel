@@ -55,7 +55,7 @@ describe("a task the person creates", () => {
     expect(item?.content).toContain("(the person) wrote:");
     expect(item?.content).toContain("Every video opens with a number");
     expect(item?.content).toContain("Do this on each video from now on.");
-    expect(item?.tags).toEqual(expect.arrayContaining(["kind:feedback", `person:${ctx.operator.id}`, "fn:videos", `brief:${task.id}`]));
+    expect(item?.tags).toEqual(expect.arrayContaining(["kind:feedback", `person:${ctx.operator.id}`, "fn:videos"]));
     expect(item?.scopes).toEqual([["fn:videos"]]);
     expect(item?.metadata).toMatchObject({ authority: "person" });
   });

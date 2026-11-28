@@ -481,13 +481,13 @@ describe("the shipped skills", () => {
     for (const solution of Object.values(SOLUTIONS)) expect(solution.skills.filter((skill) => builtIn.has(skill.slug)).map((skill) => skill.slug), solution.key).toEqual([]);
   });
 
-  /** Part E5: the memory-protocol skill says how an agent writes to memory and reads it, and where the brief puts it. */
+  /** The memory-protocol skill says how an agent writes to memory and reads it. */
   describe("memory-protocol", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 9", () => {
-      expect(String(skill().frontmatter.version)).toBe("9");
+    it("is version 10", () => {
+      expect(String(skill().frontmatter.version)).toBe("10");
     });
 
     it("says the agent records what it learns with record_lookback and searches with recall", () => {
@@ -496,8 +496,8 @@ describe("the shipped skills", () => {
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });
 
-    it("says the brief has no section of its own from the memory", () => {
-      expect(body()).toContain("Your brief has no section of its own from the memory.");
+    it("says the brief holds no memory section", () => {
+      expect(body()).toContain("Your brief holds no memory section.");
       expect(body()).not.toContain("What the team learned");
     });
   });
@@ -854,8 +854,8 @@ describe("writing-a-newsletter-issue", () => {
 describe("writing-a-channel-post-from-a-published-piece", () => {
   const skill = craftSkill("distribute-content-on-social", "writing-a-channel-post-from-a-published-piece");
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "Choose the point", "The voice", "The hook", "Give value in the post", "The link and the call to action", "Specifics and sources", "Write and edit", "Score the version before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -882,8 +882,8 @@ describe("writing-a-channel-post-from-a-published-piece", () => {
 describe("writing-a-social-post", () => {
   const skill = craftSkill("run-social-media", "writing-a-social-post");
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The hook", "One idea, in the form the network uses", "Specifics", "The call to action", "The picture", "Links and sources", "Write and edit", "Score the post before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -910,8 +910,8 @@ describe("writing-a-social-post", () => {
 describe("writing-a-page-that-ai-tools-quote", () => {
   const skill = craftSkill("get-recommended-in-ai-tools", "writing-a-page-that-ai-tools-quote");
 
-  it("is version 2 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "What the Researcher's notes give", "The voice", "The direct answer", "Sections that stand alone", "Facts the cited sources leave out", "Sources and the date", "The call to action", "Write and edit", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
