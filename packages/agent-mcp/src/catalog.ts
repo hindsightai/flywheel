@@ -150,10 +150,10 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * Plan Part F, Task F1: the Rules section of the run shows a check for some rules of the person. A review answers
    * each check of its stage for the current version. A done and a send-back of a review need the answers.
    */
-  define({ name: "record_review", title: "Record a review", description: "Record your answers to the checks of the person's rules, for the current version of a work product. The call needs your own open task of that work product. Give checks: for each check its ruleKey, passed as true or false, and a note. The Rules section of your prompt gives each check and its rule key. A new answer to a check replaces your old answer. A done or a send-back of your review needs an answer to each check of your stage. Give lessonChecks: for each lesson its lessonId, passed as true or false, and a note. The section Lessons to check of your prompt gives each lesson and its lesson id. A lesson that fails does not hold your review.", input: { workProductId: Id, checks: z.array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).max(50).nullish(), lessonChecks: z.array(z.object({ lessonId: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).max(50).nullish() }, claims: [], sideEffect: "write", call: async (a, api) => {
-    const { workProductId, checks, lessonChecks } = setOnly(a);
+  define({ name: "record_review", title: "Record a review", description: "Record your answers to the checks of the person's rules, for the current version of a work product. The call needs your own open task of that work product. Give checks: for each check its ruleKey, passed as true or false, and a note. The Rules section of your prompt gives each check and its rule key. A new answer to a check replaces your old answer. A done or a send-back of your review needs an answer to each check of your stage.", input: { workProductId: Id, checks: z.array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().max(2000).nullish() })).min(1).max(50) }, claims: [], sideEffect: "write", call: async (a, api) => {
+    const { workProductId, checks } = setOnly(a);
     try {
-      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/review`, { ...(checks ? { checks } : {}), ...(lessonChecks ? { lessonChecks } : {}) });
+      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/review`, { checks });
     } catch (err) {
       const sentence = refusalSentence(err);
       if (sentence) throw new Error(sentence);

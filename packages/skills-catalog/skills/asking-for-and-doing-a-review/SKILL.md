@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 13
+version: 14
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -36,8 +36,6 @@ The work is the deliverable document. Read it with `read_deliverable`. Review th
 Before you decide, answer every check in the Rules section that applies to this stage. Use record_review. A check you cannot answer is a failed check. Say why in its note.
 
 Mark your review done only when each check of your stage passed. When a check failed, send the work back.
-
-When your prompt has the section "Lessons to check", answer each lesson with `record_review`, in `lessonChecks`. Give the id of the lesson. Give `passed` true when the work follows the lesson, else false. Say why in the `note` of a lesson that failed.
 
 Decide in the same run. Each decision carries a note.
 

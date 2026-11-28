@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { agentSkills, documentRevisions, lessonChecks, lessonInputs, lessonSets, lessons, newId, reviewChecks, ruleHits, ruleTasks, runEvents, runs, skills, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, newId, reviewChecks, ruleHits, ruleTasks, runEvents, skills, type Database, type Executor } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { DomainError, ForbiddenError, NotFoundError } from "../errors";
@@ -8,16 +8,13 @@ import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
-import { leadOfFunction, skillOfTaskColumn, teamOfFunctionId } from "../repos/function-of-task";
+import { leadOfFunction } from "../repos/function-of-task";
 import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
 import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
 import { waitsForStage } from "./stage-graph";
 import type { BoundAgent } from "./agent-api";
-import type { DecideService } from "./decide";
-import { keyOf, type LessonTarget } from "./lessons";
-import type { LessonInputSeam } from "./skill-loop";
 import type { TaskService } from "./tasks";
 
 /**
@@ -206,73 +203,16 @@ export async function writeCheckFailedHits(exec: Executor, companyId: string, bu
   }
 }
 
-/** The body of `record_review`. An older call has no `lessonChecks`. */
+/** The body of `record_review`. */
 export interface RecordReviewInput {
-  checks?: Array<{ ruleKey: string; passed: boolean; note?: string | null | undefined }> | undefined;
-  lessonChecks?: Array<{ lessonId: string; passed: boolean; note?: string | null | undefined }> | undefined;
+  checks: Array<{ ruleKey: string; passed: boolean; note?: string | null | undefined }>;
 }
 
-/**
- * What `record_review` answers: each check of the review, with the answer on the current version, or null. Then each
- * lesson of the skill that made the version, with the newest answer on the version, or null.
- */
+/** What `record_review` answers: each check of the review, with the answer on the current version, or null. */
 export interface RecordedReview {
   workProductId: string;
   revisionId: string;
   checks: Array<{ ruleKey: string; question: string; passed: boolean | null; note: string | null }>;
-  lessonChecks: Array<{ lessonId: string; text: string; passed: boolean | null; note: string | null }>;
-}
-
-/** A lesson missed this many times in a row is an input for the skill loop. */
-export const MISSES_IN_A_ROW = 3;
-/** The longest text of a version that D5 reads. */
-const D5_WORK_MAX = 8_000;
-
-export const D5_INSTRUCTIONS =
-  "The state gives one lesson and one piece of work. Answer yes when the work follows the lesson. Answer no when the work goes against the lesson.";
-
-/** One lesson a review answers: the lesson of the active set of the skill that made the version. */
-export interface LessonToCheck {
-  id: string;
-  key: string;
-  text: string;
-  skillId: string;
-}
-
-/**
- * The lessons a review of this version answers. They are the active lessons of the skill of the task
- * whose run wrote the version. A version that no run wrote, or a task with no skill, has none.
- */
-export async function lessonsToCheck(exec: Executor, companyId: string, revisionId: string): Promise<LessonToCheck[]> {
-  const [made] = await exec
-    .select({ skillId: skillOfTaskColumn })
-    .from(documentRevisions)
-    .innerJoin(runs, eq(runs.id, documentRevisions.runId))
-    .innerJoin(taskRows, eq(taskRows.id, runs.taskId))
-    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, revisionId)))
-    .limit(1);
-  const skillId = made?.skillId;
-  if (!skillId) return [];
-  const rows = await exec
-    .select({ id: lessons.id, lessonKey: lessons.lessonKey, text: lessons.text })
-    .from(lessons)
-    .innerJoin(lessonSets, eq(lessonSets.id, lessons.setId))
-    .where(and(eq(lessonSets.companyId, companyId), eq(lessonSets.skillId, skillId), eq(lessonSets.status, "active")))
-    .orderBy(asc(lessons.position), asc(lessons.createdAt));
-  return rows.map((row) => ({ id: row.id, key: keyOf(row), text: row.text, skillId }));
-}
-
-/** The newest answer to each lesson on one version, by any reviewer or by D5. */
-async function lessonAnswersOf(exec: Executor, companyId: string, revisionId: string, lessonIds: readonly string[]): Promise<Map<string, { passed: boolean; note: string | null }>> {
-  const out = new Map<string, { passed: boolean; note: string | null }>();
-  if (lessonIds.length === 0) return out;
-  const rows = await exec
-    .select({ lessonId: lessonChecks.lessonId, passed: lessonChecks.passed, note: lessonChecks.note })
-    .from(lessonChecks)
-    .where(and(eq(lessonChecks.companyId, companyId), eq(lessonChecks.revisionId, revisionId), inArray(lessonChecks.lessonId, [...lessonIds])))
-    .orderBy(desc(lessonChecks.createdAt), desc(lessonChecks.id));
-  for (const row of rows) if (!out.has(row.lessonId)) out.set(row.lessonId, { passed: row.passed, note: row.note });
-  return out;
 }
 
 export interface ReviewServiceDeps {
@@ -285,10 +225,6 @@ export interface ReviewServiceDeps {
   };
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
-  /** D5 answers a lesson that the reviewer left with no answer, when a backend can decide D5. */
-  decide?: Pick<DecideService, "decide" | "canDecide"> | undefined;
-  /** A lesson missed three times in a row is an input for the skill loop. `app.ts` fills the seam late. */
-  lessonInputs?: LessonInputSeam | undefined;
 }
 
 /** The title of the task that asks the team lead to change the method. A task title is at most 200 characters. */
@@ -474,10 +410,8 @@ export function createReviewService(deps: ReviewServiceDeps) {
     if (!task || task.workProductId !== workProduct.id || task.status === "done" || task.status === "cancelled") {
       throw new ForbiddenError("Record a review from your own open task of this work product.", { code: "forbidden", workProductId });
     }
-    const checks = input.checks ?? [];
-    const answersOfLessons = input.lessonChecks ?? [];
-    const missed: LessonTarget[] = [];
-    const recorded = await db.transaction(async (tx) => {
+    const { checks } = input;
+    return db.transaction(async (tx) => {
       const review = await reviewOfTask(tx, p.companyId, task, p.agentId);
       if (!review?.revision) throw new ChecksUnansweredError("This work product has no version to review. The owner of its stage writes one with write_deliverable.", { workProductId });
       const known = new Set(review.checks.map((check) => check.ruleKey));
@@ -486,24 +420,11 @@ export function createReviewService(deps: ReviewServiceDeps) {
         const list = review.checks.length === 0 ? "This review has no checks." : `The checks of this review are: ${review.checks.map((check) => `${check.ruleKey} "${check.question}"`).join("; ")}.`;
         throw new ChecksUnansweredError(`These keys name no check of this review: ${unknown.join(", ")}. ${list}`, { unknown });
       }
-      const toCheck = await lessonsToCheck(tx, p.companyId, review.revision.id);
-      const lessonIds = new Set(toCheck.map((lesson) => lesson.id));
-      const unknownLessons = answersOfLessons.filter((answer) => !lessonIds.has(answer.lessonId)).map((answer) => answer.lessonId);
-      if (unknownLessons.length > 0) {
-        const list = toCheck.length === 0 ? "This review has no lessons." : `The lessons of this review are: ${toCheck.map((lesson) => `${lesson.id} "${lesson.text}"`).join("; ")}.`;
-        throw new ChecksUnansweredError(`These ids name no lesson of this review: ${unknownLessons.join(", ")}. ${list}`, { unknownLessons });
-      }
       for (const answer of checks) {
         const note = answer.note?.trim() ? answer.note.trim() : null;
         await tx.insert(reviewChecks).values({ id: newId(), companyId: p.companyId, workProductId: workProduct.id, revisionId: review.revision.id, ruleKey: answer.ruleKey, agentId: p.agentId, passed: answer.passed, note });
       }
-      for (const answer of answersOfLessons) {
-        const lesson = toCheck.find((row) => row.id === answer.lessonId)!;
-        const target = await answerLesson(tx, p.companyId, { workProductId: workProduct.id, businessFunctionId: workProduct.businessFunctionId, revisionId: review.revision.id }, lesson, { passed: answer.passed, note: answer.note?.trim() ? answer.note.trim() : null, agentId: p.agentId });
-        if (target) missed.push(target);
-      }
       const after = (await reviewOfTask(tx, p.companyId, task, p.agentId))!;
-      const lessonAnswers = await lessonAnswersOf(tx, p.companyId, review.revision.id, toCheck.map((lesson) => lesson.id));
       return {
         workProductId: workProduct.id,
         revisionId: review.revision.id,
@@ -511,87 +432,8 @@ export function createReviewService(deps: ReviewServiceDeps) {
           const answer = after.answers.get(check.ruleKey);
           return { ruleKey: check.ruleKey, question: check.question, passed: answer ? answer.passed : null, note: answer?.note ?? null };
         }),
-        lessonChecks: toCheck.map((lesson) => {
-          const answer = lessonAnswers.get(lesson.id);
-          return { lessonId: lesson.id, text: lesson.text, passed: answer ? answer.passed : null, note: answer?.note ?? null };
-        }),
       };
     });
-    // After the commit: the skill loop counts each new input. A refresh starts only when the organization turns it on.
-    for (const target of missed) deps.lessonInputs?.added(p.companyId, target);
-    // D5 answers each lesson that has no answer on this version. It runs in the background, and it never throws.
-    const open = recorded.lessonChecks.filter((lesson) => lesson.passed === null);
-    if (open.length > 0 && deps.decide?.canDecide("d5")) {
-      const running = answerByModel(p.companyId, { workProductId: workProduct.id, businessFunctionId: workProduct.businessFunctionId, revisionId: recorded.revisionId }).catch((err: unknown) =>
-        log.warn("D5 did not answer the lessons of a review", { companyId: p.companyId, workProductId: workProduct.id, error: err instanceof Error ? err.message : String(err) }),
-      );
-      background.add(running);
-      void running.finally(() => background.delete(running));
-    }
-    return recorded;
-  }
-
-  /**
-   * One answer to one lesson, on the caller's transaction. The counts follow the newest answer of each
-   * version: a second answer on the same version replaces the first in the counts. A miss adds one to `times_missed`
-   * and to `missed_in_a_row`. A pass sets `missed_in_a_row` to 0. The third miss in a row writes one input with kind
-   * `finding` for the skill. Answers the target of that input, or null.
-   */
-  async function answerLesson(
-    tx: Executor,
-    companyId: string,
-    work: { workProductId: string; businessFunctionId: string | null; revisionId: string },
-    lesson: LessonToCheck,
-    answer: { passed: boolean; note: string | null; agentId: string | null },
-  ): Promise<LessonTarget | null> {
-    const [locked] = await tx.select().from(lessons).where(and(eq(lessons.companyId, companyId), eq(lessons.id, lesson.id))).for("update");
-    if (!locked) return null;
-    const before = (await lessonAnswersOf(tx, companyId, work.revisionId, [lesson.id])).get(lesson.id);
-    const checkId = newId();
-    await tx.insert(lessonChecks).values({ id: checkId, companyId, lessonId: lesson.id, workProductId: work.workProductId, revisionId: work.revisionId, agentId: answer.agentId, passed: answer.passed, note: answer.note });
-    if (before && before.passed === answer.passed) return null;
-    const timesMissed = answer.passed ? (before ? Math.max(locked.timesMissed - 1, 0) : locked.timesMissed) : locked.timesMissed + 1;
-    const missedInARow = answer.passed ? 0 : locked.missedInARow + 1;
-    await tx.update(lessons).set({ timesMissed, missedInARow }).where(eq(lessons.id, lesson.id));
-    if (answer.passed || missedInARow !== MISSES_IN_A_ROW) return null;
-    const teamId = await teamOfFunctionId(tx, companyId, work.businessFunctionId);
-    if (!teamId) return null;
-    const notes = (
-      await tx
-        .select({ note: lessonChecks.note })
-        .from(lessonChecks)
-        .where(and(eq(lessonChecks.companyId, companyId), eq(lessonChecks.lessonId, lesson.id), eq(lessonChecks.passed, false)))
-        .orderBy(desc(lessonChecks.createdAt), desc(lessonChecks.id))
-        .limit(MISSES_IN_A_ROW)
-    )
-      .map((row) => row.note)
-      .filter((note): note is string => Boolean(note));
-    const text = [`The work missed this lesson ${MISSES_IN_A_ROW} times in a row: ${lesson.text}`, ...(notes.length > 0 ? [`The notes of the reviews: ${notes.join(" ")}`] : [])].join("\n");
-    await tx.insert(lessonInputs).values({ id: newId(), companyId, teamId, skillId: lesson.skillId, agentId: null, kind: "finding", authority: "agent", sourceRef: `lesson-missed:${lesson.key}:${checkId}`, text });
-    return { skillId: lesson.skillId };
-  }
-
-  /** D5 on each lesson of the version with no answer. A decided answer is written with no agent. */
-  async function answerByModel(companyId: string, work: { workProductId: string; businessFunctionId: string | null; revisionId: string }): Promise<void> {
-    const decide = deps.decide;
-    if (!decide) return;
-    const toCheck = await lessonsToCheck(db, companyId, work.revisionId);
-    const answered = await lessonAnswersOf(db, companyId, work.revisionId, toCheck.map((lesson) => lesson.id));
-    const revision = await findRevisionById(db, companyId, work.revisionId);
-    const body = (revision?.body ?? "").slice(0, D5_WORK_MAX);
-    const missed: LessonTarget[] = [];
-    for (const lesson of toCheck.filter((row) => !answered.has(row.id))) {
-      const result = await decide.decide({ companyId, decision: "d5", state: `The lesson: ${lesson.text}\n\nThe work:\n${body}`, instructions: D5_INSTRUCTIONS, options: ["yes", "no"], subjectRef: `lesson:${lesson.id}` });
-      if (result.outcome !== "decided" || (result.answer !== "yes" && result.answer !== "no")) continue;
-      const passed = result.answer === "yes";
-      const target = await db.transaction(async (tx) => {
-        // A reviewer can answer while the model thinks. Then the reviewer's answer stands.
-        if ((await lessonAnswersOf(tx, companyId, work.revisionId, [lesson.id])).has(lesson.id)) return null;
-        return answerLesson(tx, companyId, work, lesson, { passed, note: "The decision model answered this lesson.", agentId: null });
-      });
-      if (target) missed.push(target);
-    }
-    for (const target of missed) deps.lessonInputs?.added(companyId, target);
   }
 
   return { record, afterFailures, checkFailures, idle };

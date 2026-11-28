@@ -4,7 +4,7 @@ This runner sets the threshold of each decision of the decision model `hs-decide
 `docs/superpowers/plans/2026-11-22-how-memory-drives-improvement.md`. Spec §10 of
 `docs/superpowers/specs/2026-11-22-how-memory-drives-improvement.md` says why a threshold needs a calibration.
 
-Task A3 calibrates D1 and D2. Task D4 calibrates D3, D4 and D5 with the same format and runner.
+Task A3 calibrates D1 and D2. Task D4 calibrates D3 and D4 with the same format and runner.
 
 ## When to run it
 
@@ -21,7 +21,7 @@ A labeled set is a JSONL file. One line is one case:
 
 | Field | What it holds |
 | --- | --- |
-| `decision` | `d1` to `d5`. |
+| `decision` | `d1` to `d4`. |
 | `state` | The text the model reads. Build it as the caller builds it. |
 | `options` | The options of the case. A yes or no decision has `"yes"` and `"no"`. |
 | `label` | The correct option, set by hand. It must be one of the options. |

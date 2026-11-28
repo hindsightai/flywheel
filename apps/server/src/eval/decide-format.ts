@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { D1_INSTRUCTIONS, D2_INSTRUCTIONS } from "../services/decide-instructions";
 
-export const DECISIONS = ["d1", "d2", "d3", "d4", "d5"] as const;
+export const DECISIONS = ["d1", "d2", "d3", "d4"] as const;
 export type CalibratedDecision = (typeof DECISIONS)[number];
 
 /** The step of the confidence table. */
@@ -34,7 +34,7 @@ const Case = z.object({
 });
 export type LabeledCase = z.infer<typeof Case> & { line: number; instructions: string };
 
-const YES_NO_DECISIONS = new Set<CalibratedDecision>(["d3", "d5"]);
+const YES_NO_DECISIONS = new Set<CalibratedDecision>(["d3"]);
 
 /** The cases of a JSONL text. A bad line throws an error that names its line number. Blank lines are skipped. */
 export function parseLabeledSet(text: string): LabeledCase[] {

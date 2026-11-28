@@ -13,25 +13,17 @@ export interface AgentReviewRouteDeps {
   reviews: Pick<ReviewService, "record">;
 }
 
-/** Plan Task F2: `lessonChecks` is new. A call from before it gives `checks` only, and still works. */
-const RecordReviewBody = z
-  .object({
-    checks: z
-      .array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().trim().max(2000).nullish() }))
-      .max(50)
-      .default([]),
-    lessonChecks: z
-      .array(z.object({ lessonId: Id, passed: z.boolean(), note: z.string().trim().max(2000).nullish() }))
-      .max(50)
-      .default([]),
-  })
-  .refine((body) => body.checks.length + body.lessonChecks.length > 0, { message: "Give at least one answer in checks or lessonChecks." });
+const RecordReviewBody = z.object({
+  checks: z
+    .array(z.object({ ruleKey: Id, passed: z.boolean(), note: z.string().trim().max(2000).nullish() }))
+    .min(1)
+    .max(50),
+});
 
 const RecordedReview = z.object({
   workProductId: Id,
   revisionId: Id,
   checks: z.array(z.object({ ruleKey: Id, question: z.string(), passed: z.boolean().nullable(), note: z.string().nullable() })),
-  lessonChecks: z.array(z.object({ lessonId: Id, text: z.string(), passed: z.boolean().nullable(), note: z.string().nullable() })),
 });
 
 /** Plan Part F, Task F1: `record_review`. The reviewer answers the checks of the person's rules for the current version. */
@@ -39,15 +31,15 @@ const recordReviewRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/work-products/{id}/review",
   tags: ["Agent (work products)"],
-  summary: "record_review: answer the checks of the person's rules, and the lessons of the skill that made it, for the current version of the deliverable",
+  summary: "record_review: answer the checks of the person's rules for the current version of the deliverable",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: RecordReviewBody } } } },
   responses: {
     200: { description: "Each check of the review, with its answer", content: { "application/json": { schema: RecordedReview } } },
-    400: errorResponse("No answer in checks or in lessonChecks"),
+    400: errorResponse("No checks"),
     401: errorResponse("No agent key or no run"),
     403: errorResponse("Not the agent's own open task of the work product"),
     404: errorResponse("Work product not found"),
-    422: errorResponse("A key that names no check of this review, an id that names no lesson of it, or no version to review"),
+    422: errorResponse("A key that names no check of this review, or no version to review"),
   },
 });
 

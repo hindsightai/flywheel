@@ -1406,15 +1406,12 @@ describe("use_skill, record_reflection and search_library", () => {
     expect(t.description).toContain("teams");
   });
 
-  /** Plan Task F2: a reviewer that sends only checks sends the call it sent before. */
-  it("record_review sends checks alone as before, and lessonChecks when given", async () => {
+  it("record_review sends the checks", async () => {
     const t = tool("record_review");
     const { calls, api } = record();
     await t.call(z.object(t.input).parse({ workProductId: "wp1", checks: [{ ruleKey: "k1", passed: true }] }), api, env);
-    await t.call(z.object(t.input).parse({ workProductId: "wp1", lessonChecks: [{ lessonId: "l1", passed: false, note: "n" }] }), api, env);
     expect(calls).toEqual([
       { method: "POST", path: "/api/v1/agents/me/work-products/wp1/review", body: { checks: [{ ruleKey: "k1", passed: true }] } },
-      { method: "POST", path: "/api/v1/agents/me/work-products/wp1/review", body: { lessonChecks: [{ lessonId: "l1", passed: false, note: "n" }] } },
     ]);
   });
 

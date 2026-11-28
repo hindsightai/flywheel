@@ -7,7 +7,7 @@ import type { HarnessDecider } from "./decide-harness";
 import defaultThresholds from "./decide-thresholds.json" with { type: "json" };
 
 /**
- * Spec §5: the decisions D1 to D5. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
+ * Spec §5: the decisions D1 to D4. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
  * it is configured and a calibration opened the decision. Else the harness answers: the agent CLI of the instance
  * (decide-harness.ts). Each backend has its own threshold. Below it, the outcome is `asked`, and the caller asks the
  * person. When no backend answers, the outcome is `unreachable`, and the caller does what it did before the model.
@@ -22,9 +22,12 @@ export const HARNESS_OPEN_THRESHOLD = 0;
 export type DecideBackend = "decide_model" | "fake" | "claude_local" | "codex_local";
 export const DECIDE_TIMEOUT_MS = 5_000;
 
-/** Spec §5: D3 and D5 are yes or no questions. The others are a choice of one option. */
-const YES_NO: ReadonlySet<DecideKind> = new Set<DecideKind>(["d3", "d5"]);
-export const isYesNo = (decision: DecideKind): boolean => YES_NO.has(decision);
+/** The decisions that a caller asks. The column `decisions.decision` admits `d5` too, because an old row can hold it. */
+const ASKED = ["d1", "d2", "d3", "d4"] as const satisfies readonly DecideKind[];
+export type AskedDecision = (typeof ASKED)[number];
+
+/** Spec §5: D3 is a yes or no question. The others are a choice of one option. */
+export const isYesNo = (decision: AskedDecision): boolean => decision === "d3";
 
 const ThresholdEntry = z.object({
   threshold: z.number().min(0).max(CLOSED_THRESHOLD).optional(),
@@ -37,7 +40,7 @@ const ThresholdEntry = z.object({
 });
 export const ThresholdsFile = z.object({
   note: z.string().optional(),
-  decisions: z.partialRecord(z.enum(["d1", "d2", "d3", "d4", "d5"]), ThresholdEntry),
+  decisions: z.partialRecord(z.enum(ASKED), ThresholdEntry),
 });
 export type Thresholds = z.infer<typeof ThresholdsFile>;
 
@@ -56,7 +59,7 @@ const ModelResponse = z.object({ answers: z.object({ q: ModelAnswer }) });
 
 export interface DecideInput {
   companyId: string;
-  decision: DecideKind;
+  decision: AskedDecision;
   /** What the model reads: the comment, the work product, the lesson. */
   state: string;
   /** The question and its tests. They hold for any domain. */
@@ -83,9 +86,9 @@ export interface DecideService {
    * answer. False: the caller does not ask, and does what it did before the model. In fake mode, only the calibration
    * counts, as no harness runs in a test.
    */
-  canDecide(decision: DecideKind): boolean;
+  canDecide(decision: AskedDecision): boolean;
   /** The fake mode answers from this map, by decision. A decision with no answer here is `unreachable`. */
-  fake: Map<DecideKind, ModelAnswer>;
+  fake: Map<AskedDecision, ModelAnswer>;
 }
 
 export interface DecideDeps {
@@ -112,7 +115,7 @@ export function requestBody(input: Pick<DecideInput, "decision" | "state" | "ins
 }
 
 /** The answer and its confidence, or null when the answer does not fit the question. */
-export function readAnswer(decision: DecideKind, options: string[], answer: ModelAnswer, noulMeans: "yes" | "no"): { answer: string; confidence: number } | null {
+export function readAnswer(decision: AskedDecision, options: string[], answer: ModelAnswer, noulMeans: "yes" | "no"): { answer: string; confidence: number } | null {
   if (isYesNo(decision)) {
     if (answer.type !== "noul") return null;
     const yes = noulMeans === "yes" ? answer.noul : 1 - answer.noul;
@@ -124,14 +127,14 @@ export function readAnswer(decision: DecideKind, options: string[], answer: Mode
 
 export function createDecideService(deps: DecideDeps): DecideService {
   const thresholds = deps.thresholds ?? loadThresholds(deps.config.decideThresholdsFile);
-  const fake = new Map<DecideKind, ModelAnswer>();
+  const fake = new Map<AskedDecision, ModelAnswer>();
   const doFetch = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DECIDE_TIMEOUT_MS;
   const { decideUrl, decideApiKey, decideMode } = deps.config;
   /** With no key, HOS does not call the hosted model. Another URL is a model that a person runs. */
   const modelConfigured = !(decideApiKey === undefined && decideUrl.replace(/\/+$/, "") === HOSTED_DECIDE_URL);
   const harness = decideMode === "real" ? deps.harness : undefined;
-  const calibrated = (decision: DecideKind) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD;
+  const calibrated = (decision: AskedDecision) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD;
 
   /** The model's answer, or null when it cannot be reached or answers out of shape. */
   async function ask(input: DecideInput): Promise<ModelAnswer | null> {

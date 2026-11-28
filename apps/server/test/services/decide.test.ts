@@ -101,7 +101,7 @@ describe("the decision model client", () => {
     model.respond = choice("lesson", 0.99);
     expect(await service({ thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ outcome: "asked" });
     const shipped = loadThresholds(undefined);
-    for (const kind of ["d1", "d2", "d3", "d4", "d5"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
+    for (const kind of ["d1", "d2", "d3", "d4"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
   });
 
   it("is unreachable on a timeout, a 500, a 400, an answer out of the options, and the hosted URL with no key", async () => {
@@ -236,7 +236,7 @@ describe("the decision model client", () => {
     it("can decide each decision with a harness, and only the calibrated ones without one or in fake mode", async () => {
       const h = fakeHarness(lesson);
       const real = withHarness(h.harness, { thresholds: { decisions: {} } });
-      for (const kind of ["d1", "d2", "d3", "d4", "d5"] as const) expect(real.canDecide(kind)).toBe(true);
+      for (const kind of ["d1", "d2", "d3", "d4"] as const) expect(real.canDecide(kind)).toBe(true);
       const fake = withHarness(h.harness, { mode: "fake" });
       expect([fake.canDecide("d1"), fake.canDecide("d2")]).toEqual([true, false]);
       const none = service();

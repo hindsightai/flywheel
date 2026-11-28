@@ -470,15 +470,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const decisions = createDecisionService({ db: deps.db, memory });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
   // Without the decision model, the harness of the instance decides (the owner's decision of 2026-11-23).
-  // Built before the reviews, because a review runs D5 on a lesson that the reviewer left with no answer.
   const decide = createDecideService({
     db: deps.db,
     log: deps.log,
     config,
     harness: createHarnessDecider({ log: deps.log, harness: instanceHarness(registry), env: (companyId) => loadHarnessSecrets(secrets, companyId) }),
   });
-  // Plan Part F: a review answers each check of the person's rules, and each lesson of the skill that made the work.
-  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, decide, lessonInputs: lessonInputsRef, skillCatalog });
+  // Plan Part F: a review answers each check of the person's rules.
+  const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // Plan Task F1: an agent names the skill of its task, records its reflection and searches the library.
   const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
