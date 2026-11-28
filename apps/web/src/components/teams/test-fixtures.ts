@@ -139,6 +139,7 @@ export const routineIds = {
 
 export const routine = (overrides: Partial<Routine> = {}): Routine => ({
   id: routineIds.dailyStart,
+  documentIds: [],
   name: "Daily start",
   description: "The Producer plans the day.",
   instructions: "Plan the day.",

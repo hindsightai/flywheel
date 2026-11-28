@@ -318,9 +318,12 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
+    expect(body).toContain("For each routine, decide which documents each of its runs needs in full.");
+    expect(body).toContain("Give the ids of those documents in `documentIds` of `create_routine` or `update_routine`.");
+    expect(body).toContain("When a run reads no document, give no document.");
     expect(body).toContain("Change the plan for these events only:");
     expect(body).toContain("You send back 1 work product, or you find 1 fault in 1 work product. Write the change in the note of the send-back.");
     expect(body).toContain("Change only the part that the event affects.");

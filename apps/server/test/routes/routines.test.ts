@@ -669,6 +669,7 @@ describe("routines.createWithin", () => {
   const definition = (over: Partial<RoutineCreate> = {}): RoutineCreate => ({
     name: "Check the cards",
     description: "From the plan the Boss approved.",
+    documentIds: [],
     instructions: "Read each card and fix what has changed.",
     taskTitle: "Check the cards: {date}",
     agentId: null,
@@ -877,5 +878,61 @@ describe("a routine that the server keeps (plan 2026-11-24, Part C)", () => {
 
   it("gives a routine that nobody keeps no key", async () => {
     expect((await make()).keptKey).toBeNull();
+  });
+});
+
+describe("the documents of a routine", () => {
+  const aDocument = (key: string, body: string) => ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key, title: `Title of ${key}`, body }, { kind: "user", id: ctx.operator.id });
+  const attachedOf = async (taskId: string) => (await json<{ attachedDocuments: Array<{ id: string; addedBy: unknown }> }>("GET", `/tasks/${taskId}`)).attachedDocuments;
+
+  it("opens a task with the 2 documents of the routine attached, in the order of the routine", async () => {
+    const [guide, facts] = [await aDocument("style-guide", "a".repeat(300)), await aDocument("fact-sheet", "b".repeat(200))];
+    const routine = await make({ documentIds: [facts.id, guide.id], skipWhenOpen: false });
+    expect(routine.documentIds).toEqual([facts.id, guide.id]);
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(run).toMatchObject({ outcome: "materialised", detail: "" });
+    expect(await attachedOf(run.taskId!)).toMatchObject([
+      { id: facts.id, addedBy: null },
+      { id: guide.id, addedBy: null },
+    ]);
+  });
+
+  it("opens a task with no attached document when the routine has none", async () => {
+    const routine = await make();
+    expect(routine.documentIds).toEqual([]);
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(run.outcome).toBe("materialised");
+    expect(await attachedOf(run.taskId!)).toEqual([]);
+  });
+
+  it("leaves out a document that someone deleted, and the run says so", async () => {
+    const [guide, facts] = [await aDocument("style-guide", "a".repeat(300)), await aDocument("fact-sheet", "b".repeat(200))];
+    const routine = await make({ documentIds: [guide.id, facts.id] });
+    expect((await ctx.request("DELETE", `${base()}/documents/${guide.id}`)).status).toBe(204);
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(run).toMatchObject({ outcome: "materialised", detail: "1 document of the routine is deleted. The task does not have it." });
+    expect((await attachedOf(run.taskId!)).map((one) => one.id)).toEqual([facts.id]);
+  });
+
+  it("writes a revision with the new list when the list changes, and a restore brings the old list back", async () => {
+    const [guide, facts] = [await aDocument("style-guide", "a".repeat(300)), await aDocument("fact-sheet", "b".repeat(200))];
+    const routine = await make({ documentIds: [guide.id] });
+    const changed = await json<Routine>("PATCH", `/routines/${routine.id}`, { documentIds: [facts.id, guide.id] });
+    expect(changed).toMatchObject({ documentIds: [facts.id, guide.id], revisionCount: 2 });
+    const revisions = (await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id))).sort((a, b) => a.revisionNumber - b.revisionNumber);
+    expect(revisions.map((revision) => (revision.definition as { documentIds: string[] }).documentIds)).toEqual([[guide.id], [facts.id, guide.id]]);
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.documentIds).toEqual([guide.id]);
+  });
+
+  it("refuses a document that is not in the organization with 422, and the routine stays as it was", async () => {
+    const guide = await aDocument("style-guide", "a".repeat(300));
+    const routine = await make({ documentIds: [guide.id] });
+    const missing = newId();
+    const res = await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { documentIds: [guide.id, missing] });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { details: unknown } }).error.details).toEqual({ field: "documentIds", documentId: missing });
+    expect((await json<Routine>("GET", `/routines/${routine.id}`)).documentIds).toEqual([guide.id]);
+    expect((await ctx.request("POST", `${base()}/routines`, { name: "Evening", taskTitle: "Evening", documentIds: [missing] })).status).toBe(422);
   });
 });

@@ -1,0 +1,2 @@
+-- The documents that a routine gives to each task that it opens. A routine that exists gets the empty list.
+ALTER TABLE "hindsight_os"."routines" ADD COLUMN "document_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;

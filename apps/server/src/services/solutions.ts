@@ -828,6 +828,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         {
           name: fillVariables(routine.name, values),
           description: `Runs for ${name}.`,
+          documentIds: [],
           instructions: fillVariables(routine.instruction, values),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,

@@ -1052,6 +1052,11 @@
     "select": "Select a document to read it.",
     "list": "Documents",
     "attached": "Attached",
+    "choice": {
+      "size": "{chars} characters",
+      "none": "This business function has no documents.",
+      "other": "{count, plural, one {1 more document is attached. It is not a document of this business function.} other {# more documents are attached. They are not documents of this business function.}}"
+    },
     "revisionLabel": "Revision {n}",
     "by": "by {author}",
     "current": "Current",
@@ -3104,6 +3109,10 @@
       "filter": "Filter skills",
       "none": "No skill is available to this routine. Add a skill on the Skills page.",
       "noMatch": "No skill matches the filter."
+    },
+    "documents": {
+      "title": "Documents",
+      "hint": "Each task that this routine makes gets the checked documents in full."
     },
     "taskTitle": "Task title",
     "taskTitleHint": "'{'date'}', '{'time'}' and '{'name'}' are filled in, so a month of runs is not one repeated line.",

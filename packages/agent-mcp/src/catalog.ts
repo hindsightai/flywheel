@@ -720,7 +720,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "create_routine",
     title: "Create a routine",
     description:
-      "Create work that repeats on a schedule. Only the team lead may do this. Give businessFunctionId for your team's function. Give name and instructions: what one run does. Give schedule: five cron fields and a timezone. Give assignTo: the id of the agent of your team that does the work. Give skills: the slugs of the skills the routine's task uses. Give the reason: what the person asked or what the work needs. Each run makes one task for that agent.",
+      "Create work that repeats on a schedule. Only the team lead may do this. Give businessFunctionId for your team's function. Give name and instructions: what one run does. Give schedule: five cron fields and a timezone. Give assignTo: the id of the agent of your team that does the work. Give skills: the slugs of the skills the routine's task uses. Give documentIds: the ids of the documents that each task of the routine needs in full. The server attaches them to each task, and the prompt of the task prints them. Give the reason: what the person asked or what the work needs. Each run makes one task for that agent.",
     input: {
       businessFunctionId: Id,
       name: z.string().min(1).max(120),
@@ -728,6 +728,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       schedule: z.object({ cron: z.string().min(1).max(100), timezone: z.string().min(1).max(64).default("UTC") }),
       assignTo: Id,
       skills: z.array(z.string()).max(20).optional(),
+      documentIds: z.array(Id).max(20).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
@@ -741,6 +742,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         businessFunctionId: a.businessFunctionId,
         trigger: { kind: "schedule", schedule: { kind: "cron", expression: a.schedule.cron, timeZone: a.schedule.timezone }, enabled: true },
         ...(a.skills !== undefined ? { skills: a.skills } : {}),
+        ...(a.documentIds !== undefined ? { documentIds: a.documentIds } : {}),
         reason: a.reason,
       }),
   }),
@@ -758,7 +760,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "update_routine",
     title: "Change a routine",
     description:
-      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), skills, or enabled. Give skills: the slugs of the skills the routine's task uses. The list replaces the routine's skills. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the person showed. Every change is kept, so the person can put back the version before it." + LINK_WORDS,
+      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), skills, documentIds, or enabled. Give skills: the slugs of the skills the routine's task uses. The list replaces the routine's skills. Give documentIds: the ids of the documents that each task of the routine needs in full. The list replaces the routine's documents. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the person showed. Every change is kept, so the person can put back the version before it." + LINK_WORDS,
     input: {
       routineId: Id,
       name: z.string().min(1).max(120).optional(),
@@ -766,6 +768,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       schedule: z.object({ cron: z.string().min(1).max(100), timezone: z.string().min(1).max(64).default("UTC") }).optional(),
       assignTo: Id.optional(),
       skills: z.array(z.string()).max(20).optional(),
+      documentIds: z.array(Id).max(20).optional(),
       enabled: z.boolean().optional(),
       reason: z.string().min(1).max(500),
       ...ReasonLinkInput,
@@ -779,6 +782,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ...(a.schedule ? { schedule: { kind: "cron", expression: a.schedule.cron, timeZone: a.schedule.timezone } } : {}),
         ...(a.assignTo !== undefined ? { agentId: a.assignTo } : {}),
         ...(a.skills !== undefined ? { skills: a.skills } : {}),
+        ...(a.documentIds !== undefined ? { documentIds: a.documentIds } : {}),
         ...(a.enabled !== undefined ? { enabled: a.enabled } : {}),
         ...(a.hypothesisId ? { hypothesisId: a.hypothesisId } : {}),
         ...(a.goalId ? { goalId: a.goalId } : {}),

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Actor } from "./actors";
-import { TaskStatus } from "./tasks";
+import { AttachedDocumentIds, TaskStatus } from "./tasks";
 import { Id, Slug } from "../domain/slug";
 import { ReasonLinkFields } from "./reason-link";
 
@@ -145,6 +145,8 @@ export const Routine = z
     keptKey: z.string().nullable(),
     /** Plan 2026-11-24, Part B: the skills the routine gives to the run of its task, with the agent's own skills. */
     skills: z.array(RoutineSkill),
+    /** The documents that each task of the routine gets as attached, in the order of the prompt. */
+    documentIds: z.array(Id),
     triggers: z.array(RoutineTrigger),
     /** The last firing, so the list can say when and how it went without a second request. */
     lastRun: RoutineRun.nullable(),
@@ -190,6 +192,8 @@ export const RoutineCreate = z
     skipWhenQuiet: z.boolean().default(false),
     /** The slugs of the skills the routine gives to the run of its task. */
     skills: RoutineSkillSlugs.default([]),
+    /** The documents that each task of the routine gets as attached. */
+    documentIds: AttachedDocumentIds.default([]),
     /** Created with its first trigger, so a routine is never a definition with no way to start. */
     trigger: RoutineTriggerCreate.nullable().default(null),
     /** Part 6, Task 6.2: why the team needs the routine. An agent must give one. The progress route lists it. */
@@ -215,6 +219,8 @@ export const RoutinePatch = z
     skipWhenQuiet: z.boolean().optional(),
     /** The slugs of the skills the routine gives to its task's run. The list replaces the whole list. */
     skills: RoutineSkillSlugs.optional(),
+    /** The documents that each task of the routine gets as attached. The list replaces the whole list. */
+    documentIds: AttachedDocumentIds.optional(),
     /** A new clock for the routine's one schedule trigger. A routine with no schedule trigger, or with two, is refused. */
     schedule: RoutineSchedule.optional(),
     /** The sentence that goes on the revision this patch writes. An agent must give it: it is the reason for the change. */

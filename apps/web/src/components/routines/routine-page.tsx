@@ -24,6 +24,7 @@ import { useSkills } from "@/lib/api/skills";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { DocumentChoice } from "@/components/documents/document-choice";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
@@ -113,7 +114,11 @@ function Overview({ routineId }: { routineId: string }) {
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
   // The slugs the person checked. Null until the person changes a box.
   const [skillSlugs, setSkillSlugs] = useState<string[] | null>(null);
+  // The ids the person checked. Null until the person changes a box.
+  const [documentIds, setDocumentIds] = useState<string[] | null>(null);
+  const functions = useBusinessFunctions(company.id);
   if (!current) return null;
+  const pipelineId = functions.data?.items.find((fn) => fn.id === current.businessFunctionId)?.pipelineId ?? null;
   const saved = current.skills.map((skill) => skill.slug).sort();
   const chosen = skillSlugs ?? saved;
   const skillsChanged = skillSlugs !== null && skillSlugs.join("\n") !== saved.join("\n");
@@ -131,6 +136,13 @@ function Overview({ routineId }: { routineId: string }) {
           <Textarea id="routine-instructions" rows={6} value={instructions ?? current.instructions} onChange={(event) => setInstructions(event.target.value)} />
         </div>
         <RoutineSkills routine={current} chosen={chosen} onChange={setSkillSlugs} />
+        {pipelineId ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium leading-none text-foreground">{t("documents.title")}</span>
+            <p className="text-[12px] text-muted-foreground">{t("documents.hint")}</p>
+            <DocumentChoice companyId={company.id} pipelineId={pipelineId} chosen={documentIds ?? current.documentIds} onChange={setDocumentIds} name="routine" />
+          </div>
+        ) : null}
         <div className="flex items-center gap-2">
           <div className="flex-1" />
           <Button
@@ -138,12 +150,13 @@ function Overview({ routineId }: { routineId: string }) {
             disabled={patch.isPending}
             onClick={() =>
               patch.mutate(
-                { routineId, patch: { ...(taskTitle === null ? {} : { taskTitle }), ...(instructions === null ? {} : { instructions }), ...(skillsChanged ? { skills: chosen } : {}) } },
+                { routineId, patch: { ...(taskTitle === null ? {} : { taskTitle }), ...(instructions === null ? {} : { instructions }), ...(skillsChanged ? { skills: chosen } : {}), ...(documentIds === null ? {} : { documentIds }) } },
                 {
                   onSuccess: () => {
                     setTaskTitle(null);
                     setInstructions(null);
                     setSkillSlugs(null);
+                    setDocumentIds(null);
                     toast.success(t("saved"));
                   },
                 },

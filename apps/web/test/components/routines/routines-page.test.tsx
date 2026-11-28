@@ -43,6 +43,7 @@ const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
 
 const routine = (overrides: Partial<Routine> = {}): Routine => ({
   id: routineId,
+  documentIds: [],
   name: "Morning standup",
   description: "",
   instructions: "Read the board.",

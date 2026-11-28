@@ -1174,6 +1174,22 @@ describe("the tools a team's lead shapes its work with", () => {
     ]);
   });
 
+  it("create_routine and update_routine post documentIds when the agent gives them", async () => {
+    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The person asked for it." };
+    const [created] = await callOf("create_routine", { ...base, documentIds: ["d1", "d2"] });
+    expect(created?.body).toMatchObject({ documentIds: ["d1", "d2"] });
+    const [plain] = await callOf("create_routine", base);
+    expect(plain?.body).not.toHaveProperty("documentIds");
+    const [updated] = await callOf("update_routine", { routineId: "r9", documentIds: [], reason: "The check reads no document." });
+    expect(updated?.body).toMatchObject({ documentIds: [] });
+    const [unchanged] = await callOf("update_routine", { routineId: "r9", enabled: false, reason: "The work stopped." });
+    expect(unchanged?.body).not.toHaveProperty("documentIds");
+    for (const name of ["create_routine", "update_routine"]) {
+      expect(tool(name).description, name).toContain("the ids of the documents that each task of the routine needs in full");
+      expect(z.object(tool(name).input).safeParse({ ...base, routineId: "r9", documentIds: Array.from({ length: 21 }, (_, i) => `d${i}`) }).success, name).toBe(false);
+    }
+  });
+
   it("create_routine and update_routine post skills when the agent gives them (plan 2026-11-24, Part B)", async () => {
     const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The person asked for it." };
     const [created] = await callOf("create_routine", { ...base, skills: ["writing-summaries"] });

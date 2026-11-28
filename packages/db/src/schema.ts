@@ -3887,6 +3887,8 @@ export const routines = hos.table(
      * exist yet. Null for a routine somebody wrote by hand, which answers to nobody and runs on its clock.
      */
     businessFunctionId: uuid("business_function_id").references(() => businessFunctions.id, { onDelete: "set null" }),
+    /** The documents that each task of the routine gets as attached, in the order of the prompt. A deleted document stays in the list, and a run leaves it out. */
+    documentIds: uuid("document_ids").array().notNull().default(sql`'{}'::uuid[]`),
     priority: integer("priority").notNull().default(0),
     /**
      * Off is a first-class state, not a deletion.

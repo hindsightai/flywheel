@@ -48,22 +48,39 @@ export async function attachedSizeOf(db: Executor, companyId: string, taskId: st
 }
 
 /**
- * Makes `documentIds` the attached documents of the task, in that order. A document that stays keeps who attached it.
- *
- * The server refuses a new id with a 422 that gives the id: a document that is not in the organization, a document of
- * another kind of owner, and a document whose body the agent `by` may not read. `by` is null when a routine attaches.
+ * Refuses each id that a task cannot take as an attached document, with a 422 that gives the id: a document that is
+ * not in the organization, a document of another kind of owner, and a document whose body the agent `by` may not read.
  */
-export async function attachDocumentsWithin(tx: Executor, companyId: string, taskId: string, documentIds: readonly string[], by: Actor | null): Promise<void> {
-  const wanted = [...new Set(documentIds)];
-  const held = new Set((await tx.select({ documentId: taskAttachedDocuments.documentId }).from(taskAttachedDocuments).where(eq(taskAttachedDocuments.taskId, taskId))).map((row) => row.documentId));
-  const added = wanted.filter((id) => !held.has(id));
-  const found = added.length > 0 ? await tx.select().from(documents).where(and(eq(documents.companyId, companyId), inArray(documents.id, added))) : [];
-  for (const id of added) {
+export async function requireAttachable(tx: Executor, companyId: string, documentIds: readonly string[], by: Actor | null): Promise<void> {
+  const found = documentIds.length > 0 ? await tx.select().from(documents).where(and(eq(documents.companyId, companyId), inArray(documents.id, [...documentIds]))) : [];
+  for (const id of documentIds) {
     const document = found.find((row) => row.id === id);
     if (!document || !document.currentRevisionId) throw refused(`The document ${id} is not in this organization.`, id);
     if (!ATTACHABLE_OWNERS.has(document.ownerKind)) throw refused(`A task takes a document of a business function, of the organization or of a task. The document ${id} is none of these.`, id);
     if (by?.kind === "agent" && hiddenFromAgent(document.sourceTrust ?? null, by.id)) throw refused(`The document ${id} is hidden until a person publishes it. You cannot attach it.`, id);
   }
+}
+
+/** The ids of the list that are documents of the organization now, in the order of the list. */
+export async function existingDocumentIds(db: Executor, companyId: string, documentIds: readonly string[]): Promise<string[]> {
+  if (documentIds.length === 0) return [];
+  const found = new Set((await db.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), inArray(documents.id, [...documentIds])))).map((row) => row.id));
+  return documentIds.filter((id) => found.has(id));
+}
+
+/**
+ * Makes `documentIds` the attached documents of the task, in that order. A document that stays keeps who attached it.
+ * The server checks each new id with `requireAttachable`. `by` is null when a routine attaches.
+ */
+export async function attachDocumentsWithin(tx: Executor, companyId: string, taskId: string, documentIds: readonly string[], by: Actor | null): Promise<void> {
+  const wanted = [...new Set(documentIds)];
+  const held = new Set((await tx.select({ documentId: taskAttachedDocuments.documentId }).from(taskAttachedDocuments).where(eq(taskAttachedDocuments.taskId, taskId))).map((row) => row.documentId));
+  await requireAttachable(
+    tx,
+    companyId,
+    wanted.filter((id) => !held.has(id)),
+    by,
+  );
   await tx.delete(taskAttachedDocuments).where(wanted.length > 0 ? and(eq(taskAttachedDocuments.taskId, taskId), notInArray(taskAttachedDocuments.documentId, wanted)) : eq(taskAttachedDocuments.taskId, taskId));
   for (const [position, documentId] of wanted.entries()) {
     await tx

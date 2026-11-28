@@ -6,6 +6,7 @@ import {
   DocumentRevision,
   DocumentRevisionList,
   type DocumentCreateInput,
+  type DocumentListItem,
   type DocumentOwnerQuery,
   type DocumentPatch,
   type DocumentRevise,
@@ -15,7 +16,7 @@ import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
-export async function fetchDocuments(companyId: string, owner: DocumentOwnerQuery, signal?: AbortSignal): Promise<DocumentRow[]> {
+export async function fetchDocuments(companyId: string, owner: DocumentOwnerQuery, signal?: AbortSignal): Promise<DocumentListItem[]> {
   const params = new URLSearchParams({ ownerKind: owner.ownerKind, ownerId: owner.ownerId });
   return (await apiFetch(`/companies/${companyId}/documents?${params.toString()}`, { schema: DocumentList, ...(signal ? { signal } : {}) })).items;
 }

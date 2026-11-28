@@ -137,6 +137,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
         {
           name: entry.name,
           description: `Runs every day for ${fn.name}.`,
+          documentIds: [],
           instructions: entry.instructions,
           taskTitle: `${entry.name}: {date}`,
           agentId: leadId,

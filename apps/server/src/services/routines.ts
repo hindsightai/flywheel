@@ -30,6 +30,7 @@ import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-s
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import { bySlugFor, readableBy } from "../repos/skill-scope";
+import { existingDocumentIds, requireAttachable } from "./attached-documents";
 
 export interface RoutineServiceDeps {
   db: Database;
@@ -97,6 +98,7 @@ const definitionOf = (row: RoutineRow, skillSlugs: string[]): Record<string, unk
   onMissed: row.onMissed,
   skipWhenQuiet: row.skipWhenQuiet,
   skills: skillSlugs,
+  documentIds: row.documentIds,
 });
 
 /** What a routine does with a slug that names no skill its team reads: refuse the write, or leave the slug out. */
@@ -161,6 +163,9 @@ export function renderTaskTitle(template: string, routineName: string, at: Date)
   const time = at.toISOString().slice(11, 16);
   return template.replaceAll("{date}", date).replaceAll("{time}", time).replaceAll("{name}", routineName);
 }
+
+/** What a run records when the routine has documents that someone deleted. */
+const DOCUMENTS_DELETED = (count: number) => (count === 1 ? "1 document of the routine is deleted. The task does not have it." : `${count} documents of the routine are deleted. The task does not have them.`);
 
 /** Task 9.4: why a routine of a function did not run before its plan was accepted. */
 export const ROUTINE_WAITS_FOR_PLAN = (name: string) => `The plan of ${name} is not accepted yet. Its routines run after that.`;
@@ -276,6 +281,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         skipWhenQuiet: row.skipWhenQuiet,
         keptKey: row.keptKey,
         skills: skillsByRoutine.get(row.id) ?? [],
+        documentIds: row.documentIds,
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
         nextDueAt: due?.toISOString() ?? null,
@@ -391,6 +397,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
   async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill; keptKey?: string } = {}): Promise<{ id: string; secret: string | null }> {
     const id = newId();
     const skillIds = await resolveSkills(tx, companyId, input.businessFunctionId, input.skills ?? [], options.unknownSkills ?? "refuse");
+    const documentIds = [...new Set(input.documentIds)];
+    await requireAttachable(tx, companyId, documentIds, actor);
     const onOverlap = overlapOf(input) ?? "skip";
     const [row] = await tx
       .insert(routines)
@@ -404,6 +412,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         agentId: input.agentId,
         projectId: input.projectId,
         businessFunctionId: input.businessFunctionId,
+        documentIds,
         priority: input.priority,
         enabled: input.enabled,
         skipWhenOpen: onOverlap === "skip",
@@ -542,6 +551,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     try {
       const { run, task } = await db.transaction(async (tx) => {
         const runId = newId();
+        const documentIds = await existingDocumentIds(tx, companyId, row.documentIds);
+        const deleted = row.documentIds.length - documentIds.length;
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
@@ -556,11 +567,12 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             dueDate: null,
             // The task works for the routine's function, so its function is known without the routine.
             businessFunctionId: row.businessFunctionId,
+            documentIds,
           },
           options.actor,
           { routineRunId: runId },
         );
-        const created = await record("materialised", "", task.id, tx, runId);
+        const created = await record("materialised", deleted === 0 ? "" : DOCUMENTS_DELETED(deleted), task.id, tx, runId);
         return { run: created, task };
       });
       log.info("routine materialised a task", { companyId, routineId, runId: run.id, taskId: run.taskId });
@@ -715,6 +727,17 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       // The slugs are checked before anything is written, so a refused skill leaves the routine as it was.
       const skillIds = input.skills ? await resolveSkills(db, companyId, before.businessFunctionId, input.skills, "refuse") : null;
       const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.documentIds !== undefined) {
+        const documentIds = [...new Set(input.documentIds)];
+        // A document that the routine has already needs no new check. A deleted one of these stays until someone removes it.
+        await requireAttachable(
+          db,
+          companyId,
+          documentIds.filter((id) => !before.documentIds.includes(id)),
+          actor,
+        );
+        changes.documentIds = documentIds;
+      }
       if (input.name !== undefined) changes.name = input.name.trim();
       if (input.description !== undefined) changes.description = input.description;
       if (input.instructions !== undefined) changes.instructions = input.instructions;
@@ -797,6 +820,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       // A slug that no longer names a skill is left out.
       const slugs = Array.isArray(definition.skills) ? definition.skills.filter((slug): slug is string => typeof slug === "string") : null;
       const skillIds = slugs ? await resolveSkills(db, companyId, current.businessFunctionId, slugs, "skip") : null;
+      // A revision from before the routine had documents has no such key. Its restore keeps the routine's documents.
+      const documentIds = Array.isArray(definition.documentIds) ? definition.documentIds.filter((id): id is string => typeof id === "string") : current.documentIds;
       await db.transaction(async (tx) => {
         const [updated] = await tx
           .update(routines)
@@ -809,6 +834,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             projectId: (definition.projectId as string | null) ?? null,
             priority: Number(definition.priority ?? 0),
             enabled: Boolean(definition.enabled),
+            documentIds,
             // A revision from before the policy has `skipWhenOpen` only.
             ...(() => {
               const onOverlap =

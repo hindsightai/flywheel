@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
-import { api, company, ids } from "@test/fixtures";
+import { api, company, documentRow, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
+import { pipelineId } from "@/components/pipelines/test-fixtures";
 import { skill } from "@/components/skills/test-fixtures";
 import { businessFunction, functionIds, teamIds } from "@/components/teams/test-fixtures";
 import { RoutinePage } from "../../../src/components/routines/routine-page";
@@ -32,6 +33,7 @@ const publicTrigger = () => trigger({ kind: "public", schedule: null, describes:
 
 const routine = (overrides: Partial<Routine> = {}): Routine => ({
   id: routineId,
+  documentIds: [],
   name: "Morning standup",
   description: "Every weekday.",
   instructions: "Read the board.",
@@ -204,6 +206,34 @@ describe("one routine", () => {
     await userEvent.click(within(team).getByRole("checkbox", { name: "outline-a-script" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skills: ["asking-for-and-doing-a-review", "outline-a-script"] }));
+  });
+
+  it("lists the documents of the function with their sizes, checks the routine's documents, and saves a changed list", async () => {
+    const guide = documentRow({ id: ids.document, ownerKind: "pipeline", ownerId: pipelineId, key: "style-guide", title: "Style guide", chars: 12000 });
+    const facts = documentRow({ id: ids.document2, ownerKind: "pipeline", ownerId: pipelineId, key: "fact-sheet", title: "Fact sheet", chars: 800 });
+    const plan = documentRow({ id: ids.revision1, ownerKind: "pipeline", ownerId: pipelineId, key: "plan", title: "Plan" });
+    const current = routine({ businessFunctionId: functionIds.shorts, documentIds: [guide.id] });
+    const calls = mockFetch(
+      routes(current, [
+        { path: `${base}/business-functions`, body: { items: [businessFunction({ pipelineId })] } },
+        { path: `${base}/documents?ownerKind=pipeline&ownerId=${pipelineId}`, body: { items: [facts, plan, guide] } },
+      ]),
+    );
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    expect(await screen.findByRole("checkbox", { name: "Style guide" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Style guide" })).toHaveAccessibleDescription("12,000 characters");
+    expect(screen.getByRole("checkbox", { name: "Fact sheet" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "Plan" })).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Fact sheet" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ documentIds: [guide.id, facts.id] }));
+  });
+
+  it("shows no documents block for a routine with no business function", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    await screen.findByLabelText("What the agent is asked to do");
+    expect(screen.queryByTestId("routine-documents")).toBeNull();
   });
 
   it("says a schedule in words rather than making anybody read cron", async () => {

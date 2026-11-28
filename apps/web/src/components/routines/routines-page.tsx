@@ -168,6 +168,7 @@ function CreateRoutineDialog({ open, onOpenChange, companyId }: { open: boolean;
               {
                 name: name.trim(),
                 description: "",
+                documentIds: [],
                 instructions: instructions.trim(),
                 taskTitle: taskTitle.trim(),
                 agentId: null,
