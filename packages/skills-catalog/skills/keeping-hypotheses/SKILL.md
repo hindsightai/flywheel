@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
-version: 6
+version: 7
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -54,7 +54,7 @@ Look for other causes in the same days: a season, an outside event or other work
 
 A met goal is evidence for the hypothesis. A missed goal is evidence against it.
 
-Add other evidence as it comes. Give links to readings, look-backs, findings and changes with `decide_hypothesis`. Keep the status the same when you only add evidence.
+Add other evidence as it comes. Give links to readings, findings and changes with `decide_hypothesis`. Keep the status the same when you only add evidence.
 
 ## 5. Decide when the evidence is enough
 

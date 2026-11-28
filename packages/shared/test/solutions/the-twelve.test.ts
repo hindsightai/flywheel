@@ -448,7 +448,7 @@ describe("the twelve solutions", () => {
  */
 /**
  * Part E4: an entry that records a number on each piece of its work reviews the results each week. The lead reads
- * the pieces that settled, takes apart the ones far from the median and records a look-back on each. An entry with
+ * the pieces that settled, takes apart the ones far from the median and changes what the findings support. An entry with
  * no number on each piece gets no review: it has no piece to compare.
  */
 describe("the results review", () => {
@@ -474,7 +474,7 @@ describe("the results review", () => {
       expect([dayOfMonth, month], solution.key).toEqual(["*", "*"]);
       expect(dayOfWeek, solution.key).toMatch(/^[0-6]$/);
       const text = review!.instruction;
-      for (const words of ["settled since the last review", "median", "record_lookback", "learning-from-results"]) expect(text, `${solution.key}: ${words}`).toContain(words);
+      for (const words of ["settled since the last review", "median", "Take apart each", "learning-from-results"]) expect(text, `${solution.key}: ${words}`).toContain(words);
       // The routine says how many days a piece needs to settle for this function.
       expect(text, solution.key).toMatch(/\b\d+ days\b/);
     }

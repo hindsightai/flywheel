@@ -31,7 +31,6 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   supervision: "The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
-  look_back: "This deliverable is done. It was sent back or failed a review first.",
   scheduled_start: "Planned work starts now.",
   plan_ahead: "The schedule of your function is due for its plan.",
   goal_ended: "A goal reached its end day.",
@@ -91,8 +90,7 @@ export function sentBackSection(input: PromptInput): string[] {
   const lines: string[] = [];
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
-  // A look-back run is about a deliverable that went out. A send-back on it is history, so the prompt gives it no section.
-  if (sentBack && input.wakeReason !== "look_back") {
+  if (sentBack) {
     // The work product goes out when the last task before its last stage is done.
     // A request the agent made itself names the tool that asks again. A deliverable names none.
     const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;

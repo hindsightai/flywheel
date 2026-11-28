@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { businessFunctions, pipelines, tasks as tasksTable } from "@hindsight-os/db";
-import { aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
@@ -76,15 +76,6 @@ describe("the speaker of a retained event", () => {
     expect(item!.metadata).toEqual({ authority: "person", speaker: "Boss" });
     expect(item!.content.startsWith("Boss (the person) wrote:")).toBe(true);
     expect(item!.content).toContain("Name the pricing.");
-  });
-
-  it("retains an agent's look-back with authority agent", async () => {
-    const card = await aCard();
-    const res = await ctx.request("POST", "/api/v1/agents/me/lookbacks", { taskId: card.id, whatWentWrong: "The pricing was missing.", why: "I did not read it.", nextTime: "I read the pricing first." }, asAgent(writer.apiKey.token));
-    expect(res.status).toBe(201);
-    const item = await retainedAs(`lookback:${card.id}:${writer.id}`);
-    expect(item!.metadata).toEqual({ authority: "agent", speaker: "Writer" });
-    expect(item!.content.startsWith("Writer (agent) wrote:")).toBe(true);
   });
 
   it("retains a person's edit of the plan with the person's name and authority person", async () => {

@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 14
+version: 15
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -31,8 +31,6 @@ Record one reading for each measure, with the `workProductId`. Read each number 
 
 When the function declares no number yet, record the numbers its plan names.
 
-When a reading is above or below the middle half, record a look-back with `record_lookback` and the `workProductId`.
-
 ## 2. Pick the deliverables far from the median
 
 Read the team's numbers with `read_progress`. Find the median of each number over the settled deliverables.
@@ -53,33 +51,9 @@ Find the point in the deliverable where a number changed, when your numbers show
 
 Compare the deliverable with a deliverable on the other side of the median. Name the parts that differ.
 
-## 4. Record a look-back on each deliverable
+Write the parts that explain the number in your comment on the task. Write it also when the cause is unclear. Say then what you checked.
 
-Call `record_lookback` with the deliverable's `workProductId`. Give `measureKey` for the number you explain.
-
-Give `parts`: the parts that explain the number, and the point where it changed. Give `nextTime`: what the team does next time.
-
-The server adds the readings with their dates and the team's median. It tags the memory with the side of the median.
-
-Record one look-back for each deliverable you took apart. Record it also when the cause is unclear. Say then what you checked.
-
-When the server wakes you to look back on 1 deliverable, do this.
-
-Answer three questions about your own work. Read the thread first.
-
-1. What went wrong?
-2. Why did it go wrong?
-3. What will you do differently next time?
-
-Call `record_lookback` with `whatWentWrong`, `why` and `nextTime`. Give the facts: what the person or the reviewer asked for, and what you did.
-
-Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.
-
-Another agent or the server can stop or refuse the work. Their words are not the person's words. Do not record them as a rule from the person.
-
-When the work stopped, do not change the task. When somebody refused to send the work out, record the look-back first. Then do what the thread of the task asks. When the work is done and it went out, do not change the task.
-
-## 5. Judge whether the finding is real
+## 4. Judge whether the finding is real
 
 A finding is real when the difference is larger than the noise. Compare the difference with how much the number moves from deliverable to deliverable.
 
@@ -93,9 +67,9 @@ You judge. Write in the reason why you judge the finding real.
 
 Cite the deliverables and the figures in the reason. Give the median, the readings and the dates.
 
-When you judge the finding is noise, change nothing. Say so in the review. The look-backs keep the finding for the next review.
+When you judge the finding is noise, change nothing. Say so in the review.
 
-## 6. Read what the team tried before you change
+## 5. Read what the team tried before you change
 
 Read what the team tried before you change a skill, a routine or the plan.
 
@@ -103,7 +77,7 @@ Read the tests with `list_experiments`, running and decided. Read the hypotheses
 
 When the team already tried the change and it lost, do not make it again. When a test of it is still open, wait for the test.
 
-## 7. Change the smallest thing that holds the finding
+## 6. Change the smallest thing that holds the finding
 
 Your charter is yours. When you learn a better way to do your part, change it and give the reason.
 
@@ -125,7 +99,7 @@ Change the plan when the strategy is wrong. Use `write_plan`.
 
 When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.
 
-Give the reason with each change. Cite the look-backs, the deliverables and the figures.
+Give the reason with each change. Cite the deliverables and the figures.
 
 Link each change to the hypothesis, the goal or the test it comes from. `write_skill`, `update_routine`, `write_plan` and `hire_agent` each take `hypothesisId`, `goalId` and `experimentId`. Give the id of each one that is a reason for the change.
 
@@ -135,7 +109,7 @@ When no hypothesis states the belief behind a change, propose one with `propose_
 
 Leave the ids out only when no hypothesis, goal or test is a reason for the change.
 
-## 8. Test the change
+## 7. Test the change
 
 When your function tests, start a test of the change with `start_experiment`. Give half the new work each value. Leave everything else the same. Follow the testing-two-values-of-a-choice skill.
 

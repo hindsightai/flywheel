@@ -625,7 +625,7 @@ describe("the result check", () => {
     expect(check!.startsAt!.getTime()).toBe(out.sentOutAt!.getTime() + 72 * HOUR_MS);
     expectFactLines(check!.description, "learning-from-results");
     expect(check!.description.split("\n")).toEqual(['- Work product: "Long page"', `- workProductId: ${workProduct.id}`, "- Offset: 72 hours after it went out (day 3)", "- Skill: learning-from-results"]);
-    expect(check!.description).not.toMatch(/record_reading|record_lookback|The numbers of the function/);
+    expect(check!.description).not.toMatch(/record_reading|The numbers of the function/);
     // A scheduled task wakes nobody. The start wakes the reader.
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, check!.id))).toEqual([]);
   });

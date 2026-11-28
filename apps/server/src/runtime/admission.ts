@@ -10,8 +10,7 @@ export interface AdmissionSnapshot {
   agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
   harnessConfigured: boolean;
-  /** `endedEarly`, Task L2: the look-back is on work a person stopped or refused. It runs on a cancelled task. */
-  wake: { reason: WakeReason; taskId: string | null; endedEarly?: boolean | undefined };
+  wake: { reason: WakeReason; taskId: string | null };
   runningRuns: number;
   runsToday: number;
   costTodayCents: number;
@@ -85,18 +84,7 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (!s.harnessConfigured) {
     return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   }
-  if (s.task && s.wake.reason === "look_back") {
-    /*
-     * Part 5: the look-back runs on a closed task. That is its point: the deliverable is done, and the agent says
-     * what went wrong on it. The agent that worked it or filed it looks back. Any other agent's wake is stale.
-     */
-    // Task L2: a stop or a refusal can cancel the task of the current version. The look-back on it still runs.
-    if (s.task.status === "cancelled" && s.wake.endedEarly !== true) return { kind: "drop", why: "task_closed" };
-    if (s.task.assigneeAgentId !== s.agent.id && s.task.authorAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
-    if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
-    // A task reopened and checked out by another agent is that agent's work now. The look-back does not run on it.
-    if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
-  } else if (s.task) {
+  if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
     if (s.task.status === "scheduled") return { kind: "drop", why: "task_not_started" };

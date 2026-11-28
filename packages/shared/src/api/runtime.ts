@@ -89,7 +89,6 @@ export const WakeReason = z.enum([
    * Part 5: a deliverable closed after a send-back or a failed review. The agent that worked it looks back.
    * Admission lets it run on the closed task.
    */
-  "look_back",
   /** A scheduled task reached its start time. */
   "scheduled_start",
   /** The lead plans the schedule ahead. */
@@ -107,7 +106,7 @@ export type WakeReason = z.infer<typeof WakeReason>;
  * The wake reasons nobody asked for at that moment: a clock, a check-in, the supervisor's sweep, or the runtime
  * itself. A run on a task a routine made is automatic whatever the reason.
  */
-const AUTOMATIC_REASONS: ReadonlySet<WakeReason> = new Set<WakeReason>(["timer", "scheduled", "supervision", "continuation", "retry", "recovery", "children_completed", "dependency_cleared", "look_back"]);
+const AUTOMATIC_REASONS: ReadonlySet<WakeReason> = new Set<WakeReason>(["timer", "scheduled", "supervision", "continuation", "retry", "recovery", "children_completed", "dependency_cleared"]);
 
 /** Whether a run is "automatic" or "asked": the timeline colours each run by this. */
 export function runStartedBy(reason: WakeReason, fromRoutine: boolean): "automatic" | "asked" {

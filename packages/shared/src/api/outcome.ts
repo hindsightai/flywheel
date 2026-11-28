@@ -327,7 +327,7 @@ export type HypothesisExpected = z.infer<typeof HypothesisExpected>;
 /** The most characters in the note of one link of evidence. */
 export const EVIDENCE_NOTE_MAX = 1000;
 
-export const EVIDENCE_KINDS = ["goal", "test", "team-test", "reading", "look-back", "finding", "change"] as const;
+export const EVIDENCE_KINDS = ["goal", "test", "team-test", "reading", "finding", "change"] as const;
 
 /** One link from a hypothesis to what speaks for it or against it. */
 export const HypothesisEvidence = z

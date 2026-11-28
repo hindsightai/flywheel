@@ -100,7 +100,7 @@ export const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max
 export const HypothesisAsked = z.object({
   status: z.enum(["proposed", "testing", "held", "failed", "dropped"]),
   decision: z.string().trim().min(1).max(2000).nullable(),
-  evidence: z.array(z.object({ kind: z.enum(["goal", "test", "team-test", "reading", "look-back", "finding", "change"]), ref: z.string().min(1).max(200), note: z.string().max(1000) })).max(200),
+  evidence: z.array(z.object({ kind: z.enum(["goal", "test", "team-test", "reading", "finding", "change"]), ref: z.string().min(1).max(200), note: z.string().max(1000) })).max(200),
 });
 
 /**

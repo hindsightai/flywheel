@@ -3,7 +3,6 @@ import { apiSection } from "./api";
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
-import { lookBackSection } from "./look-back";
 import { outcomeSection } from "./outcome";
 import { planSection } from "./plan";
 import { rulesSection } from "./rules";
@@ -36,13 +35,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const prompt = [
     ...titleLines(input),
     ...rulesSection(input),
-    // Why the run exists: the wake, the team's stopped work, a change that a person asked for, a choice, the look-back, the answers.
+    // Why the run exists: the wake, the team's stopped work, a change that a person asked for, a choice, the answers.
     ...wakeSection(input),
     ...teamWorkSection(input),
     ...teamRuntimeFaultsSection(input),
     ...sentBackSection(input),
     ...choiceSection(input),
-    ...lookBackSection(input),
     ...wakeCommentLines(input),
     ...answersSection(input),
     // The work: the function, the task, the work product, its stage and the plan.

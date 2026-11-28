@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
-description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, how to record what you learn, and where to write it so the next run reads it."
-version: 12
+description: "Open this when you plan your work, or when you learn something that the next run needs. Read here how to use what the team already learned, and where to write what you learn so the next run reads it."
+version: 13
 tags: [doctrine, memory]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -9,7 +9,7 @@ requires: [starting-and-ending-a-task]
 
 # Memory protocol
 
-Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work, the tests and the look-backs of agents.
+Your team has a memory. It keeps what people corrected, what reviewers sent back, the results of the work and the tests. The server writes it. You do not record these facts.
 
 ## How you read the memory
 
@@ -24,16 +24,6 @@ Read the product when your brief does not answer your question.
 Read the goals with `list_goals`, the hypotheses with `list_hypotheses` and the tests with `list_experiments`. List the documents of the team with `list_documents`. Read one with `get_document`.
 
 Read these before you change a skill, a routine or the plan. Then the team does not undo what it learned.
-
-## Record what you learn
-
-Record what you learn with `record_lookback`. Give the facts and the figures.
-
-Look back on a deliverable that was sent back or failed a review. Say what went wrong, why, and what you do next time.
-
-Look back on the result of a piece of work when its number is far from the median. Say which parts explain the number, and what the team does next time.
-
-The memory also keeps what people and reviewers say, and the numbers you record. You do not record those twice.
 
 ## Where the work goes
 

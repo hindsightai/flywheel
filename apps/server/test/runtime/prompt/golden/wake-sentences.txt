@@ -17,7 +17,6 @@ recovery: A restart interrupted your previous run.
 question_answered: The person answered your request.
 supervision: The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.
 task_closed_by_other: Someone else closed this task.
-look_back: This deliverable is done. It was sent back or failed a review first.
 scheduled_start: Planned work starts now.
 plan_ahead: The schedule of your function is due for its plan.
 goal_ended: A goal reached its end day.

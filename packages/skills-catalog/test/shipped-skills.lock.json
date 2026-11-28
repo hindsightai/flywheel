@@ -60,16 +60,16 @@
     "sha256": "426170929af7c43d305a3c0ec1272ada4b53a4da6db67ce94d5043c25951528d"
   },
   "keeping-hypotheses": {
-    "version": "6",
-    "sha256": "f5c363d7df668f9e9bed166e04e0e7a47ca927f107567b74ee202bf01d673ceb"
+    "version": "7",
+    "sha256": "ec13fbce90903cbb9b1a6c8673451ba11ac5a8861bd52d1de4de20281acdbb07"
   },
   "learning-from-results": {
-    "version": "14",
-    "sha256": "e9324c9a35ea10759943d6eb58927d8c78106b250d955508c7b615380795d785"
+    "version": "15",
+    "sha256": "471ffa2916e945ef83445596da148a272dd3d85dfc7279f8baf4711568b17d25"
   },
   "memory-protocol": {
-    "version": "12",
-    "sha256": "3d29c918e7cfa91f5f277477246216fd9060226e4dd93292b946d4e71ab2ed70"
+    "version": "13",
+    "sha256": "b7f786f4e3e5041079b831739701a83473216c5b034d2a89c1e589aa0c525623"
   },
   "metrics-and-ledger": {
     "version": "4",

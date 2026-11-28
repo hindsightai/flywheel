@@ -140,7 +140,7 @@ describe("a person sends a held card back", () => {
     expect(await wakesOn(written.id)).toHaveLength(0);
   });
 
-  it("after the rework, a second review and an approval, the card goes out and the look-back goes to the Writer", async () => {
+  it("after the rework, a second review and an approval, the card goes out", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();
     const { requestId } = await heldByTheAnalyst(reviewTaskId);
@@ -154,8 +154,6 @@ describe("a person sends a held card back", () => {
     expect((await ctx.request("POST", `${base()}/interactions/${again.requestId}/accept`, {})).status).toBe(200);
 
     expect((await cardOf(workProductId)).sentOutAt).not.toBeNull();
-    const lookBacks = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.reason, "look_back"));
-    expect(lookBacks.map((w) => [w.agentId, w.taskId])).toEqual([[writer.id, rework.id]]);
   });
 });
 

@@ -19,7 +19,7 @@ export const fixed = (text: string) => line(escaped(text));
 /** Each heading that a section prints. A body of a person or an agent can hold a heading: the code prints it 2 levels down. */
 export const HEADINGS: RegExp[] = [
   line(`# ${V}, ${V}(?: of ${V})?`),
-  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|A person asked for a change|A person sent a deliverable back|A work product waits for you to choose its next stage|Look back on this deliverable|What the person answered|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
+  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|A person asked for a change|A person sent a deliverable back|A work product waits for you to choose its next stage|What the person answered|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
   line(`#{1,6} ${M}`),
 ];
 
@@ -122,12 +122,6 @@ export const FACTS: RegExp[] = [
   fixed("Your team has no open task."),
   line(`- ${V} ${V}: ${STATUS}, (?:${V}|nobody)(?:, blocked \\(${V}\\))?`),
   line(`- ${V}(?: on ${V})?: (?:the fix is the setting ${V} set to ${V}\\.|no fix is known\\.)`),
-  // look-back.ts
-  line(`(?:(?:A person|The agent ${V}(?: \\(${V}\\))?|The server) (?:stopped the work on ${V} before it went out|refused to send ${V} out)|${V} is done)\\. Send-backs by a person: \\d+\\. Failed reviews: \\d+\\.`),
-  line("(?:The person|That agent|The server) (?:gave this reason|wrote):"),
-  fixed("These are not the person's words."),
-  fixed("Earlier notes on this work:"),
-  line("A (?:reviewer|person) wrote:"),
   // answers.ts
   fixed("These are the requests you made, and what the person did with each."),
   line(`### ${V}: (?:answered|accepted|rejected) by ${V} \\(${V}\\)`),

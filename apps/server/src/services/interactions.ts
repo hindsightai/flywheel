@@ -24,7 +24,6 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
-import { findWorkProduct } from "../repos/work-products";
 import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -52,7 +51,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin" | "lookBackOnEndWithin">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -584,12 +583,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by, note || null);
-      // Task L2: a person refused to send the work out. The agent that wrote the current version looks back, with the note.
-      if (next === "rejected" && by.kind === "user" && payload.effect?.kind === "send_out") {
-        const heldTask = await findTask(tx, companyId, payload.effect.taskId);
-        const refused = heldTask?.workProductId ? await findWorkProduct(tx, companyId, heldTask.workProductId) : null;
-        if (refused) await deps.tasks.lookBackOnEndWithin(tx, companyId, refused, { ended: "refused", note, key: id }, by);
-      }
       /*
        * A request sent back wakes the agent that reworks the card, with the person's note.
        *

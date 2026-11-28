@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, type Executor } from "@hindsight-os/db";
 import type { WakeupRequest } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -54,13 +54,13 @@ export async function findWake(db: Executor, id: string): Promise<WakeRow | null
 }
 
 /**
- * The oldest pending wake of the agent on the task. `notReason` skips the wakes with that reason.
+ * The oldest pending wake of the agent on the task.
  *
  * `lock` takes the row for this transaction and skips a row another transaction holds. Run six: a comment held its
  * task's key-share lock and waited for the pending wake. The scheduler held that wake and waited for the task. A
  * caller that folds a wake into the row passes `lock`, and files its own wake when the row is held.
  */
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { notReason?: WakeRow["reason"]; lock?: boolean } = {}): Promise<WakeRow | null> {
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean } = {}): Promise<WakeRow | null> {
   const query = db
     .select()
     .from(agentWakeupRequests)
@@ -70,7 +70,6 @@ export async function findPendingWakeForTask(db: Executor, companyId: string, ag
         eq(agentWakeupRequests.agentId, agentId),
         eq(agentWakeupRequests.taskId, taskId),
         eq(agentWakeupRequests.status, "pending"),
-        options.notReason ? ne(agentWakeupRequests.reason, options.notReason) : undefined,
       ),
     )
     .orderBy(asc(agentWakeupRequests.createdAt))

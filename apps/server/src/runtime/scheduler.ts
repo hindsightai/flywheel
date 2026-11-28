@@ -79,14 +79,6 @@ const LOCK_ERRORS = new Set(["55P03", "40P01"]);
  */
 const KICK_RETRY_DELAYS_MS = [250, 1000] as const;
 
-/** Task L2: a look-back on work a person stopped or refused. Its task can be cancelled, and the look-back still runs. */
-function endedEarly(payload: Record<string, unknown> | null | undefined): boolean {
-  const lookBack = payload?.lookBack;
-  if (typeof lookBack !== "object" || lookBack === null) return false;
-  const ended = (lookBack as Record<string, unknown>).ended;
-  return ended === "stopped" || ended === "refused";
-}
-
 export function createScheduler(deps: SchedulerDeps) {
   const { db, log } = deps;
   const lockTimeoutMs = Math.max(1, Math.trunc(deps.claimLockTimeoutMs ?? DEFAULT_CLAIM_LOCK_TIMEOUT_MS));
@@ -161,7 +153,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return {
       agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, pauseReason: agent.pauseReason, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
       harnessConfigured: deps.harnessConfigured(agent.harness),
-      wake: { reason: wake.reason, taskId: wake.taskId, endedEarly: endedEarly(wake.payload) },
+      wake: { reason: wake.reason, taskId: wake.taskId },
       runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
       costTodayCents: await deps.costs.spentCentsForAgentToday(agent.id, now),

@@ -34,7 +34,7 @@ import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest, lockPendingByTask } from "../repos/access-requests";
-import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
+import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
@@ -66,7 +66,7 @@ import { choiceAfterDoneWithin, waitsForStageRefusal, wouldSendOut } from "./sta
 import { fileRefusal, nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves } from "./stage-moves";
 import { attachDocumentsWithin, listAttachedDocuments, toAttachedDocument } from "./attached-documents";
-import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
+import { taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
 import * as workProductRepo from "../repos/work-products";
@@ -147,8 +147,6 @@ const START_ONLY_WHEN_SCHEDULED = "Only a scheduled task has a start time. Set t
 const START_HAS_PASSED = "This start time has passed. Give a time after now.";
 /** PRD 4.4: a scheduled task starts at its time. An agent moves it only with change_scheduled_work. */
 export const STARTS_AT_ITS_TIME = "The task starts at its time. Move it with change_scheduled_work.";
-/** Part 5: the most notes a look-back wake carries. The newest are kept. */
-export const LOOK_BACK_NOTES = 5;
 
 
 interface WorkInput {
@@ -408,16 +406,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Spec 2026-11-03, rule 4: a done task can move its work product to the next stage.
    *
    * With two or more forward transitions, the stage owner chooses. The owner is woken with no task, because the
-   * done task wakes nobody, and the payload names the work product and the stages it can go to. A work product
-   * that went out after a send-back starts a look-back.
+   * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
     if (!closed.workProductId) return;
-    const moved = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
-    if (moved) {
-      if (moved.workProduct.sentOutAt) await wakeForLookBack(tx, companyId, closed, moved.workProduct, actor);
-      return;
-    }
+    if (await deps.moves.afterTaskDoneWithin(tx, closed, actor)) return;
     const choice = await choiceAfterDoneWithin(tx, closed);
     if (!choice?.stage.ownerAgentId) return;
     await deps.wakes.enqueue(tx, {
@@ -435,114 +428,6 @@ export function createTaskService(deps: TaskServiceDeps) {
           options: choice.options.map((stage) => ({ id: stage.id, key: stage.key, name: stage.name })),
           taskId: closed.id,
           identifier: closed.identifier,
-        },
-      },
-    });
-  }
-
-  /**
-   * Part 5, Task 5.3: what went wrong on a work product before it went out. A send-back is a person's
-   * `change_requested` decision on an approve request of one of its tasks. A failed review is an agent's move of the
-   * work product to an earlier stage.
-   */
-  async function badOutcomesOf(tx: Executor, companyId: string, workProductId: string, taskIds: readonly string[]): Promise<Array<{ kind: "send_back" | "failed_review"; note: string }>> {
-    const activity = (await Promise.all(taskIds.map((taskId) => listActivityForTask(tx, companyId, taskId)))).flat();
-    const sentBack = activity.filter((a) => a.kind === "approval_decided" && a.data.status === "change_requested");
-    const failed = (await workProductRepo.listWorkProductActivity(tx, workProductId)).filter((a) => a.kind === "sent_back" && a.actorKind === "agent");
-    if (sentBack.length === 0 && failed.length === 0) return [];
-    // The note is read from the decision itself. A later decision on the same request overwrites the request's result.
-    const outcomes = [
-      ...sentBack.map((a) => ({ at: a.createdAt.getTime(), kind: "send_back" as const, note: typeof a.data.note === "string" ? a.data.note : "" })),
-      ...failed.map((a) => ({ at: a.createdAt.getTime(), kind: "failed_review" as const, note: a.note ?? "" })),
-    ];
-    return outcomes.sort((a, b) => a.at - b.at).map(({ kind, note }) => ({ kind, note }));
-  }
-
-  /**
-   * Part 5, Task 5.3: a work product went out after a send-back or a failed review. Its maker looks back.
-   *
-   * The maker is the agent of the newest task that served a stage the work product was sent back to. With none, the
-   * agent that filed the last task looks back while it is active, else the agent that holds it. A work product that
-   * went out clean wakes nobody. The detail counts the bad outcomes, so a later send-out after a new send-back wakes
-   * the agent again.
-   */
-  async function wakeForLookBack(tx: Executor, companyId: string, closed: repo.TaskRow, workProduct: workProductRepo.WorkProductRow, actor: RequestActor): Promise<void> {
-    const taskRows = await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id);
-    const outcomes = await badOutcomesOf(tx, companyId, workProduct.id, taskRows.map((row) => row.id));
-    if (outcomes.length === 0) return;
-    const sentBackTo = new Set((await workProductRepo.listWorkProductActivity(tx, workProduct.id)).filter((a) => a.kind === "sent_back" && a.toStageId).map((a) => a.toStageId));
-    const maker = [...taskRows]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .find((row) => row.id !== closed.id && row.status === "done" && row.assigneeKind === "agent" && row.assigneeId && row.workProductStageId && sentBackTo.has(row.workProductStageId));
-    // With no send-back to a stage, the agent that filed the last task looks back while it is active, else its holder.
-    const filer = !maker && closed.createdByKind === "agent" && closed.createdById ? await findAgent(tx, companyId, closed.createdById) : null;
-    const filerActive = filer !== null && toApiStatus(filer.status) === "active";
-    const target = maker ?? (filerActive || (closed.assigneeKind === "agent" && closed.assigneeId) ? closed : null);
-    const agentId = maker?.assigneeId ?? (filerActive ? filer.id : closed.assigneeKind === "agent" ? closed.assigneeId : null);
-    if (!target || !agentId) return;
-    await deps.wakes.enqueue(tx, {
-      companyId,
-      agentId,
-      taskId: target.id,
-      reason: "look_back",
-      detail: `${workProduct.id}:${outcomes.length}`,
-      requestedBy: actor,
-      payload: {
-        lookBack: {
-          identifier: target.identifier,
-          sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
-          failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
-          // The last five notes only. A work product sent back many times would fill the prompt with old notes.
-          notes: outcomes
-            .filter((o) => o.note.trim() !== "")
-            .slice(-LOOK_BACK_NOTES)
-            .map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
-        },
-      },
-    });
-  }
-
-  /**
-   * Memory that learns, Task L2: a person stopped the work product, or refused to send it out. Its maker looks back.
-   *
-   * The maker is the agent that wrote the current version of the deliverable. The look-back runs on the task that
-   * version names, else on the maker's newest task of the work product. With no version by an agent, the agent of the
-   * newest task of the work product looks back. A maker that stopped its own work is not woken. The detail names the
-   * stop or the request, so one stop or one refusal wakes the look-back once.
-   */
-  async function lookBackOnEndWithin(tx: Executor, companyId: string, workProduct: workProductRepo.WorkProductRow, end: { ended: "stopped" | "refused"; note: string; key: string }, by: RequestActor): Promise<void> {
-    const taskRows = [...(await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    const revisionId = await currentDeliverableRevisionId(tx, companyId, workProduct.id);
-    const revision = revisionId ? await findRevisionById(tx, companyId, revisionId) : null;
-    const byAgent = (row: repo.TaskRow) => row.assigneeKind === "agent" && row.assigneeId !== null;
-    const makerId = revision?.authorKind === "agent" && revision.authorId ? revision.authorId : (taskRows.find(byAgent)?.assigneeId ?? null);
-    if (!makerId || (by.kind === "agent" && by.id === makerId)) return;
-    const holds = (row: repo.TaskRow) => (row.assigneeKind === "agent" && row.assigneeId === makerId) || (row.createdByKind === "agent" && row.createdById === makerId);
-    const target = taskRows.find((row) => row.id === revision?.taskId && holds(row)) ?? taskRows.find((row) => row.assigneeKind === "agent" && row.assigneeId === makerId) ?? null;
-    if (!target) return;
-    const outcomes = await badOutcomesOf(tx, companyId, workProduct.id, taskRows.map((row) => row.id));
-    // Only a person's stop speaks for the person. An agent's stop names the agent, so its words never become the person's rule.
-    const stopper = by.kind === "agent" ? await findAgent(tx, companyId, by.id) : null;
-    const endedBy = by.kind === "user" ? { kind: "person" } : stopper ? { kind: "agent", name: stopper.name, title: stopper.title } : { kind: "server" };
-    await deps.wakes.enqueue(tx, {
-      companyId,
-      agentId: makerId,
-      taskId: target.id,
-      reason: "look_back",
-      detail: `${end.ended}:${end.key}`,
-      requestedBy: by,
-      payload: {
-        lookBack: {
-          identifier: target.identifier,
-          ended: end.ended,
-          endedBy,
-          endNote: end.note.trim().slice(0, 2000),
-          sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
-          failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
-          notes: outcomes
-            .filter((o) => o.note.trim() !== "")
-            .slice(-LOOK_BACK_NOTES)
-            .map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
         },
       },
     });
@@ -1430,7 +1315,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     reassignWithin,
     reworkWithin,
     sendBackWithin,
-    lookBackOnEndWithin,
     reworkerOf,
 
     /** Why the task stopped, newest first (P7 slice one). */

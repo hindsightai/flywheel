@@ -419,7 +419,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_hypothesis",
     title: "Decide a hypothesis",
     description:
-      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, look-backs, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       hypothesisId: Id,
       status: z.enum(HYPOTHESIS_STATUSES),
@@ -607,37 +607,6 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.workProductId ? { workProductId: a.workProductId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
-  }),
-  /*
-   * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. The agent that worked it says
-   * what went wrong, why, and what it will do differently. Memory keeps one look-back per task and agent.
-   *
-   * Part E1: with workProductId, the look-back is about the result of that piece. The server adds the readings
-   * with their dates and the team's median, and tags the memory result:high or result:low.
-   */
-  define({
-    name: "record_lookback",
-    title: "Record a look-back",
-    description: [
-      "Record what you learned, so your team finds it with recall.",
-      "On a deliverable that was sent back or failed a review: give whatWentWrong, what the person or the reviewer asked for. Give why, the cause in your own work. Give nextTime, what you will do differently. You can look back only on a task you worked or filed. A second look-back on the same task replaces the first.",
-      "On the result of one piece of your team's work: give workProductId. Give measureKey, the number you explain. You may leave it out when the piece has readings of one number only. Give parts: the parts of the piece that explain the number, and the point in the piece where a number changed. Give nextTime: what the team does next time. The piece must have a reading. The tool record_reading records one. The server adds the readings with their dates and the team's median of that number. It tags the memory result:high when the piece's newest reading is above the median, and result:low when it is below. A second look-back on the same piece and number replaces the first.",
-    ].join(" "),
-    input: {
-      taskId: Id.optional(),
-      workProductId: Id.optional(),
-      measureKey: z.string().min(1).max(64).optional(),
-      whatWentWrong: z.string().min(1).max(2000).optional(),
-      why: z.string().min(1).max(2000).optional(),
-      parts: z.string().min(1).max(2000).optional(),
-      nextTime: z.string().min(1).max(2000),
-    },
-    claims: [],
-    sideEffect: "write",
-    call: (a, api, env) =>
-      a.workProductId
-        ? api("POST", "/api/v1/agents/me/lookbacks", { workProductId: a.workProductId, ...(a.measureKey ? { measureKey: a.measureKey } : {}), parts: a.parts, nextTime: a.nextTime })
-        : api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
   }),
   // The skill of a task.
   define({

@@ -42,7 +42,6 @@ describe("wake and run enums", () => {
       "question_answered",
       "supervision",
       "task_closed_by_other",
-      "look_back",
       "scheduled_start",
       "plan_ahead",
       "goal_ended",

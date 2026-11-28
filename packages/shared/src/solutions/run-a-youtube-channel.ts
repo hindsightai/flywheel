@@ -377,7 +377,7 @@ const definition: SolutionInput = {
     /*
      * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
      * video with the median, takes apart the far ones and changes what the findings support. It runs before the
-     * weekly review, so the review reads the look-backs.
+     * weekly review, so the review reads the changes.
      */
     {
       key: "results-review",
@@ -386,7 +386,7 @@ const definition: SolutionInput = {
       ownerRole: "producer",
       skills: ["learning-from-results"],
       instruction:
-        "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Record a look-back on each one with record_lookback. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
+        "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
     {
       key: "topic-backlog",

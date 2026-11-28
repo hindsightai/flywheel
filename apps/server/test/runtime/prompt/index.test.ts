@@ -68,7 +68,6 @@ const ORDER = [
   "## A person asked for a change",
   "## A person sent a deliverable back",
   "## A work product waits for you to choose its next stage",
-  "## Look back on this deliverable",
   "## What the person answered",
   "## Your business function",
   "## Your task",

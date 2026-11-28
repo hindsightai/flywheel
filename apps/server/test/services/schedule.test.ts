@@ -287,7 +287,7 @@ describe("an item with a type creates its work product", () => {
     expect(await refusalOf(res)).toMatchObject({ message: "An item with a deliverable type needs a description. The description is the first task of the work product.", details: { field: "items.0.description" } });
   });
 
-  it("a cancel of a scheduled item stops its work product, and wakes nobody to look back", async () => {
+  it("a cancel of a scheduled item stops its work product, and wakes nobody", async () => {
     await anArticleType();
     const task = await scheduledArticle();
     expect((await changeScheduled(task.id, { cancel: true })).status).toBe(200);

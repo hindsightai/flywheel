@@ -87,26 +87,6 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });
     expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_reassigned" });
   });
-  /** Part 5, Task 5.3: the look-back runs on the done deliverable, for the agent that worked it or filed it. */
-  it("admits a look-back on a done task for its assignee or its filer, and drops it for any other agent", () => {
-    const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t" } };
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "done" } })).toEqual({ kind: "admit" });
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "done", assigneeAgentId: null, authorAgentId: base.agent.id } })).toEqual({ kind: "admit" });
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "done", assigneeAgentId: "b", authorAgentId: "c" } })).toEqual({ kind: "drop", why: "task_reassigned" });
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled" } })).toEqual({ kind: "drop", why: "task_closed" });
-  });
-  /** Task L2: a stop cancels the task of the current version. The look-back on the stop runs on that task. */
-  it("admits a look-back on a cancelled task when a person stopped or refused the work", () => {
-    const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t", endedEarly: true } };
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled" } })).toEqual({ kind: "admit" });
-    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled", assigneeAgentId: "b", authorAgentId: "c" } })).toEqual({ kind: "drop", why: "task_reassigned" });
-  });
-  it("does not admit a look-back on a task another agent has checked out", () => {
-    const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t" } };
-    const reopened = { ...base.task!, status: "in_progress" as const, assigneeAgentId: "b", authorAgentId: base.agent.id, checkout: { agentId: "b", agentName: "Editor", forced: false } };
-    expect(decideAdmission({ ...lookBack, task: reopened })).toMatchObject({ kind: "refuse", code: "task_locked", params: { agent: "Writer", other: "Editor" }, keep: false });
-    expect(decideAdmission({ ...lookBack, task: { ...reopened, checkout: { agentId: base.agent.id, agentName: "Writer", forced: false } } })).toEqual({ kind: "admit" });
-  });
   it("a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
     // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the page to a lead.
     expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: null }, task: null, actionableTasks: 0 })).toEqual({ kind: "admit" });

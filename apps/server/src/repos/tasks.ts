@@ -101,11 +101,6 @@ export async function standingTasksOf(db: Executor, companyId: string, businessF
   return out;
 }
 
-/** The tasks of one work product, oldest first. */
-export async function listTasksOfWorkProduct(db: Executor, companyId: string, workProductId: string): Promise<TaskRow[]> {
-  return db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId))).orderBy(asc(tasks.createdAt), asc(tasks.id));
-}
-
 /** Spec §6 list filters; every member is optional and they combine with AND. */
 export interface TaskFilter {
   status?: readonly TaskStatus[];

@@ -111,9 +111,7 @@ export function createWakeService(deps: WakeServiceDeps) {
           if (saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
           return { kind: "deferred", wake: toWakeupRequest(row) };
         }
-        // Part 5: a look-back is never folded into another wake. That wake's reason would drop it on the closed task.
-        // No other wake is folded into a look-back. Its payload would reach the look-back run, and its reason would be lost.
-        const pending = input.reason === "look_back" ? null : await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { notReason: "look_back", lock: true });
+        const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { lock: true });
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
         if (pending && pending.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation") {
           const row = await insertWake(tx, { ...baseRow(input, "pending"), notBefore: input.notBefore ?? null });
@@ -166,15 +164,13 @@ export function createWakeService(deps: WakeServiceDeps) {
   /**
    * One group of deferred wakes becomes one pending wake. Oldest first: listDeferredForTask orders by created_at.
    * The oldest survives. The rest become `coalesced` rows that point at it. Answers 1, or 0 for an empty group.
-   *
-   * Two look-backs on one task differ only in their count of bad outcomes. The later one replaces the payload.
    */
-  async function promoteOne(tx: Executor, rows: WakeRow[], merge: (kept: Record<string, unknown>, incoming: Record<string, unknown>) => Record<string, unknown>): Promise<number> {
+  async function promoteOne(tx: Executor, rows: WakeRow[]): Promise<number> {
     const [first, ...rest] = rows;
     if (!first) return 0;
     let payload = first.payload;
     for (const row of rest) {
-      payload = merge(payload, row.payload);
+      payload = mergePayload(payload, row.payload);
       await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: first.id, resolvedAt: new Date() });
       await bumpCoalesced(tx, first.id, payload);
     }
@@ -205,12 +201,7 @@ export function createWakeService(deps: WakeServiceDeps) {
      * was waiting is forgotten.
      */
     async promoteDeferred(tx: Executor, rows: WakeRow[]): Promise<void> {
-      // Part 5: look-backs and other wakes are promoted as two groups. A look-back runs on a closed task, with its
-      // own payload only. The other wakes fold into one, as before. Admission drops that one if the task is closed.
-      const lookBacks = rows.filter((row) => row.reason === "look_back");
-      const others = rows.filter((row) => row.reason !== "look_back");
-      const promoted = (await promoteOne(tx, lookBacks, (_kept, incoming) => incoming)) + (await promoteOne(tx, others, mergePayload));
-      if (promoted > 0) deps.onEnqueued();
+      if ((await promoteOne(tx, rows)) > 0) deps.onEnqueued();
     },
   };
 

@@ -87,7 +87,7 @@ describe("run a YouTube channel", () => {
       expect(routine.timezone, routine.key).toBeNull();
       expect(BOSS_CRONS, routine.key).not.toContain(routine.cron);
     }
-    // The results review still runs before the weekly review on the same day, so the review reads the look-backs.
+    // The results review still runs before the weekly review on the same day, so the review reads the changes.
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
     const hourOf = (cron: string) => Number(cron.split(" ")[1]);
     expect(byKey.get("results-review")!.cron.split(" ")[4]).toBe(byKey.get("weekly-review")!.cron.split(" ")[4]);

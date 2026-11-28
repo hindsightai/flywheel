@@ -12,7 +12,6 @@ const ROUTES = [
   "POST /api/v1/agents/me/documents",
   "GET /api/v1/agents/me/deliverable",
   "PUT /api/v1/agents/me/deliverable",
-  "POST /api/v1/agents/me/lookbacks",
   "POST /api/v1/agents/me/connection-suggestions",
 ];
 

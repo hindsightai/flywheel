@@ -273,12 +273,6 @@ export async function listActiveForTask(db: Executor, companyId: string, taskId:
   return db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), inArray(runs.status, ["queued", "running", "scheduled_retry"])));
 }
 
-/** Part 5: whether the agent ever ran on the task. A look-back is for a task the agent worked. */
-export async function agentRanOnTask(db: Executor, companyId: string, taskId: string, agentId: string): Promise<boolean> {
-  const [row] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, agentId))).limit(1);
-  return row !== undefined;
-}
-
 /**
  * The continuation runs that followed a run with no progress, for the MAX_CONTINUATIONS cap. A carry-on wake also
  * runs as a continuation, after a run that moved the work; it is not a try that failed, so it is not counted here.

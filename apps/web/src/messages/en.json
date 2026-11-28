@@ -522,7 +522,6 @@
       "question_answered": "Answered",
       "task_closed_by_other": "Task closed",
       "supervision": "Page to the lead",
-      "look_back": "Look-back",
       "scheduled_start": "Planned start",
       "plan_ahead": "Plan ahead",
       "goal_ended": "Goal ended",
@@ -2937,10 +2936,6 @@
       "recordFact": {
         "done": "{agent} recorded a number",
         "tried": "{agent} tried to record a number"
-      },
-      "recordLookback": {
-        "done": "{agent} looked back on a task",
-        "tried": "{agent} tried to look back on a task"
       },
       "useSkill": {
         "done": "{agent} named the skill of a task",

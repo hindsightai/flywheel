@@ -87,8 +87,6 @@ export const wakeReason = hos.enum("wake_reason", [
   "supervision",
   /** Someone other than the assignee closed the task while a deliverable filed from it is open. Added by 0009. */
   "task_closed_by_other",
-  /** Part 5: a deliverable closed after a send-back or a failed review. Its agent looks back. Added by wake_look_back. */
-  "look_back",
   /** The outcome wakes. Added by 0071. */
   "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. Added by 0105. */
@@ -5098,7 +5096,7 @@ export const hypotheses = hos.table(
     expected: jsonb("expected").$type<Record<string, unknown>>().notNull(),
     scope: hypothesisScope("scope").notNull(),
     status: hypothesisStatus("status").notNull().default("proposed"),
-    /** Links to goals, tests, readings, look-backs, findings and changes. */
+    /** Links to goals, tests, readings, findings and changes. */
     evidence: jsonb("evidence").$type<Record<string, unknown>[]>().notNull().default([]),
     /** Set when the status becomes held, failed or dropped. */
     decision: text("decision"),

@@ -444,7 +444,7 @@ describe("the shipped skills", () => {
     const body = () => skill().files[0]!.body;
 
     it("names the tools of the loop", () => {
-      for (const tool of ["list_experiments", "list_hypotheses", "read_progress", "record_lookback", "record_reading", "write_skill", "update_routine", "write_plan", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_experiments", "list_hypotheses", "read_progress", "record_reading", "write_skill", "update_routine", "write_plan", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
     it("teaches each step: settle, pick the far pieces, take one apart, judge real or noise, change the smallest thing, test", () => {
@@ -466,7 +466,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("14");
+      expect(String(skill().frontmatter.version)).toBe("15");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -500,12 +500,11 @@ describe("the shipped skills", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
     const body = () => skill().files[0]!.body;
 
-    it("is version 12", () => {
-      expect(String(skill().frontmatter.version)).toBe("12");
+    it("is version 13", () => {
+      expect(String(skill().frontmatter.version)).toBe("13");
     });
 
-    it("says the agent records what it learns with record_lookback and reads what the team tried with the product tools", () => {
-      expect(body()).toContain("`record_lookback`");
+    it("says the agent reads what the team tried with the product tools", () => {
       for (const tool of ["list_goals", "list_hypotheses", "list_experiments", "list_documents", "get_document"]) expect(body(), tool).toContain(`\`${tool}\``);
       expect(body()).not.toContain("You cannot add a line to that record yourself");
     });

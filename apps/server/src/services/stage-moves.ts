@@ -25,7 +25,7 @@ import type { WakeService } from "./wakes";
 interface StageMoveDeps {
   log: Logger;
   /** The task create path, so a given stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "lookBackOnEndWithin" | "addCommentInTx">;
+  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "startWrittenWithin" | "cancelWithin" | "doneWithin" | "addCommentInTx">;
   /** The wake of the agent that the server asks for the task of the next stage. */
   wakes: Pick<WakeService, "enqueue">;
   /** The send-out to memory. It cannot fail the write. */
@@ -298,15 +298,11 @@ export function createStageMoves(deps: StageMoveDeps) {
     const reason = input.reason.trim();
     if (reason === "") throw new ValidationError("Say why the work stops", { field: "reason" });
     const by = actorOf(input.by) ?? SYSTEM_ACTOR;
-    // A work product whose every task waits on the schedule never started. It holds no lesson.
-    const started = (await reads.tasksOfWorkProducts(tx, input.companyId, [workProduct.id])).some((task) => task.status !== "scheduled");
     const closedTaskIds = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).map((task) => task.id);
     for (const taskId of closedTaskIds) await deps.tasks.cancelWithin(tx, input.companyId, taskId, by);
     const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
-    // A stop holds a lesson. The agent that wrote the current version looks back, with the reason.
-    if (started) await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null, closedTaskIds };
   }
