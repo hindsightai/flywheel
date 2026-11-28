@@ -22,7 +22,6 @@ import { AgentOverview } from "@/components/agents/agent-overview";
 import { ApiKeysRow } from "@/components/agents/api-key-reveal";
 import { CharterEditor } from "@/components/agents/charter-editor";
 import { AgentSkills } from "@/components/agents/agent-skills";
-import { SkillLessons } from "@/components/skills/skill-lessons";
 import { HarnessSection } from "@/components/agents/harness-section";
 import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
@@ -86,13 +85,7 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
         // Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft (nor a harness one).
         return <CharterEditor key={current.id} agent={current} />;
       case "skills":
-        // Plan Task B3: the agent's own lessons sit under its skills. They are the lessons that name no skill.
-        return (
-          <div className="flex flex-col gap-6">
-            <AgentSkills companyId={company.id} slug={company.slug} agent={current} />
-            <SkillLessons owner="agents" id={current.id} name={current.name} />
-          </div>
-        );
+        return <AgentSkills companyId={company.id} slug={company.slug} agent={current} />;
       case "harness":
         return (
           <div className="flex flex-col gap-6">

@@ -108,33 +108,6 @@ describe("the start keeps each change of a skill", () => {
     expect(await reads(other.agent)).toContain(NEXT_LINE);
   });
 
-  it("the skill gets a lesson, the server starts, and the agent reads the lesson under the new shipped text", async () => {
-    const { agent } = await aTeam("Lesson");
-    const own = await ofOrganization();
-    const set = await ctx.services.lessons.propose(companyId, { skillId: own.id }, [{ text: "A placeholder lesson of the test.", authority: "agent" }], "inputs");
-    await ctx.services.lessons.activate(companyId, set.setId);
-    shipNext();
-    await start();
-    const read = await reads(agent);
-    expect(read).toContain(NEXT_LINE);
-    expect(read.endsWith("#### Lessons\n\n- A placeholder lesson of the test.")).toBe(true);
-  });
-
-  it("the learning job puts an earlier lesson set back, the server starts, and the agent reads the earlier lesson", async () => {
-    const { agent } = await aTeam("Revert");
-    const own = await ofOrganization();
-    const first = await ctx.services.lessons.propose(companyId, { skillId: own.id }, [{ text: "The first placeholder lesson.", authority: "agent" }], "inputs");
-    await ctx.services.lessons.activate(companyId, first.setId);
-    const second = await ctx.services.lessons.propose(companyId, { skillId: own.id }, [{ text: "The second placeholder lesson.", authority: "agent" }], "inputs");
-    await ctx.services.lessons.activate(companyId, second.setId);
-    expect(await ctx.services.lessons.revertSet(companyId, { skillId: own.id }, second.setId)).toBe("earlier");
-    shipNext();
-    await start();
-    const read = await reads(agent);
-    expect(read).toContain(NEXT_LINE);
-    expect(read.endsWith("#### Lessons\n\n- The first placeholder lesson.")).toBe(true);
-  });
-
   describe("an amendment from a rule of the person", () => {
     const RULE = "Record no number by hand.";
     const REPLACEMENT = "The rule of the person replaced this line.";
@@ -292,7 +265,6 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     expect(await reads(first.agent)).toContain("The organization wrote this line.");
     expect(await reads(first.agent)).toContain(REPLACEMENT);
     expect(await reads(first.agent)).not.toContain(SHIPPED_LINE);
-    expect(await reads(first.agent)).not.toContain("#### Lessons");
     // The rule is a rule of the first team's function. An agent of another team reads the line as it was.
     expect(await reads(third.agent)).toContain(SHIPPED_LINE);
     expect(await reads(third.agent)).not.toContain(REPLACEMENT);

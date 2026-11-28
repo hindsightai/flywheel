@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { SkillFrontmatter, renderSkillMarkdown } from "@hindsight-os/skills-catalog";
 
-/** A skill as a run reads it: the body has its amendments and lessons already. */
+/** A skill as a run reads it: the body has its amendments already. */
 export interface SkillToWrite {
   slug: string;
   description: string;
@@ -35,7 +35,7 @@ export function writeSkillFiles(dir: string, skills: SkillToWrite[]): { slug: st
         throw new Error(`A file of the skill ${skill.slug} leaves its directory: ${JSON.stringify(file.path)}`);
       }
       // A file such as `./SKILL.md` or `skill.md` lands on the main file. macOS ignores letter case. Such a file holds the
-      // version's raw text. It would replace the text with the amendments and the lessons, so it is skipped.
+      // version's raw text. It would replace the text with the amendments, so it is skipped.
       if (target.toLowerCase() === main.toLowerCase()) continue;
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, file.body, { mode: 0o600 });

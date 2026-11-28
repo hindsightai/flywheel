@@ -1,8 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, lessonSets, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
-import { LESSON_TOKEN_BUDGET, estimateTokens, lessonsSection } from "../../src/services/lessons";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -374,107 +373,6 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     commitTheFirst();
     await first;
     await refused;
-  });
-});
-
-describe("plan Task B2: the lessons of a skill in an agent's prompt", () => {
-  const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  /** An agent and one skill it reads. The lesson texts are placeholders. They teach no work. */
-  async function agentAndSkill() {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {} }, actor());
-    const agentId = made.agentIds[0]!;
-    const [first] = await ctx.services.skills.forAgent(companyId, agentId);
-    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, first!.slug)));
-    return { agentId, skillId: row!.id, slug: first!.slug, plain: first!.body };
-  }
-  const bodyOf = async (agentId: string, slug: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === slug)?.body;
-  const activate = async (skillId: string, texts: string[]) => {
-    const set = await ctx.services.lessons.propose(companyId, { skillId }, texts.map((text) => ({ text, authority: "agent" as const })), "inputs");
-    await ctx.services.lessons.activate(companyId, set.setId);
-  };
-
-  it("renders each active lesson as one bullet under #### Lessons, after the body", async () => {
-    const { agentId, skillId, slug, plain } = await agentAndSkill();
-    await activate(skillId, ["Lesson one", "Lesson two"]);
-    expect(await bodyOf(agentId, slug)).toBe(`${plain}\n\n#### Lessons\n\n- Lesson one\n- Lesson two`);
-  });
-
-  it("renders nothing of a reverted set", async () => {
-    const { agentId, skillId, slug, plain } = await agentAndSkill();
-    await activate(skillId, ["Lesson one"]);
-    await activate(skillId, ["Lesson two"]);
-    await ctx.services.lessons.revert(companyId, { skillId });
-    expect(await bodyOf(agentId, slug)).toBe(`${plain}\n\n#### Lessons\n\n- Lesson one`);
-    // With every set reverted, no set is active, and the body is as it was written.
-    await ctx.db.update(lessonSets).set({ status: "reverted" }).where(eq(lessonSets.skillId, skillId));
-    expect(await bodyOf(agentId, slug)).toBe(plain);
-  });
-
-  it("leaves a skill with no lessons as it was", async () => {
-    const { agentId, slug, plain } = await agentAndSkill();
-    expect(await bodyOf(agentId, slug)).toBe(plain);
-    expect(plain).not.toContain("#### Lessons");
-  });
-
-  it("stops at the token budget, and keeps the order of the set", async () => {
-    const { agentId, skillId, slug } = await agentAndSkill();
-    // Each lesson is 200 characters, about 51 tokens with its bullet. The budget of 500 tokens holds 9 of the 30.
-    const texts = Array.from({ length: 30 }, (_, i) => `Lesson ${String(i).padStart(2, "0")} ${"x".repeat(190)}`);
-    await activate(skillId, texts);
-    const section = `#### Lessons${(await bodyOf(agentId, slug))!.split("#### Lessons")[1]!}`;
-    const bullets = section.split("\n").filter((line) => line.startsWith("- "));
-    expect(bullets).toEqual(texts.slice(0, 9).map((text) => `- ${text}`));
-    expect(estimateTokens(section)).toBeLessThanOrEqual(LESSON_TOKEN_BUDGET);
-  });
-});
-
-describe("lessonsSection", () => {
-  it("is empty with no lessons, and puts each lesson on one line", () => {
-    expect(lessonsSection([])).toBe("");
-    expect(lessonsSection(["Two\nlines"])).toBe("#### Lessons\n\n- Two lines");
-  });
-
-  it("never spends more than its budget", () => {
-    const texts = Array.from({ length: 100 }, (_, i) => `Lesson ${i}`);
-    for (const budget of [10, 50, 200, LESSON_TOKEN_BUDGET]) expect(estimateTokens(lessonsSection(texts, budget))).toBeLessThanOrEqual(budget);
-    expect(lessonsSection(texts, 1)).toBe("");
-  });
-});
-
-describe("review of Part B: lesson text stays inside its skill", () => {
-  /** A Markdown line that opens a heading or a fence. Each one must stay text in the prompt. */
-  const opensABlock = (line: string) => /^\s{0,3}(#{1,6}(\s|$)|`{3,}|~{3,})/.test(line);
-
-  it("renders the lessons under #### Lessons, below the skill's ### heading", () => {
-    expect(lessonsSection(["Lesson one"])).toBe("#### Lessons\n\n- Lesson one");
-  });
-
-  it("lets no lesson open a fence or a heading", () => {
-    const section = lessonsSection(["```js", "# A heading", "## Another heading", "~~~", "Uses ``` inside", "Text\n## on a new line"]);
-    const lines = section.split("\n");
-    expect(lines.filter(opensABlock)).toEqual(["#### Lessons"]);
-    // A list item can hold a block too: "- ```" or "- # x". The text after the marker must not open one.
-    expect(lines.filter((line) => line.startsWith("- ")).map((line) => line.slice(2)).filter(opensABlock)).toEqual([]);
-    expect(section).not.toMatch(/(^|[^\\])`{3}/m);
-  });
-
-  it("keeps the next skill as its own section in the prompt", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {} }, { kind: "user", id: ctx.operator.id });
-    const agentId = made.agentIds[0]!;
-    const before = await ctx.services.skills.forAgent(companyId, agentId);
-    expect(before.length).toBeGreaterThan(1);
-    const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, before[0]!.slug)));
-    const set = await ctx.services.lessons.propose(companyId, { skillId: row!.id }, ["```js", "# A heading", "## Another heading"].map((text) => ({ text, authority: "agent" as const })), "inputs");
-    await ctx.services.lessons.activate(companyId, set.setId);
-    const after = await ctx.services.skills.forAgent(companyId, agentId);
-    // The prompt renders each skill as `### Skill: slug` and then its body (runtime/prompt/skills.ts).
-    const prompt = after.map((skill) => `### Skill: ${skill.slug}\n${skill.description}\n\n${skill.body}`).join("\n\n");
-    expect(after.slice(1)).toEqual(before.slice(1));
-    const fences = prompt.split("\n").filter((line) => /^\s{0,3}(`{3,}|~{3,})/.test(line)).length;
-    const fencesBefore = before.map((skill) => skill.body).join("\n").split("\n").filter((line) => /^\s{0,3}(`{3,}|~{3,})/.test(line)).length;
-    expect(fences).toBe(fencesBefore);
-    expect(prompt).toContain(`### Skill: ${after[1]!.slug}`);
-    expect(after[0]!.body.split("#### Lessons")[1]!.split("\n").filter(opensABlock)).toEqual([]);
   });
 });
 

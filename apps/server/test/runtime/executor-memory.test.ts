@@ -13,8 +13,8 @@ import { RoutineCreate } from "@hindsight-os/shared";
 vi.setConfig({ testTimeout: 20_000 });
 
 /**
- * Plan Task F3: a run reads the agent's own lessons, the tool lessons of the tools it
- * reaches, and the library list of a task on a skill that reads the library. Nothing of it needs a recall. The texts
+ * Plan Task F3: a run reads the tool lessons of the tools it reaches, and the library list of a task on a skill that
+ * reads the library. Nothing of it needs a recall. The texts
  * are placeholders that name no work.
  */
 let ctx: TestContext;
@@ -47,15 +47,6 @@ const promptOfTask = async (taskId: string) => {
 };
 
 describe("a run reads memory with no recall", () => {
-  it("reads the agent's own active lessons", async () => {
-    const set = await ctx.services.lessons.propose(companyId, { agentId }, [{ text: "An own lesson.", authority: "agent" }], "inputs");
-    await ctx.services.lessons.activate(companyId, set.setId);
-    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
-    const prompt = await promptOfTask(task.id);
-    expect(prompt).toContain("## Your lessons");
-    expect(prompt).toContain("- An own lesson.");
-  });
-
   it("lists the library documents of the organization, each with its team, for a task on a skill that reads the library, and for no other task", async () => {
     const skill = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: reading-a\ndescription: The skill reading-a.\nreads: library\n---\n\n# Body\n" }] });
     expect(skill.status, await skill.clone().text()).toBeLessThan(300);

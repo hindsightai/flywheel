@@ -72,7 +72,7 @@ import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
 import type { SkillGit } from "./skill-git";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
-import { activeLessonsOfSkills, lessonsSection } from "./lessons";
+import { activeLessonsOfSkills } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
 const TESTING_SKILLS: readonly string[] = ["testing-two-values-of-a-choice"];
@@ -880,15 +880,12 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
         await visit(skill, 0);
       }
-      // Plan Task B2: the active lessons of each skill go under its body, within the token budget of `lessonsSection`.
-      const lessonsOf = await activeLessonsOfSkills(db, companyId, ordered.map((row) => row.id));
       const out: PromptSkill[] = [];
       for (const row of ordered) {
         const body = (await read(row)).body;
-        const section = lessonsSection(lessonsOf.get(row.id) ?? []);
         const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
         const mark = everyById.get(row.id);
-        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
+        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },

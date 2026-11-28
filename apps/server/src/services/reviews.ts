@@ -262,16 +262,6 @@ export async function lessonsToCheck(exec: Executor, companyId: string, revision
   return rows.map((row) => ({ id: row.id, key: keyOf(row), text: row.text, skillId }));
 }
 
-/**
- * The lessons a reviewer of this task answers on the current version. None for a task that is no
- * review, or for a work product with no version.
- */
-export async function lessonsForReviewer(exec: Executor, companyId: string, task: Pick<TaskRow, "workProductId" | "createdByKind" | "createdById">, agentId: string): Promise<LessonToCheck[]> {
-  if (!task.workProductId || !isReviewer(task, { kind: "agent", id: agentId })) return [];
-  const revision = await currentRevisionOf(exec, companyId, task.workProductId);
-  return revision ? lessonsToCheck(exec, companyId, revision.id) : [];
-}
-
 /** The newest answer to each lesson on one version, by any reviewer or by D5. */
 async function lessonAnswersOf(exec: Executor, companyId: string, revisionId: string, lessonIds: readonly string[]): Promise<Map<string, { passed: boolean; note: string | null }>> {
   const out = new Map<string, { passed: boolean; note: string | null }>();

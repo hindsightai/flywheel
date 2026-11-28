@@ -111,12 +111,8 @@ export interface PromptInput {
   connections?: readonly ReachedConnection[] | undefined;
   /** What earlier runs learned about the tools this agent can reach, the most written first. */
   toolLessons?: readonly ToolLessonsOfTool[] | undefined;
-  /** The agent's own lessons, the most repeated first, then in the order of the active set. */
-  ownLessons?: readonly string[] | undefined;
   /** The library documents of a task on a skill that reads the library. Titles and dates only. */
   library?: readonly LibraryListItem[] | undefined;
-  /** The lessons a reviewer answers with record_review, each with its id. */
-  lessonsToCheck?: ReadonlyArray<{ id: string; text: string }> | undefined;
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *

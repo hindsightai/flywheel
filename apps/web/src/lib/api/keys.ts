@@ -146,8 +146,6 @@ export const queryKeys = {
   skillTestInputs: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-inputs", skillId] as const,
   skillTestRuns: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-runs", skillId] as const,
   skillComments: (companyId: string, skillId: string) => ["company", companyId, "skills", "comments", skillId] as const,
-  /** Plan Task B3: the lessons of one skill or one agent. */
-  lessons: (companyId: string, owner: "skills" | "agents", id: string) => ["company", companyId, "lessons", owner, id] as const,
   /** Plan Task G1: the weekly count of the memory writes that nothing reads. */
   memoryAudit: (companyId: string) => ["company", companyId, "memory-audit"] as const,
   /** Plan Task C5: the setup changes the lead made after a note of the person. */

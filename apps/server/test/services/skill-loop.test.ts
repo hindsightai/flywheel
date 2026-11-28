@@ -775,9 +775,8 @@ describe("Task D3: the revert", () => {
     expect((await unused()).map((row) => row.id)).toEqual([inputId]);
   });
 
-  it("does not revert a set that a person's edit replaced during the check, and records why", async () => {
+  it("does not revert a set that a later version replaced during the check, and records why", async () => {
     const { set, plan } = await trial(3);
-    const [lesson] = await ctx.services.lessons.activeFor(companyId, skill);
     const services = ctx.services;
     const racing = createSkillLoop({
       db: ctx.db,
@@ -790,15 +789,15 @@ describe("Task D3: the revert", () => {
         activeFor: services.lessons.activeFor,
         propose: services.lessons.propose,
         activate: services.lessons.activate,
-        // The person edits the lessons after the tally and before the revert.
+        // A later version comes into use after the tally and before the revert.
         revertSet: async (...args) => {
-          await services.lessons.edit(companyId, skill, lesson!.id, "Lesson one, edited.", ctx.operator.id);
+          await seedActive([{ text: "Lesson two.", authority: "agent" }]);
           return services.lessons.revertSet(...args);
         },
       },
     });
     expect(await racing.checkReverts(new Date(Date.now() + WEEK_MS))).toBe(0);
-    expect(await texts()).toEqual(["Lesson one, edited."]);
+    expect(await texts()).toEqual(["Lesson two."]);
     const [after] = await ctx.db.select().from(lessonSets).where(eq(lessonSets.id, set.id));
     expect(after!.status).toBe("inactive");
     expect(after!.judgedAt).not.toBeNull();

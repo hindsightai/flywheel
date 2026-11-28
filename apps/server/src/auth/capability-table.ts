@@ -247,13 +247,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PUT", "skills/{id}/agents", "agents:configure"],
   ["PUT", "agents/{id}/skills/{skillId}", "agents:configure"],
   ["DELETE", "agents/{id}/skills/{skillId}", "agents:configure"],
-  /** Plan Task B1: a person corrects the lessons a skill or an agent reads. A member may, as a member writes skills. */
-  ["PATCH", "skills/{id}/lessons/{lessonId}", "skills:write"],
-  ["DELETE", "skills/{id}/lessons/{lessonId}", "skills:write"],
-  ["POST", "skills/{id}/lessons/revert", "skills:write"],
-  ["PATCH", "agents/{id}/lessons/{lessonId}", "skills:write"],
-  ["DELETE", "agents/{id}/lessons/{lessonId}", "skills:write"],
-  ["POST", "agents/{id}/lessons/revert", "skills:write"],
   ["PUT", "skills/{id}/star", "company:read"],
   ["DELETE", "skills/{id}/star", "company:read"],
   ["POST", "skills/{id}/comments", "company:read"],

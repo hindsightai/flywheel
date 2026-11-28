@@ -1,6 +1,6 @@
 import { answersSection } from "./answers";
 import { apiSection } from "./api";
-import { lessonsToCheckSection, librarySection, ownLessonsSection } from "./capped-sections";
+import { librarySection } from "./capped-sections";
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
@@ -23,8 +23,8 @@ import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from ".
 import { workProductSection } from "./work-product";
 
 export * from "./types";
-export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit } from "./capped-sections";
-export { fence, lessonLine, safeBody } from "./safe-text";
+export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL } from "./capped-sections";
+export { fence, safeBody } from "./safe-text";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 
 /**
@@ -59,8 +59,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...outcomeSection(input),
     ...recordsSection(input),
     ...learnedSection(input),
-    ...ownLessonsSection(input),
-    ...lessonsToCheckSection(input),
     ...librarySection(input),
     ...skillsSection(input, held),
     ...toolsSection(input),

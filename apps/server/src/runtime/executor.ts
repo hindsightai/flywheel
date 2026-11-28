@@ -15,8 +15,7 @@ import { functionOfTask, leadOfFunction, leadOfPipeline, pipelineOfFunction, sco
 import { slotOfTask } from "../services/connect-tasks";
 import { recordsOfFunction } from "../services/function-records";
 import { createLibraryService } from "../services/library";
-import { lessonsForReviewer } from "../services/reviews";
-import { libraryListFor, ownLessonsOf, toolLessonsFor } from "../services/run-reads";
+import { libraryListFor, toolLessonsFor } from "../services/run-reads";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -543,11 +542,9 @@ export function createExecutor(deps: ExecutorDeps) {
         log.warn(`${what} were not read; prompt built without them`, { runId: run.id, error: err instanceof Error ? err.message : String(err) });
         return fallback;
       });
-    const [ownLessons, toolLessons, libraryList, lessonsToCheck] = await Promise.all([
-      quietly("the agent's lessons", [] as string[], () => ownLessonsOf(db, run.companyId, agent.id)),
+    const [toolLessons, libraryList] = await Promise.all([
       quietly("the tool lessons", [] as Awaited<ReturnType<typeof toolLessonsFor>>, () => toolLessonsFor(db, run.companyId, connections ?? [])),
       quietly("the library documents", [] as Awaited<ReturnType<typeof libraryListFor>>, () => (task ? libraryListFor(library, run.companyId, { title: task.title, skillId: skillOfRun?.id ?? null }) : Promise.resolve([]))),
-      quietly("the lessons to check", [] as Awaited<ReturnType<typeof lessonsForReviewer>>, () => (task ? lessonsForReviewer(db, run.companyId, task, agent.id) : Promise.resolve([]))),
     ]);
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
@@ -626,9 +623,7 @@ export function createExecutor(deps: ExecutorDeps) {
       connections,
       emptySlots,
       toolLessons,
-      ownLessons,
       library: libraryList,
-      lessonsToCheck: lessonsToCheck.map((lesson) => ({ id: lesson.id, text: lesson.text })),
       rules,
       plan,
       outcome,

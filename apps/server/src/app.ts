@@ -92,7 +92,6 @@ import { skillRoutes } from "./routes/skills";
 import { solutionRoutes } from "./routes/solutions";
 import { statusCardRoutes } from "./routes/status-cards";
 import { ruleRoutes } from "./routes/rules";
-import { lessonRoutes } from "./routes/lessons";
 import { memoryAuditRoutes } from "./routes/memory-audit";
 import { setupChangeRoutes } from "./routes/setup-changes";
 import { attachmentRoutes } from "./routes/attachments";
@@ -1085,7 +1084,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", workProductRoutes({ workProducts, currentActor }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
-  app.route("/", lessonRoutes({ lessons: services.lessons, principal }));
   app.route("/", memoryAuditRoutes({ memoryAudit: services.memoryAudit }));
   app.route("/", setupChangeRoutes({ setupChanges: services.setupChanges }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));
