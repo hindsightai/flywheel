@@ -5,7 +5,8 @@ import { agent, api, company, ids, me, toolCatalogEntry, toolConnection } from "
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { queryKeys } from "@/lib/api/keys";
-import { businessFunction, functionIds, rule, ruleIds, rulesOf, rulesPath, solution, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { pipeline } from "@/components/pipelines/test-fixtures";
+import { businessFunction, functionIds, rule, ruleIds, rulesOf, rulesPath, solution, sreFunction, stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "../../../src/components/teams/team-settings";
 import { TeamRules } from "../../../src/components/teams/team-rules";
 
@@ -599,6 +600,76 @@ describe("TeamRules", () => {
     expect(await rowOf("Never name a competing product in a post.")).toBeInTheDocument();
     expect(screen.queryByLabelText("The rule")).toBeNull();
     expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(ruleIds.person), body: { text: "Never name a competing product in a post.", reason: "It covers more than memory." } });
+  });
+
+  describe("the stage, the role and the check of a rule", () => {
+    const pipelines: MockRoute = { path: api(`/companies/${ids.company}/pipelines`), body: { items: [pipeline()] } };
+    const openChange = async (text: string) => fireEvent.click(within(await rowOf(text)).getByRole("button", { name: /^Change the rule/ }));
+
+    it("offers the stages of the function's pipeline and the roles of its catalog entry, and sends what the person changed", async () => {
+      const calls = renderRules([fromPerson], [stagedFunction()], [pipelines]);
+      const user = userEvent.setup();
+      await openChange("Never name a competing memory product in a post.");
+      const stage = screen.getByLabelText("Stage");
+      expect(stage).toHaveValue("");
+      await waitFor(() => expect(within(stage).getAllByRole("option").map((option) => option.textContent)).toEqual(["Every stage", "Triage", "Working", "Done"]));
+      const role = screen.getByLabelText("Role");
+      await waitFor(() => expect(within(role).getAllByRole("option").map((option) => option.textContent)).toEqual(["Every role", "editor"]));
+      const check = screen.getByLabelText("Check");
+      expect(check).toHaveAccessibleDescription("A yes or no question. A review answers it to see if the work follows the rule.");
+      await user.selectOptions(stage, "working");
+      await user.selectOptions(role, "editor");
+      await user.type(check, "Does the post name no competing product?");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")).toBeDefined());
+      expect(calls.find((call) => call.method === "PATCH")).toEqual({
+        method: "PATCH",
+        url: ruleUrl(ruleIds.person),
+        body: { text: "Never name a competing memory product in a post.", reason: null, stageKey: "working", roleKey: "editor", checkQuestion: "Does the post name no competing product?" },
+      });
+    });
+
+    it("opens with the stage, the role and the check of the rule, and sends null for each one the person clears", async () => {
+      const scoped = rule({ id: ruleIds.person, text: "Use short words.", act: null, stageKey: "working", roleKey: "editor", checkQuestion: "Are the words short?" });
+      const calls = renderRules([scoped], [stagedFunction()], [pipelines]);
+      const user = userEvent.setup();
+      await openChange("Use short words.");
+      const stage = screen.getByLabelText("Stage");
+      await waitFor(() => expect(within(stage).getAllByRole("option")).toHaveLength(4));
+      expect(stage).toHaveValue("working");
+      expect(screen.getByLabelText("Role")).toHaveValue("editor");
+      expect(screen.getByLabelText("Check")).toHaveValue("Are the words short?");
+      await user.selectOptions(stage, "");
+      await user.selectOptions(screen.getByLabelText("Role"), "");
+      await user.clear(screen.getByLabelText("Check"));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")).toBeDefined());
+      expect(calls.find((call) => call.method === "PATCH")!.body).toEqual({ text: "Use short words.", reason: null, stageKey: null, roleKey: null, checkQuestion: null });
+    });
+
+    it("keeps a stage and a role that the team no longer has as choices", async () => {
+      renderRules([rule({ id: ruleIds.person, text: "Use short words.", act: null, stageKey: "draft", roleKey: "writer" })]);
+      await openChange("Use short words.");
+      expect(screen.getByLabelText("Stage")).toHaveValue("draft");
+      expect(within(screen.getByLabelText("Stage")).getByRole("option", { name: "draft" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Role")).toHaveValue("writer");
+    });
+
+    it("shows the 3 fields for a rule that did not come from a note, and for a rule of the organization", async () => {
+      mockFetch(ruleRoutes([guardrail]));
+      renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
+      await openChange("Ask me before you spend money or start a paid plan.");
+      expect(within(screen.getByLabelText("Stage")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Every stage"]);
+      expect(within(screen.getByLabelText("Role")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Every role"]);
+      expect(screen.getByLabelText("Check")).toHaveValue("");
+    });
+  });
+
+  it("says how many times the person said a rule, from 2 times", async () => {
+    renderRules([rule({ id: ruleIds.earlier, text: "Never praise a competitor.", act: null, timesSaid: 3 }), fromPerson]);
+    expect(within(await rowOf("Never praise a competitor.")).getByTestId("rule-times-said")).toHaveTextContent("You said this 3 times");
+    // One note said it, so the line does not show.
+    expect(within(await rowOf("Never name a competing memory product in a post.")).queryByTestId("rule-times-said")).toBeNull();
   });
 
   it("shows the server's sentence when a change changes nothing", async () => {

@@ -16,6 +16,8 @@ const name = `E2E allow ${stamp}`;
 const company = { name, slug: slugify(name) };
 const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
 const HOLD_TEXT = "Ask me before an agent retires another agent.";
+// A rule for the agents, with no act. The person changes its stage on the rules screen.
+const STAGE_RULE = "Write each summary in short sentences.";
 
 /**
  * The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes.
@@ -92,7 +94,13 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${writer.id}`, { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
-    functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
+    // The function has 2 stages, so the change form of a rule has a stage to choose.
+    const pipeline = await json<{ id: string }>(
+      request.post(`${apiUrl}/api/v1/companies/${companyId}/pipelines`, {
+        data: { key: `sandbox-${stamp}`, name: "Sandbox", stages: [{ key: "draft", name: "Draft", position: 0 }, { key: "done", name: "Done", position: 1, isTerminal: true }] },
+      }),
+    );
+    functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}`, pipelineId: pipeline.id } }))).id;
     // The function starts with the standard guardrails. The server holds the act of its retire guardrail.
     const hold = await guardrailOf(request, companyId, functionId, "retire_agent");
     expect(hold.text).toBe(HOLD_TEXT);
@@ -131,6 +139,28 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await shot(page, "rules-form-tools-link");
     await form.getByRole("link", { name: "Open Tools" }).click();
     await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/settings/tools$`, "u"));
+  });
+
+  test("the person changes the stage of a rule in its Change form, and the form and the server show the stage", async ({ page, request }) => {
+    const created = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/rules`, { data: { businessFunctionId: functionId, text: STAGE_RULE, act: null } }));
+    await page.goto(rulesScreen());
+    const row = page.getByTestId("rule").filter({ hasText: STAGE_RULE });
+    await row.getByRole("button", { name: `Change the rule: ${STAGE_RULE}` }).click();
+    // One change form is open, so the block has one Stage field.
+    const stage = page.getByTestId("team-rules").getByRole("combobox", { name: "Stage" });
+    await expect(stage).toHaveValue("");
+    await stage.selectOption({ label: "Draft" });
+    const changed = page.waitForResponse((res) => res.url().endsWith(`/rules/${created.id}`) && res.request().method() === "PATCH");
+    await page.getByTestId("team-rules").getByRole("button", { name: "Save" }).click();
+    expect((await changed).ok()).toBe(true);
+
+    // The change wrote a new row. The list shows it, and its Change form opens with the stage.
+    await expect(stage).toHaveCount(0);
+    await row.getByRole("button", { name: `Change the rule: ${STAGE_RULE}` }).click();
+    await expect(stage).toHaveValue("draft");
+    await shot(page, "rules-change-stage");
+    const rules = await json<{ items: { text: string; stageKey: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/rules?businessFunctionId=${functionId}`));
+    expect(rules.items.find((rule) => rule.text === STAGE_RULE)?.stageKey).toBe("draft");
   });
 
   test("the person approves a held call and allows its tool; the rules screen shows no allow rule, and the next call runs", async ({ page, request }) => {

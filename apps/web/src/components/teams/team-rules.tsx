@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleCreateInput, type RuleSetting, type RuleTool } from "@hindsight-os/shared";
-import { Badge, Button, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
+import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleChange, type RuleCreateInput, type RuleSetting, type RuleTool } from "@hindsight-os/shared";
+import { Badge, Button, Input, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useRemoveRule, useRuleHistory } from "@/lib/api/rules";
-import { useSolution } from "@/lib/api/solutions";
+import { usePipelines } from "@/lib/api/pipelines";
+import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { fetchToolCatalog, useComposioToolkits, useToolApplications, useToolConnections } from "@/lib/api/tool-access";
 import { queryKeys } from "@/lib/api/keys";
 import { COMPOSIO, composioLabel, isComposioMeta, runsOtherTools } from "@/components/teams/rule-tools";
@@ -133,7 +134,7 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
           <h3 className="text-[13px] font-semibold text-foreground">{t("waitingTitle", { count: proposals.length + offers.length })}</h3>
           <div className="rounded-lg border border-primary/30 bg-card px-4">
             {proposals.map((rule) => (
-              <RuleRow key={rule.id} rule={rule} fn={functions.find((candidate) => candidate.id === rule.businessFunctionId) ?? null} />
+              <RuleRow key={rule.id} rule={rule} fn={functions.find((candidate) => candidate.id === rule.businessFunctionId) ?? null} functions={functions} />
             ))}
             {offers.map((rule) => (
               <OfferRow key={rule.id} rule={rule} />
@@ -212,14 +213,17 @@ function RuleList({ rules, functions }: { rules: readonly Rule[]; functions: rea
     <div className="rounded-lg border border-border bg-card px-4">
       {rules.length === 0 ? <p className="py-3 text-[13px] text-muted-foreground">{t("none")}</p> : null}
       {rules.map((rule) => (
-        <RuleRow key={rule.id} rule={rule} fn={functions.find((candidate) => candidate.id === rule.businessFunctionId) ?? null} />
+        <RuleRow key={rule.id} rule={rule} fn={functions.find((candidate) => candidate.id === rule.businessFunctionId) ?? null} functions={functions} />
       ))}
     </div>
   );
 }
 
-/** One rule: the sentence, where it came from, the note that said it, what holds it, and what the person can do with it. */
-function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
+/**
+ * One rule: the sentence, where it came from, how many notes said it, the note that said it, what holds it, and what
+ * the person can do with it.
+ */
+function RuleRow({ rule, fn, functions }: { rule: Rule; fn: BusinessFunction | null; functions: readonly BusinessFunction[] }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const actorLabel = useActorLabel(company.id);
@@ -285,7 +289,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
           </Badge>
         ) : null}
         {changing ? (
-          <ChangeRuleForm rule={rule} onDone={closeChange} />
+          <ChangeRuleForm rule={rule} functions={functions} onDone={closeChange} />
         ) : (
           <>
             <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
@@ -293,6 +297,11 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
               {source} {isProposal && rule.reason ? `${rule.reason} ` : null}
               {details.join(" ")}
             </p>
+            {rule.timesSaid > 1 ? (
+              <p data-testid="rule-times-said" className="mt-0.5 text-[12px] leading-[17px] text-muted-foreground">
+                {t("timesSaid", { count: rule.timesSaid })}
+              </p>
+            ) : null}
             {note ? (
               <p data-testid="rule-note" className="mt-0.5 text-[12px] italic leading-[17px] text-muted-foreground">
                 {t("quote", { quote: note.quote })}
@@ -662,12 +671,33 @@ function FormButtons({ reasonId, shown, pending, onCancel }: { reasonId: string;
   );
 }
 
+const SELECT = "h-9 w-full rounded-[10px] border border-border bg-card px-3 text-[13px] text-foreground";
+
 /**
- * The person changes what the rule does and the sentence, and may say why. The sentence is the person's own, so the
- * form never writes over it. The server refuses a change that changes nothing. A change of what the rule does sends
- * the effect, the act and no tool together, so the row stays whole.
+ * The stages and the roles that the change form of a rule can choose: the stages of the pipelines of the functions,
+ * first stage first, and the roles of their catalog entries.
  */
-function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
+function useScopeChoices(functions: readonly BusinessFunction[]): { stages: { key: string; name: string }[]; roles: { key: string }[] } {
+  const company = useCompany();
+  const pipelineIds = new Set(functions.flatMap((fn) => [fn.pipelineId, ...fn.deliverableTypes.map((type) => type.pipelineId)]).filter((id): id is string => id !== null));
+  const pipelines = usePipelines(company.id, pipelineIds.size > 0);
+  const solutions = useSolutionsByKey([...new Set(functions.map((fn) => fn.solutionKey).filter((key) => key !== ""))]);
+  const stages = new Map<string, string>();
+  for (const pipeline of pipelines.data?.items ?? []) {
+    if (!pipelineIds.has(pipeline.id)) continue;
+    for (const stage of [...pipeline.stages].sort((a, b) => a.position - b.position)) if (!stages.has(stage.key)) stages.set(stage.key, stage.name);
+  }
+  const roles = new Set(solutions.flatMap((solution) => (solution.data?.roles ?? []).map((role) => role.key)));
+  return { stages: [...stages].map(([key, name]) => ({ key, name })), roles: [...roles].map((key) => ({ key })) };
+}
+
+/**
+ * The person changes what the rule does, the sentence, the stage, the role and the check, and may say why. The
+ * sentence is the person's own, so the form never writes over it. The server refuses a change that changes nothing.
+ * A change of what the rule does sends the effect, the act and no tool together, so the row stays whole. The stage,
+ * the role and the check go in the change only when the person changed them.
+ */
+function ChangeRuleForm({ rule, functions, onDone }: { rule: Rule; functions: readonly BusinessFunction[]; onDone: () => void }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const change = useChangeRule(company.id);
@@ -675,6 +705,13 @@ function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
   const [text, setText] = useState(rule.text);
   const [reason, setReason] = useState("");
   const [draft, setDraft] = useState<EffectDraft>(() => draftOf(rule));
+  const [stageKey, setStageKey] = useState(rule.stageKey ?? "");
+  const [roleKey, setRoleKey] = useState(rule.roleKey ?? "");
+  const [check, setCheck] = useState(rule.checkQuestion ?? "");
+  const choices = useScopeChoices(functions);
+  // A stage or a role that the team no longer has stays a choice, so the form does not change it without a word.
+  const stages = choices.stages.some((stage) => stage.key === rule.stageKey) || !rule.stageKey ? choices.stages : [...choices.stages, { key: rule.stageKey, name: rule.stageKey }];
+  const roles = choices.roles.some((role) => role.key === rule.roleKey) || !rule.roleKey ? choices.roles : [...choices.roles, { key: rule.roleKey }];
   const [tried, setTried] = useState(false);
   const idBase = `rule-${rule.id}`;
   const reasonId = `${idBase}-reason`;
@@ -696,17 +733,46 @@ function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
           if (missing !== null) focusMissing(idBase, missing);
           return;
         }
-        change.mutate(
-          {
-            ruleId: rule.id,
-            change: { text, reason: reason.trim() === "" ? null : reason, ...(effectChanged ? { ...effect, tool: null, ...(actChanged ? { setting: null } : {}) } : {}) },
-          },
-          { onSuccess: onDone },
-        );
+        const body: RuleChange = { text, reason: reason.trim() === "" ? null : reason, ...(effectChanged ? { ...effect, tool: null, ...(actChanged ? { setting: null } : {}) } : {}) };
+        if ((stageKey || null) !== rule.stageKey) body.stageKey = stageKey || null;
+        if ((roleKey || null) !== rule.roleKey) body.roleKey = roleKey || null;
+        if ((check.trim() || null) !== rule.checkQuestion) body.checkQuestion = check.trim() || null;
+        change.mutate({ ruleId: rule.id, change: body }, { onSuccess: onDone });
       }}
     >
       <EffectFields idBase={idBase} draft={draft} onChange={setDraft} focusOnOpen />
       <RuleSentence id={`${idBase}-text`} text={text} onChange={setText} choice={draft.choice} written={false} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${idBase}-stage`}>{t("stageLabel")}</Label>
+          <select id={`${idBase}-stage`} value={stageKey} onChange={(event) => setStageKey(event.target.value)} className={SELECT}>
+            <option value="">{t("everyStage")}</option>
+            {stages.map((stage) => (
+              <option key={stage.key} value={stage.key}>
+                {stage.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${idBase}-role`}>{t("roleLabel")}</Label>
+          <select id={`${idBase}-role`} value={roleKey} onChange={(event) => setRoleKey(event.target.value)} className={SELECT}>
+            <option value="">{t("everyRole")}</option>
+            {roles.map((role) => (
+              <option key={role.key} value={role.key}>
+                {role.key}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idBase}-check`}>{t("checkLabel")}</Label>
+        <Input id={`${idBase}-check`} value={check} onChange={(event) => setCheck(event.target.value)} aria-describedby={`${idBase}-check-hint`} />
+        <p id={`${idBase}-check-hint`} className="text-[11px] text-muted-foreground">
+          {t("checkHint")}
+        </p>
+      </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={reasonId}>{t("why")}</Label>
         <input id={reasonId} className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} />

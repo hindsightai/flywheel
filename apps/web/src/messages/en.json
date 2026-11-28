@@ -4133,6 +4133,13 @@
       "proposal": "Proposed by {agent}, {date}."
     },
     "quote": "“{quote}”",
+    "timesSaid": "You said this {count} times",
+    "stageLabel": "Stage",
+    "everyStage": "Every stage",
+    "roleLabel": "Role",
+    "everyRole": "Every role",
+    "checkLabel": "Check",
+    "checkHint": "A yes or no question. A review answers it to see if the work follows the rule.",
     "appliesTo": "Applies to {name}.",
     "appliesToEveryTeam": "Applies to every team.",
     "setting": {
