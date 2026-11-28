@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PLAN_DOCUMENT, slugify } from "@hindsight-os/shared";
+import { endEveryRun } from "./live-run";
 
 // The Start form of a catalog entry. The person picks what they are trying to do and presses Start. The install sets
 // the north star from the goal, writes the answers and the defaults for the team, and asks the person only for the
@@ -26,7 +27,16 @@ test.describe.serial("the Start form of a catalog entry", () => {
   });
 
   test.afterAll(async ({ request }) => {
-    if (companyId) expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
+    if (!companyId) return;
+    // The new task wakes its assignee, so a run can be live. The organization cannot be deleted while a run is live.
+    const agents = await json<{ items: { id: string }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents`));
+    await endEveryRun(
+      request,
+      apiUrl,
+      companyId,
+      agents.items.map((agent) => agent.id),
+    );
+    expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
   test("a goal and one field, then Start: the north star comes from the goal and only the account is asked for", async ({ page, request }) => {
