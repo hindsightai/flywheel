@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { decisions } from "@hindsight-os/db";
+import { DECIDE_KINDS, decisions } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany } from "../support/fixtures";
@@ -36,16 +36,14 @@ async function fakeModel(): Promise<FakeModel> {
 
 const json = (body: unknown) => (res: ServerResponse) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
 const choice = (answer: string, confidence: number) => json({ answers: { q: { type: "choice", choice: answer, confidence, probabilities: { [answer]: confidence } } } });
-const noul = (p: number) => json({ answers: { q: { type: "noul", noul: p } } });
 
 const D1 = { decision: "d1" as const, state: "A comment.", instructions: "Which kind is it?", options: ["setup", "one-off", "rule"] };
-const D3 = { decision: "d3" as const, state: "A change.", instructions: "Does it remove a rule of the person?", options: ["yes", "no"] };
 
 describe("the decision model client", () => {
   let ctx: TestContext;
   let model: FakeModel;
   let companyId: string;
-  const thresholds: Thresholds = { decisions: { d1: { threshold: 0.8 }, d3: { threshold: 0.8, noulMeans: "no" } } };
+  const thresholds: Thresholds = { decisions: { d1: { threshold: 0.8 } } };
   const service = (over: { thresholds?: Thresholds; url?: string; apiKey?: string | undefined; timeoutMs?: number } = {}) =>
     createDecideService({
       db: ctx.db,
@@ -77,9 +75,6 @@ describe("the decision model client", () => {
       state: "A comment.",
       questions: { q: { type: "choice", instructions: "Which kind is it?", criteria: { setup: null, "one-off": null, rule: null } } },
     });
-    model.respond = noul(0.1);
-    await service().decide({ companyId, ...D3 });
-    expect(model.bodies[1]).toEqual({ model: "hs-decide-1-flash", state: "A change.", questions: { q: { type: "noul", instructions: "Does it remove a rule of the person?" } } });
   });
 
   it("decides a choice above its threshold and asks below it", async () => {
@@ -89,19 +84,11 @@ describe("the decision model client", () => {
     expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "setup", confidence: 0.6, outcome: "asked" });
   });
 
-  it("reads noul in the direction of noulMeans", async () => {
-    // noulMeans is "no" for d3 here: a noul of 0.1 is a 0.9 yes.
-    model.respond = noul(0.1);
-    expect(await service().decide({ companyId, ...D3 })).toEqual({ answer: "yes", confidence: 0.9, outcome: "decided" });
-    const yesMeans: Thresholds = { decisions: { d3: { threshold: 0.8, noulMeans: "yes" } } };
-    expect(await service({ thresholds: yesMeans }).decide({ companyId, ...D3 })).toEqual({ answer: "no", confidence: 0.9, outcome: "decided" });
-  });
-
   it("asks for a decision with no threshold entry, and the shipped file has none", async () => {
     model.respond = choice("rule", 0.99);
     expect(await service({ thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ outcome: "asked" });
     const shipped = loadThresholds(undefined);
-    for (const kind of ["d1", "d3", "d4"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
+    for (const kind of DECIDE_KINDS) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
   });
 
   it("is unreachable on a timeout, a 500, a 400, an answer out of the options, and the hosted URL with no key", async () => {
@@ -236,7 +223,7 @@ describe("the decision model client", () => {
     it("can decide each decision with a harness, and only the calibrated ones without one or in fake mode", async () => {
       const h = fakeHarness(rule);
       const real = withHarness(h.harness, { thresholds: { decisions: {} } });
-      for (const kind of ["d1", "d3", "d4"] as const) expect(real.canDecide(kind)).toBe(true);
+      for (const kind of DECIDE_KINDS) expect(real.canDecide(kind)).toBe(true);
       const fake = withHarness(h.harness, { mode: "fake" });
       expect([fake.canDecide("d1"), fake.canDecide("d4")]).toEqual([true, false]);
       const none = service();

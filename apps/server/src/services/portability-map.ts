@@ -95,12 +95,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Which facts a number reads, over what period. Part of the function's definition, so it travels. */
   kpis: "exported",
   labels: "exported",
-  /** The answer of each review to a lesson. A record of reviews here, as the review checks are. */
-  lesson_checks: "runtime",
-  /** What the organization learned: the inputs, the lesson sets and the lessons. Classed as the rules are. */
-  lesson_inputs: "exported",
-  lesson_sets: "exported",
-  lessons: "exported",
   /** The team's research and look-back reports. It stands in for a Hindsight knowledge bank, and memory does not travel. */
   library_documents: "runtime",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */

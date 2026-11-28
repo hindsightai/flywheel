@@ -876,6 +876,13 @@
       "when": 1795798501413,
       "tag": "0124_team_instructions_go",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1795798561413,
+      "tag": "0125_lessons_go",
+      "breakpoints": true
     }
   ]
 }

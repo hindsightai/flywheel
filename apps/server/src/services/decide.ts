@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { decisions, newId, type Database, type DecideKind, type DecideOutcome } from "@hindsight-os/db";
+import { DECIDE_KINDS, decisions, newId, type Database, type DecideKind, type DecideOutcome } from "@hindsight-os/db";
 import { z } from "zod";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -7,10 +7,11 @@ import type { HarnessDecider } from "./decide-harness";
 import defaultThresholds from "./decide-thresholds.json" with { type: "json" };
 
 /**
- * Spec §5: the decisions D1, D3 and D4. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
- * it is configured and a calibration opened the decision. Else the harness answers: the agent CLI of the instance
- * (decide-harness.ts). Each backend has its own threshold. Below it, the outcome is `asked`, and the caller asks the
- * person. When no backend answers, the outcome is `unreachable`, and the caller does what it did before the model.
+ * The decisions D1 and D4. Each one is a choice of one option. Two backends can answer. The decision model
+ * `hs-decide-1-flash` answers first when it is configured and a calibration opened the decision. Else the harness
+ * answers: the agent CLI of the instance (decide-harness.ts). Each backend has its own threshold. Below it, the
+ * outcome is `asked`, and the caller asks the person. When no backend answers, the outcome is `unreachable`, and the
+ * caller does what it did before the model.
  */
 
 export const DECIDE_MODEL = "hs-decide-1-flash";
@@ -22,17 +23,8 @@ export const HARNESS_OPEN_THRESHOLD = 0;
 export type DecideBackend = "decide_model" | "fake" | "claude_local" | "codex_local";
 export const DECIDE_TIMEOUT_MS = 5_000;
 
-/** The decisions that a caller asks. The column `decisions.decision` admits `d2` and `d5` too, because an old row can hold them. */
-const ASKED = ["d1", "d3", "d4"] as const satisfies readonly DecideKind[];
-export type AskedDecision = (typeof ASKED)[number];
-
-/** Spec §5: D3 is a yes or no question. The others are a choice of one option. */
-export const isYesNo = (decision: AskedDecision): boolean => decision === "d3";
-
 const ThresholdEntry = z.object({
   threshold: z.number().min(0).max(CLOSED_THRESHOLD).optional(),
-  /** The answer that the `noul` probability points to. The model card does not say. Task A3 finds it. */
-  noulMeans: z.enum(["yes", "no"]).optional(),
   /** What the calibration found. Kept in the file for a person to read. The service does not read it. */
   calibration: z.record(z.string(), z.unknown()).optional(),
   /** The threshold of a harness answer. With none, it is open. A calibration of the harness can set it. */
@@ -40,7 +32,7 @@ const ThresholdEntry = z.object({
 });
 export const ThresholdsFile = z.object({
   note: z.string().optional(),
-  decisions: z.partialRecord(z.enum(ASKED), ThresholdEntry),
+  decisions: z.partialRecord(z.enum(DECIDE_KINDS), ThresholdEntry),
 });
 export type Thresholds = z.infer<typeof ThresholdsFile>;
 
@@ -51,20 +43,18 @@ export function loadThresholds(path: string | undefined): Thresholds {
 }
 
 /** One answer of the model, as `answers.q` carries it. */
-const ChoiceAnswer = z.object({ type: z.literal("choice"), choice: z.string(), confidence: z.number().min(0).max(1), probabilities: z.record(z.string(), z.number()).optional() });
-const NoulAnswer = z.object({ type: z.literal("noul"), noul: z.number().min(0).max(1) });
-export const ModelAnswer = z.discriminatedUnion("type", [ChoiceAnswer, NoulAnswer]);
+export const ModelAnswer = z.object({ type: z.literal("choice"), choice: z.string(), confidence: z.number().min(0).max(1), probabilities: z.record(z.string(), z.number()).optional() });
 export type ModelAnswer = z.infer<typeof ModelAnswer>;
 const ModelResponse = z.object({ answers: z.object({ q: ModelAnswer }) });
 
 export interface DecideInput {
   companyId: string;
-  decision: AskedDecision;
-  /** What the model reads: the comment, the work product, the lesson. */
+  decision: DecideKind;
+  /** What the model reads, such as the note of the person. */
   state: string;
   /** The question and its tests. They hold for any domain. */
   instructions: string;
-  /** The options of a choice. A yes or no decision gives `["yes", "no"]`. */
+  /** The options of the choice. */
   options: string[];
   /** What the decision is about, such as `comment:<id>`. */
   subjectRef?: string | null;
@@ -86,9 +76,9 @@ export interface DecideService {
    * answer. False: the caller does not ask, and does what it did before the model. In fake mode, only the calibration
    * counts, as no harness runs in a test.
    */
-  canDecide(decision: AskedDecision): boolean;
+  canDecide(decision: DecideKind): boolean;
   /** The fake mode answers from this map, by decision. A decision with no answer here is `unreachable`. */
-  fake: Map<AskedDecision, ModelAnswer>;
+  fake: Map<DecideKind, ModelAnswer>;
 }
 
 export interface DecideDeps {
@@ -107,34 +97,26 @@ export interface DecideDeps {
 export const HOSTED_DECIDE_URL = "https://inference.hindsight.vectorize.io";
 
 /** The request body of spec §5, for one question. */
-export function requestBody(input: Pick<DecideInput, "decision" | "state" | "instructions" | "options">): Record<string, unknown> {
-  const q = isYesNo(input.decision)
-    ? { type: "noul", instructions: input.instructions }
-    : { type: "choice", instructions: input.instructions, criteria: Object.fromEntries(input.options.map((option) => [option, null])) };
+export function requestBody(input: Pick<DecideInput, "state" | "instructions" | "options">): Record<string, unknown> {
+  const q = { type: "choice", instructions: input.instructions, criteria: Object.fromEntries(input.options.map((option) => [option, null])) };
   return { model: DECIDE_MODEL, state: input.state, questions: { q } };
 }
 
-/** The answer and its confidence, or null when the answer does not fit the question. */
-export function readAnswer(decision: AskedDecision, options: string[], answer: ModelAnswer, noulMeans: "yes" | "no"): { answer: string; confidence: number } | null {
-  if (isYesNo(decision)) {
-    if (answer.type !== "noul") return null;
-    const yes = noulMeans === "yes" ? answer.noul : 1 - answer.noul;
-    return { answer: yes >= 0.5 ? "yes" : "no", confidence: Math.max(answer.noul, 1 - answer.noul) };
-  }
-  if (answer.type !== "choice" || !options.includes(answer.choice)) return null;
-  return { answer: answer.choice, confidence: answer.confidence };
+/** The answer and its confidence, or null when the answer is no option of the question. */
+export function readAnswer(options: string[], answer: ModelAnswer): { answer: string; confidence: number } | null {
+  return options.includes(answer.choice) ? { answer: answer.choice, confidence: answer.confidence } : null;
 }
 
 export function createDecideService(deps: DecideDeps): DecideService {
   const thresholds = deps.thresholds ?? loadThresholds(deps.config.decideThresholdsFile);
-  const fake = new Map<AskedDecision, ModelAnswer>();
+  const fake = new Map<DecideKind, ModelAnswer>();
   const doFetch = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DECIDE_TIMEOUT_MS;
   const { decideUrl, decideApiKey, decideMode } = deps.config;
   /** With no key, HOS does not call the hosted model. Another URL is a model that a person runs. */
   const modelConfigured = !(decideApiKey === undefined && decideUrl.replace(/\/+$/, "") === HOSTED_DECIDE_URL);
   const harness = decideMode === "real" ? deps.harness : undefined;
-  const calibrated = (decision: AskedDecision) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD;
+  const calibrated = (decision: DecideKind) => (thresholds.decisions[decision]?.threshold ?? CLOSED_THRESHOLD) < CLOSED_THRESHOLD;
 
   /** The model's answer, or null when it cannot be reached or answers out of shape. */
   async function ask(input: DecideInput): Promise<ModelAnswer | null> {
@@ -175,9 +157,9 @@ export function createDecideService(deps: DecideDeps): DecideService {
       // would be `asked`, and the person would get each decision.
       const useModel = decideMode === "fake" || (modelConfigured && (calibrated(input.decision) || harness === undefined));
       const model = useModel ? await ask(input) : null;
-      const read = model === null ? null : readAnswer(input.decision, input.options, model, entry?.noulMeans ?? "yes");
+      const read = model === null ? null : readAnswer(input.options, model);
       if (model !== null && read === null) {
-        deps.log.warn("the decision model answered with no option of the question", { decision: input.decision, choice: model.type === "choice" ? model.choice : `noul:${model.noul}` });
+        deps.log.warn("the decision model answered with no option of the question", { decision: input.decision, choice: model.choice });
       }
       if (read !== null) {
         backend = decideMode === "fake" ? "fake" : "decide_model";
@@ -202,7 +184,7 @@ export function createDecideService(deps: DecideDeps): DecideService {
           state: { state: input.state, instructions: input.instructions, options: input.options },
           answer: result.answer,
           confidence: result.confidence,
-          probabilities: read === null ? null : model?.type === "choice" ? (model.probabilities ?? null) : model?.type === "noul" ? { noul: model.noul } : null,
+          probabilities: read === null ? null : (model?.probabilities ?? null),
           threshold,
           outcome: result.outcome,
           backend,

@@ -52,12 +52,6 @@ export const CompanySettings = z
      * (Task F1). No screen sets it yet.
      */
     lookBacks: z.boolean().optional(),
-    /**
-     * Plan 2026-11-22, Part D: true lets new lesson inputs start a refresh of a skill's lessons. A refresh calls
-     * Hindsight reflect, can open a card for the person, and can comment on the lead's plan task when it goes back. So
-     * an absent value is off. No screen sets it yet.
-     */
-    lessonRefresh: z.boolean().optional(),
   })
   .meta({ id: "CompanySettings" });
 export type CompanySettings = z.infer<typeof CompanySettings>;

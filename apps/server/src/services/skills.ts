@@ -3,7 +3,6 @@ import {
   agentSkills,
   agents,
   businessFunctions,
-  lessonInputs,
   newId,
   pipelineStages,
   routineSkills,
@@ -72,7 +71,6 @@ import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
 import type { SkillGit } from "./skill-git";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
-import { activeLessonsOfSkills } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
 const TESTING_SKILLS: readonly string[] = ["testing-two-values-of-a-choice"];
@@ -749,7 +747,7 @@ export function createSkillService(deps: SkillServiceDeps) {
    * so it reaches the same agents there. One that the organization's skill already has goes with the copy. A moved
    * amendment whose line the organization's skill does not have becomes `stale`, and the lead of the team gets the
    * task to check it. Each task and each routine that points at the copy then points at the organization's skill.
-   * The lessons and the lesson inputs of the copy go with it. The log line gives the counts.
+   * The log line gives the counts.
    *
    * `ensureBuiltIn` and the update to the shipped version run first, so the organization's row is there, is on, and
    * has the text that the team reads from now on.
@@ -776,13 +774,12 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (moved.length > 0) await tx.update(skillAmendments).set({ skillId: own.id }).where(inArray(skillAmendments.id, moved.map((row) => row.id)));
         const tasksMoved = (await tx.update(tasks).set({ skillId: own.id }).where(eq(tasks.skillId, copy.id)).returning({ id: tasks.id })).length;
         const routinesMoved = (await tx.update(routineSkills).set({ skillId: own.id }).where(eq(routineSkills.skillId, copy.id)).returning({ id: routineSkills.routineId })).length;
-        const gone = { lessons: (await activeLessonsOfSkills(tx, companyId, [copy.id])).get(copy.id)?.length ?? 0, lessonInputs: Number((await tx.select({ n: count() }).from(lessonInputs).where(eq(lessonInputs.skillId, copy.id)))[0]?.n ?? 0) };
         await tx.delete(skills).where(eq(skills.id, copy.id));
         const [saved] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, own.currentVersionId!), eq(skillFiles.path, "SKILL.md"))).limit(1);
         const plan = await settlePlanOf(tx, companyId, own.id, saved?.body ?? "", (row) => moved.some((one) => one.id === row.id));
         // The organization's text differs from the copy's text when a person changed it, or when it has another shipped version.
         if (plan.gone.length > 0) await staleWithin(tx, companyId, own, plan.gone, async (inner) => (own.origin === "catalog" && !(await editedNow(inner, own.id)) ? { kind: "catalog" } : { kind: "person" }));
-        return { kind: "deleted" as const, counts: { ...gone, amendmentsMoved: moved.length, amendmentsAlreadyThere: amendments.length - moved.length, routinesMoved, tasksMoved } };
+        return { kind: "deleted" as const, counts: { amendmentsMoved: moved.length, amendmentsAlreadyThere: amendments.length - moved.length, routinesMoved, tasksMoved } };
       });
       if (outcome.kind === "changed") log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { ...meta, origin: copy.origin });
       else if (outcome.kind === "used") log.warn("a team's unchanged copy of a built-in skill stays, because a stage uses it", { ...meta, stages: outcome.stages });

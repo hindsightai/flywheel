@@ -9,7 +9,7 @@ import { resolveOnPath } from "../adapters/process";
 import type { AdapterRegistry } from "../adapters/registry";
 import { spawnWithStreams } from "../adapters/spawn";
 import type { Logger } from "../log";
-import type { AskedDecision } from "./decide";
+import type { DecideKind } from "@hindsight-os/db";
 
 /**
  * The owner's decision of 2026-11-23: the decision model is a faster LLM. Without it, the harness makes the decision.
@@ -105,7 +105,7 @@ export function parseHarnessAnswer(text: string, options: readonly string[]): Ha
 }
 
 /** The prompt of one decision. It holds for any domain: the caller gives the question and the options. */
-export function harnessPrompt(input: { decision: AskedDecision; state: string; instructions: string; options: readonly string[] }): string {
+export function harnessPrompt(input: { decision: DecideKind; state: string; instructions: string; options: readonly string[] }): string {
   return [
     "You make one decision for a system that runs work. Do not use tools. Do not ask a question. Do not explain.",
     "Reply with one JSON object and no other text.",
@@ -176,7 +176,7 @@ export interface HarnessAsk {
 }
 
 export interface HarnessDecider {
-  ask(input: { companyId: string; decision: AskedDecision; state: string; instructions: string; options: readonly string[] }): Promise<HarnessAsk>;
+  ask(input: { companyId: string; decision: DecideKind; state: string; instructions: string; options: readonly string[] }): Promise<HarnessAsk>;
 }
 
 export interface HarnessDeciderDeps {

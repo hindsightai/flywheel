@@ -62,7 +62,7 @@ function ChangeRow({ item }: { item: SetupChange }) {
         {item.title}
       </Link>
       {item.quote ? (
-        item.link?.kind === "task" ? (
+        item.link ? (
           <Link href={companyHref(company.slug, `tasks/${item.link.identifier}`)} className="self-start text-[13px] italic text-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-foreground hover:underline">
             {t("quote", { quote: item.quote })}
           </Link>

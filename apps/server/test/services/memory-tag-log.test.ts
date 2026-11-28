@@ -11,11 +11,10 @@ import { createTagLog, normalTag, parseReadSignature, readCovers, readSignature,
  * family only, so the log stays small. The log has a cap and a cleanup.
  */
 describe("the tag of a log row", () => {
-  it("keeps the family of a tag that names one record, and the value of a kind and an authority", () => {
+  it("keeps the family of a tag that names one record, and the value of a kind", () => {
     expect(normalTag("skill:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1")).toBe("skill:*");
     expect(normalTag("fn:media")).toBe("fn:*");
     expect(normalTag("kind:feedback")).toBe("kind:feedback");
-    expect(normalTag("authority:person")).toBe("authority:person");
     expect(normalTag("from-agent")).toBe("from-agent");
   });
 

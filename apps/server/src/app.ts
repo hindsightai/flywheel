@@ -92,7 +92,6 @@ import { skillRoutes } from "./routes/skills";
 import { solutionRoutes } from "./routes/solutions";
 import { statusCardRoutes } from "./routes/status-cards";
 import { ruleRoutes } from "./routes/rules";
-import { memoryAuditRoutes } from "./routes/memory-audit";
 import { setupChangeRoutes } from "./routes/setup-changes";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
@@ -154,12 +153,10 @@ import { createPersonRules, type NoteSeam } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
 import { loadHarnessSecrets } from "./runtime/executor";
-import { createLessonService } from "./services/lessons";
 import { createSetupChangeService } from "./services/setup-changes";
 import { createLibraryService, type LibraryDeps } from "./services/library";
 import { createAgentMemoryService } from "./services/agent-memory";
 import { createFeedbackRouter } from "./services/feedback-router";
-import { createSkillLoop } from "./services/skill-loop";
 import { createMemoryAudit } from "./services/memory-audit";
 import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
@@ -661,7 +658,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, memory, skillCatalog });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory, sweep: ruleSweep, reviews });
-  const lessons = createLessonService({ db: deps.db });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
   // Plan Part L, Task L4: a person replays the notes of an existing team into rules.
@@ -673,15 +669,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Every place where the person writes a note calls this seam. The router sends the note to a rule, a setup change
   // or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
   const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks });
-  // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
-  const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
-  // Plan Task G1: the weekly count of the memory writes that nothing reads. It only counts and shows.
+  // The weekly check of the memory writes that no read can return. It only counts and logs.
   const memoryAudit = createMemoryAudit({ db: deps.db, log: deps.log, banks, tagLog });
-  // The person's answer on a card about new lessons goes to the loop. Every other note goes to the router.
-  personRulesRef.fromNote = async (source) => {
-    if (await skillLoop.settleAnswer(source)) return;
-    await feedbackRouter.route(source);
-  };
+  personRulesRef.fromNote = (source) => feedbackRouter.route(source);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
   // Task A8: the Tools page lists, sets and clears the settings. An Allow reads each waiting call again through the rules.
@@ -902,8 +892,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Task C2: a restart can lose the distillation after the commit. Every 5 minutes the sweep distils what it missed.
   runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
-  // Plan Part D: the weekly refresh of the lessons with unused inputs, and the revert of a set that made reviews fail more.
-  runtime.registerPhase("skill-loop", { everyMs: 3_600_000, run: (now) => skillLoop.weekly(now).then(() => skillLoop.checkReverts(now)).then(() => undefined) });
   // Plan Task G1: the tag log reaches the database once a minute. Once an hour, the audit runs for each organization whose week is over.
   runtime.registerPhase("memory-tag-log", { everyMs: TAG_LOG_FLUSH_MS, run: () => tagLog.flush() });
   runtime.registerPhase("memory-audit", { everyMs: 3_600_000, run: (now) => memoryAudit.weekly(now).then(() => undefined) });
@@ -962,7 +950,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, lessons, setupChanges, library, agentMemory, skillLoop, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, library, agentMemory, memoryAudit, tagLog, replayNotes, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1080,7 +1068,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", workProductRoutes({ workProducts, currentActor }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
-  app.route("/", memoryAuditRoutes({ memoryAudit: services.memoryAudit }));
   app.route("/", setupChangeRoutes({ setupChanges: services.setupChanges }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));
   app.route("/", portabilityRoutes({ portability, principal }));

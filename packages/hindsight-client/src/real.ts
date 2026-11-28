@@ -382,7 +382,6 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
             path: path(bankId),
             body: {
               query: input.query,
-              ...(input.tagGroups ? { tag_groups: input.tagGroups.map((g) => ({ tags: g.tags, match: g.match })) } : {}),
               ...(input.budget !== undefined ? { budget: input.budget } : {}),
               ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
               ...(input.responseSchema !== undefined ? { response_schema: input.responseSchema } : {}),

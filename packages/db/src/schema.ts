@@ -19,7 +19,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, MemoryAuditResult, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -391,8 +391,6 @@ export const agents = hos.table(
     solutionRoleKey: text("solution_role_key"),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
-    /** When the lessons last had a refresh attempt, whatever the result. Null before the first. The weekly trigger counts from it. */
-    lessonsTriedAt: tz("lessons_tried_at"),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -3529,8 +3527,6 @@ export const skills = hos.table(
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
-    /** When the lessons last had a refresh attempt, whatever the result. Null before the first. The weekly trigger counts from it. */
-    lessonsTriedAt: tz("lessons_tried_at"),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -5424,154 +5420,14 @@ export const skillAmendments = hos.table(
   (t) => [index("skill_amendments_skill_idx").on(t.companyId, t.skillId), index("skill_amendments_rule_idx").on(t.companyId, t.ruleKey)],
 );
 
-/** Spec §3: the authority of an input or a lesson, from highest to lowest: evidence, person, agent, self. */
-export const LESSON_AUTHORITIES = ["evidence", "person", "agent", "self"] as const;
-export type LessonAuthority = (typeof LESSON_AUTHORITIES)[number];
-/** Spec §6: the kinds of input that the skill loop reads. */
-export const LESSON_INPUT_KINDS = ["note", "finding", "reflection", "evidence"] as const;
-export type LessonInputKind = (typeof LESSON_INPUT_KINDS)[number];
-export const LESSON_SET_STATUSES = ["proposed", "active", "inactive", "reverted"] as const;
-export type LessonSetStatus = (typeof LESSON_SET_STATUSES)[number];
-/** Spec §5: the five decisions of the decision model. */
-export const DECIDE_KINDS = ["d1", "d2", "d3", "d4", "d5"] as const;
+/** The decisions of the decision model. D1 sorts a note of the person. D4 finds a tool lesson that says a new one again. */
+export const DECIDE_KINDS = ["d1", "d4"] as const;
 export type DecideKind = (typeof DECIDE_KINDS)[number];
 export const DECIDE_OUTCOMES = ["decided", "asked", "unreachable"] as const;
 export type DecideOutcome = (typeof DECIDE_OUTCOMES)[number];
 
 /** The SQL list of a set of values, for a check. The values are constants of this file. */
 const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
-/** A lesson, a set or an input belongs to exactly one skill or to exactly one agent. */
-const skillOrAgent = (constraint: string, skillId: AnyPgColumn, agentId: AnyPgColumn) => check(constraint, sql`(${skillId} is null) <> (${agentId} is null)`);
-
-/**
- * Spec §6: one input to the skill loop. A note of the person, a reviewer's finding, an agent's reflection or the
- * evidence of a look-back. An input with no skill belongs to the agent. `usedInSetId` names the lesson set that read
- * it. Null: the next refresh reads it.
- */
-export const lessonInputs = hos.table(
-  "lesson_inputs",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    teamId: uuid("team_id")
-      .notNull()
-      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
-    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<LessonInputKind>().notNull(),
-    authority: text("authority").$type<LessonAuthority>().notNull(),
-    /** The id of the comment, review, run or hypothesis the input came from. */
-    sourceRef: text("source_ref").notNull(),
-    /** The id of the Hindsight document that holds the input. Null until the retain returns. */
-    memoryDocumentId: text("memory_document_id"),
-    text: text("text").notNull(),
-    usedInSetId: uuid("used_in_set_id").references((): AnyPgColumn => lessonSets.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("lesson_inputs_skill_idx").on(t.companyId, t.skillId, t.createdAt),
-    index("lesson_inputs_agent_idx").on(t.companyId, t.agentId, t.createdAt),
-    check("lesson_inputs_kind_check", sql`${t.kind} in (${sqlList(LESSON_INPUT_KINDS)})`),
-    check("lesson_inputs_authority_check", sql`${t.authority} in (${sqlList(LESSON_AUTHORITIES)})`),
-    skillOrAgent("lesson_inputs_skill_or_agent", t.skillId, t.agentId),
-  ],
-);
-
-/**
- * Spec §3: one version of the lessons of a skill or of an agent. Each change of the skill loop makes a new set. A
- * revert makes an earlier set active again. `baselineFailures` of `baselineCount` is the review failure rate before
- * the set, which the revert of §7 reads.
- */
-export const lessonSets = hos.table(
-  "lesson_sets",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
-    versionNumber: integer("version_number").notNull(),
-    status: text("status").$type<LessonSetStatus>().notNull().default("proposed"),
-    /** Why this set was made: the inputs it read, or the person's edit. */
-    reason: text("reason"),
-    baselineFailures: integer("baseline_failures"),
-    baselineCount: integer("baseline_count"),
-    /** Plan Task D3: when the set became active. The revert counts the work products of the skill after it. Null for a set never active, and for a set from before 0107. */
-    activatedAt: tz("activated_at"),
-    /** Plan Task D3: when the revert check counted 5 work products on the set and decided. Null until then. */
-    judgedAt: tz("judged_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex("lesson_sets_skill_version_uq").on(t.skillId, t.versionNumber).where(sql`${t.skillId} is not null`),
-    uniqueIndex("lesson_sets_agent_version_uq").on(t.agentId, t.versionNumber).where(sql`${t.agentId} is not null`),
-    check("lesson_sets_status_check", sql`${t.status} in (${sqlList(LESSON_SET_STATUSES)})`),
-    skillOrAgent("lesson_sets_skill_or_agent", t.skillId, t.agentId),
-  ],
-);
-
-/**
- * Spec §3: one line that says how to do the work of one skill, or of one agent, well. Its authority is the highest
- * authority of its sources. `missedInARow` counts the review checks it missed since its last pass.
- */
-export const lessons = hos.table(
-  "lessons",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    setId: uuid("set_id")
-      .notNull()
-      .references((): AnyPgColumn => lessonSets.id, { onDelete: "cascade" }),
-    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
-    text: text("text").notNull(),
-    authority: text("authority").$type<LessonAuthority>().notNull(),
-    /** The ids of the lesson inputs this lesson came from. */
-    sourceInputIds: jsonb("source_input_ids").$type<string[]>().notNull().default([]),
-    timesRepeated: integer("times_repeated").notNull().default(0),
-    timesMissed: integer("times_missed").notNull().default(0),
-    missedInARow: integer("missed_in_a_row").notNull().default(0),
-    position: integer("position").notNull().default(0),
-    /**
-     * The id of the lesson's first row. A copy into a new version and a person's edit keep it, so the counts, the
-     * sources and the review checks follow the lesson. Null on a row written before keys: its own id is the key.
-     */
-    lessonKey: uuid("lesson_key"),
-    /** A merge: the keys of the lessons it replaced. Their counts, sources and checks read as this lesson's. */
-    replacedKeys: jsonb("replaced_keys").$type<string[]>(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("lessons_set_idx").on(t.setId, t.position),
-    index("lessons_company_skill_idx").on(t.companyId, t.skillId),
-    index("lessons_company_agent_idx").on(t.companyId, t.agentId),
-    check("lessons_authority_check", sql`${t.authority} in (${sqlList(LESSON_AUTHORITIES)})`),
-    skillOrAgent("lessons_skill_or_agent", t.skillId, t.agentId),
-  ],
-);
-
-/** Spec §9: the answer of one review to one lesson, on one revision of a work product. As `review_checks` is for a rule. */
-export const lessonChecks = hos.table(
-  "lesson_checks",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    lessonId: uuid("lesson_id")
-      .notNull()
-      .references((): AnyPgColumn => lessons.id, { onDelete: "cascade" }),
-    workProductId: uuid("work_product_id")
-      .notNull()
-      .references((): AnyPgColumn => workProducts.id, { onDelete: "cascade" }),
-    revisionId: uuid("revision_id")
-      .notNull()
-      .references((): AnyPgColumn => documentRevisions.id, { onDelete: "cascade" }),
-    /** The reviewer. Null when the agent was deleted. */
-    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
-    passed: boolean("passed").notNull(),
-    note: text("note"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("lesson_checks_lesson_idx").on(t.lessonId, t.createdAt), index("lesson_checks_wp_rev_idx").on(t.companyId, t.workProductId, t.revisionId)],
-);
 
 /** Spec §6.3: one common mistake with one tool, and its fix. `timesWritten` counts the reflections that wrote it. */
 export const toolLessons = hos.table(
@@ -5660,9 +5516,8 @@ export const memoryTagLog = hos.table(
 );
 
 /**
- * Plan Task G1: the weekly count of the memory writes that nothing reads, one row per organization. `nextAt` is when
- * the next count runs. `result` is the newest count. Null until the first one runs. `refreshOnSince` is when the
- * hourly job first saw the lesson updates on. Null while they are off.
+ * The weekly check of the memory writes that no read can return, one row per organization. `nextAt` is when the next
+ * check runs. `ranAt` is when the last one ran. Null until the first one runs.
  */
 export const memoryAudits = hos.table(
   "memory_audits",
@@ -5671,8 +5526,6 @@ export const memoryAudits = hos.table(
     companyId: companyId(),
     nextAt: tz("next_at").notNull(),
     ranAt: tz("ran_at"),
-    result: jsonb("result").$type<MemoryAuditResult>(),
-    refreshOnSince: tz("refresh_on_since"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("memory_audits_company_uq").on(t.companyId)],

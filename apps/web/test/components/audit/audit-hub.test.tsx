@@ -23,12 +23,12 @@ describe("AuditHub", () => {
     expect(screen.getByTestId("card-skeleton")).toBeInTheDocument();
   });
 
-  it("offers nine tabs as addresses, and sits in the settings nav as the organization's audit", async () => {
+  it("offers eight tabs as addresses, and sits in the settings nav as the organization's audit", async () => {
     mockFetch(routes());
     renderWithProviders(<AuditHub />, { company: company() });
     expect(await screen.findByText("Runs today")).toBeInTheDocument();
     const tabs = within(screen.getByRole("navigation", { name: "Audit views" })).getAllByRole("link");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Activity", "Runs", "Costs", "Budgets", "Timeline", "Agent actions", "Learnings", "Watch", "System"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Activity", "Runs", "Costs", "Budgets", "Timeline", "Agent actions", "Learnings", "Watch"]);
     expect(tabs[0]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/?tab=costs");
     expect(SETTINGS_ITEMS.find((item) => item.id === "audit")).toMatchObject({ segment: "audit", settingsGroup: "company" });

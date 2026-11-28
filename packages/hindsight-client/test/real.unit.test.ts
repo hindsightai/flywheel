@@ -363,9 +363,9 @@ describe("createRealHindsight", () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: answer }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
     const schema = { type: "object", properties: { rule: { type: "string" } } };
-    const result = await hs.reflect("hos-acme", { query: "What rule?", tagGroups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", maxTokens: 800, responseSchema: schema });
+    const result = await hs.reflect("hos-acme", { query: "What rule?", budget: "low", maxTokens: 800, responseSchema: schema });
     expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/reflect");
-    expect(calls[0]?.body).toEqual({ query: "What rule?", tag_groups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", max_tokens: 800, response_schema: schema, include: { facts: {} } });
+    expect(calls[0]?.body).toEqual({ query: "What rule?", budget: "low", max_tokens: 800, response_schema: schema, include: { facts: {} } });
     expect(result).toEqual({ text: "Write short hooks.", structured: { rule: "Write short hooks." }, basedOn: { memoryIds: ["m1"], mentalModelIds: ["mm1"], directiveIds: ["d1"] } });
   });
   it("reflect sends only the query and the facts option when nothing else is set, and maps a bare answer", async () => {
@@ -415,9 +415,9 @@ describe("createRealHindsight", () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: answer }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
     const schema = { type: "object", properties: { rule: { type: "string" } } };
-    const result = await hs.reflect("hos-acme", { query: "What rule?", tagGroups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", maxTokens: 800, responseSchema: schema });
+    const result = await hs.reflect("hos-acme", { query: "What rule?", budget: "low", maxTokens: 800, responseSchema: schema });
     expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/reflect");
-    expect(calls[0]?.body).toEqual({ query: "What rule?", tag_groups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", max_tokens: 800, response_schema: schema, include: { facts: {} } });
+    expect(calls[0]?.body).toEqual({ query: "What rule?", budget: "low", max_tokens: 800, response_schema: schema, include: { facts: {} } });
     expect(result).toEqual({ text: "Write short hooks.", structured: { rule: "Write short hooks." }, basedOn: { memoryIds: ["m1"], mentalModelIds: ["mm1"], directiveIds: ["d1"] } });
   });
   it("reflect sends only the query and the facts option when nothing else is set, and maps a bare answer", async () => {

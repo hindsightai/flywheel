@@ -166,7 +166,7 @@ const skillOfStageOfTask = sql<string | null>`(select ps.skill_id from hindsight
  *
  * The query that reads the column must call the table `tasks`, with no other alias.
  */
-export const skillOfTaskColumn = sql<string | null>`coalesce(${skillOfStageOfTask}, "tasks"."skill_id")`;
+const skillOfTaskColumn = sql<string | null>`coalesce(${skillOfStageOfTask}, "tasks"."skill_id")`;
 
 /** The skill of a task, and whether the stage of the task gives it. Null for a task with no skill. */
 export async function skillOfTask(db: Executor, companyId: string, taskId: string): Promise<{ id: string; ofStage: boolean } | null> {

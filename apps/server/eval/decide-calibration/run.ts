@@ -17,8 +17,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Database } from "@hindsight-os/db";
-import { calibrationTable, lowestPassingStep, parseLabeledSet, TARGET_ACCURACY, type CalibratedDecision, type LabeledCase, type ScoredAnswer } from "../../src/eval/decide-format";
+import type { Database, DecideKind } from "@hindsight-os/db";
+import { calibrationTable, lowestPassingStep, parseLabeledSet, TARGET_ACCURACY, type LabeledCase, type ScoredAnswer } from "../../src/eval/decide-format";
 import { resolveClaudeBinary } from "../../src/adapters/claude-local/args";
 import { resolveOnPath } from "../../src/adapters/process";
 import { createAdapterRegistry } from "../../src/adapters/registry";
@@ -101,7 +101,7 @@ async function main(): Promise<number> {
   }
 
   // Each decision is open here, so the outcome never hides an answer. The table reads the confidence.
-  const open: Thresholds = { decisions: { d1: { threshold: 0 }, d3: { threshold: 0, noulMeans: "yes" }, d4: { threshold: 0 } } };
+  const open: Thresholds = { decisions: { d1: { threshold: 0 }, d4: { threshold: 0 } } };
   // The harness gets the keys of this shell, through the allowlist that an agent run uses. It has no organization.
   const chosen = harness;
   const service = createDecideService({
@@ -112,7 +112,7 @@ async function main(): Promise<number> {
     ...(chosen ? { harness: createHarnessDecider({ log, harness: async () => chosen, env: async () => ({}) }) } : {}),
   });
 
-  const byDecision = new Map<CalibratedDecision, ScoredAnswer[]>();
+  const byDecision = new Map<DecideKind, ScoredAnswer[]>();
   let unreachable = 0;
   for (const c of cases) {
     const result = await service.decide({ companyId: "calibration", decision: c.decision, state: c.state, instructions: c.instructions, options: c.options, record: false });

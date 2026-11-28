@@ -5,11 +5,9 @@
  * `instructions`. A case with no instructions uses the instructions of its decision below. The runner is
  * `eval/decide-calibration/run.ts`. This file has no I/O, so a unit test reads it.
  */
+import { DECIDE_KINDS, type DecideKind } from "@hindsight-os/db";
 import { z } from "zod";
 import { D1_INSTRUCTIONS } from "../services/decide-instructions";
-
-export const DECISIONS = ["d1", "d3", "d4"] as const;
-export type CalibratedDecision = (typeof DECISIONS)[number];
 
 /** The step of the confidence table. */
 export const STEP = 0.05;
@@ -20,20 +18,18 @@ export const TARGET_ACCURACY = 0.95;
  * The instructions of a case that gives none. They are the constant that the feedback router sends for D1
  * (services/decide-instructions.ts), so a calibration measures what the server asks.
  */
-export const DEFAULT_INSTRUCTIONS: Partial<Record<CalibratedDecision, string>> = {
+export const DEFAULT_INSTRUCTIONS: Partial<Record<DecideKind, string>> = {
   d1: D1_INSTRUCTIONS,
 };
 
 const Case = z.object({
-  decision: z.enum(DECISIONS),
+  decision: z.enum(DECIDE_KINDS),
   state: z.string().min(1),
   instructions: z.string().min(1).optional(),
   options: z.array(z.string().min(1)).min(2),
   label: z.string().min(1),
 });
 export type LabeledCase = z.infer<typeof Case> & { line: number; instructions: string };
-
-const YES_NO_DECISIONS = new Set<CalibratedDecision>(["d3"]);
 
 /** The cases of a JSONL text. A bad line throws an error that names its line number. Blank lines are skipped. */
 export function parseLabeledSet(text: string): LabeledCase[] {
@@ -55,9 +51,6 @@ export function parseLabeledSet(text: string): LabeledCase[] {
     const c = parsed.data;
     if (new Set(c.options).size !== c.options.length) throw new Error(`Line ${line}: an option is there twice.`);
     if (!c.options.includes(c.label)) throw new Error(`Line ${line}: the label "${c.label}" is not one of the options.`);
-    if (YES_NO_DECISIONS.has(c.decision) && (c.options.length !== 2 || !c.options.includes("yes") || !c.options.includes("no"))) {
-      throw new Error(`Line ${line}: ${c.decision} is a yes or no decision, so its options are "yes" and "no".`);
-    }
     const instructions = c.instructions ?? DEFAULT_INSTRUCTIONS[c.decision];
     if (instructions === undefined) throw new Error(`Line ${line}: ${c.decision} has no default instructions, so the case must give them.`);
     cases.push({ ...c, instructions, line });

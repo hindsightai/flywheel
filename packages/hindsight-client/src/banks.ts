@@ -179,7 +179,6 @@ export interface RecallQuery {
 export interface ReflectInput {
   /** All the context goes here. Hindsight deprecated the `context` field. */
   query: string;
-  tagGroups?: TagGroup[] | undefined;
   budget?: "low" | "mid" | "high" | undefined;
   maxTokens?: number | undefined;
   /** A JSON Schema. When set, the result carries `structured`. */

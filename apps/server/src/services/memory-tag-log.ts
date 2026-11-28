@@ -9,14 +9,14 @@ import type { OrganizationBanks } from "../slots/banks";
  * memory audit counts, from this log, the writes that no read could return.
  *
  * The log stays small:
- * - A tag that names one record, such as `skill:<id>`, keeps only its family, `skill:*`. Only `kind:` and
- *   `authority:` keep their values, because each has a few fixed values.
+ * - A tag that names one record, such as `team:<id>`, keeps only its family, `team:*`. Only `kind:` keeps its
+ *   value, because it has a few fixed values.
  * - The calls of one tag set, team, direction and day add up into one row.
  * - Between two writes to the database, the log keeps at most `TAG_LOG_BUFFER_MAX` entries and drops the rest.
  * - The cleanup deletes the rows older than `TAG_LOG_KEEP_DAYS`. Past `TAG_LOG_MAX_ROWS` of one organization, it
  *   deletes the oldest rows, but never a read of the last `READ_WINDOW_DAYS`: the audit needs each of those.
  *
- * A read of the family `skill:*` stands for a read of every skill. So the audit can miss a write that nothing reads.
+ * A read of the family `team:*` stands for a read of every team. So the audit can miss a write that nothing reads.
  * It never reports a write that a read could return.
  */
 
@@ -30,15 +30,14 @@ export const TAG_LOG_SIGNATURE_MAX = 2000;
 /** The log writes to the database at most this often, after a call. The weekly job writes it too. */
 export const TAG_LOG_FLUSH_MS = 60_000;
 
-const KEPT_VALUES = new Set(["kind", "authority"]);
 const DAY_MS = 86_400_000;
 
-/** `skill:<id>` is `skill:*`. `kind:<value>` and `authority:<value>` stay as they are. A tag with no colon stays. */
+/** `team:<id>` is `team:*`. `kind:<value>` stays as it is. A tag with no colon stays. */
 export function normalTag(tag: string): string {
   const colon = tag.indexOf(":");
   if (colon < 0) return tag;
   const family = tag.slice(0, colon);
-  return KEPT_VALUES.has(family) ? tag : `${family}:*`;
+  return family === "kind" ? tag : `${family}:*`;
 }
 
 const normalSet = (tags: readonly string[]) => [...new Set(tags.map(normalTag))].sort();

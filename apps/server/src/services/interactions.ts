@@ -834,30 +834,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     },
 
     /**
-     * Plan Task D2: the server asks the person to choose between the lessons of a skill in use and a new set, on the
-     * caller's transaction. No agent asked it, so no answer wakes an agent. The payload carries `lessonSetId`, and the
-     * skill loop reads the answer by that mark. It carries `blocksTask: false`, so it never holds the task it is on.
-     */
-    async askAboutLessonsWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, marks: { lessonSetId: string; baseSetId: string | null; inputIds: string[]; usedInputIds: string[] }): Promise<TaskInteraction> {
-      const row = await repo.insertInteraction(tx, {
-        id: newId(),
-        companyId,
-        taskId,
-        kind: input.kind,
-        status: "pending",
-        title: input.title,
-        payload: { ...(input.payload as unknown as Record<string, unknown>), ...marks, blocksTask: false },
-        requestedByAgentId: null,
-        sourceRunId: null,
-        idempotencyKey: `lessons:${marks.lessonSetId}`,
-        delivery: "not_applicable",
-      });
-      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
-      await deps.governance.recompute(tx, companyId, taskId);
-      return repo.toTaskInteraction(row);
-    },
-
-    /**
      * A setup request that something else answered, such as a saved sign-in. It closes with no wake and no hook.
      */
     async settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> {

@@ -8,10 +8,6 @@ import {
   deliverableTypes,
   documentRevisions,
   documents,
-  lessonChecks,
-  lessonInputs,
-  lessonSets,
-  lessons,
   pipelineStages,
   pipelines,
   skills,
@@ -25,8 +21,8 @@ import {
 } from "../src/schema";
 import { createTestDatabase, type TestDatabase } from "../src/testing";
 
-/** Task A1: the tables of lessons, their inputs and checks, tool lessons and decisions. */
-describe("the tables of lessons", () => {
+/** The tables of tool lessons and decisions, and the skill of a task and a stage. */
+describe("the tables of tool lessons and decisions", () => {
   let t: TestDatabase;
   beforeAll(async () => {
     t = await createTestDatabase({ suffix: "memory_lessons" });
@@ -58,72 +54,28 @@ describe("the tables of lessons", () => {
 
   it("keeps one row in each table", async () => {
     const ids = await organization();
-    const set = newId();
-    const lesson = newId();
-    const input = newId();
-    await t.db.insert(lessonSets).values({ id: set, companyId: ids.company, skillId: ids.skill, versionNumber: 1, status: "active", reason: "Three inputs.", baselineFailures: 2, baselineCount: 10 });
-    await t.db.insert(lessonInputs).values({ id: input, companyId: ids.company, teamId: ids.team, skillId: ids.skill, kind: "note", authority: "person", sourceRef: "comment:1", memoryDocumentId: "doc-1", text: "Give the date.", usedInSetId: set });
-    await t.db.insert(lessons).values({ id: lesson, companyId: ids.company, setId: set, skillId: ids.skill, text: "Give the date.", authority: "person", sourceInputIds: [input] });
-    await t.db.insert(lessonChecks).values({ id: newId(), companyId: ids.company, lessonId: lesson, workProductId: ids.wp, revisionId: ids.revision, agentId: ids.agent, passed: true });
     await t.db.insert(toolLessons).values({ id: newId(), companyId: ids.company, toolName: "create_item", connectionId: ids.connection, mistake: "Sent no title.", fix: "Send the title." });
-    await t.db.insert(decisions).values({ id: newId(), companyId: ids.company, decision: "d1", state: { state: "A comment.", instructions: "Pick one.", options: ["setup", "lesson"] }, answer: "lesson", confidence: 0.9, probabilities: { setup: 0.1, lesson: 0.9 }, threshold: 1.01, outcome: "asked", subjectRef: "comment:1" });
+    await t.db.insert(decisions).values({ id: newId(), companyId: ids.company, decision: "d1", state: { state: "A comment.", instructions: "Pick one.", options: ["setup", "rule"] }, answer: "rule", confidence: 0.9, probabilities: { setup: 0.1, rule: 0.9 }, threshold: 1.01, outcome: "asked", subjectRef: "comment:1" });
     await t.db.update(toolInvocations).set({ errorText: "x" }).where(eq(toolInvocations.companyId, ids.company));
 
-    const [row] = await t.db.select().from(lessons).where(eq(lessons.id, lesson));
-    expect(row).toMatchObject({ timesRepeated: 0, timesMissed: 0, missedInARow: 0, position: 0, sourceInputIds: [input] });
     const [tool] = await t.db.select().from(toolLessons);
     expect(tool?.timesWritten).toBe(1);
     expect(await t.db.select().from(decisions)).toHaveLength(1);
   });
 
-  it("refuses a lesson with both a skill and an agent, and a lesson with neither", async () => {
+  it("refuses a decision outside the check", async () => {
     const ids = await organization();
-    const set = newId();
-    await t.db.insert(lessonSets).values({ id: set, companyId: ids.company, skillId: ids.skill, versionNumber: 1 });
-    const both = t.db.insert(lessons).values({ id: newId(), companyId: ids.company, setId: set, skillId: ids.skill, agentId: ids.agent, text: "A line.", authority: "self" });
-    await expect(both).rejects.toThrow();
-    const neither = t.db.insert(lessons).values({ id: newId(), companyId: ids.company, setId: set, text: "A line.", authority: "self" });
-    await expect(neither).rejects.toThrow();
+    for (const decision of ["d2", "d3", "d5", "d6"]) {
+      await expect(t.db.insert(decisions).values({ id: newId(), companyId: ids.company, decision: decision as never, state: { state: "", instructions: "", options: [] }, threshold: 1.01, outcome: "asked" })).rejects.toThrow();
+    }
   });
 
-  it("refuses a value outside each check", async () => {
+  it("clears the skill of a task and a stage when the skill goes", async () => {
     const ids = await organization();
-    await expect(t.db.insert(lessonInputs).values({ id: newId(), companyId: ids.company, teamId: ids.team, agentId: ids.agent, kind: "other" as never, authority: "self", sourceRef: "run:1", text: "x" })).rejects.toThrow();
-    await expect(t.db.insert(decisions).values({ id: newId(), companyId: ids.company, decision: "d6" as never, state: { state: "", instructions: "", options: [] }, threshold: 1.01, outcome: "asked" })).rejects.toThrow();
-  });
-
-  it("deletes a skill's lessons, sets and inputs with the skill, and clears the skill of a task and a stage", async () => {
-    const ids = await organization();
-    const set = newId();
-    await t.db.insert(lessonSets).values({ id: set, companyId: ids.company, skillId: ids.skill, versionNumber: 1 });
-    await t.db.insert(lessonInputs).values({ id: newId(), companyId: ids.company, teamId: ids.team, skillId: ids.skill, kind: "finding", authority: "agent", sourceRef: "review:1", text: "x" });
-    await t.db.insert(lessons).values({ id: newId(), companyId: ids.company, setId: set, skillId: ids.skill, text: "x", authority: "agent" });
-
     await t.db.delete(skills).where(eq(skills.id, ids.skill));
-
-    expect(await t.db.select().from(lessons)).toHaveLength(0);
-    expect(await t.db.select().from(lessonSets)).toHaveLength(0);
-    expect(await t.db.select().from(lessonInputs)).toHaveLength(0);
     const [task] = await t.db.select().from(tasks).where(eq(tasks.id, ids.task));
     expect(task?.skillId).toBeNull();
     const [stage] = await t.db.select().from(pipelineStages).where(eq(pipelineStages.id, ids.stage));
     expect(stage?.skillId).toBeNull();
-  });
-
-  it("lets a work product and an agent go, and keeps or clears the rows that name them", async () => {
-    const ids = await organization();
-    const set = newId();
-    const lesson = newId();
-    await t.db.insert(lessonSets).values({ id: set, companyId: ids.company, skillId: ids.skill, versionNumber: 1 });
-    await t.db.insert(lessons).values({ id: lesson, companyId: ids.company, setId: set, skillId: ids.skill, text: "x", authority: "person" });
-    const check = newId();
-    await t.db.insert(lessonChecks).values({ id: check, companyId: ids.company, lessonId: lesson, workProductId: ids.wp, revisionId: ids.revision, agentId: ids.agent, passed: false });
-
-    await t.db.delete(agents).where(eq(agents.id, ids.agent));
-    const [kept] = await t.db.select().from(lessonChecks).where(eq(lessonChecks.id, check));
-    expect(kept?.agentId).toBeNull();
-
-    await t.db.delete(workProducts).where(eq(workProducts.id, ids.wp));
-    expect(await t.db.select().from(lessonChecks)).toHaveLength(0);
   });
 });

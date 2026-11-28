@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, companies, lessonSets, lessons, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, companies, newId, pipelineStages, routineSkills, skillAmendments, skillFiles, skillVersions, skills, tasks, teams } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type RuleQuote, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createAmendmentWithin } from "../../src/services/skill-amendments";
@@ -246,15 +246,13 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
   };
   const teamCopies = async () => (await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, SLUG)))).map((row) => row.id).sort();
 
-  it("deletes the unchanged copy with its lesson, moves its amendment to the organization's skill, keeps the changed copy, and a second start changes nothing", async () => {
+  it("deletes the unchanged copy, moves its amendment to the organization's skill, keeps the changed copy, and a second start changes nothing", async () => {
     const first = await aTeam("Unchanged copy");
     const second = await aTeam("Changed copy");
     const third = await aTeam("No copy");
     const own = await ofOrganization();
     await addLine(own.id, "The organization wrote this line.");
     const unchanged = await anOldCopy(first.teamId, [first.agent]);
-    const set = await ctx.services.lessons.propose(companyId, { skillId: unchanged }, [{ text: "A placeholder lesson of the test.", authority: "agent" }], "inputs");
-    await ctx.services.lessons.activate(companyId, set.setId);
     const amendment = await anAmendment(first.functionId, unchanged, RULE, REPLACEMENT);
     const changed = await anOldCopy(second.teamId, [second.agent]);
     await addLine(changed, "The second team wrote this line.");
@@ -272,12 +270,10 @@ describe("at the start, a team's unchanged copy of a built-in skill goes", () =>
     expect(await reads(second.agent)).not.toContain("The organization wrote this line.");
     expect(await reads(third.agent)).toContain("The organization wrote this line.");
     expect(await teamCopies()).toEqual([own.id, changed].sort());
-    expect(await ctx.db.select({ id: lessons.id }).from(lessons).where(eq(lessons.skillId, unchanged))).toEqual([]);
-    expect(await ctx.db.select({ id: lessonSets.id }).from(lessonSets).where(eq(lessonSets.skillId, unchanged))).toEqual([]);
     expect(await amendmentsOf(own.id)).toEqual([{ id: amendment, status: "active", businessFunctionId: first.functionId }]);
     expect(await checks()).toEqual([]);
     expect(await ctx.db.select({ id: agentSkills.skillId }).from(agentSkills).where(eq(agentSkills.skillId, unchanged))).toEqual([]);
-    expect(lines.filter((line) => line.msg === DELETED)).toEqual([{ level: "info", msg: DELETED, meta: { companyId, teamId: first.teamId, skillId: unchanged, slug: SLUG, lessons: 1, lessonInputs: 0, amendmentsMoved: 1, amendmentsAlreadyThere: 0, routinesMoved: 0, tasksMoved: 0 } }]);
+    expect(lines.filter((line) => line.msg === DELETED)).toEqual([{ level: "info", msg: DELETED, meta: { companyId, teamId: first.teamId, skillId: unchanged, slug: SLUG, amendmentsMoved: 1, amendmentsAlreadyThere: 0, routinesMoved: 0, tasksMoved: 0 } }]);
     expect(lines.filter((line) => line.msg === CHANGED).map((line) => [line.level, line.meta.skillId, line.meta.teamId])).toEqual([["warn", changed, second.teamId], ["warn", own.id, null]]);
 
     const again = await logOfStart();

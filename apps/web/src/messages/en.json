@@ -2642,8 +2642,7 @@
         "timeline": "Timeline",
         "actions": "Agent actions",
         "learnings": "Learnings",
-        "watch": "Watch",
-        "system": "System"
+        "watch": "Watch"
       },
       "filterAgent": "Agent",
       "anyAgent": "Any agent",
@@ -5027,33 +5026,5 @@
     "resultReaderGone": "This agent is no longer on the team.",
     "resultReaderGoneName": "An agent no longer on the team",
     "resultReaderHint": "This agent gets the task to read the result of each work product after it goes out."
-  },
-  "memoryChecks": {
-    "title": "Memory checks",
-    "description": "While Hindsight OS updates lessons on its own, it looks once a week for notes on a skill that no lesson has used for 30 days. Each one shows here.",
-    "when": "Last check: {ran}. Next check: {next}.",
-    "firstOn": "The first check runs on {date}.",
-    "notPlanned": "The server plans the first check within an hour.",
-    "none": "Nothing to fix.",
-    "mine": "For you to do",
-    "mineNote": "Each of these waits for you.",
-    "tracked": "Tracked by the server",
-    "trackedNote": "You do not need to act.",
-    "badge": {
-      "skill": "Skill"
-    },
-    "count": {
-      "note": "{count, plural, one {# note from a person} other {# notes from a person}}",
-      "finding": "{count, plural, one {# finding from a reviewer} other {# findings from a reviewer}}",
-      "reflection": "{count, plural, one {# note from an agent's own run} other {# notes from an agent's own run}}",
-      "evidence": "{count, plural, one {# result} other {# results}}"
-    },
-    "unused": "No lesson used these after 30 days: {list}. The oldest is from {date}.",
-    "cause": {
-      "waiting": "New lessons from them wait for your answer on “{title}”.",
-      "triedOn": "Hindsight OS last tried to update the lessons on {date}. No lesson uses these yet.",
-      "neverTried": "No lesson update has read these yet."
-    },
-    "answerOn": "Answer on {identifier}"
   }
 }
