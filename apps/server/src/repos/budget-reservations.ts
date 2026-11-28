@@ -1,8 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { budgetReservations, runs, type Executor } from "@hindsight-os/db";
 
-export type ReservationRow = typeof budgetReservations.$inferSelect;
-
 /** `onConflictDoNothing` on (policy, run): a retried claim transaction never holds the same budget twice. */
 export async function insertReservation(db: Executor, row: typeof budgetReservations.$inferInsert): Promise<void> {
   await db.insert(budgetReservations).values(row).onConflictDoNothing({ target: [budgetReservations.policyId, budgetReservations.runId] });

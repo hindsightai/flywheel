@@ -141,5 +141,3 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
 
   return { upgrade, close: () => sockets.close() };
 }
-
-export type BrowserLive = ReturnType<typeof createBrowserLive>;

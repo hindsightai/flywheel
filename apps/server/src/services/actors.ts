@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agents, companies, type Executor } from "@hindsight-os/db";
-import type { Actor, TenancySlot, User } from "@hindsight-os/shared";
+import type { Actor, TenancySlot } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findUserById } from "../repos/users";
 
@@ -25,6 +25,3 @@ export async function validateActor(db: Executor, tenancy: TenancySlot, companyI
   const role = person && company ? await tenancy.role(person, company) : null;
   if (!role) throw new NotFoundError("User is not a member of this company", { field, actor });
 }
-
-/** The acting user as an actor; every write in the foundation is attributed this way. */
-export const userActor = (user: User): Actor => ({ kind: "user", id: user.id });

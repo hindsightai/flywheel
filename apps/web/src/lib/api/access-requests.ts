@@ -44,43 +44,11 @@ export function useSignInForAccessRequest(companyId: string) {
   });
 }
 
-/**
- * "Let it read the web": the answer to an ask no connector can answer.
- *
- * `WebSearch` and `WebFetch` are a switch on the asking agent's harness, so the server turns that switch on and
- * closes the ask together. The Boss presses one button. Before this the row sent him to the connector catalogue,
- * which holds nothing that grants web reading.
- */
-export function useAllowWebForAccessRequest(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (id: string) => apiFetch(`/companies/${companyId}/access-requests/${id}/allow-web`, { method: "POST" }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
 export function useDeclineAccessRequest(companyId: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (id: string) => decideAccessRequest(companyId, id, { status: "declined" }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-/**
- * "Mark connected": the operator names the connection that answers the ask, which is what lets a key result
- * measured on that platform start reading its number. One invalidation of the company covers the Chief's state,
- * the inbox and this list together.
- */
-export function useMarkAccessRequestConnected(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ id, connectionId }: { id: string; connectionId: string }) => decideAccessRequest(companyId, id, { status: "connected", connectionId }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

@@ -1,4 +1,4 @@
-import { asc, eq, inArray, isNull } from "drizzle-orm";
+import { asc, eq, isNull } from "drizzle-orm";
 import { users, type Executor } from "@hindsight-os/db";
 import type { UpdateProfileRequest, User } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
@@ -25,19 +25,6 @@ export function toUser(row: UserRow): User {
 export async function findUserById(db: Executor, id: string): Promise<User | null> {
   const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   return row ? toUser(row) : null;
-}
-
-/**
- * The display names of the users named, by id, in one query. Work may be owned by people as well as agents, and
- * a reader of a whole list cannot look an owner up a row at a time.
- */
-export async function listUserNames(db: Executor, ids: readonly string[]): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ id: users.id, displayName: users.displayName })
-    .from(users)
-    .where(inArray(users.id, [...ids]));
-  return new Map(rows.map((row) => [row.id, row.displayName]));
 }
 
 /** The earliest user is the operator; local mode seeds exactly one. */

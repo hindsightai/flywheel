@@ -123,16 +123,6 @@ export function northStarOfAnswer(row: Pick<interactionRepo.InteractionRow, "kin
   return { fields: parsed.data, label: option.label };
 }
 
-/**
- * The answer to one setup request, as the sentence the task closes with.
- *
- * A question takes one of the options it offered, or the person's own words, or both. A confirmation takes a yes,
- * with the person's words when they gave some, or a decline. Any other verb on a setup request is refused.
- */
-export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
-  return setupAnswerOf(row, status, result).resolution;
-}
-
 /** The resolution of a setup answer, and the north star it sets. The answer is parsed once. */
 function setupAnswerOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): { resolution: string; northStar: ReturnType<typeof northStarOfAnswer> } {
   if (row.kind === "questions" && status === "answered") {

@@ -289,5 +289,3 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
     },
   };
 }
-
-export type MemoryPages = ReturnType<typeof createMemoryPages>;

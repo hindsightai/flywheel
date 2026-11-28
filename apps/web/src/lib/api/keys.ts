@@ -18,7 +18,6 @@ export const queryKeys = {
   companyMemory: (companyId: string) => ["company", companyId, "memory"] as const,
   agents: (companyId: string) => ["company", companyId, "agents"] as const,
   agent: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId] as const,
-  agentMemory: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "memory"] as const,
   orgChart: (companyId: string) => ["company", companyId, "org-chart"] as const,
   // Phase 5
   tasks: (companyId: string, filters: unknown) => ["company", companyId, "tasks", "list", filters] as const,
@@ -45,7 +44,6 @@ export const queryKeys = {
   costBreakdown: (companyId: string, by: string, range: unknown) => ["company", companyId, "costs", "breakdown", by, range] as const,
   taskCost: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "cost"] as const,
   agentTrust: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "trust"] as const,
-  promotions: (companyId: string) => ["company", companyId, "promotions"] as const,
   overview: (companyId: string) => ["company", companyId, "overview"] as const,
   // P5a: the vault and the tool-access model. All company-scoped, so one invalidation of ["company", id] refreshes them with the rest.
   toolConnections: (companyId: string) => ["company", companyId, "tool-connections"] as const,
@@ -104,9 +102,6 @@ export const queryKeys = {
   instanceLifecycle: ["instance", "lifecycle"] as const,
   instanceBackups: ["instance", "backups"] as const,
   instanceStacks: ["instance", "stacks"] as const,
-  // P6b W3. The view is in the key so switching tabs is a different query, not a refetch of the same one.
-  inboxView: (companyId: string, view: string) => ["company", companyId, "inbox", view] as const,
-  inboxArchived: (companyId: string) => ["company", companyId, "inbox", "archived"] as const,
   sidebarBadges: (companyId: string) => ["company", companyId, "sidebar-badges"] as const,
   attention: (companyId: string) => ["company", companyId, "attention"] as const,
   inboxAgentPolicy: (companyId: string) => ["company", companyId, "inbox-agent-policy"] as const,
@@ -115,9 +110,6 @@ export const queryKeys = {
   labels: (companyId: string) => ["company", companyId, "labels"] as const,
   taskLabels: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "labels"] as const,
   taskAttachments: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "attachments"] as const,
-  /** The prefix of every folder kind, so one invalidation refreshes all three. */
-  foldersRoot: (companyId: string) => ["company", companyId, "folders"] as const,
-  folders: (companyId: string, kind: string) => ["company", companyId, "folders", kind] as const,
   // P6b W5: the audit hub.
   agentActions: (companyId: string, filters: object) => ["company", companyId, "agent-actions", filters] as const,
   timeline: (companyId: string) => ["company", companyId, "timeline"] as const,
@@ -140,7 +132,6 @@ export const queryKeys = {
   routineRuns: (companyId: string, scope: string) => ["company", companyId, "routines", "runs", scope] as const,
   routineRevisions: (companyId: string, routineId: string) => ["company", companyId, "routines", "revisions", routineId] as const,
   routineNextFires: (companyId: string, routineId: string) => ["company", companyId, "routines", "next-fires", routineId] as const,
-  documentAnnotations: (companyId: string, documentId: string) => ["company", companyId, "documents", documentId, "annotations"] as const,
   /** A function's stages and the moves between them. */
   pipelines: (companyId: string) => ["company", companyId, "pipelines", "list"] as const,
   pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "pipelines", "one", pipelineId] as const,
@@ -152,7 +143,6 @@ export const queryKeys = {
   agentSkills: (companyId: string, agentId: string) => ["company", companyId, "skills", "agent", agentId] as const,
   skillCatalog: (companyId: string) => ["company", companyId, "skills", "catalog"] as const,
   skillSources: (companyId: string) => ["company", companyId, "skills", "sources"] as const,
-  skillPolicy: (companyId: string) => ["company", companyId, "skills", "policy"] as const,
   skillTestInputs: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-inputs", skillId] as const,
   skillTestRuns: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-runs", skillId] as const,
   skillComments: (companyId: string, skillId: string) => ["company", companyId, "skills", "comments", skillId] as const,
@@ -168,12 +158,7 @@ export const queryKeys = {
   pluginsRoot: () => ["plugins"] as const,
   instancePlugins: (companyId: string | null) => ["plugins", "instance", companyId] as const,
   pluginExamples: () => ["plugins", "examples"] as const,
-  pluginHealth: (pluginId: string) => ["plugins", "health", pluginId] as const,
   pluginConfig: (plugin: string, companyId: string | null) => ["plugins", "config", plugin, companyId] as const,
-  pluginLogs: (pluginId: string, companyId: string | null) => ["plugins", "logs", pluginId, companyId] as const,
-  pluginAcks: (pluginId: string) => ["plugins", "acks", pluginId] as const,
-  pluginDeliveries: (pluginId: string, companyId: string | null) => ["plugins", "deliveries", pluginId, companyId] as const,
-  pluginJobRuns: (pluginId: string, jobKey: string, companyId: string | null) => ["plugins", "job-runs", pluginId, jobKey, companyId] as const,
   companyPlugins: (companyId: string) => ["plugins", "company", companyId, "list"] as const,
   companyPlugin: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "one", pluginKey] as const,
   pluginDashboard: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "dashboard", pluginKey] as const,
@@ -192,7 +177,6 @@ export const queryKeys = {
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,
   importJobs: (companyId: string) => ["company", companyId, "portability", "import-jobs"] as const,
-  importJob: (companyId: string, jobId: string) => ["company", companyId, "portability", "import-jobs", jobId] as const,
   /**
    * P2.6: the teams, the functions under them, and the queue a person owes.
    *

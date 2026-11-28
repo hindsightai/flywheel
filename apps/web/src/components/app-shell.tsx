@@ -7,7 +7,7 @@ import { ShellProvider } from "@/components/shell/shell-context";
 import { MAIN_CONTENT_ID, SkipLink } from "@/components/shell/skip-link";
 import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 
-export { PageHeader, type Crumb, type PageHeaderProps } from "@/components/shell/page-header";
+export { PageHeader } from "@/components/shell/page-header";
 
 /**
  * P9 W1. Inside an organization: the rail on the left, the two banners, and a scrolling main area. The rail

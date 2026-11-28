@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
-import { Badge, Button, Input, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { Button, Input, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
 import { useTeamSkills } from "@/lib/api/skills";
@@ -72,31 +72,6 @@ export function TeamLead({ team, members }: { team: Team; members: readonly Agen
       ) : null}
       <p className="text-[12px] text-muted-foreground">{t("leadHint")}</p>
     </div>
-  );
-}
-
-/** Who is on the team, at a glance, and the way to the page where they are hired, led and taken out. */
-export function TeamMembers({ team, members }: { team: Team; members: readonly Agent[] }) {
-  const company = useCompany();
-  const t = useTranslations("teamSettings");
-  return (
-    <section id="members" className="flex scroll-mt-4 flex-col gap-3">
-      <SectionLabel count={members.length} action={<Link href={agentsHref(company.slug, team.slug)} className="text-primary hover:underline">{t("manageAgents")}</Link>}>
-        {t("members")}
-      </SectionLabel>
-      <ul className={CARD}>
-        {members.map((agent) => (
-          <li key={agent.id} className={ROW}>
-            <Link href={`${agentsHref(company.slug, team.slug)}/${agent.id}`} className="flex min-w-0 items-center gap-2.5 hover:underline">
-              <AgentAvatar id={agent.id} name={agent.name} size="sm" />
-              <span className="truncate text-[13px] text-foreground">{agent.name}</span>
-              {team.leadAgentId === agent.id ? <Badge variant="neutral" className="px-1.5">{t("lead")}</Badge> : null}
-            </Link>
-            <span className="truncate text-[12px] text-muted-foreground">{agent.title}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

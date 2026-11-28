@@ -35,7 +35,6 @@ const Browser = z.object({
   cdpUrl: z.string().nullable().optional(),
   timeoutAt: z.string().optional(),
 });
-export type BrowserUseBrowser = z.infer<typeof Browser>;
 
 /** How a request leaves. The app uses `fetch`; a test is the provider. */
 export type BrowserUseRequest = (url: string, init: { method: string; headers: Record<string, string>; body?: string | undefined; signal: AbortSignal }) => Promise<{ status: number; headers: { get(name: string): string | null }; text(): Promise<string> }>;

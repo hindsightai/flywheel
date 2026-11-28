@@ -3496,9 +3496,7 @@
       "ackOk": "ok in {ms} ms",
       "ackFailed": "failed",
       "managed": "Made by this plugin",
-      "managedHint": "Things the plugin created in this organization. They stay when it is uninstalled.",
-      "notOn": "Not on for this organization",
-      "notOnHint": "Turn it on in the organization's plugin settings."
+      "managedHint": "Things the plugin created in this organization. They stay when it is uninstalled."
     },
     "page": {
       "title": "Plugin page",
@@ -4545,11 +4543,7 @@
     "noNumbersYet": "No function runs this yet, so these numbers have no reading.",
     "reportsNothing": "It reports no number.",
     "agents": "{count, plural, one {1 agent} other {# agents}}",
-    "slotsADay": "{count, plural, one {1 slot a day} other {# slots a day}}",
     "ratePromise": "{count} every {hours, plural, one {hour} other {# hours}}",
-    "withinMinutes": "An answer within {count, plural, one {1 minute} other {# minutes}}",
-    "withinHours": "An answer within {count, plural, one {1 hour} other {# hours}}",
-    "withinDays": "An answer within {count, plural, one {1 day} other {# days}}",
     "alreadyRunning": "{count, plural, one {You already run one of these} other {You already run # of these}}",
     "openFunction": "Open {name}",
     "running": "Running",
@@ -4961,8 +4955,6 @@
     "leadSet": "{name} now leads the team",
     "noLead": "No lead",
     "lead": "Lead",
-    "members": "Agents",
-    "manageAgents": "Hire or change agents",
     "functions": "Business functions",
     "status": {
       "setting_up": "Setting up",

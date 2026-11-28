@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { StatusCard, StatusCardList, StatusCardRefresh, type StatusCardCreate, type StatusCardPatch } from "@hindsight-os/shared";
+import { StatusCard, StatusCardList, StatusCardRefresh, type StatusCardCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -15,16 +15,6 @@ export function useCreateStatusCard(companyId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (body: StatusCardCreate) => apiFetch(`/companies/${companyId}/status-cards`, { method: "POST", body, schema: StatusCard }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.statusCards(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function usePatchStatusCard(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ cardId, patch }: { cardId: string; patch: StatusCardPatch }) => apiFetch(`/companies/${companyId}/status-cards/${cardId}`, { method: "PATCH", body: patch, schema: StatusCard }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.statusCards(companyId) }),
     onError: (err) => toastError(err),
   });

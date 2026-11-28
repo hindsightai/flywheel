@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { agents, toolMcpGateways, toolMcpGatewaySessions, toolMcpGatewayTokens, type Executor } from "@hindsight-os/db";
 
 export type ToolMcpGatewayRow = typeof toolMcpGateways.$inferSelect;
@@ -173,13 +173,4 @@ export async function findSessionByHash(db: Executor, gatewayId: string, session
 
 export async function touchSession(db: Executor, id: string, now: Date = new Date()): Promise<void> {
   await db.update(toolMcpGatewaySessions).set({ lastUsedAt: now }).where(eq(toolMcpGatewaySessions.id, id));
-}
-
-/** How many gateways point at one agent, so retiring the agent can say what else stops working. */
-export async function countGatewaysForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(toolMcpGateways)
-    .where(and(eq(toolMcpGateways.companyId, companyId), eq(toolMcpGateways.agentId, agentId)));
-  return Number(row?.n ?? 0);
 }

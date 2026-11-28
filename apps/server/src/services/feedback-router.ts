@@ -31,7 +31,7 @@ import type { TaskService } from "./tasks";
  */
 
 // The calibration reads the same text, so it lives in its own file.
-export { D1_INSTRUCTIONS, D1_OPTIONS, D2_INSTRUCTIONS, type NotePath } from "./decide-instructions";
+export { D1_INSTRUCTIONS, D2_INSTRUCTIONS, type NotePath } from "./decide-instructions";
 
 export const D4_INSTRUCTIONS =
   "The state gives the lessons that the team has for this work, and a new note. Choose the lesson that the note says again, in the same or in other words. Choose none when the note says a thing that no lesson says.";
@@ -340,5 +340,3 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     },
   };
 }
-
-export type FeedbackRouter = ReturnType<typeof createFeedbackRouter>;

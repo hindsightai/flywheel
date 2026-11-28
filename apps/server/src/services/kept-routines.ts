@@ -227,6 +227,3 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     },
   };
 }
-
-export type KeptRoutines = ReturnType<typeof createKeptRoutines>;
-

@@ -1,6 +1,5 @@
 "use client";
 
-import { Puzzle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { PluginDashboard } from "@hindsight-os/shared";
@@ -8,7 +7,6 @@ import { Badge, Button, Card, CardContent } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
-import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { useCompanyPluginDashboard, useCompanyPluginManagedResources, useRunCompanyPluginJob } from "@/lib/api/plugins";
@@ -215,16 +213,5 @@ function Managed({ pluginKey }: { pluginKey: string }) {
         </ul>
       </CardContent>
     </Card>
-  );
-}
-
-/** For a plugin that is not on here: say so, and where to turn it on. */
-export function PluginNotOn() {
-  const company = useCompany();
-  const t = useTranslations("plugins.dashboard");
-  return (
-    <PageContainer>
-      <EmptyState icon={Puzzle} title={t("notOn")} description={t("notOnHint")} action={<Button asChild><Link href={`/c/${company.slug}/settings/plugins`}>{t("settings")}</Link></Button>} />
-    </PageContainer>
   );
 }

@@ -38,12 +38,11 @@
         "scripts/**/*.{mjs,ts}"
       ],
       "project": [
-        "src/**/*.{ts,tsx}",
+        "src/**/*.{ts,tsx,css}",
         "test/**/*.{ts,tsx}",
         "e2e/**/*.ts"
       ],
       "ignoreDependencies": [
-        "tailwindcss",
         "jest-environment-jsdom"
       ]
     },

@@ -26,8 +26,6 @@ const PROVIDER_BY_KEY: readonly (readonly [string, HindsightLlmProvider])[] = [
   ["GEMINI_API_KEY", "gemini"],
 ];
 
-export const MEMORY_CREDENTIAL_KEYS: readonly string[] = PROVIDER_BY_KEY.map(([key]) => key);
-
 /**
  * The provider the memory service should run on, given what is signed in on this instance. `onboard` chose one from
  * the coding agents on the machine before anyone had signed in anywhere; a sign-in in the wizard happens after, and

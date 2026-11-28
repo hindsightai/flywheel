@@ -3,7 +3,6 @@ import { agents, lessonChecks, lessonInputs, lessonSets, lessons, newId, runs, s
 import type { Lesson, LessonAuthority, LessonBoard, LessonSource, LessonSourceLink, LessonVersion, LessonVersionPreview, LessonWork } from "@hindsight-os/shared";
 import { lessonLine, ownLessonsFit } from "../runtime/prompt";
 import { ownLessonsOf } from "./run-reads";
-import { LESSON_AUTHORITY_ORDER } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import { skillOfTaskColumn } from "../repos/function-of-task";
 
@@ -93,12 +92,6 @@ export function lessonsFit(texts: readonly string[], budget = LESSON_TOKEN_BUDGE
 const targetColumns = (target: LessonTarget) => ("skillId" in target ? { skillId: target.skillId, agentId: null } : { skillId: null, agentId: target.agentId });
 const setsOf = (companyId: string, target: LessonTarget) =>
   and(eq(lessonSets.companyId, companyId), "skillId" in target ? eq(lessonSets.skillId, target.skillId) : eq(lessonSets.agentId, target.agentId));
-
-/** The highest authority of a list. A lesson with no sources keeps the authority it was given. */
-export function highestAuthority(list: readonly LessonAuthority[]): LessonAuthority | null {
-  for (const authority of LESSON_AUTHORITY_ORDER) if (list.includes(authority)) return authority;
-  return null;
-}
 
 /** The active lessons of many skills, in order, by skill id. `forAgent` reads it for each skill it renders. */
 export async function activeLessonsOfSkills(exec: Executor, companyId: string, skillIds: readonly string[]): Promise<Map<string, string[]>> {

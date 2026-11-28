@@ -13,7 +13,6 @@ import type { GoalStatus, HypothesisStatus, PaceStatus } from "@hindsight-os/sha
  * label lets one filter find both kinds of fact.
  */
 export const OUTCOME_TAG_KEYS = ["goal", "hypothesis", "measure", "test", "effect", "cause", "choice", "pace"] as const;
-export type OutcomeTagKey = (typeof OUTCOME_TAG_KEYS)[number];
 
 /** The `result:` value of an ended goal. */
 export type GoalResult = Extract<GoalStatus, "met" | "missed" | "dropped">;

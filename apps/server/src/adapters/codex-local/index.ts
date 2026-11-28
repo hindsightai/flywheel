@@ -11,9 +11,6 @@ import { createCodexStreamParser, type CodexParseResult } from "./parse";
 import { withChangedCharter } from "../charter";
 import { codexHomeOf, createRolloutReader } from "./rollout";
 
-export { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
-
-
 const run = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
@@ -30,7 +27,6 @@ export const BILLING_PROBE_TIMEOUT_MS = 2_000;
 export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>): Record<string, string> {
   return childEnvironment(runEnv, parent);
 }
-
 
 /**
  * Is codex signed in? `codex login status` answers in about a tenth of a second and costs nothing.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserIdentity, BrowserIdentityList, BrowserSignIn, type BrowserIdentityCreate, type BrowserIdentityPatch } from "@hindsight-os/shared";
+import { BrowserIdentity, BrowserIdentityList, BrowserSignIn, type BrowserIdentityCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -17,15 +17,6 @@ export function useCreateBrowserIdentity(companyId: string, connectionId: string
   return useMutation({
     mutationFn: (body: BrowserIdentityCreate) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities`, { method: "POST", body, schema: BrowserIdentity }),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["company", companyId, "tool-connections", connectionId] }),
-    onError: (err) => toastError(err),
-  });
-}
-export function usePatchBrowserIdentity(companyId: string, connectionId: string) {
-  const client = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ identityId, patch }: { identityId: string; patch: BrowserIdentityPatch }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}`, { method: "PATCH", body: patch, schema: BrowserIdentity }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: key(companyId, connectionId) }),
     onError: (err) => toastError(err),
   });
 }

@@ -92,14 +92,6 @@ export async function listFunctions(db: Executor, companyId: string): Promise<Bu
   return db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.name));
 }
 
-/** Every function this company made from that solution. An organization may run one solution many times. */
-export async function findFunctionsBySolution(db: Executor, companyId: string, solutionKey: string): Promise<BusinessFunctionRow[]> {
-  return db
-    .select()
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.solutionKey, solutionKey)));
-}
-
 /**
  * The slugs this company's functions already hold, for picking a free one.
  *

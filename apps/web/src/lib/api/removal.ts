@@ -45,8 +45,3 @@ export function useDeleteRemoval(companyId: string, kind: RemovalKind) {
     },
   });
 }
-
-export const useFunctionRemoval = (companyId: string, functionId: string, options: { enabled?: boolean } = {}) => useRemovalPreview(companyId, "function", functionId, options);
-export const useTeamRemoval = (companyId: string, teamId: string, options: { enabled?: boolean } = {}) => useRemovalPreview(companyId, "team", teamId, options);
-export const useDeleteFunction = (companyId: string) => useDeleteRemoval(companyId, "function");
-export const useDeleteTeam = (companyId: string) => useDeleteRemoval(companyId, "team");

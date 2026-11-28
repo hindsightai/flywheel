@@ -1,12 +1,10 @@
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConnectorAppSyncState,
   ConnectorConnectResult,
   ConnectorPage,
-  connectorIdentity,
   type AggregatorProvider,
   type ConnectorCategory,
-  type ConnectorListItem,
   type ConnectorSource,
   type ConnectorConnectRequest,
   type ConnectorRoute,
@@ -106,33 +104,4 @@ export function useSyncConnectorApps(companyId: string) {
       void client.invalidateQueries({ queryKey: queryKeys.connectorAppSync(companyId, state.provider) });
     },
   });
-}
-
-/**
- * The catalogue entry behind each named provider, by identity.
- *
- * A solution names a provider such as `youtube` or `crm`. The catalogue holds 1,622 entries and 44 of them
- * carry a method, counted 28 October 2026, so most reads answer with nothing and the screen states nothing.
- * One search per name rather than the whole catalogue: a screen that needs four entries must not pull 1,622.
- */
-export function useConnectorDefinitions(companyId: string, providers: readonly string[]): Map<string, ConnectorListItem> {
-  const wanted = [...new Set(providers.map((provider) => connectorIdentity(provider)))].filter((identity) => identity !== "");
-  const results = useQueries({
-    queries: wanted.map((identity) => ({
-      queryKey: ["company", companyId, "connector-definition", identity] as const,
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        apiFetch(`/companies/${companyId}/connectors?q=${encodeURIComponent(identity)}&limit=60`, { schema: ConnectorPage, signal }),
-      enabled: companyId !== "",
-      // The catalogue is a checked-in file. One read serves the session.
-      staleTime: Infinity,
-    })),
-  });
-  const found = new Map<string, ConnectorListItem>();
-  results.forEach((result, index) => {
-    const identity = wanted[index];
-    if (identity === undefined) return;
-    const match = result.data?.items.find((item) => item.identity === identity);
-    if (match) found.set(identity, match);
-  });
-  return found;
 }

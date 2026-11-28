@@ -54,15 +54,6 @@ export async function findBindingAtPath(db: Executor, companyId: string, targetT
   return row ?? null;
 }
 
-export async function findBinding(db: Executor, companyId: string, id: string): Promise<CompanySecretBindingRow | null> {
-  const [row] = await db
-    .select()
-    .from(companySecretBindings)
-    .where(and(eq(companySecretBindings.companyId, companyId), eq(companySecretBindings.id, id)))
-    .limit(1);
-  return row ?? null;
-}
-
 /** One binding by id. False when there was nothing to delete, which the route answers 404. */
 export async function deleteBinding(tx: Executor, companyId: string, id: string): Promise<boolean> {
   const rows = await tx

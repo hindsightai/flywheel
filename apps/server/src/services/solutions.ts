@@ -364,8 +364,6 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
   }));
 }
 
-export { kpiOf } from "./kpis";
-
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {
   const derived = slugify(name);

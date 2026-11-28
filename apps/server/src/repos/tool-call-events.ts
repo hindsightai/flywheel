@@ -2,7 +2,6 @@ import { and, asc, eq } from "drizzle-orm";
 import { newId, toolCallEvents, type Executor } from "@hindsight-os/db";
 
 export type ToolCallEventRow = typeof toolCallEvents.$inferSelect;
-export type NewToolCallEventRow = typeof toolCallEvents.$inferInsert;
 
 /** The six kinds the table's own check constraint allows; a seventh would be a migration, not a string. */
 export type ToolCallEventKind = "decided" | "credential_resolved" | "upstream_started" | "upstream_finished" | "denied" | "failed";

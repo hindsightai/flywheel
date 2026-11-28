@@ -7,14 +7,9 @@ import {
   PluginConfigValues,
   PluginDashboard,
   PluginExampleList,
-  PluginHealth,
   PluginJobRun,
-  PluginJobRunList,
-  PluginLifecycleAckList,
   PluginList,
-  PluginLogList,
   PluginManagedResourceList,
-  PluginWebhookDeliveryList,
   type PluginConfigWrite,
   type PluginInstall,
 } from "@hindsight-os/shared";
@@ -53,30 +48,6 @@ export function usePluginAction() {
 }
 export function useUninstallPlugin() {
   return usePluginWrite((pluginId: string) => apiFetch(`/plugins/${pluginId}`, { method: "DELETE" }));
-}
-export function usePluginHealth(pluginId: string) {
-  return useQuery({ queryKey: queryKeys.pluginHealth(pluginId), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/health`, { schema: PluginHealth, signal }) });
-}
-export function useInstancePluginConfig(pluginId: string) {
-  return useQuery({ queryKey: queryKeys.pluginConfig(pluginId, null), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/config`, { schema: PluginConfigValues, signal }) });
-}
-export function useWriteInstancePluginConfig() {
-  return usePluginWrite(({ pluginId, values }: { pluginId: string; values: PluginConfigWrite["values"] }) => apiFetch(`/plugins/${pluginId}/config`, { method: "PUT", body: { values }, schema: PluginConfigValues }));
-}
-export function usePluginLogs(pluginId: string, companyId?: string) {
-  return useQuery({ queryKey: queryKeys.pluginLogs(pluginId, companyId ?? null), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/logs${companyId ? `?companyId=${companyId}` : ""}`, { schema: PluginLogList, signal }) });
-}
-export function usePluginAcks(pluginId: string) {
-  return useQuery({ queryKey: queryKeys.pluginAcks(pluginId), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/acknowledgments`, { schema: PluginLifecycleAckList, signal }) });
-}
-export function usePluginDeliveries(pluginId: string, companyId?: string) {
-  return useQuery({ queryKey: queryKeys.pluginDeliveries(pluginId, companyId ?? null), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/deliveries${companyId ? `?companyId=${companyId}` : ""}`, { schema: PluginWebhookDeliveryList, signal }) });
-}
-export function useInstancePluginJobRuns(pluginId: string, jobKey: string) {
-  return useQuery({ queryKey: queryKeys.pluginJobRuns(pluginId, jobKey, null), queryFn: ({ signal }) => apiFetch(`/plugins/${pluginId}/jobs/${jobKey}/runs`, { schema: PluginJobRunList, signal }) });
-}
-export function useRunInstancePluginJob() {
-  return usePluginWrite(({ pluginId, jobKey, companyId }: { pluginId: string; jobKey: string; companyId: string | null }) => apiFetch(`/plugins/${pluginId}/jobs/${jobKey}/run`, { method: "POST", body: { companyId }, schema: PluginJobRun }));
 }
 
 // ---- company ----

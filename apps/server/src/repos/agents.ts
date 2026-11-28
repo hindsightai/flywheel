@@ -102,20 +102,6 @@ export async function listAgentsHiredForProject(db: Executor, companyId: string,
     .orderBy(asc(agents.id));
 }
 
-/**
- * P10c R21: the company's working agent in a role, oldest first. Used for the Chief of Staff, who takes the open
- * work of a closing project that has no lead, because she is the one who can tell the Boss it is now hers.
- */
-export async function findActiveAgentByRole(db: Executor, companyId: string, role: AgentRow["role"]): Promise<AgentRow | null> {
-  const [row] = await db
-    .select()
-    .from(agents)
-    .where(and(eq(agents.companyId, companyId), eq(agents.role, role), eq(agents.status, "active")))
-    .orderBy(asc(agents.createdAt), asc(agents.id))
-    .limit(1);
-  return row ?? null;
-}
-
 export async function findAgentBySlug(db: Executor, companyId: string, slug: string): Promise<AgentRow | null> {
   const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.slug, slug))).limit(1);
   return row ?? null;

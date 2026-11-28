@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CompanyExport, CompanyExportList, ExportPreview, FidelityReport, ImportJob, ImportJobList, ImportPreview, ImportResult, type ExportRequest, type ImportRequest } from "@hindsight-os/shared";
+import { CompanyExport, CompanyExportList, ExportPreview, FidelityReport, ImportJobList, ImportPreview, ImportResult, type ExportRequest, type ImportRequest } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -27,9 +27,6 @@ export function useCreateExport(companyId: string) {
 }
 export function useImportJobs(companyId: string) {
   return useQuery({ queryKey: queryKeys.importJobs(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/import-jobs`, { schema: ImportJobList, signal }) });
-}
-export function useImportJob(companyId: string, jobId: string | null) {
-  return useQuery({ queryKey: queryKeys.importJob(companyId, jobId ?? ""), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/import-jobs/${jobId}`, { schema: ImportJob, signal }), enabled: jobId !== null });
 }
 export function usePreviewImport(companyId: string) {
   const toastError = useErrorToast();

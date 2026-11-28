@@ -13,11 +13,11 @@ import { formatDateTime, formatDay } from "@/lib/format";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { planHref } from "@/components/nav-items";
-import { planSections, type PlanSection } from "@/lib/plan-sections";
+import { planSections } from "@/lib/plan-sections";
 
 export { planHref };
 
-export { planSections, type PlanSection };
+export { planSections };
 
 const SUMMARY_CHARS = 320;
 

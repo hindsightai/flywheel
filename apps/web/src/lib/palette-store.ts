@@ -13,10 +13,6 @@ export function setPaletteOpen(next: boolean): void {
   listeners.forEach((fn) => fn());
 }
 
-export function togglePalette(): void {
-  setPaletteOpen(!open);
-}
-
 export function usePaletteOpen(): boolean {
   return useSyncExternalStore(
     (fn) => {

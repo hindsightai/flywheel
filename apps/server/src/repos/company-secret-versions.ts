@@ -25,12 +25,3 @@ export async function supersedeCurrent(tx: Executor, secretId: string): Promise<
 export async function listVersions(db: Executor, secretId: string): Promise<CompanySecretVersionRow[]> {
   return db.select().from(companySecretVersions).where(eq(companySecretVersions.secretId, secretId)).orderBy(desc(companySecretVersions.version));
 }
-
-export async function findCurrent(db: Executor, secretId: string): Promise<CompanySecretVersionRow | null> {
-  const [row] = await db
-    .select()
-    .from(companySecretVersions)
-    .where(and(eq(companySecretVersions.secretId, secretId), eq(companySecretVersions.status, "current")))
-    .limit(1);
-  return row ?? null;
-}

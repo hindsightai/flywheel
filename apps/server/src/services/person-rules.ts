@@ -76,9 +76,6 @@ const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
 export { REPLACED_BY_NOTE } from "./rules";
 
-/** Every team bank gets this untagged directive. Task I1 puts it in the bank template too. */
-export { PERSON_OUTRANKS } from "./bank-template";
-
 /** The Removed section lists a rule the person removed for this long. */
 export const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60_000;
 /** Plan Part K, Task K1: the hits that make a note count in the repeat rate. A failed check is no note. */

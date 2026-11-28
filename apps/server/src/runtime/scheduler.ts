@@ -388,5 +388,3 @@ export function createScheduler(deps: SchedulerDeps) {
     drain: () => deps.executor.drain(),
   };
 }
-
-export type Scheduler = ReturnType<typeof createScheduler>;

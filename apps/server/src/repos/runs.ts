@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
-import type { Run, RunMarks, RunStatus, RuntimeFault, WakeReason } from "@hindsight-os/shared";
+import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
 
@@ -277,12 +277,6 @@ export async function listActiveForTask(db: Executor, companyId: string, taskId:
 export async function agentRanOnTask(db: Executor, companyId: string, taskId: string, agentId: string): Promise<boolean> {
   const [row] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, agentId))).limit(1);
   return row !== undefined;
-}
-
-/** Runs on the task with this invocation source (the executor caps `continuation` at MAX_CONTINUATIONS). */
-export async function countRunsForTaskBySource(db: Executor, companyId: string, taskId: string, source: WakeReason): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, source)));
-  return row?.n ?? 0;
 }
 
 /**

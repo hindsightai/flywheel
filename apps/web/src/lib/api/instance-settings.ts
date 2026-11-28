@@ -31,12 +31,6 @@ export function useExperimentalSettings() {
   });
 }
 
-/** One flag, for a page deciding whether its own surface exists. Undefined while unknown, never a guess. */
-export function useFeature(flag: keyof InstanceExperimentalSettings): boolean | undefined {
-  const settings = useExperimentalSettings();
-  return settings.data ? settings.data[flag] : undefined;
-}
-
 export function useGeneralSettings() {
   return useQuery({ queryKey: queryKeys.instanceGeneral, queryFn: ({ signal }) => apiFetch("/instance/settings/general", { schema: InstanceGeneralSettings, signal }) });
 }

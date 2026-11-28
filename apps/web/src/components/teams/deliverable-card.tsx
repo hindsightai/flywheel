@@ -5,12 +5,6 @@
  * shows the summary of a skill's content.
  */
 
-/** The first Markdown heading of a text, without its marks. Null when the text has none. */
-export function headingOf(text: string): string | null {
-  const line = text.split("\n").find((candidate) => /^#{1,3}\s+\S/.test(candidate.trim()));
-  return line ? plain(line.trim().replace(/^#{1,3}\s+/, "")) : null;
-}
-
 /** Fewer words than this is a label, such as "Scope", and no summary. */
 const SUMMARY_MIN_WORDS = 6;
 

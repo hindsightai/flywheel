@@ -7,16 +7,15 @@ import type { ExecRequest, ExecutionBackend } from "./backend";
 import { buildRemoteScript } from "./shell";
 
 /**
- * ssh's own default port and the field list an `ssh` environment is configured with both live in
- * `@hindsight-os/shared`, because the operator's create form is **generated** from the same array this backend
- * reads — a second copy in `apps/web` is exactly the drift this declaration exists to prevent. They are
- * re-exported here so the backend and the field that configures it are still read in one place.
+ * The field list of an `ssh` environment is in `@hindsight-os/shared`. The create form of the operator is
+ * **generated** from the same array that this backend reads, so `apps/web` holds no second copy that can drift.
+ * This file exports the list again, so the backend and its fields are read in one place.
  *
  * These labels and hints are a driver's own field vocabulary, which is the one declared exemption from "every
  * operator-facing sentence lives in en.json": they are about the configuration, never about the operator's
  * situation, and they name no run, task, agent, company or time.
  */
-export { SSH_CONFIG_FIELDS, SSH_DEFAULT_PORT } from "@hindsight-os/shared";
+export { SSH_CONFIG_FIELDS } from "@hindsight-os/shared";
 
 export interface SshBackendInput {
   config: Record<string, unknown>;

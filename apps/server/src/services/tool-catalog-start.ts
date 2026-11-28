@@ -96,5 +96,3 @@ export function createToolCatalogStart(deps: {
     },
   };
 }
-
-export type ToolCatalogStart = ReturnType<typeof createToolCatalogStart>;

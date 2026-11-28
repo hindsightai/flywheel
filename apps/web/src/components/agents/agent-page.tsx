@@ -31,8 +31,6 @@ import { BudgetSection } from "@/components/budgets/budget-section";
 import { DailyLimits } from "@/components/agents/daily-limits";
 import type { AgentSection } from "@/components/agents/agent-sections";
 
-export { checkInMinutes } from "@/components/agents/agent-overview";
-
 const GROUPS: { key: string; items: { section: AgentSection; icon: typeof LayoutDashboard }[] }[] = [
   { key: "agent", items: [{ section: "overview", icon: LayoutDashboard }, { section: "charter", icon: BookOpen }, { section: "skills", icon: GraduationCap }] },
   { key: "runtime", items: [{ section: "harness", icon: Cpu }, { section: "tools", icon: Wrench }, { section: "trust", icon: ShieldCheck }, { section: "keys", icon: KeyRound }] },

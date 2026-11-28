@@ -2,8 +2,6 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { newId, toolRateLimitCounters, type Executor } from "@hindsight-os/db";
 import { utcWindow, type ToolRateWindowKind } from "@hindsight-os/shared";
 
-export type ToolRateLimitCounterRow = typeof toolRateLimitCounters.$inferSelect;
-
 /**
  * Consume one unit of a window and answer the count *after* the increment. One statement, so two concurrent calls
  * cannot both read the last slot: Postgres serializes them on the unique index and the loser sees `count + 1`.

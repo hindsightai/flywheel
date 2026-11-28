@@ -5,8 +5,6 @@ import {
   Pipeline,
   PipelineHealth,
   PipelineList,
-  type PipelineCreate,
-  type PipelinePatch,
   type PipelineStageCreate,
   type PipelineStagePatch,
   type PipelineTransition,
@@ -50,16 +48,6 @@ export function usePipelineHealth(companyId: string, pipelineId: string, enabled
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines/${pipelineId}/health`, { schema: PipelineHealth, signal }),
     enabled,
   });
-}
-
-export function useCreatePipeline(companyId: string) {
-  return usePipelineWrite(companyId, (input: PipelineCreate) => apiFetch(`/companies/${companyId}/pipelines`, { method: "POST", body: input, schema: Pipeline }));
-}
-
-export function usePatchPipeline(companyId: string) {
-  return usePipelineWrite(companyId, ({ pipelineId, patch }: { pipelineId: string; patch: PipelinePatch }) =>
-    apiFetch(`/companies/${companyId}/pipelines/${pipelineId}`, { method: "PATCH", body: patch, schema: Pipeline }),
-  );
 }
 
 export function useDeletePipeline(companyId: string) {

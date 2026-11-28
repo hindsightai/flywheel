@@ -285,4 +285,3 @@ export function createOrganizationEventService(deps: OrganizationEventServiceDep
     settled: (): Promise<void> => chain,
   };
 }
-export type OrganizationEventService = ReturnType<typeof createOrganizationEventService>;

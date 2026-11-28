@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { WorkProductDetail, WorkProductList, type WorkProductCreate, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
+import { WorkProductDetail, WorkProductList, type WorkProductMove, type WorkProductStop } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -64,16 +64,6 @@ function useWorkProductWrite<TArgs>(companyId: string, call: (args: TArgs) => Pr
     },
     onError: (err) => toastError(err),
   });
-}
-
-export function useCreateWorkProduct(companyId: string) {
-  return useWorkProductWrite(companyId, (input: WorkProductCreate) => apiFetch(`/companies/${companyId}/work-products`, { method: "POST", body: input, schema: WorkProductDetail }));
-}
-
-export function usePatchWorkProduct(companyId: string) {
-  return useWorkProductWrite(companyId, ({ workProductId, patch }: { workProductId: string; patch: WorkProductPatch }) =>
-    apiFetch(`/companies/${companyId}/work-products/${workProductId}`, { method: "PATCH", body: patch, schema: WorkProductDetail }),
-  );
 }
 
 /** A move to a later stage needs an edge. A move to an earlier stage is a send-back, and the note says why. */

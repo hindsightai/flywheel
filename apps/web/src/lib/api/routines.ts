@@ -2,8 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  DocumentAnnotation,
-  DocumentAnnotationList,
   Routine,
   RoutineFireResult,
   RoutineList,
@@ -12,8 +10,6 @@ import {
   RoutineRunList,
   RoutineTrigger,
   RoutineTriggerSecret,
-  type AnnotationCommentCreate,
-  type DocumentAnnotationCreate,
   type RoutineCreate,
   type RoutinePatch,
   type RoutineTriggerCreate,
@@ -83,10 +79,6 @@ export function usePatchRoutine(companyId: string) {
   );
 }
 
-export function useDeleteRoutine(companyId: string) {
-  return useRoutineWrite(companyId, (routineId: string) => apiFetch(`/companies/${companyId}/routines/${routineId}`, { method: "DELETE" }));
-}
-
 export function useRunRoutineNow(companyId: string) {
   return useRoutineWrite(companyId, (routineId: string) => apiFetch(`/companies/${companyId}/routines/${routineId}/run`, { method: "POST", schema: RoutineFireResult }));
 }
@@ -128,45 +120,3 @@ export function useTestRoutineTrigger(companyId: string) {
 }
 
 // ---- annotations, which are a property of documents ----
-
-export function useDocumentAnnotations(companyId: string, documentId: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.documentAnnotations(companyId, documentId),
-    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/documents/${documentId}/annotations`, { schema: DocumentAnnotationList, signal }),
-    enabled,
-  });
-}
-
-function useAnnotationWrite<TArgs, TResult>(companyId: string, documentId: string, call: (args: TArgs) => Promise<TResult>) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: call,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.documentAnnotations(companyId, documentId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useCreateAnnotation(companyId: string, documentId: string) {
-  return useAnnotationWrite(companyId, documentId, (input: DocumentAnnotationCreate) =>
-    apiFetch(`/companies/${companyId}/documents/${documentId}/annotations`, { method: "POST", body: input, schema: DocumentAnnotation }),
-  );
-}
-
-export function useCommentOnAnnotation(companyId: string, documentId: string) {
-  return useAnnotationWrite(companyId, documentId, ({ annotationId, input }: { annotationId: string; input: AnnotationCommentCreate }) =>
-    apiFetch(`/companies/${companyId}/documents/${documentId}/annotations/${annotationId}/comments`, { method: "POST", body: input, schema: DocumentAnnotation }),
-  );
-}
-
-export function useResolveAnnotation(companyId: string, documentId: string) {
-  return useAnnotationWrite(companyId, documentId, ({ annotationId, resolved }: { annotationId: string; resolved: boolean }) =>
-    apiFetch(`/companies/${companyId}/documents/${documentId}/annotations/${annotationId}`, { method: "PATCH", body: { resolved }, schema: DocumentAnnotation }),
-  );
-}
-
-export function useDeleteAnnotation(companyId: string, documentId: string) {
-  return useAnnotationWrite(companyId, documentId, (annotationId: string) =>
-    apiFetch(`/companies/${companyId}/documents/${documentId}/annotations/${annotationId}`, { method: "DELETE" }),
-  );
-}

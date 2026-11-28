@@ -516,5 +516,3 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
     },
   };
 }
-
-export type ScheduleService = ReturnType<typeof createScheduleService>;

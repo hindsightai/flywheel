@@ -182,15 +182,6 @@ export async function listArchivedRows(db: Executor, companyId: string, userId: 
   return rows.map((row) => row.task);
 }
 
-/** What this person has said "not now" to, so the inbox can offer to bring one back. */
-export async function listDismissedRows(db: Executor, companyId: string, userId: string): Promise<{ taskId: string; dismissedAt: Date }[]> {
-  return db
-    .select({ taskId: taskInboxDismissals.taskId, dismissedAt: taskInboxDismissals.dismissedAt })
-    .from(taskInboxDismissals)
-    .where(and(eq(taskInboxDismissals.companyId, companyId), eq(taskInboxDismissals.userId, userId)))
-    .orderBy(desc(taskInboxDismissals.dismissedAt));
-}
-
 export async function clearDismissal(db: Executor, taskId: string, userId: string): Promise<void> {
   await db.delete(taskInboxDismissals).where(and(eq(taskInboxDismissals.taskId, taskId), eq(taskInboxDismissals.userId, userId)));
 }

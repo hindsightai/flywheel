@@ -776,8 +776,6 @@ export function createSkillLoop(deps: SkillLoopDeps) {
   return { refresh, inputAdded, weekly, checkReverts, settleAnswer, tally };
 }
 
-export type SkillLoop = ReturnType<typeof createSkillLoop>;
-
 /** The seam each writer of a lesson input calls after its write. `app.ts` fills it once the loop is built. */
 export interface LessonInputSeam {
   added(companyId: string, target: LessonTarget): void;

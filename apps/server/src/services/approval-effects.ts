@@ -225,5 +225,3 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
 
   return { settleRequestWithin, prepareBeforeDecision };
 }
-
-export type ApprovalEffects = ReturnType<typeof createApprovalEffects>;

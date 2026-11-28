@@ -13,7 +13,7 @@ import { secretsCheck } from "./secrets";
 import { serviceCheck } from "./service";
 import type { Check, CheckContext, CheckResult, CheckState } from "./types";
 
-export type { Check, CheckContext, CheckResult, CheckState } from "./types";
+export type { Check, CheckContext, CheckResult } from "./types";
 
 /** The order `doctor` prints them in: the machine, then this instance, then what runs the agents, then what runs it. */
 /** A check marked `named` runs only when it is named, because it takes minutes. */

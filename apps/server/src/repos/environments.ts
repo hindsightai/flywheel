@@ -48,18 +48,6 @@ export async function listEnvironments(db: Executor, companyId: string): Promise
   return db.select().from(environments).where(eq(environments.companyId, companyId)).orderBy(asc(environments.name));
 }
 
-/**
- * Every enabled `sandbox` environment on the instance, across companies: what the `browser-pools` phase walks.
- * Not company-scoped on purpose — a phase has no company — and nothing a request serves goes through here.
- */
-export async function listEnabledSandboxEnvironments(db: Executor): Promise<EnvironmentRow[]> {
-  return db
-    .select()
-    .from(environments)
-    .where(and(eq(environments.driver, "sandbox"), eq(environments.status, "active")))
-    .orderBy(asc(environments.companyId), asc(environments.name));
-}
-
 /** Every sandbox place, disabled ones included: a pool a disabled place still owns is pods somebody is paying for. */
 export async function listSandboxEnvironments(db: Executor): Promise<EnvironmentRow[]> {
   return db

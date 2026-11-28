@@ -18,7 +18,6 @@ import {
   ToolScope,
   ToolScopeList,
   type ConnectionGrantCreate,
-  type ToolActionApprove,
   type ToolPolicyCreate,
   type ToolPolicyTest,
   type ToolScopePut,
@@ -172,14 +171,6 @@ export const reorderToolPolicies = (companyId: string, policyIds: string[]): Pro
 /** What would happen, run through the same decision the real call runs — so the answer cannot be a convincing imitation. */
 export const testToolPolicies = (companyId: string, body: ToolPolicyTest): Promise<ToolPolicyTestResult> => apiFetch(`${policiesPath(companyId)}/test`, { method: "POST", body, schema: ToolPolicyTestResult });
 
-/**
- * A call waiting on the operator is answered at the tool door, not the generic approval route: only this one carries
- * the "don't ask me again" flag, and only this one makes the call with the arguments that were signed.
- */
-export const approveToolAction = (companyId: string, requestId: string, body: ToolActionApprove): Promise<unknown> =>
-  apiFetch(`/companies/${companyId}/tool-action-requests/${requestId}/approve`, { method: "POST", body });
-export const rejectToolAction = (companyId: string, requestId: string): Promise<unknown> => apiFetch(`/companies/${companyId}/tool-action-requests/${requestId}/reject`, { method: "POST", body: {} });
-
 export function useToolPolicies(companyId: string) {
   return useQuery({ queryKey: queryKeys.toolPolicies(companyId), queryFn: ({ signal }) => fetchToolPolicies(companyId, signal) });
 }
@@ -205,8 +196,6 @@ function useToolMutation<T>(companyId: string, mutationFn: (input: T) => Promise
 export const useCreateToolPolicy = (companyId: string) => useToolMutation(companyId, (body: ToolPolicyCreate) => createToolPolicy(companyId, body));
 export const useDeleteToolPolicy = (companyId: string) => useToolMutation(companyId, (policyId: string) => deleteToolPolicy(companyId, policyId));
 export const useReorderToolPolicies = (companyId: string) => useToolMutation(companyId, (policyIds: string[]) => reorderToolPolicies(companyId, policyIds));
-export const useApproveToolAction = (companyId: string) => useToolMutation(companyId, ({ requestId, body }: { requestId: string; body: ToolActionApprove }) => approveToolAction(companyId, requestId, body));
-export const useRejectToolAction = (companyId: string) => useToolMutation(companyId, (requestId: string) => rejectToolAction(companyId, requestId));
 
 export function useTestToolPolicies(companyId: string) {
   return useMutation({ mutationFn: (body: ToolPolicyTest) => testToolPolicies(companyId, body) });

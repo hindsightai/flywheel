@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Asset, FolderList, Label, LabelList, TaskAttachment, TaskAttachmentList, type FolderCreate, type FolderKind, type FolderPatch, type LabelCreate } from "@hindsight-os/shared";
+import { Asset, Label, LabelList, TaskAttachment, TaskAttachmentList, type LabelCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -16,17 +16,6 @@ export function useCreateLabel(companyId: string) {
   return useMutation({
     mutationFn: (body: LabelCreate) => apiFetch(`/companies/${companyId}/labels`, { method: "POST", body, schema: Label }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.labels(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useDeleteLabel(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (labelId: string) => apiFetch(`/companies/${companyId}/labels/${labelId}`, { method: "DELETE" }),
-    // Deleting a label takes it off every task, so the tasks go stale too.
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });
 }
@@ -95,54 +84,6 @@ export function useDetachFile(companyId: string, taskId: string) {
   return useMutation({
     mutationFn: (attachmentId: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/attachments/${attachmentId}`, { method: "DELETE" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.taskAttachments(companyId, taskId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useFolders(companyId: string, kind: FolderKind) {
-  return useQuery({
-    queryKey: queryKeys.folders(companyId, kind),
-    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/folders?kind=${kind}`, { schema: FolderList, signal }),
-  });
-}
-
-export function useCreateFolder(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (body: FolderCreate) => apiFetch(`/companies/${companyId}/folders`, { method: "POST", body }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.foldersRoot(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function usePatchFolder(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ folderId, patch }: { folderId: string; patch: FolderPatch }) => apiFetch(`/companies/${companyId}/folders/${folderId}`, { method: "PATCH", body: patch }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.foldersRoot(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useDeleteFolder(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (folderId: string) => apiFetch(`/companies/${companyId}/folders/${folderId}`, { method: "DELETE" }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.foldersRoot(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useMoveFolderItems(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ itemIds, toFolderId }: { itemIds: string[]; toFolderId: string | null }) =>
-      apiFetch(`/companies/${companyId}/folders/items/move`, { method: "POST", body: { itemIds, toFolderId } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });
 }

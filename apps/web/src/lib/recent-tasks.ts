@@ -38,15 +38,6 @@ export function rememberRecentTask(companyId: string, task: RecentTask): void {
   listeners.forEach((fn) => fn());
 }
 
-export function forgetRecentTask(companyId: string, identifier: string): void {
-  const next = read(companyId).filter((item) => item.identifier !== identifier);
-  cache.set(companyId, next);
-  try {
-    localStorage.setItem(key(companyId), JSON.stringify(next));
-  } catch {}
-  listeners.forEach((fn) => fn());
-}
-
 function subscribe(fn: () => void) {
   listeners.add(fn);
   const onStorage = (event: StorageEvent) => {

@@ -18,15 +18,6 @@ export const isComposioMeta = (name: string): boolean => name.toUpperCase().star
 /** True for a Composio meta-tool that runs the tools its arguments name. An allow rule that names it matches no call. */
 export const runsOtherTools = (name: string): boolean => ["COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_EXECUTE_TOOL"].includes(name.toUpperCase());
 
-/** A Composio tool slug: the toolkit first, then the words, joined by underscores. */
-const SLUG = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/u;
-
-/** The slug the person wrote, in capitals, or null when it is not a slug or names a meta-tool. */
-export function slugOf(written: string): string | null {
-  const slug = written.trim().toUpperCase();
-  return SLUG.test(slug) && !isComposioMeta(slug) ? slug : null;
-}
-
 /** One slug as its toolkit's name and its words, by the longest prefix: "Gmail: send email". Null for no known toolkit. */
 export function composioLabel(slug: string, toolkits: readonly ComposioToolkit[]): string | null {
   const upper = slug.toUpperCase();

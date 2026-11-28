@@ -9,7 +9,6 @@ import {
   SkillCommentList,
   SkillDetail,
   SkillList,
-  SkillPolicy,
   SkillSource,
   SkillSourceList,
   SkillTestInputList,
@@ -17,7 +16,6 @@ import {
   SkillTestRunList,
   SkillUpdateUnedited,
   type CatalogInstall,
-  type SkillPolicyPut,
   type SkillSourceCreate,
   type SkillTestInputWrite,
   type SkillWrite,
@@ -59,9 +57,6 @@ export function useCatalogPreview(companyId: string, slug: string | null, source
 export function useSkillSources(companyId: string) {
   return useQuery({ queryKey: queryKeys.skillSources(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skill-sources`, { schema: SkillSourceList, signal }) });
 }
-export function useSkillPolicy(companyId: string) {
-  return useQuery({ queryKey: queryKeys.skillPolicy(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skill-policy`, { schema: SkillPolicy, signal }) });
-}
 export function useSkillTestInputs(companyId: string, skillId: string) {
   return useQuery({ queryKey: queryKeys.skillTestInputs(companyId, skillId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skills/${skillId}/test-inputs`, { schema: SkillTestInputList, signal }) });
 }
@@ -85,9 +80,6 @@ export function useWriteSkill(companyId: string) {
 }
 export function usePatchSkill(companyId: string) {
   return useSkillWrite(companyId, ({ skillId, enabled }: { skillId: string; enabled: boolean }) => apiFetch(`/companies/${companyId}/skills/${skillId}`, { method: "PATCH", body: { enabled }, schema: Skill }));
-}
-export function useDeleteSkill(companyId: string) {
-  return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/skills/${skillId}`, { method: "DELETE" }));
 }
 export function useRenameSkill(companyId: string) {
   return useSkillWrite(companyId, ({ skillId, slug }: { skillId: string; slug: string }) => apiFetch(`/companies/${companyId}/skills/${skillId}/rename`, { method: "POST", body: { slug }, schema: SkillDetail }));
@@ -137,9 +129,6 @@ export function useRefreshSkillSource(companyId: string) {
 }
 export function useDeleteSkillSource(companyId: string) {
   return useSkillWrite(companyId, (sourceId: string) => apiFetch(`/companies/${companyId}/skill-sources/${sourceId}`, { method: "DELETE" }));
-}
-export function usePutSkillPolicy(companyId: string) {
-  return useSkillWrite(companyId, (input: SkillPolicyPut) => apiFetch(`/companies/${companyId}/skill-policy`, { method: "PUT", body: input, schema: SkillPolicy }));
 }
 export function useCreateTestInput(companyId: string) {
   return useSkillWrite(companyId, ({ skillId, input }: { skillId: string; input: SkillTestInputWrite }) => apiFetch(`/companies/${companyId}/skills/${skillId}/test-inputs`, { method: "POST", body: input, schema: SkillTestInputList }));
