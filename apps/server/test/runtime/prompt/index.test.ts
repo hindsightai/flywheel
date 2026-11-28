@@ -91,7 +91,6 @@ const ORDER = [
   "## How this team works",
   "## The north star and the goals",
   "## Your team, from its records",
-  "## Before you start",
   "## What the team learned",
   "## Your lessons",
   "## Lessons to check",

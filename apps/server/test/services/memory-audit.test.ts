@@ -129,7 +129,7 @@ describe("the check of saved memories that no read could return", () => {
     ]);
   });
 
-  it("counts the brief's read of a function as a read of the examples of that function", async () => {
+  it("counts a read by the tag of a function as a read of the examples of that function", async () => {
     const example = writeSignature(["fn:media", "type:video", `wp:${newId()}`, `person:${newId()}`]);
     await log("write", example, ago(40));
     await log("write", example, ago(5), 4);

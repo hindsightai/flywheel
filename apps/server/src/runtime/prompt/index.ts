@@ -5,7 +5,7 @@ import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
 import { knownSection } from "./known";
-import { briefSection, learnedSection } from "./learned";
+import { learnedSection } from "./learned";
 import { lookBackSection } from "./look-back";
 import { missionSection, planSection } from "./mission-and-plan";
 import { outcomeSection } from "./outcome";
@@ -61,7 +61,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...teamInstructionsSection(input),
     ...outcomeSection(input),
     ...recordsSection(input),
-    ...briefSection(input),
     ...learnedSection(input),
     ...ownLessonsSection(input),
     ...lessonsToCheckSection(input),

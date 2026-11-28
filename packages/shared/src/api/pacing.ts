@@ -22,7 +22,6 @@ export const PACING_DEFAULTS = {
   outcomePagesChars: 6000,
   learnedPromptChars: 6000,
   pageMaxTokens: 1500,
-  briefTimeoutMs: 10_000,
 } as const;
 
 /** The name of each setting, as a person reads it on a request and on the function's settings. */
@@ -47,7 +46,6 @@ export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string
   outcomePagesChars: "Most characters of outcome pages in a prompt",
   learnedPromptChars: "Most characters of what the team learned in a prompt",
   pageMaxTokens: "Most tokens in one page",
-  briefTimeoutMs: "Most milliseconds a run waits for its brief",
 };
 
 /** A change in words, such as "Days the team plans ahead to 21". The keys keep the order of `PACING_LABELS`. */
@@ -90,7 +88,6 @@ export const PacingSettings = z
     outcomePagesChars: chars,
     learnedPromptChars: chars,
     pageMaxTokens: z.number().int().min(200).max(8000),
-    briefTimeoutMs: z.number().int().min(1000).max(60_000),
   })
   .meta({ id: "PacingSettings" });
 export type PacingSettings = z.infer<typeof PacingSettings>;

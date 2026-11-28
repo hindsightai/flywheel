@@ -154,11 +154,6 @@ export interface PromptInput {
    * agents' words, so the prompt quotes each one as data.
    */
   learned?: Array<{ name: string; content: string; lastRefreshedAt: string | null; id?: string | undefined }> | undefined;
-  /**
-   * What reflect says this work must do and must avoid. Only a task on a work product has one.
-   * Hindsight wrote it, so the prompt quotes it as data.
-   */
-  brief?: string | null | undefined;
   /** The settings of the run's function, `pacingOf(fn.pacing, org.pacing)`. The defaults when the run has no function. */
   pacing?: PacingSettings | undefined;
   memory: string[];

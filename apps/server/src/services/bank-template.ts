@@ -63,7 +63,7 @@ export const whatWorksModel = (fn: { id: string; slug: string }): MentalModelInp
 /** The id of the model "What the person told us". */
 export const PERSON_TOLD_US_MODEL_ID = "what-the-person-told-us";
 
-/** Its source query. The rules table is the source of truth for the prompt. This model serves reflect, the brief and the team page. */
+/** Its source query. The rules table is the source of truth for the prompt. This model serves reflect and the team page. */
 export const PERSON_TOLD_US_QUERY =
   "List the standing instructions the person gave this team, grouped by subject. For each one, give the person's words, how many times the person said it, and the first and the last date. Leave out one-time fixes to one item.";
 
