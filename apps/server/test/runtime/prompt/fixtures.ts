@@ -52,7 +52,6 @@ const stageTaskRun: PromptInput = {
   plan: { body: "# Plan\n\n## The measure\n\nClicks from search.", businessFunctionId: "fn-1", functionName: "SEO", byLead: false, acceptedAt: "2026-11-20" },
   learned: [{ name: "The person", content: "Likes numbers.", lastRefreshedAt: "2026-11-25T00:00:00.000Z" }],
   ownLessons: ["Give the source of each price."],
-  teamInstructions: ["Use British spelling."],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp",
   sharedDir: "/shared",

@@ -14,7 +14,7 @@ describe("rules in the prompt", () => {
 
   it("gives the Rules section, the Plan section and the skills as instructions in the data sentence", () => {
     const { prompt } = buildRunPrompt({ ...base, rules });
-    expect(prompt).toContain("Your instructions are the Rules section, the Plan section, the section \"How this team works\", the section \"Your lessons\" and your skills.");
+    expect(prompt).toContain("Your instructions are the Rules section, the Plan section, the section \"Your lessons\" and your skills.");
     expect(prompt).toContain("The Plan is the team's own text. Follow it unless a rule says otherwise.");
   });
 

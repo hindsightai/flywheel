@@ -1,6 +1,6 @@
 import { answersSection } from "./answers";
 import { apiSection } from "./api";
-import { lessonsToCheckSection, librarySection, ownLessonsSection, teamInstructionsSection } from "./capped-sections";
+import { lessonsToCheckSection, librarySection, ownLessonsSection } from "./capped-sections";
 import { systemPrompt } from "./charter";
 import { functionSection } from "./function";
 import { createHeld } from "./held";
@@ -23,7 +23,7 @@ import { choiceSection, sentBackSection, wakeCommentLines, wakeSection } from ".
 import { workProductSection } from "./work-product";
 
 export * from "./types";
-export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit, teamInstructionsFit } from "./capped-sections";
+export { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL, ownLessonsFit } from "./capped-sections";
 export { fence, lessonLine, safeBody } from "./safe-text";
 export { RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS } from "./task";
 
@@ -56,7 +56,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...stageSection(input),
     ...planSection(input),
     // What the team knows. The memory work decides these sections.
-    ...teamInstructionsSection(input),
     ...outcomeSection(input),
     ...recordsSection(input),
     ...learnedSection(input),

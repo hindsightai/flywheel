@@ -19,7 +19,7 @@ const RATE_MIN_NOTES = 5;
 const SELECT = "h-9 w-full rounded-[10px] border border-border bg-card px-3 text-[13px] text-foreground";
 
 /**
- * Plan Part C, Task C4: the rules the team learned from the person's notes, on the Instructions page of Team settings.
+ * Plan Part C, Task C4: the rules the team learned from the person's notes, on the Rules page of Team settings.
  *
  * Each row shows the rule, how many notes said it, the newest note as a link to its task, and the New mark for 7
  * days. The person edits or removes a rule here. Removed lists the rules the person removed in the last 30 days,

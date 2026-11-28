@@ -194,7 +194,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   task_relations: "runtime",
   tasks: "exported",
   /** How a team works, in the person's words. What the organization learned, so it is classed as the rules are. */
-  team_instructions: "exported",
   /** A test that compares periods. Part of how the function works, so it travels, as a test does. */
   team_tests: "exported",
   /** The company's own structure: a team it set up, and the agent leading it. Agents are exported too. */

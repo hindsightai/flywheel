@@ -5591,28 +5591,6 @@ export const toolLessons = hos.table(
   (t) => [index("tool_lessons_company_tool_idx").on(t.companyId, t.toolName)],
 );
 
-/** Spec §3: one line that says how a team works, with the person's quote. */
-export const teamInstructions = hos.table(
-  "team_instructions",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    teamId: uuid("team_id")
-      .notNull()
-      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
-    text: text("text").notNull(),
-    /** The person's own words. Null for an instruction a person typed as it is. */
-    quote: text("quote"),
-    /** The person who said it. Null when that person was deleted. */
-    personId: uuid("person_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
-    status: text("status").$type<"active" | "removed">().notNull().default("active"),
-    /** The comment the instruction came from. Null for one a person added on the team's settings. */
-    sourceCommentId: uuid("source_comment_id"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("team_instructions_team_idx").on(t.companyId, t.teamId), check("team_instructions_status_check", sql`${t.status} in ('active', 'removed')`)],
-);
-
 /** Spec §3.1: what a library document is. `source` is a file an agent attached to a research task. */
 export const LIBRARY_KINDS = ["research", "lookback", "source"] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];

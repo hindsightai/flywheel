@@ -124,7 +124,7 @@ export const LessonWork = z
 export type LessonWork = z.infer<typeof LessonWork>;
 
 /** One lesson is one line. 500 characters is a wide limit. */
-export const LessonText = z.string().trim().min(1).max(500);
+const LessonText = z.string().trim().min(1).max(500);
 
 export const LessonEdit = z.object({ text: LessonText }).meta({ id: "LessonEdit" });
 export type LessonEdit = z.infer<typeof LessonEdit>;

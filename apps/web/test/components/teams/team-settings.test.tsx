@@ -17,27 +17,19 @@ const renderWith = (routines: ReturnType<typeof routine>[], section: TeamSetting
 };
 
 describe("TeamSettings", () => {
-  /** The owner wants one screen for what the person said: the rules learned from the notes and the team's own lines. */
-  it("shows the rules learned from the person and the team instructions on the Instructions page, and neither on Rules", async () => {
+  /** The Rules page holds the team's rules, then the rules learned from the person's notes, then the setup changes. */
+  it("shows the rules learned from the person and the setup changes on the Rules page, under the team's rules", async () => {
     const learned = { items: [{ key: ruleIds.person, createdAt: "2026-11-20T10:00:00.000Z", rule: rule({ text: "A learned rule" }), newestQuote: null }], removed: [], stages: [], roles: [] };
-    const routes = [
-      { path: api("/me"), body: me() },
-      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
-      { path: api(`/companies/${ids.company}/teams/${teamIds.video}/instructions`), body: { items: [] } },
-      ...teamRoutes({ learnedRules: { [teamIds.video]: learned } }),
-    ];
-    mockFetch(routes);
-    const first = renderWithProviders(<TeamSettings teamSlug="video-production" section="instructions" />, { company: company() });
-    expect(await screen.findByText("A learned rule")).toBeInTheDocument();
-    expect(screen.getByTestId("learned-from-you")).toBeInTheDocument();
-    expect(screen.getByTestId("team-instructions")).toBeInTheDocument();
-    first.unmount();
-    mockFetch(routes);
+    const change = { id: ids.task1, identifier: "ACME-40", title: "Title one", change: "The change of the lead", quote: null, personName: null, link: null, saidAt: null, doneAt: "2026-11-21T10:00:00.000Z" };
+    mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: [] } }, ...teamRoutes({ learnedRules: { [teamIds.video]: learned }, setupChanges: { [teamIds.video]: [change] } })]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });
-    expect(await screen.findByTestId("team-rules")).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByTestId("learned-from-you")).toBeNull();
-    expect(screen.queryByText("A learned rule")).toBeNull();
+    const rules = await screen.findByTestId("team-rules");
+    const learnedPanel = await screen.findByTestId("learned-from-you");
+    const changes = await screen.findByTestId("setup-changes");
+    expect(within(learnedPanel).getByText("A learned rule")).toBeInTheDocument();
+    expect(within(changes).getByText("The change of the lead")).toBeInTheDocument();
+    expect(rules.compareDocumentPosition(learnedPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(learnedPanel.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   /** Each part of the settings is its own page. The menu links to each page and marks the one the person is on. */
@@ -50,8 +42,8 @@ describe("TeamSettings", () => {
     expect(screen.queryByTestId("delete-section")).toBeNull();
     const menu = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(menu).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Instructions", "Rules", "Plans", "Routines", "Skills", "Tools and delivery", "Spend", "Delete"]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "instructions", "rules", "plans", "routines", "skills", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
+    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Skills", "Tools and delivery", "Spend", "Delete"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "rules", "plans", "routines", "skills", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
     expect(within(menu).getByRole("link", { current: "page" })).toHaveTextContent("Routines");
     // One h1, the team's name. The crumbs say which settings page this is.
     const header = screen.getByTestId("page-header");

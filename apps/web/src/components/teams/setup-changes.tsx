@@ -6,14 +6,14 @@ import type { SetupChange } from "@hindsight-os/shared";
 import { SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useSetupChanges } from "@/lib/api/team-instructions";
+import { useSetupChanges } from "@/lib/api/setup-changes";
 import { useCompany } from "@/components/company-context";
 import { companyHref } from "@/components/nav-items";
 import { formatDay } from "@/lib/format";
 
 /**
- * Plan Task C5: the changes to the team's setup that the lead made after a note of the person, on the Instructions
- * page of Team settings. Each row shows what the lead changed, the lead's task by its title, the person's words and
+ * Plan Task C5: the changes to the team's setup that the lead made after a note of the person, on the Rules page
+ * of Team settings. Each row shows what the lead changed, the lead's task by its title, the person's words and
  * the dates. The panel shows nothing until the lead closed one with a resolution.
  */
 export function SetupChanges({ teamId }: { teamId: string }) {

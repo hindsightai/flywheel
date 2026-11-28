@@ -336,8 +336,7 @@ async function firstTaskOf(functionId: string): Promise<string | undefined> {
 }
 
 /**
- * Review of Part F: a run reads the team instructions of the team whose work it is. A lead with no team of its own and
- * no function has a team only when it leads one. With two teams the server cannot choose, so it picks none.
+ * A lead with no team of its own and no function has a team only when it leads one. With two teams the server cannot choose, so it picks none.
  */
 describe("the team of an agent with no team and no function", () => {
   const lead = async () => (await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" })) as { id: string };

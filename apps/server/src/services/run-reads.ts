@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { lessonSets, lessons, teamInstructions, toolInvocations, toolLessons, type Executor } from "@hindsight-os/db";
+import { lessonSets, lessons, toolInvocations, toolLessons, type Executor } from "@hindsight-os/db";
 import type { ReachedConnection } from "@hindsight-os/shared";
 import type { LibraryListItem, ToolLessonsOfTool } from "../runtime/prompt";
 import { LIBRARY_LIST_SIZE, TOOL_LESSONS_PER_TOOL } from "../runtime/prompt";
@@ -12,7 +12,6 @@ import type { LibraryService } from "./library";
 
 /** The most rows one read takes. The prompt caps each section in characters too. */
 const OWN_LESSONS_ROWS = 50;
-const TEAM_INSTRUCTIONS_ROWS = 100;
 const TOOL_LESSON_ROWS = 300;
 /** Spec §8.3: the common error of a tool counts the calls of the last 30 days. */
 export const TOOL_ERROR_DAYS = 30;
@@ -28,19 +27,6 @@ export async function ownLessonsOf(exec: Executor, companyId: string, agentId: s
     .where(and(eq(lessonSets.companyId, companyId), eq(lessonSets.agentId, agentId), eq(lessonSets.status, "active")))
     .orderBy(desc(lessons.timesRepeated), asc(lessons.position), asc(lessons.createdAt))
     .limit(OWN_LESSONS_ROWS);
-  return opts?.withIds ? rows : rows.map((row) => row.text);
-}
-
-/** The active lines of a team's instructions, newest first. The settings read the ids too, to mark each line a run reads. */
-export async function teamInstructionsOf(exec: Executor, companyId: string, teamId: string): Promise<string[]>;
-export async function teamInstructionsOf(exec: Executor, companyId: string, teamId: string, opts: { withIds: true }): Promise<Array<{ id: string; text: string }>>;
-export async function teamInstructionsOf(exec: Executor, companyId: string, teamId: string, opts?: { withIds: true }): Promise<string[] | Array<{ id: string; text: string }>> {
-  const rows = await exec
-    .select({ id: teamInstructions.id, text: teamInstructions.text })
-    .from(teamInstructions)
-    .where(and(eq(teamInstructions.companyId, companyId), eq(teamInstructions.teamId, teamId), eq(teamInstructions.status, "active")))
-    .orderBy(desc(teamInstructions.createdAt), desc(teamInstructions.id))
-    .limit(TEAM_INSTRUCTIONS_ROWS);
   return opts?.withIds ? rows : rows.map((row) => row.text);
 }
 

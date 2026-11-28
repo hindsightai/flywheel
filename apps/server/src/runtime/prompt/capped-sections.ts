@@ -11,9 +11,6 @@ import type { PromptInput, ToolLessonsOfTool } from "./types";
 /** `## Your lessons`: the agent's own lessons. */
 export const OWN_LESSONS_MAX_CHARS = 2_000;
 
-/** `## How this team works`: the team's instructions. */
-export const TEAM_INSTRUCTIONS_MAX_CHARS = 3_000;
-
 /** The tool lessons and the common errors inside `## Tools you can reach`. */
 export const TOOL_LESSONS_MAX_CHARS = 2_000;
 
@@ -74,16 +71,6 @@ export function ownLessonsFit(texts: readonly string[]): { lines: string[]; show
 
 /** `## Your lessons`, before the skills. Each lesson is one line, so none can open a section. */
 export const ownLessonsSection = (input: PromptInput): string[] => ownLessonsFit(input.ownLessons ?? []).lines;
-
-const TEAM_INSTRUCTIONS_HEAD = ["## How this team works", "A person wrote these lines about how this team works. Follow them. A rule wins over them."];
-
-/** The lines of `## How this team works`, from texts newest first, and how many of them fit. */
-export function teamInstructionsFit(newestFirst: readonly string[]): { lines: string[]; shown: number } {
-  return cappedSection(TEAM_INSTRUCTIONS_HEAD, newestFirst.map((text) => `- ${lessonLine(text)}`), TEAM_INSTRUCTIONS_MAX_CHARS, leftOut("older line", "older lines"));
-}
-
-/** `## How this team works`, after the Plan. A person wrote the lines, so they are not quoted, the same as the plan. */
-export const teamInstructionsSection = (input: PromptInput): string[] => teamInstructionsFit(input.teamInstructions ?? []).lines;
 
 /**
  * The part of `## Tools you can reach` about what earlier runs learned. One line per tool, then at most three lessons

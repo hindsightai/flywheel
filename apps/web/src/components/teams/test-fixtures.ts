@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@test/fixtures";
 import type { MockRoute } from "@test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -488,6 +488,8 @@ export function teamRoutes(
     rules?: Rule[];
     /** Plan Part C, Task C4: what each team learned from the person, by team id. A team left out learned nothing. */
     learnedRules?: Record<string, LearnedRuleList>;
+    /** The setup changes of each team, by team id. A team left out has none. */
+    setupChanges?: Record<string, SetupChange[]>;
     /** Task 5.6: the models each function's team learned, by function id. A function left out answers none. */
     learned?: Record<string, LearnedModel[]>;
     /** Task 9.5: the plan of each function, by function id. A function left out answers a plan the lead has not written. */
@@ -549,6 +551,10 @@ export function teamRoutes(
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/rules/learned`)}\\?teamId=`),
       body: (_: unknown, url: string) => options.learnedRules?.[new URL(url, "http://localhost").searchParams.get("teamId") ?? ""] ?? { items: [], removed: [], stages: [], roles: [] },
+    },
+    {
+      path: new RegExp(`^${api(`/companies/${ids.company}/teams`)}/[0-9a-f-]+/setup-changes$`),
+      body: (_: unknown, url: string) => ({ items: options.setupChanges?.[url.split("/").at(-2) ?? ""] ?? [] }),
     },
     // A function with a pipeline reads its documents. A test that needs one puts its own route first.
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },

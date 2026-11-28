@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { businessFunctions, newId, tasks, teamInstructions, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { businessFunctions, newId, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { aConnection, aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { functionOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -13,7 +13,7 @@ import { RoutineCreate } from "@hindsight-os/shared";
 vi.setConfig({ testTimeout: 20_000 });
 
 /**
- * Plan Task F3: a run reads the agent's own lessons, the team's instructions, the tool lessons of the tools it
+ * Plan Task F3: a run reads the agent's own lessons, the tool lessons of the tools it
  * reaches, and the library list of a task on a skill that reads the library. Nothing of it needs a recall. The texts
  * are placeholders that name no work.
  */
@@ -47,34 +47,6 @@ const promptOfTask = async (taskId: string) => {
 };
 
 describe("a run reads memory with no recall", () => {
-  it("reads the team's instructions, newest first, and not a removed line", async () => {
-    const at = (minutes: number) => new Date(Date.UTC(2026, 10, 1, 10, minutes));
-    await ctx.db.insert(teamInstructions).values([
-      { id: newId(), companyId, teamId, text: "The older line.", createdAt: at(0) },
-      { id: newId(), companyId, teamId, text: "The newer line.", createdAt: at(5) },
-      { id: newId(), companyId, teamId, text: "A removed line.", status: "removed", createdAt: at(9) },
-    ]);
-    const task = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
-    const prompt = await promptOfTask(task.id);
-    expect(prompt).toContain("## How this team works");
-    expect(prompt).toContain("- The newer line.\n- The older line.");
-    expect(prompt).not.toContain("A removed line.");
-  });
-
-  /** Review of Part F: a run reads the lines of the team whose work it is, not of the agent's own team. */
-  it("reads the lines of the team of the task's function", async () => {
-    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;
-    const fn = await createBusinessFunction(ctx, companyId, { teamId: otherTeam, name: "Other work", slug: "other-work" });
-    await ctx.db.insert(teamInstructions).values([
-      { id: newId(), companyId, teamId, text: "A line of the agent's team." },
-      { id: newId(), companyId, teamId: otherTeam, text: "A line of the task's team." },
-    ]);
-    const task = await createTask(ctx, companyId, { title: "A task", businessFunctionId: fn.id, assignee: { kind: "agent", id: agentId }, status: "todo" });
-    const prompt = await promptOfTask(task.id);
-    expect(prompt).toContain("- A line of the task's team.");
-    expect(prompt).not.toContain("A line of the agent's team.");
-  });
-
   it("reads the agent's own active lessons", async () => {
     const set = await ctx.services.lessons.propose(companyId, { agentId }, [{ text: "An own lesson.", authority: "agent" }], "inputs");
     await ctx.services.lessons.activate(companyId, set.setId);

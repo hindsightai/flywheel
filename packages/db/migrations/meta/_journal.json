@@ -869,6 +869,13 @@
       "when": 1795798441413,
       "tag": "0123_charter_loses_server_text",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1795798501413,
+      "tag": "0124_team_instructions_go",
+      "breakpoints": true
     }
   ]
 }

@@ -113,8 +113,6 @@ export interface PromptInput {
   toolLessons?: readonly ToolLessonsOfTool[] | undefined;
   /** The agent's own lessons, the most repeated first, then in the order of the active set. */
   ownLessons?: readonly string[] | undefined;
-  /** The lines of the team's instructions, newest first. */
-  teamInstructions?: readonly string[] | undefined;
   /** The library documents of a task on a skill that reads the library. Titles and dates only. */
   library?: readonly LibraryListItem[] | undefined;
   /** The lessons a reviewer answers with record_review, each with its id. */
