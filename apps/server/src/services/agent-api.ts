@@ -1,7 +1,7 @@
 import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
-import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -26,7 +26,8 @@ import { resolveHandoverPath } from "../runtime/workdir";
 import type { ArtifactService } from "./artifacts";
 import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
-import type { DocumentService, DocumentWriteOptions } from "./documents";
+import { CHARTER_NOT_YOURS, isCharter } from "./charter";
+import { isPlan, type DocumentChange, type DocumentService, type DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { isPlanTask } from "./setup";
@@ -167,6 +168,12 @@ export interface WriteDeliverableInput {
 
 /** Part 4: the refusal a root task nobody asked for gets without `moves`. */
 export const NAME_THE_NUMBER = "Name the number this moves.";
+/** The refusal a document tool gives for the deliverable of a work product. */
+const DELIVERABLE_HAS_ITS_OWN_TOOLS = "A work product has one document, its deliverable. Read it with read_deliverable and write it with write_deliverable.";
+/** The refusal `edit_document` gives for the plan. */
+const PLAN_HAS_ITS_OWN_TOOL = "edit_document does not change the plan. The team lead writes the plan with write_plan.";
+/** The refusal `edit_document` gives for a document whose body the agent may not read. */
+const HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART = "This document is hidden from you until the person publishes it. You cannot change 1 part of a text that you cannot read.";
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
   ownerKind: DocumentOwnerKind;
@@ -397,6 +404,19 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (namesHash) await tx.update(workProducts).set({ fields: { ...workProduct.fields, sha256: stored?.sha256 ?? null } }).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, workProductId)));
     });
     return deps.artifacts.get(p.companyId, id);
+  }
+
+  /**
+   * The trust rules of a document write by an agent: the boundary check, then the stamp of the new revision.
+   *
+   * The boundary is checked here, where the owner is known. A reviewed agent writes on a task inside its boundary or
+   * on itself. A goal, the organization and another agent are places that the person never listed for it.
+   */
+  async function trustOfWrite(p: BoundAgent, ownerKind: DocumentOwnerKind, ownerId: string): Promise<Pick<DocumentWriteOptions, "sourceTrust">> {
+    const ownsItself = ownerKind === "agent" && ownerId === p.agentId;
+    if (!ownsItself) await deps.trust.assertInsideBoundary(p, ownerKind === "task" ? { taskId: ownerId } : {});
+    const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
+    return stamp ? { sourceTrust: stamp } : {};
   }
 
   return {
@@ -836,20 +856,33 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
-      if (input.ownerKind === "work_product") throw new ValidationError("A work product has one document, its deliverable. Read it with read_deliverable and write it with write_deliverable.", { fields: [{ path: "ownerKind", message: "use write_deliverable" }] });
+      if (input.ownerKind === "work_product") throw new ValidationError(DELIVERABLE_HAS_ITS_OWN_TOOLS, { fields: [{ path: "ownerKind", message: "use write_deliverable" }] });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
-      // The boundary is checked here, not at the route, because this is where the owner is known: the body may name any
-      // owner, and the default is only filled in above. A reviewed agent writes on a task inside its boundary or on
-      // itself; a goal, the company, or another agent is somewhere the operator never listed for it.
-      const ownsItself = input.ownerKind === "agent" && ownerId === p.agentId;
-      if (!ownsItself) await deps.trust.assertInsideBoundary(p, input.ownerKind === "task" ? { taskId: ownerId } : {});
-      const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
-      const options: DocumentWriteOptions = { ...(stamp ? { sourceTrust: stamp } : {}), ...(write.reason ? { reason: write.reason } : {}) };
+      const options: DocumentWriteOptions = { ...(await trustOfWrite(p, input.ownerKind, ownerId)), ...(write.reason ? { reason: write.reason } : {}) };
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
       if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
       return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
+    },
+
+    /**
+     * `edit_document`: 1 change of 1 part of a document, as a new revision with its note. The boundary and the stamp
+     * are those of `upsertDocument`. The plan has `write_plan`, and a deliverable has `write_deliverable`.
+     *
+     * A whole write replaces a hidden text. This write keeps the text that it does not replace. So an agent that may
+     * not read the body may not change 1 part of it: the stamp of an agent under review would then show the text to
+     * that agent, and the count of a find would show which words the text holds.
+     */
+    async editDocument(p: BoundAgent, id: string, change: DocumentChange, note: string): Promise<DocumentEdited> {
+      const doc = await deps.documents.get(p.companyId, id);
+      if (doc.ownerKind === "work_product") throw new ValidationError(DELIVERABLE_HAS_ITS_OWN_TOOLS, { fields: [{ path: "documentId", message: "use write_deliverable" }] });
+      if (isPlan(doc)) throw new ValidationError(PLAN_HAS_ITS_OWN_TOOL, { fields: [{ path: "documentId", message: "use write_plan" }] });
+      if (isCharter(doc) && doc.ownerId !== p.agentId) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+      const options = await trustOfWrite(p, doc.ownerKind, doc.ownerId);
+      if (deps.trust.hiddenFromAgent(doc.sourceTrust, p.agentId)) throw new ForbiddenError(HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART, { code: "forbidden" });
+      const { key, title, currentRevision } = await deps.documents.edit(p.companyId, id, change, note, { kind: "agent", id: p.agentId, runId: p.runId }, options);
+      return { id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note };
     },
     /**
      * Task 3.15: the work is ready for a person.

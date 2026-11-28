@@ -84,8 +84,8 @@
     "sha256": "9b226a7ad019c564af337548584ac3552807f57c7f8f86d365b901dffc989639"
   },
   "publishing-a-search-page": {
-    "version": "1",
-    "sha256": "68d54f01e70a82a2af863dea4fcdf0088a7ad423544f5a0a9d5112616d974f1e"
+    "version": "2",
+    "sha256": "148db887d5c60cdc24e5bfdf76873ca2a2ed28098628c5cf97829a5039e4dc30"
   },
   "reviewing-a-search-page": {
     "version": "2",
@@ -108,8 +108,8 @@
     "sha256": "badc766467353f77470b52672420e5989868fb18b8e60cb33e21a7283db9cf80"
   },
   "starting-and-ending-a-task": {
-    "version": "20",
-    "sha256": "dad40195654048386ee404688fae77a4e3ef1cec3d93d8720330be1c89375309"
+    "version": "21",
+    "sha256": "690982f9080540038fc465429745065673d71566fb5810f48915cdf522ef753f"
   },
   "testing-two-values-of-a-choice": {
     "version": "7",

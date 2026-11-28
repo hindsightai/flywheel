@@ -147,12 +147,14 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("20");
+    expect(String(skill.frontmatter.version)).toBe("21");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("Read one with `get_document` only when the task needs it.");
     expect(body).toContain("When a document is long and the task needs 1 part of it, call `get_document` with `outline` first.");
     expect(body).toContain("Then call `get_document` with `section` and the text of that heading.");
+    expect(body).toContain("When you change 1 part of a document that exists, call `edit_document`.");
+    expect(body).toContain("Send the whole text with `upsert_document` only for a new document, or when you write the document again from its start.");
     expect(body).not.toContain("list_documents");
     expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
     expect(body).toContain("When the task has no steps, post the steps in the thread before you do any other work:");

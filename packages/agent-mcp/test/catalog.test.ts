@@ -42,7 +42,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "create_project",
       "propose_rule",
@@ -111,6 +111,35 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+  });
+
+  it("edit_document sends only the change and its note, and no field that the agent did not set", async () => {
+    const edit = CATALOG.find((t) => t.name === "edit_document")!;
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof edit.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const call = (args: Record<string, unknown>) => edit.call(z.object(edit.input).parse(args), api, env);
+    await call({ documentId: "d1", note: "A new row.", append: "| Blog | 1 |", replace: null });
+    await call({ documentId: "d1", note: "Home has 4 links.", replace: { find: "| Home | 3 |", with: "| Home | 4 |" } });
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/documents/d1/edit", body: { note: "A new row.", append: "| Blog | 1 |" } },
+      { method: "POST", path: "/api/v1/agents/me/documents/d1/edit", body: { note: "Home has 4 links.", replace: { find: "| Home | 3 |", with: "| Home | 4 |" } } },
+    ]);
+    expect(() => z.object(edit.input).parse({ documentId: "d1", append: "x" })).toThrow();
+  });
+
+  it("edit_document has the claims and the side effect of upsert_document, and a label", () => {
+    const edit = CATALOG.find((t) => t.name === "edit_document")!;
+    const upsert = CATALOG.find((t) => t.name === "upsert_document")!;
+    expect(edit.claims).toEqual(upsert.claims);
+    expect(edit.sideEffect).toBe(upsert.sideEffect);
+    expect(edit.stub).toBe(upsert.stub);
+    for (const claims of [[], ["discovery:tasks:read"]]) expect(toolsFor({ claims }).some((t) => t.name === "edit_document"), claims.join()).toBe(toolsFor({ claims }).some((t) => t.name === "upsert_document"));
+    expect(describeToolCall("mcp__hindsight_os__hos_edit_document")).toMatchObject({ known: true, label: "Changed 1 part of a document" });
+    expect(edit.description).toContain("To write the plan, use write_plan.");
   });
 
   it("get_document reads the whole document, its outline, or the sections under 1 heading", async () => {

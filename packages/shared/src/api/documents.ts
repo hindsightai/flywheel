@@ -20,7 +20,9 @@ export const DocumentKey = Slug;
 export type DocumentKey = z.infer<typeof DocumentKey>;
 
 const DocumentTitle = z.string().trim().min(1).max(200);
-const DocumentBody = z.string().max(500000);
+/** The most characters of the body of a document. */
+export const DOCUMENT_MAX_CHARS = 500000;
+const DocumentBody = z.string().max(DOCUMENT_MAX_CHARS);
 const RevisionSummary = z.string().trim().min(1).max(500);
 
 const documentShape = {
@@ -131,6 +133,12 @@ export type DocumentSection = z.infer<typeof DocumentSection>;
 /** `GET .../documents/{id}/sections?heading=`: each section whose heading has that text, in the order of the document. */
 export const DocumentSections = z.object({ id: Id, key: DocumentKey, title: DocumentTitle, sections: z.array(DocumentSection) }).meta({ id: "DocumentSections" });
 export type DocumentSections = z.infer<typeof DocumentSections>;
+
+/** What a change of 1 part of a document answers: the new revision with its size, and no body. */
+export const DocumentEdited = z
+  .object({ id: Id, key: DocumentKey, title: DocumentTitle, revisionNumber: z.number().int().min(1), chars: z.number().int().min(0), changedOn: CalendarDate, note: z.string() })
+  .meta({ id: "DocumentEdited" });
+export type DocumentEdited = z.infer<typeof DocumentEdited>;
 
 /** The query of a section read. No `.meta`: it is a query object. */
 export const DocumentSectionQuery = z.object({ heading: z.string().trim().min(1).max(500) });

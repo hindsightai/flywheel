@@ -1,7 +1,7 @@
 ---
 name: publishing-a-search-page
 description: "Open this when your task is the Published stage of a page for a search term. Read here how the page reaches the site with a tool or without one, and what to record before the done."
-version: 1
+version: 2
 tags: [solution, search, stage]
 requires: []
 ---
@@ -30,8 +30,9 @@ task done. The done sends the article out, and the server refuses a change of th
 
 After a handover the page has no address yet. Set `published-on` to the day of the handover, and leave `url` empty.
 
-Add 1 line for the page to the document `publish-record`. The document says what the line holds. Write the whole
-document again with `upsert_document`, with the new line at its end.
+Add 1 line for the page to the document `publish-record`. The document says what the line holds.
+Add the line with `edit_document`. Give the `documentId` that the section "Your business function" of your prompt
+lists for the document, and give the line as `append`.
 
 ## When the task came back
 

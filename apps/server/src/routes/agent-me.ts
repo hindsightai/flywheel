@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -147,6 +147,13 @@ const deliverableJson = { "application/json": { schema: DeliverableRead } };
 const readDeliverableRoute = createRoute({ method: "get", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "read_deliverable: the work product's own document and its versions, newest first. Omitted workProductId: the work product of the run's task", request: { query: ReadDeliverableQuery }, responses: { 200: { description: "The deliverable, null until the first write", content: deliverableJson }, 400: errorResponse("The task has no work product and none was named"), 401: errorResponse("No agent key"), 404: errorResponse("Work product or revision not found") } });
 const writeDeliverableRoute = createRoute({ method: "put", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "write_deliverable: a new version of the work product's own document, with a note of what changed", request: { body: { required: true, content: { "application/json": { schema: WriteDeliverableBody } } } }, responses: { 200: { description: "The deliverable after the write", content: deliverableJson }, 400: errorResponse("No note, or the task has no work product and none was named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner, the lead, or an agent with an open task of it"), 404: errorResponse("Work product not found") } });
 const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the plan or the charter with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, the plan and not its lead, or another agent's charter"), 404: errorResponse("Owner not found") } });
+/** `replace.find` must match exactly 1 place of the current body. `append` goes under the body. A call gives exactly 1 of them. */
+const EditDocumentBody = z.object({
+  note: z.string().trim().min(1).max(500),
+  replace: unset(z.object({ find: z.string().min(1).max(DOCUMENT_MAX_CHARS), with: z.string().max(DOCUMENT_MAX_CHARS) })),
+  append: unset(z.string().min(1).max(DOCUMENT_MAX_CHARS)),
+});
+const editDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents/{id}/edit", tags, summary: "edit_document: change 1 part of a document, as a new revision with its note", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: EditDocumentBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("Not exactly 1 of replace and append, a find that does not match exactly 1 place, the plan, a deliverable, or a body over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, another agent's charter, or a body that the agent may not read"), 404: errorResponse("Document not found") } });
 const AttachFileBody = z.object({ path: z.string().trim().min(1).max(1024), comment: z.string().max(50000).optional() });
 const attachFileRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/attachments", tags, summary: "Put a file from this run's directories on a task, under an optional comment, where a person can open it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: AttachFileBody } } } }, responses: { 201: { description: "Attached", content: { "application/json": { schema: TaskAttachment } } }, 400: errorResponse("A path outside this run's directories, or a file type that is not allowed"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
@@ -255,6 +262,12 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
       await ensureCharter(deps.db, p.companyId, p.agentId);
     }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
+  });
+  app.openapi(editDocumentRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { note, replace, append } = c.req.valid("json");
+    if ((replace === undefined) === (append === undefined)) throw new ValidationError("Give exactly 1 of replace and append.", { fields: [{ path: "replace", message: "exactly 1 of replace and append" }] });
+    return c.json(await deps.agentApi.editDocument(p, c.req.valid("param").id, replace ? { replace } : { append: append! }, note), 200);
   });
   app.openapi(attachFileRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

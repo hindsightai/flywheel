@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import {
   CHARTER_MAX_CHARS,
+  DOCUMENT_MAX_CHARS,
   PLAN_DOCUMENT,
   PLAN_MAX_CHARS,
   Slug,
@@ -54,6 +55,24 @@ export const PLAN_OVER_LIMIT = "The plan is too long. Keep it under 20,000 chara
 function assertWithinLimit(doc: { ownerKind: DocumentOwnerKind; key: string }, body: string): void {
   if (isCharter(doc) && body.length > CHARTER_MAX_CHARS) throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
   if (isPlan(doc) && body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_OVER_LIMIT, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
+}
+
+/** 1 change of 1 part of a body: new text for the 1 place that `find` matches, or text that goes under the body. */
+export type DocumentChange = { replace: { find: string; with: string } } | { append: string };
+
+/** The body with the text under it, after 1 empty line. */
+const appended = (body: string, text: string): string => (body.trim() ? `${body.replace(/\s+$/, "")}\n\n${text}` : text);
+
+/**
+ * The body after the change. `find` must match exactly 1 place, and the refusal gives the count of the places.
+ * A body longer than a document may be is refused.
+ */
+function changedBody(body: string, change: DocumentChange): string {
+  const parts = "append" in change ? null : body.split(change.replace.find);
+  if (parts && parts.length !== 2) throw new ValidationError(`The text of find matches ${parts.length - 1} places in the document. It must match exactly 1 place.`, { field: "replace.find", matches: parts.length - 1 });
+  const after = "append" in change ? appended(body, change.append) : parts!.join(change.replace.with);
+  if (after.length > DOCUMENT_MAX_CHARS) throw new ValidationError("The document is too long after this change. Keep it under 500,000 characters.", { fields: [{ path: "body", message: `at most ${DOCUMENT_MAX_CHARS} characters` }] });
+  return after;
 }
 
 async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<boolean> {
@@ -273,6 +292,44 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     return { row: after, revised: true };
   }
 
+  /**
+   * A new revision numbered under `FOR UPDATE` on the document row. `next` is the new body, or a function that builds
+   * it from the current body under that lock.
+   */
+  async function reviseWith(companyId: string, id: string, next: string | ((current: string) => string), summary: string | undefined, actor: RequestActor, options: DocumentWriteOptions): Promise<DocumentDetail> {
+    const row = await db.transaction(async (tx) => {
+      await lockOwningWorkProduct(tx, companyId, id);
+      await requireLockedCompany(tx, companyId);
+      const doc = await repo.lockDocument(tx, companyId, id);
+      if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      const body = typeof next === "string" ? next : next((doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null)?.body ?? "");
+      assertWithinLimit(doc, body);
+      const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
+      const revision = await repo.insertRevision(tx, {
+        id: newId(),
+        companyId,
+        documentId: doc.id,
+        revisionNumber,
+        body,
+        authorKind: actor.kind,
+        authorId: actor.id,
+        summary: summary ?? null,
+        runId: actor.runId ?? null,
+        taskId: options.taskId ?? null,
+        ...(options.reason ?? {}),
+      });
+      // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
+      if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
+      const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
+      if (!current) throw new Error("document vanished under its own lock");
+      await keepCharterInStep(tx, current, body);
+      return current;
+    });
+    await rememberChange(row);
+    await rememberExemplar(row);
+    return detail(db, row);
+  }
+
   return {
     createWithin,
     upsertWithin,
@@ -302,37 +359,16 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
-    async revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
-      const row = await db.transaction(async (tx) => {
-        await lockOwningWorkProduct(tx, companyId, id);
-        await requireLockedCompany(tx, companyId);
-        const doc = await repo.lockDocument(tx, companyId, id);
-        if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
-        assertWithinLimit(doc, input.body);
-        const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
-        const revision = await repo.insertRevision(tx, {
-          id: newId(),
-          companyId,
-          documentId: doc.id,
-          revisionNumber,
-          body: input.body,
-          authorKind: actor.kind,
-          authorId: actor.id,
-          summary: input.summary ?? null,
-          runId: actor.runId ?? null,
-          taskId: options.taskId ?? null,
-          ...(options.reason ?? {}),
-        });
-        // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
-        if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
-        const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
-        if (!current) throw new Error("document vanished under its own lock");
-        await keepCharterInStep(tx, current, input.body);
-        return current;
-      });
-      await rememberChange(row);
-      await rememberExemplar(row);
-      return detail(db, row);
+    revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
+      return reviseWith(companyId, id, input.body, input.summary, actor, options);
+    },
+
+    /**
+     * 1 change of 1 part of the body, as a new revision. The new body is built from the current body under the lock
+     * of the document row. So a change that another writer makes at the same time is not lost.
+     */
+    edit(companyId: string, id: string, change: DocumentChange, summary: string, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
+      return reviseWith(companyId, id, (current) => changedBody(current, change), summary, actor, options);
     },
 
     /**
@@ -387,7 +423,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       const row = await repo.lockDocument(tx, companyId, id);
       if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
       const current = row.currentRevisionId ? await repo.findRevisionById(tx, companyId, row.currentRevisionId) : null;
-      const body = current && current.body.trim() ? `${current.body.replace(/\s+$/, "")}\n\n${text}` : text;
+      const body = appended(current?.body ?? "", text);
       const revisionNumber = (await repo.maxRevisionNumber(tx, row.id)) + 1;
       const revision = await repo.insertRevision(tx, {
         id: newId(),

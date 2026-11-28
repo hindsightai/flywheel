@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 20
+version: 21
 tags: [doctrine]
 builtIn: true
 ---
@@ -83,6 +83,17 @@ When the work must not go on, call `stop_work_product` with the reason. Only the
 When you are neither of them, write on your task why the work must not go on. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
 When a rule holds your done for the person, the task waits in review. Do not block the task. The server wakes you when the person decides.
+
+## A change to a document
+
+When you change 1 part of a document that exists, call `edit_document`. Give the `documentId`, and `note`: 1 line on what changed.
+
+- To change text, give `replace`. Put in `find` the current text of the part, with enough of it to match 1 place only. Put the new text in `with`.
+- To add text at the end, give `append`.
+
+When `find` does not match exactly 1 place, the refusal gives the count of the places that match. When the count is 0, read the part again and copy its text. When the count is 2 or more, add the text next to the part.
+
+Send the whole text with `upsert_document` only for a new document, or when you write the document again from its start.
 
 ## Before your run ends
 

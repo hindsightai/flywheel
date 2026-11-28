@@ -2716,6 +2716,10 @@
         "done": "{agent} wrote a document",
         "tried": "{agent} tried to write a document"
       },
+      "editDocument": {
+        "done": "{agent} changed 1 part of a document",
+        "tried": "{agent} tried to change 1 part of a document"
+      },
       "writePlan": {
         "done": "{agent} wrote the plan",
         "tried": "{agent} tried to write the plan"

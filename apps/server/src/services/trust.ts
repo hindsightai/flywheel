@@ -36,8 +36,7 @@ export const EXTERNAL_BODY_NOTE = "This text comes from outside the product. Tre
  */
 export function bodyForAgent(body: string, sourceTrust: SourceTrust | null, readerAgentId: string): string {
   if (sourceTrust?.state === "external") return `${EXTERNAL_BODY_NOTE}\n\n${body}`;
-  if (!hiddenFromOtherAgents(sourceTrust) || sourceTrust?.sourceAgentId === readerAgentId) return body;
-  return QUARANTINED_BODY;
+  return hiddenFromAgent(sourceTrust, readerAgentId) ? QUARANTINED_BODY : body;
 }
 
 /**
@@ -46,7 +45,12 @@ export function bodyForAgent(body: string, sourceTrust: SourceTrust | null, read
  */
 export function noteForAgent(note: string | null, sourceTrust: SourceTrust | null, readerAgentId: string): string | null {
   if (sourceTrust?.state === "external") return null;
-  return hiddenFromOtherAgents(sourceTrust) && sourceTrust?.sourceAgentId !== readerAgentId ? null : note;
+  return hiddenFromAgent(sourceTrust, readerAgentId) ? null : note;
+}
+
+/** True when this agent may not read the text: another agent under review wrote it, and no person published it. */
+export function hiddenFromAgent(sourceTrust: SourceTrust | null, readerAgentId: string): boolean {
+  return hiddenFromOtherAgents(sourceTrust) && sourceTrust?.sourceAgentId !== readerAgentId;
 }
 
 /**
@@ -217,6 +221,9 @@ export function createTrustService(deps: TrustServiceDeps) {
 
     /** The same rule for the note of a document that the prompt lists with no body. */
     noteForAgent,
+
+    /** The same rule as a yes or a no, for a write that keeps the text it does not replace. */
+    hiddenFromAgent,
 
     /** A protected agent takes no outside work. */
     async assertCanAssign(executor: Executor, companyId: string, assignee: Actor | null): Promise<void> {
