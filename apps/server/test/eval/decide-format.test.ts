@@ -1,23 +1,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { D1_INSTRUCTIONS, D2_INSTRUCTIONS } from "../../src/services/feedback-router";
+import { D1_INSTRUCTIONS } from "../../src/services/feedback-router";
 import { calibrationTable, DEFAULT_INSTRUCTIONS, lowestPassingStep, parseLabeledSet } from "../../src/eval/decide-format";
 
 const line = (value: Record<string, unknown>) => JSON.stringify(value);
-const d1 = { decision: "d1", state: "A comment.", options: ["setup", "lesson", "one-off", "rule"], label: "lesson" };
+const d1 = { decision: "d1", state: "A comment.", options: ["setup", "one-off", "rule"], label: "one-off" };
 
 describe("the labeled set of the decision model", () => {
   it("reads each case with its line number, skips blank lines, and gives D1 its instructions", () => {
     const cases = parseLabeledSet([line(d1), "", line({ ...d1, label: "rule", instructions: "Own words." })].join("\n"));
     expect(cases).toHaveLength(2);
-    expect(cases[0]).toMatchObject({ line: 1, label: "lesson", instructions: DEFAULT_INSTRUCTIONS.d1 });
+    expect(cases[0]).toMatchObject({ line: 1, label: "one-off", instructions: DEFAULT_INSTRUCTIONS.d1 });
     expect(cases[1]).toMatchObject({ line: 3, label: "rule", instructions: "Own words." });
   });
 
-  it("gives D1 and D2 the instructions that the feedback router sends", () => {
+  it("gives D1 the instructions that the feedback router sends", () => {
     expect(DEFAULT_INSTRUCTIONS.d1).toBe(D1_INSTRUCTIONS);
-    expect(DEFAULT_INSTRUCTIONS.d2).toBe(D2_INSTRUCTIONS);
   });
 
   it("names the line of a bad case", () => {
@@ -38,8 +37,8 @@ describe("the labeled set of the decision model", () => {
   it("reads the sample set in git", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "..", "eval", "decide-calibration", "fixtures", "sample.jsonl"), "utf8");
     const cases = parseLabeledSet(text);
-    expect(cases).toHaveLength(10);
-    expect(new Set(cases.map((c) => c.decision))).toEqual(new Set(["d1", "d2"]));
+    expect(cases).toHaveLength(7);
+    expect(new Set(cases.map((c) => c.decision))).toEqual(new Set(["d1"]));
   });
 });
 

@@ -20,12 +20,10 @@ const UseSkillBody = z.object({ skill: z.string().trim().min(1).max(100) });
 const UsedSkill = z.object({ taskId: Id, skill: z.object({ id: Id, slug: z.string() }) });
 
 const ToolItem = z.object({ tool: z.string().trim().min(1).max(200), mistake: z.string().trim().min(1).max(500), fix: z.string().trim().min(1).max(500) });
-const SkillItem = z.object({ text: z.string().trim().min(1).max(500) });
-const ReflectionBody = z.object({ items: z.array(z.union([ToolItem, SkillItem])).min(1).max(REFLECTION_ITEMS_MAX) });
+const ReflectionBody = z.object({ items: z.array(ToolItem).min(1).max(REFLECTION_ITEMS_MAX) });
 const RecordedReflection = z.object({
   taskId: Id,
   toolLessons: z.array(z.object({ id: Id, tool: z.string(), timesWritten: z.number().int(), restated: z.boolean() })),
-  skillInputs: z.array(z.object({ id: Id, skillId: Id.nullable(), agentId: Id.nullable() })),
 });
 
 /** Plan Part W1: `teams` is a list of team slugs, split by commas. Without it, the search reads every team. */
@@ -58,7 +56,7 @@ const recordReflectionRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/tasks/{id}/reflection",
   tags,
-  summary: "record_reflection: at most three items of a reflection task, each a tool lesson or an input for the skill",
+  summary: "record_reflection: at most three tool lessons of a reflection task",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReflectionBody } } } },
   responses: {
     200: { description: "What the reflection wrote", content: { "application/json": { schema: RecordedReflection } } },

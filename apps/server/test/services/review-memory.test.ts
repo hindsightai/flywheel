@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { and, eq } from "drizzle-orm";
-import { lessonInputs, pipelineStages } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
@@ -18,7 +16,6 @@ let writer: Agent;
 let analyst: Agent;
 let functionId: string;
 let teamId: string;
-let stageIds: Map<string, string>;
 const bankId = "hos-acme-battlecards-team";
 
 beforeAll(async () => {
@@ -52,7 +49,7 @@ beforeEach(async () => {
     deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
   });
   functionId = fn.id;
-  stageIds = await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [
+  await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [
     { key: "watched", name: "Watched", ownerAgentId: watcher.id },
     { key: "drafted", name: "Drafted", ownerAgentId: writer.id },
     { key: "review", name: "Review", ownerAgentId: analyst.id },
@@ -77,19 +74,6 @@ async function reviewEndingWith(suffix: string): Promise<RetainItem | undefined>
   for (;;) {
     const item = reviews().find((i) => i.documentId?.endsWith(suffix));
     if (item || Date.now() > deadline) return item;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
-/**
- * The finding inputs of a company, with `sourceRef` when given. The server writes a finding input after the retain
- * of the failed review, and nothing waits for it. Wait for at least one row, bounded.
- */
-async function findingInputs(companyId: string, sourceRef?: string): Promise<(typeof lessonInputs.$inferSelect)[]> {
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    const rows = await ctx.db.select().from(lessonInputs).where(sourceRef ? and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, sourceRef)) : eq(lessonInputs.companyId, companyId));
-    if (rows.length > 0 || Date.now() > deadline) return rows;
     await new Promise((r) => setTimeout(r, 10));
   }
 }
@@ -168,42 +152,6 @@ describe("a failed review", () => {
     expect((await move(card.id, { stageKey: "drafted", note: "One defect is still there.", task: REWORK }, analystKey)).status).toBe(409);
     const writerTasks = (await detailOf(card.id)).tasks.items.filter((task) => task.status === "todo" && task.assignee?.id === writer.id);
     expect(writerTasks).toHaveLength(1);
-  });
-
-  it("plan Task C2: a failed review names the skill, the reviewer and the reworker, and writes a finding input", async () => {
-    const res = await ctx.request("POST", `${base()}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: doing-a\ndescription: x\n---\n\n# Body\n" }] });
-    const skillId = ((await res.json()) as { id: string }).id;
-    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stageIds.get("drafted")!));
-    const { card } = await aCard();
-    await finishTheStage(card.id);
-    await finishTheStage(card.id);
-    const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
-    const key = await keyOn(analyst, review.id);
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line.", task: REWORK }, key)).status).toBe(200);
-    const failed = await reviewEndingWith(":r1:fail");
-    expect(failed?.tags).toEqual(expect.arrayContaining([`team:${teamId}`, `skill:${skillId}`, "authority:agent", `from-agent:${analyst.id}`, `to-agent:${writer.id}`, `work-product:${card.id}`, "kind:review"]));
-    // The scopes stay as they were. A new tag starts no consolidation scope.
-    expect(failed?.scopes).toEqual([["fn:battlecards"]]);
-    const rows = await findingInputs(companyId, `review:${review.id}:r1:fail`);
-    expect(rows.map((row) => ({ kind: row.kind, authority: row.authority, skillId: row.skillId, agentId: row.agentId, teamId: row.teamId, memoryDocumentId: row.memoryDocumentId }))).toEqual([
-      { kind: "finding", authority: "agent", skillId, agentId: null, teamId, memoryDocumentId: `review:${review.id}:r1:fail` },
-    ]);
-    expect(rows[0]!.text).toContain("Fix the first line.");
-  });
-
-  it("plan Task C2: a failed review of work with no skill writes the finding input for the reworker", async () => {
-    const { card } = await aCard();
-    await finishTheStage(card.id);
-    await finishTheStage(card.id);
-    const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
-    const key = await keyOn(analyst, review.id);
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
-    expect((await move(card.id, { stageKey: "drafted", note: "Fix the first line.", task: REWORK }, key)).status).toBe(200);
-    const failed = await reviewEndingWith(":r1:fail");
-    expect(failed?.tags).toEqual(expect.arrayContaining([`agent:${writer.id}`, "authority:agent"]));
-    const rows = await findingInputs(companyId);
-    expect(rows.map((row) => ({ skillId: row.skillId, agentId: row.agentId }))).toEqual([{ skillId: null, agentId: writer.id }]);
   });
 
   it("a forward move retains no review", async () => {

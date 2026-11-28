@@ -6,9 +6,9 @@
  * `eval/decide-calibration/run.ts`. This file has no I/O, so a unit test reads it.
  */
 import { z } from "zod";
-import { D1_INSTRUCTIONS, D2_INSTRUCTIONS } from "../services/decide-instructions";
+import { D1_INSTRUCTIONS } from "../services/decide-instructions";
 
-export const DECISIONS = ["d1", "d2", "d3", "d4"] as const;
+export const DECISIONS = ["d1", "d3", "d4"] as const;
 export type CalibratedDecision = (typeof DECISIONS)[number];
 
 /** The step of the confidence table. */
@@ -17,12 +17,11 @@ export const STEP = 0.05;
 export const TARGET_ACCURACY = 0.95;
 
 /**
- * The instructions of a case that gives none. They are the constants that the feedback router sends for D1 and D2
- * (services/decide-instructions.ts), so a calibration measures what the server asks. Spec §6.1 gives the tests of D1.
+ * The instructions of a case that gives none. They are the constant that the feedback router sends for D1
+ * (services/decide-instructions.ts), so a calibration measures what the server asks.
  */
 export const DEFAULT_INSTRUCTIONS: Partial<Record<CalibratedDecision, string>> = {
   d1: D1_INSTRUCTIONS,
-  d2: D2_INSTRUCTIONS,
 };
 
 const Case = z.object({

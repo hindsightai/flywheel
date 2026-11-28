@@ -734,7 +734,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "use_skill",
     title: "Set the skill of a task",
     description:
-      "Set the skill of a task. Give skill: the slug of 1 of your skills. A task keeps the skill that it has. A task on a stage with a skill has that skill already. What people and reviewers say about the work then goes to the lessons of that skill.",
+      "Set the skill of a task. Give skill: the slug of 1 of your skills. A task keeps the skill that it has. A task on a stage with a skill has that skill already.",
     input: { taskId: Id.optional(), skill: z.string().min(1).max(100) },
     claims: [],
     sideEffect: "write",
@@ -744,11 +744,11 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reflection",
     title: "Record a reflection",
     description:
-      "Record the items of your reflection task. The server takes the call only on a reflection task, and 1 time per task. Give items: at most 3. An item is a tool lesson or a text. A tool lesson has tool, mistake and fix. The value of tool is the tool as the trace gives it. The value of mistake is what went wrong with the tool. The value of fix is what to do in its place. A text is 1 thing to do differently the next time you do this kind of work.",
+      "Record the items of your reflection task. The server takes the call only on a reflection task, and 1 time per task. Give items: at most 3. An item is a tool lesson. It has tool, mistake and fix. The value of tool is the tool as the trace gives it. The value of mistake is what went wrong with the tool. The value of fix is what to do in its place.",
     input: {
       taskId: Id.optional(),
       items: z
-        .array(z.union([z.object({ tool: z.string().min(1).max(200), mistake: z.string().min(1).max(500), fix: z.string().min(1).max(500) }), z.object({ text: z.string().min(1).max(500) })]))
+        .array(z.object({ tool: z.string().min(1).max(200), mistake: z.string().min(1).max(500), fix: z.string().min(1).max(500) }))
         .min(1)
         .max(3),
     },

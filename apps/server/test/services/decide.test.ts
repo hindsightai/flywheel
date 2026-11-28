@@ -38,8 +38,8 @@ const json = (body: unknown) => (res: ServerResponse) => res.writeHead(200, { "c
 const choice = (answer: string, confidence: number) => json({ answers: { q: { type: "choice", choice: answer, confidence, probabilities: { [answer]: confidence } } } });
 const noul = (p: number) => json({ answers: { q: { type: "noul", noul: p } } });
 
-const D1 = { decision: "d1" as const, state: "A comment.", instructions: "Which kind is it?", options: ["setup", "lesson", "one-off", "rule"] };
-const D3 = { decision: "d3" as const, state: "A change.", instructions: "Does it remove a lesson of the person?", options: ["yes", "no"] };
+const D1 = { decision: "d1" as const, state: "A comment.", instructions: "Which kind is it?", options: ["setup", "one-off", "rule"] };
+const D3 = { decision: "d3" as const, state: "A change.", instructions: "Does it remove a rule of the person?", options: ["yes", "no"] };
 
 describe("the decision model client", () => {
   let ctx: TestContext;
@@ -70,21 +70,21 @@ describe("the decision model client", () => {
   });
 
   it("sends the shape of the model card, with the options of the call", async () => {
-    model.respond = choice("lesson", 0.9);
+    model.respond = choice("rule", 0.9);
     await service().decide({ companyId, ...D1 });
     expect(model.bodies[0]).toEqual({
       model: "hs-decide-1-flash",
       state: "A comment.",
-      questions: { q: { type: "choice", instructions: "Which kind is it?", criteria: { setup: null, lesson: null, "one-off": null, rule: null } } },
+      questions: { q: { type: "choice", instructions: "Which kind is it?", criteria: { setup: null, "one-off": null, rule: null } } },
     });
     model.respond = noul(0.1);
     await service().decide({ companyId, ...D3 });
-    expect(model.bodies[1]).toEqual({ model: "hs-decide-1-flash", state: "A change.", questions: { q: { type: "noul", instructions: "Does it remove a lesson of the person?" } } });
+    expect(model.bodies[1]).toEqual({ model: "hs-decide-1-flash", state: "A change.", questions: { q: { type: "noul", instructions: "Does it remove a rule of the person?" } } });
   });
 
   it("decides a choice above its threshold and asks below it", async () => {
-    model.respond = choice("lesson", 0.9);
-    expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "lesson", confidence: 0.9, outcome: "decided" });
+    model.respond = choice("rule", 0.9);
+    expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.9, outcome: "decided" });
     model.respond = choice("setup", 0.6);
     expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "setup", confidence: 0.6, outcome: "asked" });
   });
@@ -98,14 +98,14 @@ describe("the decision model client", () => {
   });
 
   it("asks for a decision with no threshold entry, and the shipped file has none", async () => {
-    model.respond = choice("lesson", 0.99);
+    model.respond = choice("rule", 0.99);
     expect(await service({ thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ outcome: "asked" });
     const shipped = loadThresholds(undefined);
-    for (const kind of ["d1", "d2", "d3", "d4"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
+    for (const kind of ["d1", "d3", "d4"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
   });
 
   it("is unreachable on a timeout, a 500, a 400, an answer out of the options, and the hosted URL with no key", async () => {
-    model.respond = (res) => setTimeout(() => choice("lesson", 0.9)(res), 500);
+    model.respond = (res) => setTimeout(() => choice("rule", 0.9)(res), 500);
     expect(await service({ timeoutMs: 50 }).decide({ companyId, ...D1 })).toEqual({ answer: null, confidence: null, outcome: "unreachable" });
     model.respond = (res) => res.writeHead(500).end();
     expect((await service().decide({ companyId, ...D1 })).outcome).toBe("unreachable");
@@ -120,7 +120,7 @@ describe("the decision model client", () => {
   });
 
   it("writes no row with record false, and one row with the confidence and the threshold by default", async () => {
-    model.respond = choice("lesson", 0.9);
+    model.respond = choice("rule", 0.9);
     await service().decide({ companyId, ...D1, record: false });
     expect(await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId))).toHaveLength(0);
     await service().decide({ companyId, ...D1, subjectRef: "comment:1" });
@@ -128,13 +128,13 @@ describe("the decision model client", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       decision: "d1",
-      answer: "lesson",
+      answer: "rule",
       confidence: 0.9,
       threshold: 0.8,
       outcome: "decided",
       subjectRef: "comment:1",
       state: { state: "A comment.", instructions: "Which kind is it?", options: D1.options },
-      probabilities: { lesson: 0.9 },
+      probabilities: { rule: 0.9 },
     });
   });
 
@@ -156,10 +156,10 @@ describe("the decision model client", () => {
   it("returns the answer as decided and logs the fault when the decision row cannot be written", async () => {
     const { lines, log } = recordingLog();
     const fake = createDecideService({ db: ctx.db, log, config: { decideUrl: model.url, decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds });
-    fake.fake.set("d1", { type: "choice", choice: "lesson", confidence: 0.9 });
+    fake.fake.set("d1", { type: "choice", choice: "rule", confidence: 0.9 });
     // No organization has this id, so the foreign key refuses the row.
     const result = await fake.decide({ companyId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", ...D1 });
-    expect(result).toEqual({ answer: "lesson", confidence: 0.9, outcome: "decided" });
+    expect(result).toEqual({ answer: "rule", confidence: 0.9, outcome: "decided" });
     expect(lines.some((line) => line.msg === "a decision row was not written" && line.meta?.decision === "d1")).toBe(true);
   });
 
@@ -175,7 +175,7 @@ describe("the decision model client", () => {
       };
       return { calls, harness };
     };
-    const lesson: HarnessAsk = { backend: "claude_local", answer: { answer: "lesson", confidence: 0.6 } };
+    const rule: HarnessAsk = { backend: "claude_local", answer: { answer: "rule", confidence: 0.6 } };
     const withHarness = (harness: HarnessDecider, over: { thresholds?: Thresholds; url?: string; apiKey?: string | undefined; mode?: "real" | "fake" } = {}) =>
       createDecideService({
         db: ctx.db,
@@ -188,33 +188,33 @@ describe("the decision model client", () => {
 
     it("asks the decision model first when it is configured and calibrated, and does not run the harness", async () => {
       model.respond = choice("rule", 0.9);
-      const h = fakeHarness(lesson);
+      const h = fakeHarness(rule);
       expect(await withHarness(h.harness).decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.9, outcome: "decided" });
       expect(h.calls).toHaveLength(0);
       expect((await rowsOf())[0]).toMatchObject({ backend: "decide_model", threshold: 0.8 });
     });
 
     it("asks the harness when the model is not configured, and decides with the open harness threshold", async () => {
-      const h = fakeHarness(lesson);
+      const h = fakeHarness(rule);
       const service = withHarness(h.harness, { url: HOSTED_DECIDE_URL, apiKey: undefined });
-      expect(await service.decide({ companyId, ...D1, subjectRef: "comment:2" })).toEqual({ answer: "lesson", confidence: 0.6, outcome: "decided" });
+      expect(await service.decide({ companyId, ...D1, subjectRef: "comment:2" })).toEqual({ answer: "rule", confidence: 0.6, outcome: "decided" });
       expect(h.calls).toHaveLength(1);
       expect(model.bodies).toHaveLength(0);
-      expect((await rowsOf())[0]).toMatchObject({ backend: "claude_local", threshold: 0, answer: "lesson", confidence: 0.6, outcome: "decided", probabilities: null, subjectRef: "comment:2" });
+      expect((await rowsOf())[0]).toMatchObject({ backend: "claude_local", threshold: 0, answer: "rule", confidence: 0.6, outcome: "decided", probabilities: null, subjectRef: "comment:2" });
     });
 
     it("asks the harness when the model is unreachable", async () => {
       model.respond = (res) => res.writeHead(500).end();
-      const h = fakeHarness(lesson);
-      expect(await withHarness(h.harness).decide({ companyId, ...D1 })).toMatchObject({ answer: "lesson", outcome: "decided" });
+      const h = fakeHarness(rule);
+      expect(await withHarness(h.harness).decide({ companyId, ...D1 })).toMatchObject({ answer: "rule", outcome: "decided" });
       expect(model.bodies).toHaveLength(1);
       expect(h.calls).toHaveLength(1);
     });
 
     it("does not ask a configured model that has no calibration of the decision, and asks the harness", async () => {
       model.respond = choice("rule", 0.99);
-      const h = fakeHarness(lesson);
-      expect(await withHarness(h.harness, { thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ answer: "lesson", outcome: "decided" });
+      const h = fakeHarness(rule);
+      expect(await withHarness(h.harness, { thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ answer: "rule", outcome: "decided" });
       expect(model.bodies).toHaveLength(0);
     });
 
@@ -223,8 +223,8 @@ describe("the decision model client", () => {
       expect(await unsure.decide({ companyId, ...D1 })).toEqual({ answer: null, confidence: null, outcome: "asked" });
       expect((await rowsOf())[0]).toMatchObject({ backend: "codex_local", outcome: "asked" });
       const calibrated: Thresholds = { decisions: { d1: { harness: { threshold: 0.7 } } } };
-      const low = withHarness(fakeHarness(lesson).harness, { url: HOSTED_DECIDE_URL, apiKey: undefined, thresholds: calibrated });
-      expect(await low.decide({ companyId, ...D1 })).toEqual({ answer: "lesson", confidence: 0.6, outcome: "asked" });
+      const low = withHarness(fakeHarness(rule).harness, { url: HOSTED_DECIDE_URL, apiKey: undefined, thresholds: calibrated });
+      expect(await low.decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.6, outcome: "asked" });
     });
 
     it("is unreachable with no backend in the row when neither backend answers", async () => {
@@ -234,13 +234,13 @@ describe("the decision model client", () => {
     });
 
     it("can decide each decision with a harness, and only the calibrated ones without one or in fake mode", async () => {
-      const h = fakeHarness(lesson);
+      const h = fakeHarness(rule);
       const real = withHarness(h.harness, { thresholds: { decisions: {} } });
-      for (const kind of ["d1", "d2", "d3", "d4"] as const) expect(real.canDecide(kind)).toBe(true);
+      for (const kind of ["d1", "d3", "d4"] as const) expect(real.canDecide(kind)).toBe(true);
       const fake = withHarness(h.harness, { mode: "fake" });
-      expect([fake.canDecide("d1"), fake.canDecide("d2")]).toEqual([true, false]);
+      expect([fake.canDecide("d1"), fake.canDecide("d4")]).toEqual([true, false]);
       const none = service();
-      expect([none.canDecide("d1"), none.canDecide("d2")]).toEqual([true, false]);
+      expect([none.canDecide("d1"), none.canDecide("d4")]).toEqual([true, false]);
       // Fake mode never runs the harness, so a test starts no CLI.
       expect((await fake.decide({ companyId, ...D1 })).outcome).toBe("unreachable");
       expect(h.calls).toHaveLength(0);

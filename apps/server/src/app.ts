@@ -159,7 +159,7 @@ import { createSetupChangeService } from "./services/setup-changes";
 import { createLibraryService, type LibraryDeps } from "./services/library";
 import { createAgentMemoryService } from "./services/agent-memory";
 import { createFeedbackRouter } from "./services/feedback-router";
-import { createSkillLoop, type LessonInputSeam } from "./services/skill-loop";
+import { createSkillLoop } from "./services/skill-loop";
 import { createMemoryAudit } from "./services/memory-audit";
 import { createTagLog, TAG_LOG_FLUSH_MS, withTagLog } from "./services/memory-tag-log";
 import { createReflectionService, type ReflectionSeam } from "./services/trace-summary";
@@ -416,12 +416,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
   // Memory underneath (spec §7a): each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
-  // Plan Part D: each writer of a lesson input calls this seam. The skill loop is built later and fills it.
-  const lessonInputsRef: LessonInputSeam = { added: () => {} };
   // Plan Part E: the library of the organization. A look-back and a research task write to it, and a goal review reads it.
   const libraryFilesRef: NonNullable<LibraryDeps["files"]> = { current: null };
   const library = createLibraryService({ db: deps.db, log: deps.log, files: libraryFilesRef });
-  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, lessonInputs: lessonInputsRef, library });
+  const memory = createMemoryService({ db: deps.db, banks, log: deps.log, library });
   const agents = createAgentService({
     db: deps.db,
     banks,
@@ -463,7 +461,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const personRulesRef: NoteSeam = { fromNote: async () => {} };
   // Plan Task C3: the reflections need the task create path, so the seam is filled in after the tasks.
   const reflectionsRef: ReflectionSeam = { open: async () => 0, afterFailedReview: async () => 0 };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, reflections: reflectionsRef, lessonInputs: lessonInputsRef, library });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef, reflections: reflectionsRef, library });
   const reflections = createReflectionService({ db: deps.db, log: deps.log, tasks });
   Object.assign(reflectionsRef, { open: reflections.open, afterFailedReview: reflections.afterFailedReview });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
@@ -479,7 +477,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // Plan Task F1: an agent names the skill of its task, records its reflection and searches the library.
-  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, memory, lessonInputs: lessonInputsRef, skillCatalog });
+  const agentMemory = createAgentMemoryService({ db: deps.db, log: deps.log, decide, library, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, memory, decisions, library });
   // Work products carry the stage. A given stage task goes through the task create path.
   const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, memory, runs });
@@ -672,12 +670,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   banks.bankCreated = (companyId, teamId) => {
     void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
   };
-  // Plan Task C1: every place where the person writes a note calls this seam. The router sends the note to a rule, a
-  // setup change, a lesson or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks, memory, lessonInputs: lessonInputsRef, skillCatalog });
+  // Every place where the person writes a note calls this seam. The router sends the note to a rule, a setup change
+  // or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks });
   // Plan Part D: the skill loop. New inputs refresh the lessons of a skill, when the organization turns it on.
   const skillLoop = createSkillLoop({ db: deps.db, log: deps.log, banks, decide, lessons, interactions, tasks });
-  lessonInputsRef.added = (companyId, target) => void skillLoop.inputAdded(companyId, target);
   // Plan Task G1: the weekly count of the memory writes that nothing reads. It only counts and shows.
   const memoryAudit = createMemoryAudit({ db: deps.db, log: deps.log, banks, tagLog });
   // The person's answer on a card about new lessons goes to the loop. Every other note goes to the router.

@@ -4,7 +4,7 @@ This runner sets the threshold of each decision of the decision model `hs-decide
 `docs/superpowers/plans/2026-11-22-how-memory-drives-improvement.md`. Spec §10 of
 `docs/superpowers/specs/2026-11-22-how-memory-drives-improvement.md` says why a threshold needs a calibration.
 
-Task A3 calibrates D1 and D2. Task D4 calibrates D3 and D4 with the same format and runner.
+The decisions are D1, D3 and D4. Each one uses the same format and runner.
 
 ## When to run it
 
@@ -21,7 +21,7 @@ A labeled set is a JSONL file. One line is one case:
 
 | Field | What it holds |
 | --- | --- |
-| `decision` | `d1` to `d4`. |
+| `decision` | `d1`, `d3` or `d4`. |
 | `state` | The text the model reads. Build it as the caller builds it. |
 | `options` | The options of the case. A yes or no decision has `"yes"` and `"no"`. |
 | `label` | The correct option, set by hand. It must be one of the options. |
@@ -29,15 +29,15 @@ A labeled set is a JSONL file. One line is one case:
 
 `src/eval/decide-format.ts` reads the file. A bad line stops the run before any call, and the error names the line.
 
-`fixtures/sample.jsonl` holds 10 invented cases. A unit test reads it. Do not calibrate with it.
+`fixtures/sample.jsonl` holds 7 invented cases. A unit test reads it. Do not calibrate with it.
 
 The real cases hold the person's own words. They live in `apps/server/eval/replay-feedback/fixtures/private/decide/`.
 Git ignores that folder. Never commit a real case.
 
 To build the real set:
 1. Take the comments of the person in the live organization.
-2. Label each comment for D1 by hand. Label the comments that are lessons for D2.
-3. Aim for 100 cases for D1 and 30 for D2.
+2. Label each comment for D1 by hand.
+3. Aim for 100 cases for D1.
 4. The person checks the labels before the run.
 
 ## How to run it
@@ -92,4 +92,4 @@ unsure is decided:
 A yes or no decision of the decision model also needs `noulMeans`. The harness answers "yes" or "no" in words, so it needs none. Run its cases once with each value, and keep the value with the higher
 accuracy.
 
-Commit the thresholds in their own commit: `feat(memory): thresholds for D1 and D2 from calibration`.
+Commit the thresholds in their own commit: `feat(memory): thresholds from calibration`.

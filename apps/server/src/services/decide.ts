@@ -7,7 +7,7 @@ import type { HarnessDecider } from "./decide-harness";
 import defaultThresholds from "./decide-thresholds.json" with { type: "json" };
 
 /**
- * Spec §5: the decisions D1 to D4. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
+ * Spec §5: the decisions D1, D3 and D4. Two backends can answer. The decision model `hs-decide-1-flash` answers first when
  * it is configured and a calibration opened the decision. Else the harness answers: the agent CLI of the instance
  * (decide-harness.ts). Each backend has its own threshold. Below it, the outcome is `asked`, and the caller asks the
  * person. When no backend answers, the outcome is `unreachable`, and the caller does what it did before the model.
@@ -22,8 +22,8 @@ export const HARNESS_OPEN_THRESHOLD = 0;
 export type DecideBackend = "decide_model" | "fake" | "claude_local" | "codex_local";
 export const DECIDE_TIMEOUT_MS = 5_000;
 
-/** The decisions that a caller asks. The column `decisions.decision` admits `d5` too, because an old row can hold it. */
-const ASKED = ["d1", "d2", "d3", "d4"] as const satisfies readonly DecideKind[];
+/** The decisions that a caller asks. The column `decisions.decision` admits `d2` and `d5` too, because an old row can hold them. */
+const ASKED = ["d1", "d3", "d4"] as const satisfies readonly DecideKind[];
 export type AskedDecision = (typeof ASKED)[number];
 
 /** Spec §5: D3 is a yes or no question. The others are a choice of one option. */

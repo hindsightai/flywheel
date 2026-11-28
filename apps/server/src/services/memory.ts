@@ -1,4 +1,4 @@
-import { agents, businessFunctions, deliverableTypes, facts, goals, lessonInputs, measures, memoryPages, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, facts, measures, memoryPages, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, WORK_PRODUCT_DELIVERABLE_KEY, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
@@ -10,7 +10,6 @@ import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
-import { lessonInputTags } from "./lesson-tags";
 import type { LibraryService } from "./library";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
@@ -19,7 +18,7 @@ import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
-import { leadOfFunction, skillOfTaskColumn, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
+import { leadOfFunction, teamOfAgentRow, teamOfFunctionId, teamOfTaskRow } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createMemoryPages } from "./memory-pages";
@@ -29,7 +28,6 @@ import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksMo
 import { createTeamBanks } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 import { MODEL_REFRESH_GAP_MS, createRefreshGate } from "./model-refresh-gate";
-import type { LessonInputSeam } from "./skill-loop";
 
 export interface MemoryServiceDeps {
   db: Database;
@@ -39,7 +37,6 @@ export interface MemoryServiceDeps {
   /** Task L3: the least time between two refreshes of one team's models after comments and answers. */
   modelRefreshGapMs?: number;
   /** Plan Part D: an evidence input counts for the skill loop. `app.ts` fills the seam once the loop is built. */
-  lessonInputs?: LessonInputSeam | undefined;
   /** Plan Task E2: each look-back report goes to the library, with its team as its tag. */
   library?: Pick<LibraryService, "write"> | undefined;
 }
@@ -74,11 +71,7 @@ export type EventKind =
   // Task B4: a deliverable that a person wrote, as an example of the voice and the shape.
   | "exemplar"
   // Task C2: a rule from a note of the person.
-  | "rule"
-  // Plan 2026-11-22, Task C1: a note of the person that is a lesson input for a skill or an agent.
-  | "note"
-  // Plan 2026-11-22, Task F1: an agent's reflection on its own work, as a lesson input.
-  | "reflection";
+  | "rule";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -435,33 +428,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   async function routineTagOf(companyId: string, taskId: string): Promise<string[]> {
     const [row] = await db.select({ routineId: routineRuns.routineId }).from(routineRuns).where(and(eq(routineRuns.companyId, companyId), eq(routineRuns.taskId, taskId))).limit(1);
     return row ? [`routine:${row.routineId}`] : [];
-  }
-
-  /**
-   * Plan 2026-11-22, Task C4: the skills a hypothesis names. They are the skills of the tasks that served its goals.
-   * Plan Part W2, the person's answer of 2026-11-23: the skills of every team count. The work of two teams is
-   * evidence for the skills of both. Each skill comes with the team its input goes to: the team of the skill, or the
-   * team of the hypothesis for a skill of the organization.
-   */
-  async function skillsOfHypothesis(companyId: string, hypothesisId: string, hypothesisTeamId: string): Promise<Array<{ skillId: string; teamId: string }>> {
-    const rows = await db
-      .selectDistinct({ id: skills.id, teamId: skills.teamId })
-      .from(tasks)
-      .innerJoin(goals, eq(goals.id, tasks.goalId))
-      .innerJoin(skills, eq(skills.id, skillOfTaskColumn))
-      .where(and(eq(tasks.companyId, companyId), eq(goals.hypothesisId, hypothesisId)));
-    return rows.map((row) => ({ skillId: row.id, teamId: row.teamId ?? hypothesisTeamId })).sort((a, b) => a.skillId.localeCompare(b.skillId));
-  }
-
-  /** Spec §6.4: one evidence input for each skill, on the team of the skill. A second retain of the same result writes none. */
-  async function writeEvidence(companyId: string, targets: ReadonlyArray<{ skillId: string; teamId: string }>, documentId: string, text: string): Promise<void> {
-    const wrote = await db.transaction(async (tx) => {
-      const [done] = await tx.select({ id: lessonInputs.id }).from(lessonInputs).where(and(eq(lessonInputs.companyId, companyId), eq(lessonInputs.sourceRef, documentId), eq(lessonInputs.kind, "evidence"))).limit(1);
-      if (done) return false;
-      await tx.insert(lessonInputs).values(targets.map(({ skillId, teamId }) => ({ id: newId(), companyId, teamId, skillId, agentId: null, kind: "evidence" as const, authority: "evidence" as const, sourceRef: documentId, memoryDocumentId: documentId, text })));
-      return true;
-    });
-    if (wrote) for (const { skillId } of targets) deps.lessonInputs?.added(companyId, { skillId });
   }
 
   async function retainTaskEvent(input: TaskEventInput): Promise<void> {
@@ -1316,13 +1282,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           `Reason: ${cut(input.reason)}`,
         ].join("\n");
         const documentId = `hypothesis:${hypothesis.id}:${hypothesis.status}`;
-        // Plan 2026-11-22, Task C4 and Part W2: a held or failed hypothesis is evidence for the skills it names, of every team.
-        const evidenceFor = hypothesis.status === "held" || hypothesis.status === "failed" ? await skillsOfHypothesis(input.companyId, hypothesis.id, hypothesis.teamId) : [];
-        const otherTeamTags = [...new Set(evidenceFor.map((target) => target.teamId))].filter((id) => id !== hypothesis.teamId).map((id) => `team:${id}`);
-        const evidenceTags = evidenceFor.length > 0 ? [...lessonInputTags({ teamId: hypothesis.teamId, targets: evidenceFor.map(({ skillId }) => ({ skillId })), authority: "evidence" }), ...otherTeamTags] : [];
-        const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined), ...evidenceTags])];
+        const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined)])];
         await retainEvent({ company, teamId: fn.teamId, documentId, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
-        if (evidenceFor.length > 0) await writeEvidence(input.companyId, evidenceFor, documentId, content);
         // PRD 4.15.3: a proposed hypothesis gets its page, and the first one makes "What we tried".
         if (!decided) await pages.hypothesisPages(input.companyId, hypothesis.id);
       } catch (err) {

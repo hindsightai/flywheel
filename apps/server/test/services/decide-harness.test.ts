@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { silentLog } from "../support/harness";
 import { createHarnessDecider, harnessArgs, harnessPrompt, parseHarnessAnswer, type HarnessChoice, type HarnessProcess, type HarnessProcessResult } from "../../src/services/decide-harness";
 
-const D1 = { companyId: "org", decision: "d1" as const, state: "A note of the person.", instructions: "Which kind is it?", options: ["setup", "lesson", "one-off", "rule"] };
+const D1 = { companyId: "org", decision: "d1" as const, state: "A note of the person.", instructions: "Which kind is it?", options: ["setup", "one-off", "rule"] };
 const claude: HarnessChoice = { kind: "claude_local", command: "/bin/claude", model: "opus" };
 const codex: HarnessChoice = { kind: "codex_local", command: "/bin/codex", model: "gpt-6-astra" };
 
@@ -30,7 +30,7 @@ const decider = (choice: HarnessChoice | null, run: (p: HarnessProcess) => Promi
 
 describe("the answer of the harness", () => {
   it("reads a choice with its confidence, and a fenced object", () => {
-    expect(parseHarnessAnswer('{"answer": "lesson", "confidence": 0.8}', D1.options)).toEqual({ answer: "lesson", confidence: 0.8 });
+    expect(parseHarnessAnswer('{"answer": "rule", "confidence": 0.8}', D1.options)).toEqual({ answer: "rule", confidence: 0.8 });
     expect(parseHarnessAnswer('```json\n{"answer": "rule", "confidence": 1}\n```', D1.options)).toEqual({ answer: "rule", confidence: 1 });
   });
 
@@ -39,14 +39,14 @@ describe("the answer of the harness", () => {
   });
 
   it("refuses text around the object, an option that is not in the list, a confidence out of range, and other keys", () => {
-    expect(parseHarnessAnswer('I choose {"answer": "lesson", "confidence": 0.8}', D1.options)).toBeNull();
+    expect(parseHarnessAnswer('I choose {"answer": "rule", "confidence": 0.8}', D1.options)).toBeNull();
     expect(parseHarnessAnswer('{"answer": "other", "confidence": 0.8}', D1.options)).toBeNull();
     expect(parseHarnessAnswer('{"answer": "Lesson", "confidence": 0.8}', D1.options)).toBeNull();
-    expect(parseHarnessAnswer('{"answer": "lesson", "confidence": 1.5}', D1.options)).toBeNull();
-    expect(parseHarnessAnswer('{"answer": "lesson"}', D1.options)).toBeNull();
-    expect(parseHarnessAnswer('{"answer": "lesson", "confidence": 0.8, "why": "x"}', D1.options)).toBeNull();
+    expect(parseHarnessAnswer('{"answer": "rule", "confidence": 1.5}', D1.options)).toBeNull();
+    expect(parseHarnessAnswer('{"answer": "rule"}', D1.options)).toBeNull();
+    expect(parseHarnessAnswer('{"answer": "rule", "confidence": 0.8, "why": "x"}', D1.options)).toBeNull();
     expect(parseHarnessAnswer('{"unsure": false}', D1.options)).toBeNull();
-    expect(parseHarnessAnswer("lesson", D1.options)).toBeNull();
+    expect(parseHarnessAnswer("rule", D1.options)).toBeNull();
   });
 });
 
@@ -69,8 +69,8 @@ describe("the command line of the harness", () => {
 
 describe("the harness decider", () => {
   it("runs the CLI once in an empty directory that it removes, and reads a Claude Code answer", async () => {
-    const runner = fakeRunner(() => ({ stdout: claudeOut('{"answer": "lesson", "confidence": 0.9}') }));
-    expect(await decider(claude, runner.run).ask(D1)).toEqual({ backend: "claude_local", answer: { answer: "lesson", confidence: 0.9 } });
+    const runner = fakeRunner(() => ({ stdout: claudeOut('{"answer": "rule", "confidence": 0.9}') }));
+    expect(await decider(claude, runner.run).ask(D1)).toEqual({ backend: "claude_local", answer: { answer: "rule", confidence: 0.9 } });
     expect(runner.calls).toHaveLength(1);
     const [call] = runner.calls;
     expect(call!.command).toBe("/bin/claude");
@@ -94,11 +94,11 @@ describe("the harness decider", () => {
 
   it("gives no answer for an answer out of shape, a run with an error, a timeout, an exit that is not 0 and a spawn fault", async () => {
     const cases: Partial<HarnessProcessResult>[] = [
-      { stdout: claudeOut("lesson") },
-      { stdout: claudeOut('{"answer": "lesson", "confidence": 0.9}', true) },
+      { stdout: claudeOut("rule") },
+      { stdout: claudeOut('{"answer": "rule", "confidence": 0.9}', true) },
       { stdout: "not json" },
       { timedOut: true, exitCode: null },
-      { exitCode: 1, stdout: claudeOut('{"answer": "lesson", "confidence": 0.9}') },
+      { exitCode: 1, stdout: claudeOut('{"answer": "rule", "confidence": 0.9}') },
       { exitCode: null, spawnError: "spawn /bin/claude ENOENT" },
     ];
     for (const result of cases) {
@@ -121,7 +121,7 @@ describe("the harness decider", () => {
       most = Math.max(most, running);
       await new Promise((resolve) => setTimeout(resolve, 20));
       running -= 1;
-      return { exitCode: 0, stdout: claudeOut('{"answer": "lesson", "confidence": 0.9}'), timedOut: false, spawnError: null };
+      return { exitCode: 0, stdout: claudeOut('{"answer": "rule", "confidence": 0.9}'), timedOut: false, spawnError: null };
     };
     const d = decider(claude, run);
     const answers = await Promise.all([d.ask(D1), d.ask(D1), d.ask(D1), d.ask(D1), d.ask(D1)]);

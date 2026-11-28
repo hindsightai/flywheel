@@ -1380,16 +1380,18 @@ describe("use_skill, record_reflection and search_library", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/skill", body: { skill: "doing-a" } }]);
   });
 
-  it("record_reflection takes at most three items, each a tool lesson or a text", async () => {
+  it("record_reflection takes at most three items, each a tool lesson", async () => {
     const t = tool("record_reflection");
     const parse = (items: unknown[]) => z.object(t.input).safeParse({ items });
-    expect(parse([{ tool: "x", mistake: "m", fix: "f" }, { text: "t" }]).success).toBe(true);
-    expect(parse([{ text: "1" }, { text: "2" }, { text: "3" }, { text: "4" }]).success).toBe(false);
+    const item = { tool: "x", mistake: "m", fix: "f" };
+    expect(parse([item, item, item]).success).toBe(true);
+    expect(parse([item, item, item, item]).success).toBe(false);
     expect(parse([]).success).toBe(false);
     expect(parse([{ tool: "x", mistake: "m" }]).success).toBe(false);
+    expect(parse([{ text: "t" }]).success).toBe(false);
     const { calls, api } = record();
-    await t.call(z.object(t.input).parse({ items: [{ text: "t" }] }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/reflection", body: { items: [{ text: "t" }] } }]);
+    await t.call(z.object(t.input).parse({ items: [item] }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/reflection", body: { items: [item] } }]);
     expect(t.description).toContain("only on a reflection task");
   });
 

@@ -1,24 +1,18 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { agentSkills, libraryDocuments, lessonInputs, newId, skills, tasks, teams, toolInvocations, toolLessons, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, libraryDocuments, newId, skills, tasks, teams, toolInvocations, toolLessons, type Database, type Executor } from "@hindsight-os/db";
 import type { LibraryKind } from "@hindsight-os/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findAgent } from "../repos/agents";
 import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
-import { skillOfTask, skillOfTaskColumn, teamOfTaskRow } from "../repos/function-of-task";
+import { skillOfTask } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { BoundAgent } from "./agent-api";
 import type { DecideService } from "./decide";
-import { lessonInputTags } from "./lesson-tags";
-import type { LessonTarget } from "./lessons";
 import type { LibraryService } from "./library";
-import type { MemoryService } from "./memory";
-import type { LessonInputSeam } from "./skill-loop";
 
 /**
- * Plan Task F1: three tools of the agent. `use_skill` names the skill of a task. `record_reflection` records the items
- * of a reflection task (spec §6.3). `search_library` reads the organization's library (spec §8.4,
- * plan Part W1), all teams or the teams it names.
+ * Three tools of the agent. `use_skill` sets the skill of a task. `record_reflection` records the tool lessons of a
+ * reflection task. `search_library` reads the organization's library, all teams or the teams it gives.
  */
 
 /** Spec §6.3: a reflection writes at most three items. */
@@ -29,8 +23,12 @@ export const SEARCH_LIBRARY_DEFAULT = 5;
 /** The longest text of one document that `search_library` gives. A longer text is cut and says so. */
 export const LIBRARY_TEXT_MAX = 4_000;
 
-/** One item of a reflection: a tool lesson, or an input for the skill. */
-export type ReflectionItem = { tool: string; mistake: string; fix: string } | { text: string };
+/** One item of a reflection: a tool lesson. */
+export interface ReflectionItem {
+  tool: string;
+  mistake: string;
+  fix: string;
+}
 
 export const D4_TOOL_INSTRUCTIONS =
   "The state gives the lessons in use for one tool, and one new lesson for that tool. Choose the lesson in use that the new lesson says again, in the same or in other words. Choose none when the new lesson says a thing that no lesson in use says.";
@@ -42,12 +40,9 @@ export interface AgentMemoryDeps {
   library: Pick<LibraryService, "search">;
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
-  memory?: Pick<MemoryService, "retainTaskEvent"> | undefined;
-  lessonInputs?: LessonInputSeam | undefined;
 }
 
 const CLOSED = new Set(["done", "cancelled"]);
-const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** Two lessons with the same words, apart from case and spaces, say the same thing. */
 const sameWords = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -96,7 +91,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
   /** The tasks of the agent on the work product a reflection looks back on. */
   async function tasksOnWork(companyId: string, workProductId: string, agentId: string) {
     return db
-      .select({ id: tasks.id, skillId: skillOfTaskColumn })
+      .select({ id: tasks.id })
       .from(tasks)
       .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId)))
       .orderBy(desc(tasks.createdAt), desc(tasks.id));
@@ -115,7 +110,7 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
    * D4 for a tool lesson: the lesson in use that the new one says again, or null. The same words are a repeat with no
    * model. Else a backend chooses, when one can decide D4. An unsure or unreachable backend gives null.
    */
-  async function restatedLesson(companyId: string, item: { tool: string; mistake: string; fix: string }, connectionId: string | null, subjectRef: string): Promise<string | null> {
+  async function restatedLesson(companyId: string, item: ReflectionItem, connectionId: string | null, subjectRef: string): Promise<string | null> {
     const inUse = await db
       .select({ id: toolLessons.id, mistake: toolLessons.mistake, fix: toolLessons.fix })
       .from(toolLessons)
@@ -131,9 +126,8 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
   }
 
   /**
-   * Spec §6.3: the agent records the items of its reflection, from the reflection task only. A tool lesson goes to
-   * `tool_lessons`. A repeat of a lesson in use adds one to its count. A skill input goes to `lesson_inputs` with the
-   * authority `self`, for the skill the agent used on the work, else for the agent. A task records its items once.
+   * The agent records the items of its reflection, from the reflection task only. A tool lesson goes to
+   * `tool_lessons`. A repeat of a lesson in use adds one to its count. A task records its items once.
    */
   async function recordReflection(p: BoundAgent, taskId: string, items: readonly ReflectionItem[]) {
     const task = await findTask(db, p.companyId, taskId);
@@ -144,25 +138,15 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
     await ownOpenTask(p, taskId, "Record a reflection");
     if (task.reflectionRecordedAt) throw new ConflictError("The items of this reflection are recorded. Close the task with update_task.", { taskId });
     if (items.length === 0 || items.length > REFLECTION_ITEMS_MAX) throw new ValidationError(`Give one to ${REFLECTION_ITEMS_MAX} items.`, { field: "items" });
-    const workProductId = task.reflectsOnWorkProductId;
-    const agent = await findAgent(db, p.companyId, p.agentId);
-    const teamId = await teamOfTaskRow(db, p.companyId, task, agent);
-    const onWork = await tasksOnWork(p.companyId, workProductId, p.agentId);
-    const skillId = onWork.find((row) => row.skillId)?.skillId ?? null;
-    const target: LessonTarget = skillId ? { skillId } : { agentId: p.agentId };
-    const taskIds = onWork.map((row) => row.id);
+    const taskIds = (await tasksOnWork(p.companyId, task.reflectsOnWorkProductId, p.agentId)).map((row) => row.id);
 
     // The model call is made before the transaction, so no lock waits on it.
-    const tools: Array<{ index: number; item: { tool: string; mistake: string; fix: string }; connectionId: string | null; restates: string | null }> = [];
-    const texts: Array<{ index: number; text: string }> = [];
+    const tools: Array<{ item: ReflectionItem; connectionId: string | null; restates: string | null }> = [];
     for (const [index, item] of items.entries()) {
-      if ("tool" in item) {
-        const tool = { tool: item.tool.trim(), mistake: item.mistake.trim(), fix: item.fix.trim() };
-        const connectionId = await connectionOf(p.companyId, p.agentId, taskIds, tool.tool);
-        tools.push({ index, item: tool, connectionId, restates: await restatedLesson(p.companyId, tool, connectionId, `reflection:${task.id}:${index}`) });
-      } else texts.push({ index, text: item.text.trim() });
+      const tool = { tool: item.tool.trim(), mistake: item.mistake.trim(), fix: item.fix.trim() };
+      const connectionId = await connectionOf(p.companyId, p.agentId, taskIds, tool.tool);
+      tools.push({ item: tool, connectionId, restates: await restatedLesson(p.companyId, tool, connectionId, `reflection:${task.id}:${index}`) });
     }
-    if (texts.length > 0 && !teamId) throw new ConflictError("This task has no team, so a skill input has no team to go to. Record only tool lessons.", { taskId });
 
     const written = await db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from ${tasks} where ${tasks.companyId} = ${p.companyId} and ${tasks.id} = ${task.id} for update`);
@@ -185,35 +169,11 @@ export function createAgentMemoryService(deps: AgentMemoryDeps) {
         await tx.insert(toolLessons).values({ id, companyId: p.companyId, toolName: item.tool, connectionId, mistake: item.mistake, fix: item.fix });
         toolRows.push({ id, tool: item.tool, timesWritten: 1, restated: false });
       }
-      const inputRows: Array<{ id: string; documentId: string; text: string }> = [];
-      for (const { index, text } of texts) {
-        const id = newId();
-        const documentId = `reflection:${task.id}:${index}`;
-        await tx.insert(lessonInputs).values({ id, companyId: p.companyId, teamId: teamId!, skillId: skillId, agentId: skillId ? null : p.agentId, kind: "reflection", authority: "self", sourceRef: documentId, memoryDocumentId: documentId, text });
-        inputRows.push({ id, documentId, text });
-      }
       await tx.update(tasks).set({ reflectionRecordedAt: new Date() }).where(eq(tasks.id, task.id));
-      return { toolRows, inputRows };
+      return toolRows;
     });
 
-    // After the commit: the skill loop counts the inputs, and the team's bank keeps them. A failure is logged.
-    if (written.inputRows.length > 0) {
-      deps.lessonInputs?.added(p.companyId, target);
-      const memory = deps.memory;
-      if (memory && teamId) {
-        const tags = lessonInputTags({ teamId, targets: [target], authority: "self", workProductId });
-        for (const row of written.inputRows) {
-          void memory
-            .retainTaskEvent({ companyId: p.companyId, taskId: task.id, agentId: p.agentId, documentId: row.documentId, kind: "reflection", content: row.text, context: `a reflection of ${agent?.name ?? "an agent"} on its own work`, speaker: { kind: "agent", name: agent?.name ?? "An agent" }, tags })
-            .catch((err: unknown) => log.warn("a reflection was not retained", { companyId: p.companyId, taskId: task.id, error: errorOf(err) }));
-        }
-      }
-    }
-    return {
-      taskId: task.id,
-      toolLessons: written.toolRows,
-      skillInputs: written.inputRows.map((row) => ({ id: row.id, skillId, agentId: skillId ? null : p.agentId })),
-    };
+    return { taskId: task.id, toolLessons: written };
   }
 
   /**

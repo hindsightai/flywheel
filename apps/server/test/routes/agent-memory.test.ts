@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
-import { agentSkills, agentWakeupRequests, lessonInputs, newId, pipelineStages, skills, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
+import { agentSkills, agentWakeupRequests, newId, pipelineStages, skills, tasks, toolInvocations, toolLessons } from "@hindsight-os/db";
 import { TaskCreate, type Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -10,8 +10,8 @@ import { createTestContext, type TestContext } from "../support/harness";
 vi.setConfig({ testTimeout: 15_000 });
 
 /**
- * Plan Task F1: an agent names the skill of its task, records the items of its reflection, and searches the team's
- * library. The skills, the tools and the texts are placeholders that name no work.
+ * An agent sets the skill of its task, records the tool lessons of its reflection, and searches the team's library.
+ * The skills, the tools and the texts are placeholders.
  */
 type Agent = { id: string; apiKey: { token: string } };
 let ctx: TestContext;
@@ -162,64 +162,49 @@ describe("use_skill", () => {
 });
 
 describe("record_reflection", () => {
-  /** A lesson reaches a built-in skill through the skill that the agent gave to its task. */
-  it("writes an input for a built-in skill that the agent used on the work", async () => {
-    const work = await aTask(writer, { onWork: true });
-    expect((await useSkill(work.id, "starting-and-ending-a-task", await keyOn(writer, work.id))).status).toBe(200);
-    const task = await aTask(writer, { reflection: true });
-    const res = await reflect(task.id, [{ text: "Check the first line before the rest." }], await keyOn(writer, task.id));
-    expect(res.status, await res.clone().text()).toBe(200);
-    const inputs = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
-    expect(inputs.map((row) => [row.skillId, row.kind, row.text])).toEqual([[await builtInRow("starting-and-ending-a-task"), "reflection", "Check the first line before the rest."]]);
-  });
+  const ITEM = { tool: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." };
 
-  it("writes a tool lesson and an input for the skill the agent used on the work, and starts no run", async () => {
+  it("writes a tool lesson, and starts no run", async () => {
     const work = await aTask(writer, { onWork: true, skillId: skillA });
     const run = await startRun(ctx, companyId, writer.id, work.id);
     await ctx.db.insert(toolInvocations).values({ id: newId(), companyId, toolName: "tool_one", agentId: writer.id, runId: run.id, taskId: work.id, status: "failed", argumentsHash: "h", errorCode: "bad_input" });
     const task = await aTask(writer, { reflection: true });
     const before = await wakeCount();
-    const res = await reflect(task.id, [{ tool: "tool_one", mistake: "Sent a field it does not take.", fix: "Read the fields first." }, { text: "Check the first line before the rest." }], await keyOn(writer, task.id));
+    const res = await reflect(task.id, [ITEM], await keyOn(writer, task.id));
     expect(res.status, await res.clone().text()).toBe(200);
+    expect(Object.keys((await res.clone().json()) as object).sort()).toEqual(["taskId", "toolLessons"]);
     const lessons = await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId));
     expect(lessons.map((row) => [row.toolName, row.mistake, row.fix, row.timesWritten])).toEqual([["tool_one", "Sent a field it does not take.", "Read the fields first.", 1]]);
-    const inputs = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
-    expect(inputs.map((row) => ({ skillId: row.skillId, agentId: row.agentId, kind: row.kind, authority: row.authority, text: row.text, teamId: row.teamId }))).toEqual([
-      { skillId: skillA, agentId: null, kind: "reflection", authority: "self", text: "Check the first line before the rest.", teamId },
-    ]);
-    // The organization has lessonRefresh off, so the input starts no refresh and no wake.
     expect(await wakeCount()).toBe(before);
-  });
-
-  it("writes an input for the agent when the agent used no skill on the work", async () => {
-    const task = await aTask(writer, { reflection: true });
-    expect((await reflect(task.id, [{ text: "One thing." }], await keyOn(writer, task.id))).status).toBe(200);
-    const inputs = await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId));
-    expect(inputs.map((row) => [row.skillId, row.agentId])).toEqual([[null, writer.id]]);
   });
 
   it("is refused from any task that is no reflection task", async () => {
     const task = await aTask(writer, { skillId: skillA });
-    const res = await reflect(task.id, [{ text: "One thing." }], await keyOn(writer, task.id));
+    const res = await reflect(task.id, [ITEM], await keyOn(writer, task.id));
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain("reflection task");
-    expect(await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId))).toEqual([]);
+    expect(await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).toEqual([]);
+  });
+
+  it("refuses an item that is no tool lesson", async () => {
+    const task = await aTask(writer, { reflection: true });
+    expect((await reflect(task.id, [{ text: "One thing." }], await keyOn(writer, task.id))).status).toBe(400);
   });
 
   it("is refused on the reflection task of another agent", async () => {
     const theirs = await aTask(other, { reflection: true });
     const mine = await aTask(writer, { reflection: true });
-    expect((await reflect(theirs.id, [{ text: "One thing." }], await keyOn(writer, mine.id))).status).toBe(403);
+    expect((await reflect(theirs.id, [ITEM], await keyOn(writer, mine.id))).status).toBe(403);
   });
 
   it("takes at most three items, and records them once", async () => {
     const task = await aTask(writer, { reflection: true });
     const key = await keyOn(writer, task.id);
-    const four = [1, 2, 3, 4].map((n) => ({ text: `Item ${n}.` }));
+    const four = [1, 2, 3, 4].map((n) => ({ tool: `tool_${n}`, mistake: `Mistake ${n}.`, fix: `Fix ${n}.` }));
     expect((await reflect(task.id, four, key)).status).toBe(400);
     expect((await reflect(task.id, four.slice(0, 3), key)).status).toBe(200);
-    expect((await reflect(task.id, [{ text: "Item 5." }], key)).status).toBe(409);
-    expect(await ctx.db.select().from(lessonInputs).where(eq(lessonInputs.companyId, companyId))).toHaveLength(3);
+    expect((await reflect(task.id, [ITEM], key)).status).toBe(409);
+    expect(await ctx.db.select().from(toolLessons).where(eq(toolLessons.companyId, companyId))).toHaveLength(3);
   });
 
   it("a tool lesson with the same words adds one to the lesson in use", async () => {
