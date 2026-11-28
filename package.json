@@ -25,6 +25,7 @@
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
     "lint:words": "node scripts/check-words.mjs",
+    "lint:dead": "knip",
     "parity:snapshot": "node scripts/parity/snapshot.mjs",
     "parity:test": "node scripts/parity/ledger.mjs",
     "parity:coverage": "node scripts/parity/coverage.mjs",
@@ -43,6 +44,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "globals": "^15.15.0",
+    "knip": "6.49.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.50.0",
     "yaml": "2.9.1"
