@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import { businessFunctions, newId, pipelineStages, pipelines, rules, stageChanges, tasks, teams } from "@hindsight-os/db";
-import type { StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
+import { businessFunctions, decisions, newId, pipelineStages, pipelines, rules, stageChanges, taskComments, tasks, teams } from "@hindsight-os/db";
+import type { PersonNoteList, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -280,5 +280,87 @@ describe("list_rules", () => {
     const texts = (await read(outsider)).map((item) => item.text);
     expect(texts).toEqual(expect.arrayContaining(["A rule of team two.", "A rule of the organization."]));
     expect(texts).not.toContain("A rule of team one.");
+  });
+});
+
+describe("list_notes_of_the_person", () => {
+  const read = (agent: Hired, query = "") => ctx.request("GET", `/api/v1/agents/me/notes${query}`, undefined, asAgent(agent.apiKey.token));
+  const notesOf = async (agent: Hired, query = "") => {
+    const res = await read(agent, query);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json()) as PersonNoteList;
+  };
+  /** A task that the person writes is a note too. The test takes the row of its sorting away, so it reads only its own notes. */
+  const taskOf = async (businessFunctionId: string, assigneeId: string, title: string) => {
+    const task = (await createTask(ctx, companyId, { title, businessFunctionId, assignee: { kind: "agent", id: assigneeId } })) as { id: string; identifier: string };
+    await ctx.services.feedbackRouter.idle();
+    await ctx.db.delete(decisions).where(eq(decisions.subjectRef, `brief:${task.id}`));
+    return task;
+  };
+  /** A comment of the person, written to the table, so no trigger sorts it before the test does. */
+  async function comment(taskId: string, body: string): Promise<string> {
+    const id = newId();
+    await ctx.db.insert(taskComments).values({ id, companyId, taskId, authorKind: "user", authorId: ctx.operator.id, body });
+    return `comment:${id}`;
+  }
+  /** The row that the sorting model writes for a note. `minute` puts the rows in order. */
+  const sorted = (sourceId: string, minute: number, answer: string | null = "general", confidence: number | null = 0.9) =>
+    ctx.db.insert(decisions).values({ id: newId(), companyId, decision: "d1", state: { state: "", instructions: "", options: [] }, answer, confidence, threshold: 0.8, outcome: answer ? "decided" : "unreachable", subjectRef: sourceId, createdAt: new Date(Date.UTC(2026, 10, 1, 12, minute)) });
+
+  beforeEach(() => ctx.services.decide.fake.clear());
+
+  it("gives the lead the notes of its function, newest first, each with its task, its sorting and the task it opened", async () => {
+    const task = await taskOf(functionId, writer.id, "Write the piece");
+    const elsewhere = await taskOf(otherFunctionId, outsider.id, "Other work");
+    ctx.services.decide.fake.set("d1", { type: "choice", choice: "general", confidence: 0.95 });
+    const general = await comment(task.id, "Note one.");
+    await ctx.services.feedbackRouter.route({ companyId, sourceId: general });
+    ctx.services.decide.fake.set("d1", { type: "choice", choice: "this-work", confidence: 0.9 });
+    const local = await comment(task.id, "Note two.");
+    await ctx.services.feedbackRouter.route({ companyId, sourceId: local });
+    await ctx.services.feedbackRouter.route({ companyId, sourceId: await comment(elsewhere.id, "Note of another function.") });
+    const [opened] = await ctx.db.select().from(tasks).where(eq(tasks.noteSourceId, general));
+    const first = await notesOf(lead);
+    expect(first.nextBefore).toBeNull();
+    expect(first.items).toEqual([
+      { at: expect.any(String), task: { identifier: task.identifier, title: "Write the piece" }, text: "Note two.", answer: "this-work", confidence: 0.9, leadTask: null },
+      { at: expect.any(String), task: { identifier: task.identifier, title: "Write the piece" }, text: "Note one.", answer: "general", confidence: 0.95, leadTask: { identifier: opened!.identifier, status: opened!.status, resolution: null } },
+    ]);
+    await ctx.db.update(tasks).set({ status: "done", resolution: "The draft stage now asks for a source." }).where(eq(tasks.id, opened!.id));
+    expect((await notesOf(lead, `?businessFunctionId=${functionId}`)).items[1]!.leadTask).toEqual({ identifier: opened!.identifier, status: "done", resolution: "The draft stage now asks for a source." });
+  });
+
+  it("leaves out a note that the server can no longer read, and gives 1 note for 2 sortings of it", async () => {
+    const task = await taskOf(functionId, writer.id, "Write the piece");
+    const kept = await comment(task.id, "Note one.");
+    const gone = await comment(task.id, "Note two.");
+    await sorted(kept, 1, null, null);
+    await sorted(kept, 2, "this-work", 0.6);
+    await sorted(gone, 3);
+    await ctx.db.delete(taskComments).where(eq(taskComments.id, gone.split(":")[1]!));
+    expect((await notesOf(lead)).items).toMatchObject([{ text: "Note one.", answer: "this-work", confidence: 0.6, leadTask: null }]);
+  });
+
+  it("gives at most 50 notes, and the cursor gives the notes before them", async () => {
+    const task = await taskOf(functionId, writer.id, "Write the piece");
+    for (let n = 1; n <= 52; n += 1) await sorted(await comment(task.id, `Note ${n}.`), n);
+    const first = await notesOf(lead);
+    expect(first.items.map((note) => note.text)).toEqual(Array.from({ length: 50 }, (_, index) => `Note ${52 - index}.`));
+    expect(first.nextBefore).not.toBeNull();
+    const second = await notesOf(lead, `?before=${first.nextBefore}`);
+    expect(second.items.map((note) => note.text)).toEqual(["Note 2.", "Note 1."]);
+    expect(second.nextBefore).toBeNull();
+    const unknown = await read(lead, `?before=${newId()}`);
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as { error: { message: string } }).error.message).toBe("No note has that cursor. Give the nextBefore of the answer before, or leave before out.");
+  });
+
+  it("refuses an agent that is not the lead, and the function of another team", async () => {
+    const notLead = await read(writer);
+    expect(notLead.status).toBe(403);
+    expect(((await notLead.json()) as { error: { message: string } }).error.message).toBe("Only the team lead reads the notes of the person. Ask the lead what the person said.");
+    const otherTeam = await read(lead, `?businessFunctionId=${otherFunctionId}`);
+    expect(otherTeam.status).toBe(403);
+    expect(((await otherTeam.json()) as { error: { message: string } }).error.message).toBe("That business function belongs to another team.");
   });
 });

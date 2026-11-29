@@ -87,6 +87,7 @@ describe("tool catalog", () => {
       "list_stages",
       "update_stage",
       "list_rules",
+      "list_notes_of_the_person",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -1422,5 +1423,11 @@ describe("the tools of the team setup", () => {
   it("list_rules reads the rules of the team at the agent door", async () => {
     expect(tool("list_rules").sideEffect).toBe("read");
     expect(await callOf("list_rules", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/rules", body: undefined }]);
+  });
+
+  it("list_notes_of_the_person reads the notes of the function, with the cursor when the agent gives one", async () => {
+    expect(tool("list_notes_of_the_person").sideEffect).toBe("read");
+    expect(await callOf("list_notes_of_the_person", { businessFunctionId: null, before: null })).toEqual([{ method: "GET", path: "/api/v1/agents/me/notes", body: undefined }]);
+    expect(await callOf("list_notes_of_the_person", { businessFunctionId: "f1", before: "d1" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/notes?businessFunctionId=f1&before=d1", body: undefined }]);
   });
 });

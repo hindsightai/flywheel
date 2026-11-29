@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { AgentStageUpdate, FunctionOfCallQuery, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
+import { AgentStageUpdate, FunctionOfCallQuery, PersonNoteList, PersonNotesQuery, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TeamSetupService } from "../services/team-setup";
@@ -13,7 +13,10 @@ export interface AgentTeamSetupRouteDeps {
 const tags = ["Agent (team setup)"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 
-/** An agent reads how its team works, and the team lead changes it. `list_stages`, `update_stage` and `list_rules` reach these routes. */
+/**
+ * An agent reads how its team works, and the team lead changes it. `list_stages`, `update_stage`, `list_rules` and
+ * `list_notes_of_the_person` reach these routes.
+ */
 const r = {
   stages: createRoute({
     method: "get",
@@ -45,6 +48,14 @@ const r = {
     summary: "list_rules: each active rule of the organization and of each function of the agent's team",
     responses: { 200: json("Rules", TeamRuleList), 401: errorResponse("No agent key") },
   }),
+  notes: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/notes",
+    tags,
+    summary: "list_notes_of_the_person: the notes that the person wrote for a function of the team lead, newest first, at most 50",
+    request: { query: PersonNotesQuery },
+    responses: { 200: json("Notes", PersonNoteList), 400: errorResponse("No function given and none is clear, or a cursor that no note has"), 401: errorResponse("No agent key"), 403: errorResponse("Not the lead of the function, or the function belongs to another team") },
+  }),
 };
 
 export function agentTeamSetupRoutes(deps: AgentTeamSetupRouteDeps) {
@@ -52,5 +63,6 @@ export function agentTeamSetupRoutes(deps: AgentTeamSetupRouteDeps) {
   app.openapi(r.stages, async (c) => c.json(await deps.teamSetup.listStages(await requireAgentPrincipal(deps.principal, c), c.req.valid("query").businessFunctionId), 200));
   app.openapi(r.updateStage, async (c) => c.json(await deps.teamSetup.updateStage(requireRun(await requireAgentPrincipal(deps.principal, c)), c.req.valid("json")), 200));
   app.openapi(r.rules, async (c) => c.json(await deps.teamSetup.listRules(await requireAgentPrincipal(deps.principal, c)), 200));
+  app.openapi(r.notes, async (c) => c.json(await deps.teamSetup.listNotes(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
   return app;
 }

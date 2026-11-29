@@ -672,8 +672,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // A function's stages and the moves between them. A task holds its stage.
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
-  // An agent reads how its team works, and the team lead changes a stage through the checks of the person's change.
-  const teamSetup = createTeamSetupService({ db: deps.db, pipelines });
+  // An agent reads how its team works. The team lead changes a stage through the checks of the person's change, and reads the notes of the person.
+  const teamSetup = createTeamSetupService({ db: deps.db, pipelines, notes: personNotes });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);

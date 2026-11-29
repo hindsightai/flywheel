@@ -950,6 +950,21 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "read",
     call: (_a, api) => api("GET", "/api/v1/agents/me/rules"),
   }),
+  define({
+    name: "list_notes_of_the_person",
+    title: "List the notes of the person",
+    description:
+      "The notes that the person wrote for your function, newest first, at most 50. Only the team lead may read them, to see what the person said before. Give before: the nextBefore of the last answer, for the earlier notes.",
+    input: { businessFunctionId: Id.nullish(), before: Id.nullish() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => {
+      const query = new URLSearchParams();
+      if (a.businessFunctionId) query.set("businessFunctionId", a.businessFunctionId);
+      if (a.before) query.set("before", a.before);
+      return api("GET", `/api/v1/agents/me/notes${query.size ? `?${query}` : ""}`);
+    },
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

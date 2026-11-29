@@ -1,24 +1,30 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, skillVersions, skills, type Database } from "@hindsight-os/db";
-import type { AgentStageUpdate, PipelineStagePatch, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { agents, businessFunctions, decisions, deliverableTypes, skillVersions, skills, tasks, type Database } from "@hindsight-os/db";
+import { PERSON_NOTES_PAGE, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { functionsOfItsTeam, leadOfFunction, pipelineIdsOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listActiveRules } from "../repos/rules";
+import { findTask } from "../repos/tasks";
 import { forwardOf, graphOfPipeline, isTerminal } from "../repos/work-products";
+import type { PersonNotes } from "./person-notes";
 import type { PipelineService } from "./pipelines";
 
-/** How a team works, as its agents read it and as its lead changes it: the stages of a function and the rules of the team. */
+/** How a team works, as its agents read it and as its lead changes it: the stages of a function, the rules of the team and the notes of the person. */
 export interface TeamSetupDeps {
   db: Database;
   pipelines: Pick<PipelineService, "patchStage">;
+  notes: Pick<PersonNotes, "readNote">;
 }
 
 type FunctionRow = NonNullable<Awaited<ReturnType<typeof findFunction>>>;
 
 const ONLY_THE_LEAD_CHANGES_A_STAGE = "Only the team lead changes a stage. Tell the lead what should change.";
+const ONLY_THE_LEAD_READS_THE_NOTES = "Only the team lead reads the notes of the person. Ask the lead what the person said.";
+/** How many rows of `decisions` 1 read takes. The notes of other functions are in the rows too. */
+const NOTES_READ_AT_ONCE = 100;
 
 export function createTeamSetupService(deps: TeamSetupDeps) {
   const { db } = deps;
@@ -158,6 +164,60 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
           createdAt: row.createdAt.toISOString(),
         })),
       };
+    },
+
+    /**
+     * `list_notes_of_the_person`: the notes that the person wrote for the function, newest first. Only the team lead
+     * reads them. Each sorted note has a row in `decisions`, with the source id of the note as its subject. That row
+     * has no function, so the server reads each note of the organization with `readNote`, which gives the function,
+     * and keeps the notes of this function. A note that `readNote` cannot read is left out.
+     */
+    async listNotes(p: AgentPrincipal, query: PersonNotesQuery): Promise<PersonNoteList> {
+      const businessFunctionId = await functionOfCall(p, query.businessFunctionId);
+      if ((await leadOfFunction(db, p.companyId, businessFunctionId)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_READS_THE_NOTES, { code: "forbidden", businessFunctionId });
+      if (query.before) {
+        const [cursor] = await db.select({ id: decisions.id }).from(decisions).where(and(eq(decisions.companyId, p.companyId), eq(decisions.id, query.before))).limit(1);
+        if (!cursor) throw new ValidationError("No note has that cursor. Give the nextBefore of the answer before, or leave before out.", { field: "before" });
+      }
+      const items: PersonNote[] = [];
+      let before = query.before ?? null;
+      for (;;) {
+        const rows = await db
+          .select({ id: decisions.id, sourceId: decisions.subjectRef, answer: decisions.answer, confidence: decisions.confidence })
+          .from(decisions)
+          .where(
+            and(
+              eq(decisions.companyId, p.companyId),
+              eq(decisions.decision, "d1"),
+              isNotNull(decisions.subjectRef),
+              before ? sql`(${decisions.createdAt}, ${decisions.id}) < (select c.created_at, c.id from hindsight_os.decisions c where c.id = ${before})` : undefined,
+              // A note that the server sorts 2 times has 2 rows. The newest row is the answer.
+              sql`not exists (select 1 from hindsight_os.decisions n where n.company_id = ${decisions.companyId} and n.decision = 'd1' and n.subject_ref = ${decisions.subjectRef} and (n.created_at, n.id) > (${decisions.createdAt}, ${decisions.id}))`,
+            ),
+          )
+          .orderBy(desc(decisions.createdAt), desc(decisions.id))
+          .limit(NOTES_READ_AT_ONCE);
+        for (const row of rows) {
+          before = row.id;
+          const note = await deps.notes.readNote({ companyId: p.companyId, sourceId: row.sourceId! }).catch(() => null);
+          if (note?.businessFunctionId !== businessFunctionId) continue;
+          const [on, [opened]] = await Promise.all([
+            findTask(db, p.companyId, note.taskId),
+            db.select({ identifier: tasks.identifier, status: tasks.status, resolution: tasks.resolution }).from(tasks).where(and(eq(tasks.companyId, p.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1),
+          ]);
+          if (!on) continue;
+          items.push({
+            at: note.at.toISOString(),
+            task: { identifier: on.identifier, title: on.title },
+            text: note.text,
+            answer: row.answer,
+            confidence: row.confidence,
+            leadTask: opened ? { identifier: opened.identifier, status: opened.status, resolution: opened.status === "done" ? opened.resolution : null } : null,
+          });
+          if (items.length === PERSON_NOTES_PAGE) return { items, nextBefore: row.id };
+        }
+        if (rows.length < NOTES_READ_AT_ONCE) return { items, nextBefore: null };
+      }
     },
   };
 }
