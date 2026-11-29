@@ -7,6 +7,14 @@ import type { Fact } from "./triggered-tasks";
 /** The skill of each task that asks the lead to change how the team works. */
 export const SETUP_SKILL = "changing-how-the-team-works";
 
+/** The wake reasons of the tasks that the server opens for the lead. Each such task is the reason of the changes made on it. */
+export const REASON_WAKES = ["setup_change", "rule_made", "rule_changed", "rule_removed"] as const satisfies readonly WakeReason[];
+
+/** The label of the fact that holds the text of a rule that the person made or changed. */
+export const RULE_FACT = "Rule of the person";
+/** The label of the fact that holds the text of a rule that the person removed. */
+export const REMOVED_RULE_FACT = "Rule that the person removed";
+
 /** The longest title of a task. */
 const TITLE_MAX = 200;
 

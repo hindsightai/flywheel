@@ -92,5 +92,6 @@ export * from "./api/agent-actions";
 export * from "./slots";
 export * from "./api/organization-events";
 export * from "./access-token";
+export * from "./api/change-reasons";
 export * from "./api/setup-changes";
 export * from "./api/person-notes";

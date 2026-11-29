@@ -10,7 +10,7 @@ import { findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction,
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
-import { openTaskForLead } from "./lead-tasks";
+import { openTaskForLead, REMOVED_RULE_FACT, RULE_FACT } from "./lead-tasks";
 import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
 import { insertAuditEvent } from "../repos/tool-audit-events";
@@ -499,9 +499,9 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (!rule.businessFunctionId || rule.source === "guardrail") return;
     const facts: Fact[] =
       event === "rule_removed"
-        ? [["Rule that the person removed", rule.text]]
+        ? [[REMOVED_RULE_FACT, rule.text]]
         : [
-            ["Rule of the person", rule.text],
+            [RULE_FACT, rule.text],
             ["Stage of the rule", rule.stageKey ?? "Each stage"],
             ["Role of the rule", rule.roleKey ?? "Each role"],
             ...(event === "rule_changed" && before

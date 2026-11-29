@@ -33,6 +33,23 @@ export function factsDescription(facts: readonly Fact[], skill: string): string 
   return lines.join("\n");
 }
 
+/**
+ * The text of 1 fact in a description that `factsDescription` wrote. Null when the description has no fact with the
+ * label, or the fact is a list.
+ */
+export function factOf(description: string, label: string): string | null {
+  const lines = description.split("\n");
+  const at = lines.findIndex((line) => line === `- ${label}:` || line.startsWith(`- ${label}: `));
+  if (at === -1) return null;
+  if (lines[at] !== `- ${label}:`) return lines[at]!.slice(`- ${label}: `.length);
+  const quoted: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith("  >")) break;
+    quoted.push(line.slice("  > ".length));
+  }
+  return quoted.length > 0 ? quoted.join("\n") : null;
+}
+
 /** Creates a task that the server starts, for 1 agent. The server signs it. */
 export async function openTriggeredTask(tx: Executor, deps: { tasks: Pick<TaskService, "createWithin">; wakes: Pick<WakeService, "enqueue"> }, input: TriggeredTask): Promise<Task> {
   const reason = "wake" in input.start ? input.start.wake : null;
