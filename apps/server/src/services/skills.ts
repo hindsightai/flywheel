@@ -44,6 +44,7 @@ import type {
   SkillTestInput,
   SkillTestInputWrite,
   SkillTestRun,
+  SkillVersionCompare,
   SkillWrite,
   Task,
   TaskCreateArgs,
@@ -65,6 +66,7 @@ import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { SkillGit } from "./skill-git";
+import { compareParts } from "./skill-parts";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -930,14 +932,26 @@ export function createSkillService(deps: SkillServiceDeps) {
       await db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, skillId)));
     },
 
-    /** Put a version's files back as a new version: the history stays a record of what happened. */
+    /**
+     * The `SKILL.md` of 2 versions of a skill, part by part. `against` is the earlier text. Each part is same,
+     * changed, added or removed, and a changed part has both texts.
+     */
+    async compare(companyId: string, skillId: string, versionNumber: number, against: number): Promise<SkillVersionCompare> {
+      const textAt = async (n: number) => (await service.filesAt(companyId, skillId, n)).find((file) => file.path === "SKILL.md")?.body ?? "";
+      return { skillId, versionNumber, against, parts: compareParts(await textAt(against), await textAt(versionNumber)) };
+    },
+
+    /**
+     * A person goes back to a version. The files of that version become a new version, so the history keeps each
+     * step. The new version goes through the checks of an edit by a person. The current version is refused.
+     */
     async reset(companyId: string, skillId: string, versionNumber: number, actor: RequestActor | null): Promise<SkillDetail> {
       const files = await service.filesAt(companyId, skillId, versionNumber);
       const row = await loadRow(companyId, skillId);
-      const meta = checkFiles(files);
-      if (meta.slug !== row.slug) throw new ConflictError("That version was written under a different name", { field: "versionNumber" });
-      await db.transaction((tx) => writeVersion(tx, companyId, skillId, files, meta, `Reset to version ${versionNumber}`, actor));
-      return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
+      const [current] = row.currentVersionId ? await db.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.id, row.currentVersionId)).limit(1) : [];
+      if (current?.versionNumber === versionNumber) throw new ConflictError(`Version ${versionNumber} is the current version. Give an earlier version.`, { field: "versionNumber", versionNumber });
+      if (checkFiles(files).slug !== row.slug) throw new ConflictError("That version was written under a different name", { field: "versionNumber" });
+      return service.write(companyId, skillId, { files, summary: `Reset to version ${versionNumber}` }, actor);
     },
 
     /**

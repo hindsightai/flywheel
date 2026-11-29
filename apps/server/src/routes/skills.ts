@@ -28,6 +28,7 @@ import {
   SkillTestRunCreate,
   SkillTestRunList,
   SkillUpdateUnedited,
+  SkillVersionCompare,
   SkillWrite,
   Slug,
 } from "@hindsight-os/shared";
@@ -78,7 +79,8 @@ const r = {
   remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/skills/{id}", tags, summary: "Delete it; every agent that had it loses it", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
   rename: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/{id}/rename", tags, summary: "Change the name every agent and prompt knows it by", request: { params: CompanyScopedIdParam, ...body(SkillRename) }, responses: { 200: json("Skill", SkillDetail), 404: notFound, 409: conflict } }),
   fork: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/{id}/fork", tags, summary: "A copy, written here, under a new name", request: { params: CompanyScopedIdParam, ...body(SkillRename) }, responses: { 201: json("Skill", SkillDetail), 404: notFound, 409: conflict } }),
-  reset: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/{id}/versions/{n}/reset", tags, summary: "Put a version's files back, as a new version", request: { params: VersionParam }, responses: { 200: json("Skill", SkillDetail), 404: notFound } }),
+  reset: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/{id}/versions/{n}/reset", tags, summary: "Go back to a version: its files become a new version, authored by the person", request: { params: VersionParam }, responses: { 200: json("Skill", SkillDetail), 404: notFound, 409: errorResponse("The version is the current version") } }),
+  versionCompare: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/{id}/versions/{n}/compare", tags, summary: "The SKILL.md of a version against an earlier version, part by part: same, changed, added or removed", request: { params: VersionParam, query: z.object({ against: z.coerce.number().int().min(1) }) }, responses: { 200: json("Parts", SkillVersionCompare), 404: notFound } }),
   versionFiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/{id}/versions/{n}/files", tags, summary: "The files as they were at a version", request: { params: VersionParam }, responses: { 200: json("Files", z.object({ items: z.array(SkillFile) })), 404: notFound } }),
   installUpdate: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/{id}/install-update", tags, summary: "Bring an installed skill up to what upstream has now", request: { params: CompanyScopedIdParam }, responses: { 200: json("Skill", SkillDetail), 404: notFound, 409: errorResponse("Written here; nothing upstream") } }),
   putAgents: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/skills/{id}/agents", tags, summary: "The whole set of agents that have it", request: { params: CompanyScopedIdParam, ...body(SkillAgentsPut) }, responses: { 200: json("Skill", SkillDetail), 404: notFound, 409: errorResponse("The policy refuses it") } }),
@@ -163,6 +165,10 @@ export function skillRoutes(deps: SkillRouteDeps) {
   app.openapi(r.fork, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await skills.fork(companyId, id, c.req.valid("json").slug, await deps.currentActor(c)), 201);
+  });
+  app.openapi(r.versionCompare, async (c) => {
+    const { companyId, id, n } = c.req.valid("param");
+    return c.json(await skills.compare(companyId, id, n, c.req.valid("query").against), 200);
   });
   app.openapi(r.reset, async (c) => {
     const { companyId, id, n } = c.req.valid("param");

@@ -18,6 +18,20 @@ export type ChangeWriter = z.infer<typeof ChangeWriter>;
 export const PartCounts = z.object({ added: z.number().int(), changed: z.number().int(), removed: z.number().int(), partsBefore: z.number().int() }).meta({ id: "PartCounts" });
 export type PartCounts = z.infer<typeof PartCounts>;
 
+/**
+ * One part of the `SKILL.md` of 2 versions of a skill. `before` is the part in the earlier version, null for a part
+ * that the newer version adds. `after` is the part in the newer version, null for a part that it removes. A changed
+ * part has both texts. `heading` is null for the text before the first heading.
+ */
+export const SkillPartChange = z
+  .object({ heading: z.string().nullable(), status: z.enum(["same", "changed", "added", "removed"]), before: z.string().nullable(), after: z.string().nullable() })
+  .meta({ id: "SkillPartChange" });
+export type SkillPartChange = z.infer<typeof SkillPartChange>;
+
+/** The `SKILL.md` of version `versionNumber` of a skill against version `against`, part by part, in the order of `versionNumber`. */
+export const SkillVersionCompare = z.object({ skillId: Id, versionNumber: z.number().int(), against: z.number().int(), parts: z.array(SkillPartChange) }).meta({ id: "SkillVersionCompare" });
+export type SkillVersionCompare = z.infer<typeof SkillVersionCompare>;
+
 /** A stage that uses a skill, with the function of the stage. */
 export const StageOfSkill = z.object({ id: Id, key: z.string(), name: z.string(), businessFunction: z.object({ id: Id, name: z.string() }).nullable() }).meta({ id: "StageOfSkill" });
 export type StageOfSkill = z.infer<typeof StageOfSkill>;

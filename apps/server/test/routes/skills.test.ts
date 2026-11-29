@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { skillVersions } from "@hindsight-os/db";
+import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun, SkillVersionCompare } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillGit, type GitRunner } from "../../src/services/skill-git";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
@@ -130,6 +132,55 @@ describe("writing a skill", () => {
     expect(reset.currentVersion).toBe(3);
     expect(reset.files[0]?.body).toContain("Do it.");
     expect((await json<{ items: { path: string; body: string }[] }>("GET", `/skills/${skill.id}/versions/2/files`)).items[0]?.body).toContain("# Changed");
+  });
+
+  it("goes back to a version with a new version by the person, whose summary gives the version", async () => {
+    const skill = await write("asking-for-and-doing-a-review");
+    await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Changed") }, { path: "notes.md", body: "A note." }] });
+    const back = await json<SkillDetail>("POST", `/skills/${skill.id}/versions/1/reset`);
+    expect(back.currentVersion).toBe(3);
+    expect(back.files).toEqual([{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review") }]);
+    expect(back.versions[0]).toMatchObject({ versionNumber: 3, summary: "Reset to version 1", author: { kind: "user", id: ctx.operator.id } });
+    const [newest] = await ctx.db.select().from(skillVersions).where(and(eq(skillVersions.skillId, skill.id), eq(skillVersions.versionNumber, 3)));
+    expect(newest).toMatchObject({ taskId: null });
+  });
+
+  it("refuses to go back to the current version, to a version that does not exist, and in another organization", async () => {
+    const skill = await write("asking-for-and-doing-a-review");
+    await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Changed") }] });
+    const current = await ctx.request("POST", `${base()}/skills/${skill.id}/versions/2/reset`);
+    expect(current.status).toBe(409);
+    expect(((await current.json()) as { error: { message: string } }).error.message).toBe("Version 2 is the current version. Give an earlier version.");
+    expect((await ctx.request("POST", `${base()}/skills/${skill.id}/versions/3/reset`)).status).toBe(404);
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    expect((await ctx.request("POST", `/api/v1/companies/${other}/skills/${skill.id}/versions/1/reset`)).status).toBe(404);
+    expect((await json<SkillDetail>("GET", `/skills/${skill.id}`)).currentVersion).toBe(2);
+  });
+
+  it("compares the SKILL.md of 2 versions part by part", async () => {
+    const skill = await write("asking-for-and-doing-a-review", {});
+    await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "# Body\n\nDo it well.\n\n## Two\n\nText two.") }] });
+    await json<SkillDetail>("PUT", `/skills/${skill.id}`, { files: [{ path: "SKILL.md", body: skillMd("asking-for-and-doing-a-review", "## Two\n\nText two.\n\n## Three\n\nText three.") }] });
+    const compare = (n: number, against: number, company = companyId) => ctx.request("GET", `/api/v1/companies/${company}/skills/${skill.id}/versions/${n}/compare?against=${against}`);
+    expect(await (await compare(2, 1)).json()).toEqual({
+      skillId: skill.id,
+      versionNumber: 2,
+      against: 1,
+      parts: [
+        { heading: "Body", status: "changed", before: "# Body\n\nDo it.", after: "# Body\n\nDo it well." },
+        { heading: "Two", status: "added", before: null, after: "## Two\n\nText two." },
+      ],
+    });
+    expect(((await (await compare(3, 2)).json()) as SkillVersionCompare).parts).toEqual([
+      { heading: "Body", status: "removed", before: "# Body\n\nDo it well.", after: null },
+      { heading: "Two", status: "same", before: "## Two\n\nText two.", after: "## Two\n\nText two." },
+      { heading: "Three", status: "added", before: null, after: "## Three\n\nText three." },
+    ]);
+    expect((await compare(3, 4)).status).toBe(404);
+    expect((await compare(4, 3)).status).toBe(404);
+    expect((await ctx.request("GET", `${base()}/skills/${skill.id}/versions/3/compare`)).status).toBe(400);
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    expect((await compare(2, 1, other)).status).toBe(404);
   });
 
   /** A rename changes the address every prompt knows the skill by; an edit must not do it by accident. */
