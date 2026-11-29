@@ -133,3 +133,39 @@ export const PipelineHealth = z
   })
   .meta({ id: "PipelineHealth" });
 export type PipelineHealth = z.infer<typeof PipelineHealth>;
+
+/** One active rule on a stage, as an agent reads it. A null role binds each agent of the stage. */
+export const StageRule = z.object({ text: z.string(), roleKey: z.string().nullable(), checkQuestion: z.string().nullable() }).meta({ id: "StageRule" });
+export type StageRule = z.infer<typeof StageRule>;
+
+/** The skill of a stage, with the number of its current version. */
+export const StageSkill = z.object({ slug: Slug, name: z.string(), description: z.string(), version: z.number().int().positive().nullable() }).meta({ id: "StageSkill" });
+export type StageSkill = z.infer<typeof StageSkill>;
+
+/** One stage of a function in full, as `list_stages` gives it to an agent. */
+export const StageDefinition = z
+  .object({
+    key: Slug,
+    name: z.string(),
+    position: z.number().int(),
+    /** True when no stage follows this one. */
+    isLast: z.boolean(),
+    /** The keys of the work product types that use the stage. */
+    typeKeys: z.array(z.string()),
+    owner: z.object({ id: Id, name: z.string() }).nullable(),
+    description: z.string(),
+    skill: StageSkill.nullable(),
+    /** The keys of the stages that can follow this one. */
+    nextStageKeys: z.array(Slug),
+    /** The key of the earlier stage that a transition of this stage goes to. Null when the graph has none. */
+    goesBackTo: Slug.nullable(),
+    rules: z.array(StageRule),
+  })
+  .meta({ id: "StageDefinition" });
+export type StageDefinition = z.infer<typeof StageDefinition>;
+
+export const StageDefinitionList = z.object({ businessFunctionId: Id, stages: z.array(StageDefinition) }).meta({ id: "StageDefinitionList" });
+export type StageDefinitionList = z.infer<typeof StageDefinitionList>;
+
+/** The function of a call. With none, the server uses the function of the run's task, else the agent's only function. */
+export const FunctionOfCallQuery = z.object({ businessFunctionId: Id.optional() });

@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { COUNTS } from "./facts";
@@ -422,6 +422,16 @@ export async function pipelineOfFunction(db: Executor, companyId: string, functi
   return row?.pipelineId ?? null;
 }
 
+/** Each pipeline of a function: the one it points at, and any that points at it. A type's own stages point at it too. */
+export async function pipelineIdsOfFunction(db: Executor, companyId: string, fn: { id: string; pipelineId: string | null }): Promise<string[]> {
+  const rows = await db
+    .select({ id: pipelines.id })
+    .from(pipelines)
+    .where(and(eq(pipelines.companyId, companyId), fn.pipelineId ? or(eq(pipelines.businessFunctionId, fn.id), eq(pipelines.id, fn.pipelineId)) : eq(pipelines.businessFunctionId, fn.id)))
+    .orderBy(asc(pipelines.createdAt), asc(pipelines.id));
+  return rows.map((row) => row.id);
+}
+
 /** One stage of a pipeline, for the prompt: its name and the name of the agent that owns it. */
 export interface StageOfPipeline {
   key: string;
@@ -474,6 +484,19 @@ export async function functionOfAgent(db: Executor, companyId: string, agent: { 
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, agent.id)))
     .limit(1);
   return led?.id ?? agent.businessFunctionId;
+}
+
+/**
+ * Spec 2026-11-03: the functions an agent works for. An agent of one function works for that function, also in a
+ * team with two. An agent with no function works for every function of its team. An agent on no team works for none.
+ */
+export async function functionsOfItsTeam(db: Executor, companyId: string, agentId: string): Promise<string[]> {
+  const [agent] = await db.select({ teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  if (!agent?.teamId) return [];
+  const own = await functionOfAgent(db, companyId, { id: agentId, businessFunctionId: agent.businessFunctionId });
+  const ofTeam = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agent.teamId))).orderBy(asc(businessFunctions.id));
+  const ids = ofTeam.map((row) => row.id);
+  return own && ids.includes(own) ? [own] : ids;
 }
 
 /** The lead agent of the function whose pipeline this is. Null when there is none. */

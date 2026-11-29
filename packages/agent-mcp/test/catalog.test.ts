@@ -84,6 +84,7 @@ describe("tool catalog", () => {
       "list_skills",
       "get_skill",
       "write_skill",
+      "list_stages",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -1385,5 +1386,27 @@ describe("use_skill", () => {
     const words = tool("use_skill").description;
     expect(words).not.toMatch(/\b(video|channel|subscriber|follower|profile|views?)\b/i);
     expect(words).not.toMatch(/e\.g\.|for example|such as "/i);
+  });
+});
+
+/** The setup of a team: its stages, its rules and the notes of the person. */
+describe("the tools of the team setup", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const callOf = async (name: string, input: Record<string, unknown>) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    await tool(name).call(z.object(tool(name).input).parse(input), api, env);
+    return calls;
+  };
+
+  it("list_stages reads the stages of the function of the call, or of the function given", async () => {
+    expect(tool("list_stages").sideEffect).toBe("read");
+    expect(await callOf("list_stages", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages", body: undefined }]);
+    expect(await callOf("list_stages", { businessFunctionId: null })).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages", body: undefined }]);
+    expect(await callOf("list_stages", { businessFunctionId: "f1" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages?businessFunctionId=f1", body: undefined }]);
   });
 });

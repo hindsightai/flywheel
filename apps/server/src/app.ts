@@ -66,6 +66,7 @@ import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
 import { agentSkillRoutes } from "./routes/agent-skills";
+import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
 import { experimentRoutes } from "./routes/experiments";
@@ -147,6 +148,7 @@ import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
 import { createPersonNotes } from "./services/person-notes";
+import { createTeamSetupService } from "./services/team-setup";
 import { createPersonRules } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
@@ -670,6 +672,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // A function's stages and the moves between them. A task holds its stage.
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
+  // An agent reads how its team works: each stage of a function in full.
+  const teamSetup = createTeamSetupService({ db: deps.db });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);
@@ -903,7 +907,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, personNotes, decide, feedbackRouter, setupChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, personNotes, decide, feedbackRouter, setupChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -992,6 +996,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
   app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
+  app.route("/", agentTeamSetupRoutes({ teamSetup: services.teamSetup, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));
   app.route("/", heldActRoutes({ heldActs, principal, trust }));

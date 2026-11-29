@@ -1,4 +1,4 @@
-import { artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, assets, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
@@ -9,7 +9,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
-import { functionOfAgent, functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -247,21 +247,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return { measureId: measure.id, businessFunctionId: functionId };
   }
 
-  /**
-   * Spec 2026-11-03: the functions whose work products an agent creates, moves and edits. An agent of one function
-   * works for that function, also in a team with two. An agent with no function works for every function of its team.
-   */
-  async function functionsOfItsTeam(p: AgentPrincipal): Promise<string[]> {
-    const agent = await findAgent(db, p.companyId, p.agentId);
-    if (!agent?.teamId) return [];
-    const own = await functionOfAgent(db, p.companyId, { id: agent.id, businessFunctionId: agent.businessFunctionId });
-    const ofTeam = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.teamId, agent.teamId))).orderBy(asc(businessFunctions.id));
-    const ids = ofTeam.map((row) => row.id);
-    return own && ids.includes(own) ? [own] : ids;
-  }
-
   async function assertItsTeam(p: AgentPrincipal, functionId: string): Promise<void> {
-    if (!(await functionsOfItsTeam(p)).includes(functionId)) throw new ForbiddenError("That work product belongs to a business function of another team.", { code: "forbidden", functionId });
+    if (!(await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(functionId)) throw new ForbiddenError("That work product belongs to a business function of another team.", { code: "forbidden", functionId });
   }
 
   /** The function a work product goes to when the agent names none: the run's task's function, else the agent's one function. */
@@ -585,7 +572,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async stepOfItsTeam(p: AgentPrincipal, workProductId: string, assigneeAgentId: string | undefined): Promise<boolean> {
       const workProduct = await findWorkProduct(db, p.companyId, workProductId);
-      if (!workProduct || !(await functionsOfItsTeam(p)).includes(workProduct.businessFunctionId)) return false;
+      if (!workProduct || !(await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(workProduct.businessFunctionId)) return false;
       if (!assigneeAgentId || assigneeAgentId === p.agentId) return true;
       const [me, assignee] = await Promise.all([findAgent(db, p.companyId, p.agentId), findAgent(db, p.companyId, assigneeAgentId)]);
       return Boolean(me?.teamId && assignee?.teamId === me.teamId);
@@ -799,7 +786,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /** The work products of the agent's team, or of one function of it. */
     async listWorkProducts(p: AgentPrincipal, input: ListWorkProductsInput): Promise<WorkProductList> {
-      const mine = await functionsOfItsTeam(p);
+      const mine = await functionsOfItsTeam(db, p.companyId, p.agentId);
       if (input.functionId && !mine.includes(input.functionId)) throw new ForbiddenError("That business function belongs to another team.", { code: "forbidden", functionId: input.functionId });
       const typeId = input.typeKey && !input.typeId ? (await typeOfNewWorkProduct(p, { functionId: input.functionId, typeKey: input.typeKey })).id : input.typeId;
       const functionIds = input.functionId ? [input.functionId] : mine;

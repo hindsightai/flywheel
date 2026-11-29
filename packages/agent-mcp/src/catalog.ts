@@ -909,6 +909,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/skills", a),
   }),
+  /*
+   * The setup of a team: its stages, its rules and the notes of the person. The lead reads all of it before it changes
+   * how the team works.
+   */
+  define({
+    name: "list_stages",
+    title: "List the stages",
+    description:
+      "Each stage of your function in full: its owner, description, skill, next stages and rules. It shows where a change to the work of the team belongs. Give businessFunctionId when you work for more than 1 function.",
+    input: { businessFunctionId: Id.nullish() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/stages${a.businessFunctionId ? `?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}` : ""}`),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

@@ -25,6 +25,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest } from "../repos/access-requests";
 import { findCompanyById, lockCompany } from "../repos/companies";
+import { pipelineIdsOfFunction } from "../repos/function-of-task";
 import { deleteDocumentsByOwner } from "../repos/documents";
 import type { OrganizationBanks } from "../slots/banks";
 import { toolsOfConnection } from "./connection-reach";
@@ -140,15 +141,6 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     return rows.map((row) => row.id);
   }
 
-  /** The function's pipeline: the one it points at, and any that points at it. A type's own stages point at it too. */
-  async function pipelineIdsOf(executor: Executor, companyId: string, fn: FunctionRow): Promise<string[]> {
-    const rows = await executor
-      .select({ id: pipelines.id })
-      .from(pipelines)
-      .where(and(eq(pipelines.companyId, companyId), fn.pipelineId ? or(eq(pipelines.businessFunctionId, fn.id), eq(pipelines.id, fn.pipelineId)) : eq(pipelines.businessFunctionId, fn.id)));
-    return rows.map((row) => row.id);
-  }
-
   /**
    * Step 1, on the caller's transaction: pause every agent of the function and turn off its routines.
    *
@@ -211,7 +203,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     await closeWorkWithin(tx, companyId, [fn.id], agentIds, by);
     await tx.delete(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, fn.id)));
     await tx.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, fn.id)));
-    for (const pipelineId of await pipelineIdsOf(tx, companyId, fn)) {
+    for (const pipelineId of await pipelineIdsOfFunction(tx, companyId, fn)) {
       await deleteDocumentsByOwner(tx, companyId, "pipeline", pipelineId);
       await tx.delete(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId)));
     }
@@ -251,7 +243,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     const [routineCount] = await db.select({ n: count() }).from(routines).where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, fn.id)));
     const [measureCount] = await db.select({ n: count() }).from(measures).where(eq(measures.businessFunctionId, fn.id));
     const [ruleCount] = await db.select({ n: count() }).from(rules).where(eq(rules.businessFunctionId, fn.id));
-    const pipelineIds = await pipelineIdsOf(db, companyId, fn);
+    const pipelineIds = await pipelineIdsOfFunction(db, companyId, fn);
     const [documentCount] =
       pipelineIds.length > 0
         ? await db.select({ n: count() }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), inArray(documents.ownerId, pipelineIds)))
