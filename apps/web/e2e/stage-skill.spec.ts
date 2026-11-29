@@ -11,22 +11,28 @@ const stamp = Date.now().toString(36);
 const name = `E2E stage skill ${stamp}`;
 const company = { name, slug: slugify(name) };
 
+const shots = process.env.HOS_E2E_SHOTS;
+
 /**
- * With `HOS_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme given.
- * The main area scrolls inside the window, so the window gets the height of the content first. The page then waits
- * 2 frames, so no color is caught in its transition.
+ * With `HOS_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme of the
+ * page. The main area scrolls inside the window, so the window gets the height of the content first. The page then
+ * waits until each transition is done, so no color is caught in its transition.
  */
-async function shot(page: Page, what: string, colorScheme: "light" | "dark" = "light") {
-  const folder = process.env.HOS_E2E_SHOTS;
+async function shot(page: Page, what: string) {
   const size = page.viewportSize();
-  if (!folder || !size) return;
-  mkdirSync(folder, { recursive: true });
-  await page.emulateMedia({ colorScheme });
+  if (!shots || !size) return;
+  mkdirSync(shots, { recursive: true });
   await page.setViewportSize({ width: size.width, height: Math.max(size.height, await page.locator("main").evaluate((main) => main.scrollHeight)) });
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await page.screenshot({ path: join(folder, `${what}-${colorScheme}-${size.width}.png`) });
-  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+  const theme = await page.evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"));
+  await page.screenshot({ path: join(shots, `${what}-${theme}-${size.width}.png`) });
   await page.setViewportSize(size);
+}
+
+/** The person chooses a theme in the product, and the product keeps the choice under this key. The page loads again in that theme. */
+async function loadInTheme(page: Page, theme: "light" | "dark") {
+  await page.evaluate((chosen) => localStorage.setItem("hos-theme", chosen), theme);
+  await page.reload();
 }
 
 async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(): Promise<unknown>; text(): Promise<string> }>): Promise<T> {
@@ -126,8 +132,7 @@ test.describe.serial("the skill of a stage", () => {
     await expect(row.getByRole("button", { name: "Go back to version 1" })).toBeVisible();
     await expect(stage.getByText("Stage 1 of 2. The work goes to Done next.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Your approval" })).toBeVisible();
-    await shot(page, "stage-open", "light");
-    await shot(page, "stage-open", "dark");
+    await shot(page, "stage-open");
 
     await row.getByRole("button", { name: "Compare with version 1" }).click();
     const compare = page.getByRole("dialog", { name: "Version 1 and version 2 of drafting-a-piece" });
@@ -137,8 +142,15 @@ test.describe.serial("the skill of a stage", () => {
     await expect(changed).toContainText("Write the piece in short sentences.");
     await expect(changed).toContainText("Write the piece in short sentences, in the voice of the style guide.");
     await expect(compare.getByRole("listitem").filter({ hasText: "Check the links" })).toContainText("Added");
-    await shot(page, "compare", "light");
-    await shot(page, "compare", "dark");
+    await shot(page, "compare");
+
+    if (!shots) return;
+    await loadInTheme(page, "dark");
+    await expect(page.getByTestId("skill-text")).toBeVisible();
+    await shot(page, "stage-open");
+    await page.getByRole("button", { name: "Compare with version 1" }).click();
+    await expect(page.getByRole("dialog").getByText("1 changed, 1 added, 0 removed, 1 same.")).toBeVisible();
+    await shot(page, "compare");
   });
 
   test("at phone width the order is the first screen, a stage is the second screen, and nothing scrolls sideways", async ({ page }) => {
@@ -160,7 +172,6 @@ test.describe.serial("the skill of a stage", () => {
     expect(await sideways()).toBeLessThanOrEqual(0);
     expect(await insideMain()).toBeLessThanOrEqual(0);
     await shot(page, "stage-open");
-    await shot(page, "stage-open", "dark");
     await page.getByRole("button", { name: "Compare with version 1" }).click();
     await expect(page.getByRole("dialog").getByText("1 changed, 1 added, 0 removed, 1 same.")).toBeVisible();
     await shot(page, "compare");
@@ -168,5 +179,11 @@ test.describe.serial("the skill of a stage", () => {
 
     await page.getByRole("button", { name: "Stages", exact: true }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Order" })).toBeVisible();
+
+    if (!shots) return;
+    await loadInTheme(page, "dark");
+    await page.getByRole("button", { name: /^Draft/ }).click();
+    await expect(page.getByTestId("skill-text")).toBeVisible();
+    await shot(page, "stage-open");
   });
 });

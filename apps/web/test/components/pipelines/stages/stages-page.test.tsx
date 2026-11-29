@@ -90,6 +90,16 @@ describe("the stages page", () => {
     expect(within(section).getByRole("link", { name: "Open the skill to change it" })).toHaveAttribute("href", `/c/acme/skills/studio/${stageSkillId}`);
   });
 
+  it("says that a task of the stage reads the skill, and gives each agent that holds the skill", async () => {
+    show([{ path: `${base}/skills`, body: { items: [{ ...used, agentIds: [ids.writer, ids.cmo] }] } }]);
+    expect(await screen.findByText("An agent reads this skill in each task of this stage. Wren Ito and Mara Voss hold this skill and read it in each task.")).toBeInTheDocument();
+  });
+
+  it("gives no agent for a skill that no agent holds", async () => {
+    show();
+    expect(await screen.findByText("An agent reads this skill in each task of this stage.")).toBeInTheDocument();
+  });
+
   it("shows a history row for each version of the skill", async () => {
     show();
     expect(await screen.findByText("Editor wrote version 2 of the skill.")).toBeInTheDocument();
@@ -286,9 +296,12 @@ describe("what the person changes on the stages page", () => {
     );
   });
 
-  it("deletes the pipeline of the function", async () => {
+  it("deletes the pipeline of the function after the person confirms", async () => {
     const calls = show([{ method: "DELETE", path: `${base}/pipelines/${pipelineId}` }]);
     await userEvent.click(await screen.findByRole("button", { name: "Delete pipeline" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete the pipeline Support?" });
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete pipeline" }));
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url === `${base}/pipelines/${pipelineId}`)).toBe(true));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pipeline deleted."));
   });

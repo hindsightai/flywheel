@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Badge, Button, cn } from "@hindsight-os/ui";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, Badge, Button, buttonVariants, cn } from "@hindsight-os/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -65,9 +65,25 @@ export function StagesPage({ pipelineId }: { pipelineId: string }) {
           <span className="font-mono text-[11px] text-muted-foreground">{current.key}</span>
           <Badge variant={current.enabled ? "success" : "neutral"}>{current.enabled ? t("enabled") : t("disabled")}</Badge>
           <span className="flex-1" />
-          <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(pipelineId, { onSuccess: () => toast.success(t("removed")) })}>
-            {t("remove")}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" disabled={remove.isPending}>
+                {t("remove")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("removeTitle", { name: current.name })}</AlertDialogTitle>
+                <AlertDialogDescription>{t("removeDescription")}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => remove.mutate(pipelineId, { onSuccess: () => toast.success(t("removed")) })}>
+                  {t("remove")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
       <div className="@container">

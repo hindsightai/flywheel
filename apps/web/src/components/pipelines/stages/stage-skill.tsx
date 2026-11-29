@@ -1,12 +1,13 @@
 "use client";
 
-import { BookOpen, ChevronDown, Lock } from "lucide-react";
+import { BookOpen, BookOpenCheck, ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { PipelineStage, Skill, StageHistory } from "@hindsight-os/shared";
 import { Badge, DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
+import { useAgents } from "@/lib/api/agents";
 import { usePatchStage } from "@/lib/api/pipelines";
 import { useSkills } from "@/lib/api/skills";
 import { formatMonthDay } from "@/lib/format";
@@ -66,6 +67,9 @@ export function StageSkillText({ stage, history }: { stage: PipelineStage; histo
   const t = useTranslations("pipelines.stage");
   const skill = history.stage.skill;
   const owned = useSkills(company.id).data?.items.find((item) => item.id === stage.skillId);
+  const agents = useAgents(company.id).data ?? [];
+  // An agent that holds the skill reads it in each run. The run of a task of the stage reads it from the stage.
+  const holders = (owned?.agentIds ?? []).flatMap((id) => agents.find((agent) => agent.id === id && agent.status !== "retired")?.name ?? []);
   const writerWords = useWriterWords();
   if (!skill || !stage.skillId) return <p className="max-w-[68ch] text-[13px] leading-[19px] text-warning-text">{t("noSkill")}</p>;
   const current = history.items.find((item) => item.kind === "skill_version" && item.versionNumber === skill.version);
@@ -96,8 +100,8 @@ export function StageSkillText({ stage, history }: { stage: PipelineStage; histo
         )}
       </div>
       <p className="flex gap-1.5 text-[12px] leading-[17px] text-muted-foreground">
-        <Lock className="mt-px size-3.5 shrink-0" aria-hidden />
-        {t("skillRead")}
+        <BookOpenCheck className="mt-px size-3.5 shrink-0" aria-hidden />
+        {[t("skillRead"), holders.length > 0 ? t("skillHeld", { count: holders.length, agents: new Intl.ListFormat("en", { type: "conjunction" }).format(holders) }) : null].filter((line) => line !== null).join(" ")}
       </p>
     </div>
   );
