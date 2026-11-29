@@ -138,7 +138,7 @@ describe("GET .../business-functions/{id}/progress", () => {
   });
 
   it("leaves out a proposal the person declined, because the team did not change", async () => {
-    const proposal = await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Post at noon.", reason: "Noon videos got more views." }, { kind: "agent", id: agentIds[0]! });
+    const proposal = await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Post at noon.", reason: "Noon videos got more views." }, { kind: "agent", id: agentIds[0]! }, null);
     await ctx.services.rules.drop(companyId, proposal.id, person(), "Keep the morning.");
     const { body } = await progress();
     expect(body.changes).toEqual([]);

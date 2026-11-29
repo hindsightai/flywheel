@@ -526,7 +526,10 @@
       "plan_ahead": "Plan ahead",
       "goal_ended": "Goal ended",
       "strategy_review": "Strategy review",
-      "setup_change": "Change you asked for"
+      "setup_change": "Change you asked for",
+      "rule_made": "Rule you made",
+      "rule_changed": "Rule you changed",
+      "rule_removed": "Rule you removed"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",

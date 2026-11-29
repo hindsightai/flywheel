@@ -967,6 +967,13 @@
       "when": 1795926858042,
       "tag": "0137_stage_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1795929308380,
+      "tag": "0138_rule_tasks_for_the_lead",
+      "breakpoints": true
     }
   ]
 }

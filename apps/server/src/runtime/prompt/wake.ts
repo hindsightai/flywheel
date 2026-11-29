@@ -36,6 +36,9 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   goal_ended: "A goal reached its end day.",
   strategy_review: "The review of the strategy is due.",
   setup_change: "The person asked for a change to how the team works.",
+  rule_made: "The person made a rule for your function.",
+  rule_changed: "The person changed a rule of your function.",
+  rule_removed: "The person removed a rule of your function.",
 };
 
 /** What the wake row says about a decision on a held call or a secret, or the note of a wake that the agent booked. */

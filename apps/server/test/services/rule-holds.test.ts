@@ -183,7 +183,7 @@ describe("what the rule answers", () => {
     const { functionId, typeId } = await theChannel();
     const video = await aVideo(functionId, typeId);
     const agent = (await hireAgent(ctx, companyId, { role: "designer", name: "Proposer" })) as { id: string };
-    await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: HOLD_EVERY_ONE, act: "send_out_deliverable", reason: "The last video had a typo." }, { kind: "agent", id: agent.id });
+    await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: HOLD_EVERY_ONE, act: "send_out_deliverable", reason: "The last video had a typo." }, { kind: "agent", id: agent.id }, null);
     expect(await ctx.services.ruleHolds.check(companyId, functionId, video.id)).toBe("allow");
   });
 });

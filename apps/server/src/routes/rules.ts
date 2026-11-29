@@ -273,7 +273,7 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   });
   app.openapi(proposeRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    return c.json(await deps.rules.propose(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }), 201);
+    return c.json(await deps.rules.propose(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }, p.taskId), 201);
   });
   return app;
 }

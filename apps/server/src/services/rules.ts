@@ -1,18 +1,22 @@
 import { and, eq } from "drizzle-orm";
-import { newId, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { newId, tasks, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
+import { leadOfFunction } from "../repos/function-of-task";
 import { lockCompany } from "../repos/companies";
 import { findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, lockToolCallRequests, updateInteraction } from "../repos/interactions";
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
+import { openTaskForLead } from "./lead-tasks";
 import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
 import { insertAuditEvent } from "../repos/tool-audit-events";
+import type { TaskService } from "./tasks";
 import { setPermission } from "./tool-permissions";
+import type { Fact } from "./triggered-tasks";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -21,7 +25,19 @@ export interface RuleServiceDeps {
   requests?: Pick<InteractionService, "releaseByRule"> | undefined;
   /** Reads the hold of a waiting request again. The checks act through services built after this one, so `app.ts` fills it in. */
   holdNow?: { current: HoldNowCheck | null } | undefined;
+  /** Opens the task of the lead when the person makes, changes or removes a rule. */
+  tasks: Pick<TaskService, "openTriggered">;
 }
+
+/** What the person did to a rule, as the wake reason of the task that the lead gets. */
+type RuleEvent = "rule_made" | "rule_changed" | "rule_removed";
+
+/** The start of the title of the task for each event. The text of the rule follows it. */
+const RULE_TASK_TITLE: Record<RuleEvent, string> = {
+  rule_made: "Check the setup of the team against this new rule",
+  rule_changed: "Check the setup of the team against this changed rule",
+  rule_removed: "Decide what to take back for this removed rule",
+};
 
 /** What a rule change hands its caller: the requests to approve, and the requests to refuse with the reason, after the commit. */
 interface Release {
@@ -99,6 +115,8 @@ export interface NewRule {
   checkQuestion?: string | null;
   quotes?: RuleQuote[];
   supersedesRuleKey?: string | null;
+  /** The task of the run in which an agent proposed the rule. Left out, the row has none. */
+  proposedOnTaskId?: string | null;
 }
 
 /** Two settings are the same when each of their keys holds the same value. No setting and an empty one are the same. */
@@ -193,6 +211,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       checkQuestion: rule.checkQuestion ?? null,
       quotes: rule.quotes ?? [],
       supersedesRuleKey: rule.supersedesRuleKey ?? null,
+      proposedOnTaskId: rule.proposedOnTaskId ?? null,
       createdByKind: actor.kind,
       createdById: actor.id,
     });
@@ -469,22 +488,73 @@ export function createRuleService(deps: RuleServiceDeps) {
     return ahead;
   }
 
-  /** A person restores a removed person rule. */
+  /**
+   * The task of the lead for 1 event on a rule, on the transaction that writes the rule. So 1 event opens 1 task, and
+   * an event that fails opens none. The task gives the rule as facts, and the lead decides what changes.
+   *
+   * A rule for every team has no function, so it has no lead and no task. A guardrail of Hindsight OS is a setting
+   * of the Tools page, so it opens no task.
+   */
+  async function openRuleTaskWithin(tx: Executor, companyId: string, rule: Rule, event: RuleEvent, before?: repo.RuleRow): Promise<void> {
+    if (!rule.businessFunctionId || rule.source === "guardrail") return;
+    const facts: Fact[] =
+      event === "rule_removed"
+        ? [["Rule that the person removed", rule.text]]
+        : [
+            ["Rule of the person", rule.text],
+            ["Stage of the rule", rule.stageKey ?? "Each stage"],
+            ["Role of the rule", rule.roleKey ?? "Each role"],
+            ...(event === "rule_changed" && before
+              ? ([
+                  ["Rule before the change", before.text],
+                  ["Stage before the change", before.stageKey ?? "Each stage"],
+                  ["Role before the change", before.roleKey ?? "Each role"],
+                ] as const)
+              : []),
+          ];
+    const opened = await openTaskForLead(tx, deps, { companyId, businessFunctionId: rule.businessFunctionId, title: `${RULE_TASK_TITLE[event]}: ${rule.text}`, wake: event, facts });
+    if (!opened) log.warn("a rule of the person has no team lead to go to", { companyId, ruleId: rule.id, businessFunctionId: rule.businessFunctionId });
+  }
+
+  /**
+   * True when the lead of the rule's function proposed the rule in a run on a task that a note of the person opened.
+   * The lead checked the setup of the team before it proposed the rule, so the accept opens no second task.
+   */
+  async function leadCheckedTheSetup(tx: Executor, companyId: string, proposal: repo.RuleRow): Promise<boolean> {
+    if (proposal.createdByKind !== "agent" || !proposal.proposedOnTaskId || !proposal.businessFunctionId) return false;
+    if ((await leadOfFunction(tx, companyId, proposal.businessFunctionId)) !== proposal.createdById) return false;
+    const [task] = await tx.select({ noteSourceId: tasks.noteSourceId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, proposal.proposedOnTaskId))).limit(1);
+    return task?.noteSourceId != null;
+  }
+
+  /** A person restores a removed person rule. The restored rule is a rule that the person makes, so the lead gets its task. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
     const { rule, droppedKey } = await db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
-      return restoreWithin(tx, companyId, id, actor);
+      const before = (await historyWithin(tx, companyId, id)).at(-1)!;
+      const restored = await restoreWithin(tx, companyId, id, actor);
+      // A second restore of an active guardrail answers the active row, and no event happened.
+      if (before.status === "dropped") await openRuleTaskWithin(tx, companyId, restored.rule, "rule_made");
+      return restored;
     });
     log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
     return liveRule(db, companyId, rule);
   }
 
-  /** After the commit of a drop: when the chain replaced an older rule, the older rule comes back, as a restore does. */
+  /**
+   * After the commit of a drop: when the chain replaced an older rule, the older rule comes back, as a restore does.
+   * The drop opened the task of the lead, and `list_rules` shows the older rule. So this opens no second task.
+   */
   async function afterPersonDrop(companyId: string, rule: Rule, actor: Actor): Promise<void> {
     if (rule.source !== "person" || !rule.supersedesRuleKey) return;
     try {
       const older = (await historyWithin(db, companyId, rule.supersedesRuleKey)).at(-1);
-      if (older?.source === "person" && older.status === "dropped") await restore(companyId, older.id, actor);
+      if (older?.source !== "person" || older.status !== "dropped") return;
+      const restored = await db.transaction(async (tx) => {
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        return restoreWithin(tx, companyId, older.id, actor);
+      });
+      log.info("a rule came back after the remove of the rule that replaced it", { companyId, ruleId: restored.rule.id, droppedKey: restored.droppedKey });
     } catch (err) {
       log.warn("the older rule did not come back after a remove", { companyId, ruleId: rule.id, olderKey: rule.supersedesRuleKey, error: err instanceof Error ? err.message : String(err) });
     }
@@ -573,14 +643,15 @@ export function createRuleService(deps: RuleServiceDeps) {
           if (active) return toRule(tx, companyId, active);
         }
         const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: guardrail ? "guardrail" : "person", status: "active" }, actor);
+        await openRuleTaskWithin(tx, companyId, rule, "rule_made");
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
         return rule;
       });
       return liveRule(db, companyId, made);
     },
 
-    /** An agent proposes a rule. It waits for a person to accept it or drop it. */
-    async propose(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
+    /** An agent proposes a rule. It waits for a person to accept it or drop it. The row keeps the task of the agent's run. */
+    async propose(companyId: string, body: RuleCreateInput, actor: Actor, taskId: string | null): Promise<Rule> {
       const reason = reasonOf(body.reason);
       if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
       // An agent once proposed a permission with a destructive act, and the rule held every call it meant to allow.
@@ -593,31 +664,46 @@ export function createRuleService(deps: RuleServiceDeps) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
         }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: "proposed", status: "proposed" }, actor);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: "proposed", status: "proposed", proposedOnTaskId: taskId }, actor);
         log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
         return rule;
       });
       return liveRule(db, companyId, proposed);
     },
 
-    /** A person changes a rule. A change of effect, act or setting releases each request that no rule holds now. */
+    /**
+     * A person changes a rule. A change of effect, act or setting releases each request that no rule holds now.
+     *
+     * The lead gets a task when the text, the stage or the role changes. A change to a proposal makes it a rule, so
+     * the lead gets the task of a new rule. The lead gets no task for a proposal that it checked, when the person
+     * keeps its text, stage and role.
+     */
     async change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
         // The company lock makes two rule changes at once run one after the other, so each reads the other's rows.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const old = await repo.findRule(tx, companyId, id);
         const rule = await changeWithin(tx, companyId, id, change, actor);
+        if (old) {
+          const sameWords = rule.text === old.text && rule.stageKey === old.stageKey && rule.roleKey === old.roleKey;
+          if (old.status === "proposed") {
+            if (!sameWords || !(await leadCheckedTheSetup(tx, companyId, old))) await openRuleTaskWithin(tx, companyId, rule, "rule_made");
+          } else if (!sameWords) await openRuleTaskWithin(tx, companyId, rule, "rule_changed", old);
+        }
         return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
       return liveRule(db, companyId, rule);
     },
 
-    /** A person drops a rule. Each request that no rule holds now is released. */
+    /** A person drops a rule. Each request that no rule holds now is released. The lead gets a task when the rule was active. */
     async drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        const old = await repo.findRule(tx, companyId, id);
         const rule = await dropWithin(tx, companyId, id, actor, reason);
+        // The remove of a proposal removes no rule of the team.
+        if (old?.status === "active") await openRuleTaskWithin(tx, companyId, rule, "rule_removed");
         return { rule, release: await releaseHeldWithin(tx, companyId, rule.id) };
       });
       await releaseAfter(companyId, rule.id, release, RULE_REMOVED);
@@ -625,8 +711,18 @@ export function createRuleService(deps: RuleServiceDeps) {
       return liveRule(db, companyId, rule);
     },
 
+    /**
+     * A person accepts a rule that an agent proposed. The lead gets a task, unless the lead checked the setup before
+     * it proposed the rule. An accepted allow proposal sets a tool and keeps no rule, so it opens no task.
+     */
     async accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
-      return liveRule(db, companyId, await db.transaction((tx) => acceptWithin(tx, companyId, id, actor, reason)));
+      const accepted = await db.transaction(async (tx) => {
+        const proposal = await repo.findRule(tx, companyId, id);
+        const rule = await acceptWithin(tx, companyId, id, actor, reason);
+        if (proposal && rule.status === "active" && !(await leadCheckedTheSetup(tx, companyId, proposal))) await openRuleTaskWithin(tx, companyId, rule, "rule_made");
+        return rule;
+      });
+      return liveRule(db, companyId, accepted);
     },
 
     /**
@@ -643,6 +739,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         // Every act the server holds can stop asking from its card. A rule the server cannot see holds nothing.
         if (row.effect !== "hold" || row.act === null || !SERVER_HELD_ACTS.includes(row.act) || row.status !== "active") throw new ConflictError("This rule holds nothing that waits for you, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
         const dropped = await dropWithin(tx, companyId, id, actor, "The person asked the team to stop asking.");
+        await openRuleTaskWithin(tx, companyId, dropped, "rule_removed");
         log.info("a person stopped a hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
         return { dropped, release: await releaseHeldWithin(tx, companyId, dropped.id) };
       });

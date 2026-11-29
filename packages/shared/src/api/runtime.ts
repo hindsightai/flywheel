@@ -99,6 +99,12 @@ export const WakeReason = z.enum([
   "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. */
   "setup_change",
+  /** The person wrote a rule, accepted a proposed rule or restored a removed rule. The lead checks the setup against it. */
+  "rule_made",
+  /** The person changed the text, the stage or the role of a rule. The lead checks the setup against it. */
+  "rule_changed",
+  /** The person removed a rule. The lead decides which earlier changes to take back. */
+  "rule_removed",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 

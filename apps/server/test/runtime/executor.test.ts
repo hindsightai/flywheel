@@ -846,7 +846,7 @@ describe("rules in the run prompt", () => {
     await rules.create(companyId, { businessFunctionId: fn.id, text: "Never name a customer." }, person());
     await rules.create(companyId, { businessFunctionId: null, text: "Write in plain English." }, person());
     await rules.create(companyId, { businessFunctionId: other.id, text: "Post one video a day." }, person());
-    await rules.propose(companyId, { businessFunctionId: fn.id, text: "Cite every source.", reason: "Two cards had no source." }, person());
+    await rules.propose(companyId, { businessFunctionId: fn.id, text: "Cite every source.", reason: "Two cards had no source." }, person(), null);
     const dropped = await rules.create(companyId, { businessFunctionId: fn.id, text: "Ask before every search." }, person());
     await rules.drop(companyId, dropped.id, person());
     const changed = await rules.create(companyId, { businessFunctionId: fn.id, text: "Send one card a week." }, person());

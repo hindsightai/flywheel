@@ -629,7 +629,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A rule change reads each request the rule held again, and approves what nothing holds now. The tool layer reads a
   // held call again, and it is built below.
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
-  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
+  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, tasks });
   const personRules = createPersonRules({ db: deps.db });
   const personNotes = createPersonNotes({ db: deps.db });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personNotes });

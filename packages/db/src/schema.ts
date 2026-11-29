@@ -89,6 +89,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
   /** Plan Task C1: the person's note asks the lead to change the team's setup. Added by 0105. */
   "setup_change",
+  /** The person made, changed or removed a rule, and the lead checks the setup of the team against it. Added by 0138. */
+  "rule_made", "rule_changed", "rule_removed",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -5272,6 +5274,8 @@ export const rules = hos.table(
     quotes: jsonb("quotes").$type<RuleQuote[]>().notNull().default([]),
     /** The key of the rule a later note replaced with this chain. The first row gets it, and each later row copies it. */
     supersedesRuleKey: uuid("supersedes_rule_key"),
+    /** The task of the run in which an agent proposed this rule. Null on each other row. */
+    proposedOnTaskId: uuid("proposed_on_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
     /** When a later row replaced this row. Null on the current row. */

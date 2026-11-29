@@ -1,10 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { deliverableTypes, tasks, teams, workProducts, type Database } from "@hindsight-os/db";
 import type { Logger } from "../log";
-import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { DecideResult, DecideService } from "./decide";
 import { D1_INSTRUCTIONS, D1_OPTIONS, type NoteSort } from "./decide-instructions";
+import { openTaskForLead } from "./lead-tasks";
 import type { NoteSource, ReadNote } from "./person-notes";
 import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
@@ -50,7 +50,6 @@ const ANSWER_IN_WORDS: Record<NoteSort, string> = {
 const isBrief = (source: NoteSource) => source.sourceId.startsWith("brief:");
 
 const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   const { db, log } = deps;
@@ -80,11 +79,6 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
    * at most 1 task: a second route of the note finds the task of the first and opens nothing.
    */
   async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null): Promise<void> {
-    const lead = await leadOfFunction(db, note.companyId, note.businessFunctionId);
-    if (!lead) {
-      log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
-      return;
-    }
     const answer =
       d1?.answer != null && d1.confidence != null
         ? ([
@@ -101,16 +95,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`note:${note.companyId}:${note.sourceId}`}, 0))`);
       const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, note.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1);
       if (open) return;
-      await deps.tasks.openTriggered(tx, {
+      const opened = await openTaskForLead(tx, deps, {
         companyId: note.companyId,
         businessFunctionId: note.businessFunctionId,
-        agentId: lead,
-        title: cut(`Decide what this note changes: ${note.text.replace(/\s+/g, " ")}`, 200),
-        start: { wake: "setup_change" },
+        title: `Decide what this note changes: ${note.text}`,
+        wake: "setup_change",
         facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...about, ...answer],
-        skill: "changing-how-the-team-works",
-        links: { noteSourceId: note.sourceId },
+        noteSourceId: note.sourceId,
       });
+      if (!opened) log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
     });
   }
 
