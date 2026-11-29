@@ -24,8 +24,8 @@
     "sha256": "985b209782c0841c80c447d0290f547db77a8a15181091adc7eef61799151c4c"
   },
   "changing-the-plan": {
-    "version": "11",
-    "sha256": "fb80587aaa9c6632b183f188541182869066c690ddc7d9fb713b9038c5a97a38"
+    "version": "12",
+    "sha256": "707de0dc575acea3eccef7620ab61b7f4b22de4ee614bab531e727cd25c2ea8f"
   },
   "checking-a-search-page-before-it-goes-out": {
     "version": "3",
@@ -172,7 +172,7 @@
     "sha256": "a2e6190a85da2677d5756f77d9ccb1662b09eb959c2c6762bc840cb8f257d721"
   },
   "writing-the-first-plan": {
-    "version": "6",
-    "sha256": "0fcf7822b56f38768a40cbcc6a522b18021f2c346f9aa57f4b65aa9b9f0fcb31"
+    "version": "7",
+    "sha256": "427e63aee6c083ba6daf5a972f697798b7cd7b710112bc0aa09acac072090f38"
   }
 }

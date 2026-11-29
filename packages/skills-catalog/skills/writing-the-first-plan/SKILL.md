@@ -1,18 +1,39 @@
 ---
 name: writing-the-first-plan
-description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here which questions the plan answers, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 6
+description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here who reads the plan, which 2 parts the plan has, which records to create in place of plan text, and what to create when the plan is accepted."
+version: 7
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
 
 # Writing the first plan
 
-Answer each question below in the plan, in your own words. Choose your own headings.
+## What the plan is
 
-The person reads the plan, and each goal, hypothesis, rule and reason that you write for it. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
+The plan says what the team of the function does, and why that work reaches the target.
+
+The plan has 2 kinds of reader.
+
+- The person reads the plan and decides whether to accept it. After the person accepts, you hire the agents and start the work.
+- Each agent of the function gets the plan in its prompt on each task. The agent follows the plan unless a rule says otherwise.
+
+You change the plan later with the skill `changing-the-plan`, when a result shows that the approach must change.
+
+So the plan has 2 parts. The first part is for the person. The second part says how the team works.
+
+The person reads the plan, and each goal, hypothesis, rule and reason that you write for it. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`. That section applies to both parts. Write no name of a tool, no key of a document and no name of a field. Write no identifier of a task. Call a document by its title.
+
+Choose your own headings. Give each main heading of the plan the same level.
 
 Keep the goals, the hypotheses, the routines and the agents of your team out of the plan. List in the plan only the agents that the team does not have yet. Put that list under the heading "Agents to hire". The person sees those agents on the approval card.
+
+## The length of the plan
+
+The prompt of each task of the function holds the plan. So each line of the plan costs on each task. The prompt shows only the first 20,000 characters.
+
+- Write at most 12 sentences in the first part.
+- Keep in the second part only what an agent needs on each task.
+- Leave out how you found a fact. Leave out what 1 task or 1 stage needs.
 
 ## Before you write the plan
 
@@ -27,6 +48,26 @@ The task "Write the plan" gives the facts of the function. It gives the person's
 7. When the task gives a strategy document, do the research and write that document first. Use the skill that the task gives for it. Write every section from figures that you read, and give the source of each figure.
 
 The person reads the strategy document with the plan and accepts the 2 together. The processes of the plan carry out the strategy.
+
+## The first part of the plan
+
+Write this part after you answered the questions of the second part. Put it first in the plan, under 1 heading.
+
+The person must be able to decide from this part alone. Answer these questions in it, in this order.
+
+- What does the team do, and which result does the work aim at, by which day?
+- What does the person see, and when? Give the day of the first result, and how often a result comes after it.
+- What does the team need from the person? Say what stops when the person does not give it.
+- What does the work cost? List the agents that the team hires. Give a sum of money only when you read that sum.
+- What does the person decide when the person accepts the plan?
+
+For the last question, say what starts after the person accepts. Say that a later change of the plan needs no approval.
+
+The pages of the function show the first lines of this part as the summary of the plan. Answer the first question in the first 2 sentences.
+
+## The second part of the plan
+
+Answer each question of the steps 1 to 8 below in the plan, in your own words.
 
 ## 1. The measure
 
@@ -122,7 +163,7 @@ Write a preference of the person on the whole approach in the plan. Write a meth
 
 ## When the plan is complete
 
-Save the plan with `write_plan`. Give the `businessFunctionId` of the task and the reason for the change. Ask the person to accept the plan with `request_plan_approval`. Give the `businessFunctionId` from the Plan section of your prompt. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.
+Read the first part against the second part. Make each sentence of the first part agree with the second part. Save the plan with `write_plan`. Give the `businessFunctionId` of the task and the reason for the change. Ask the person to accept the plan with `request_plan_approval`. Give the `businessFunctionId` from the Plan section of your prompt. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.
 
 ## When the plan is accepted
 

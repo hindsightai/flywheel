@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
 description: "Open this when you lead a business function and the plan must change: the person tells the team something new about the work, a rule changes the approach, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
-version: 11
+version: 12
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -23,17 +23,30 @@ Change the plan for these events only:
 - You find the same fault in several work products of 1 stage. Change how that stage is done, with the skill `changing-how-the-team-works`.
 - The person adds a rule that changes nothing in the approach. Every agent of the team reads the rules in its prompt.
 
+## Who reads a changed plan
+
+The skill `writing-the-first-plan` says who reads the plan and which 2 parts the plan has.
+
+- Each agent of the function gets the changed plan in its prompt from its next task.
+- The person sees on the page of the plan that the plan changed. The page shows your reason and each changed line.
+
 ## How to change the plan
 
 1. Read the current plan.
 2. Change only the part that the event affects. Keep the other parts word for word.
-3. Call `write_plan` with the whole plan. Give the event as the reason: what the person said, or the reading with its day.
+3. Read the first part of the plan, which is for the person, against the change. Write again each sentence of it that is no longer true.
+4. When the plan has no first part for the person, write that part as the skill `writing-the-first-plan` says.
+5. Call `write_plan` with the whole plan. Give the event as the reason: what the person said, or the reading with its day.
+
+The person reads the reason. Write the reason in 3 sentences at most. Say what changes in the work of the team. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`. That section applies to the reason and to each changed line.
 
 `write_plan` keeps the reason of each revision. Do not write a list of past events or past faults in the plan.
 
 Keep a requirement of 1 stage out of the plan. The skill `changing-how-the-team-works` says where each other change goes.
 
-A revision of an accepted plan needs no approval. Give the reason for each revision.
+A revision of an accepted plan needs no approval. So the reason is how the person learns of the change. Give the reason for each revision.
+
+Each line of the plan costs on each task of the function. Add a line only when an agent needs it on each task. Keep the first part within the limit that the skill `writing-the-first-plan` sets.
 
 The prompt shows the first 20,000 characters of the plan. When the prompt cuts the plan, make it shorter.
 

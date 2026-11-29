@@ -194,6 +194,24 @@ describe("the shipped skills", () => {
       for (const tool of ["propose_north_star_change", "propose_hypothesis", "set_goal", "list_hypotheses", "schedule_work"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
+    /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
+    it("says who reads the plan, and asks for a first part from which the person can decide", () => {
+      const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
+      expect(String(skill.frontmatter.version)).toBe("7");
+      const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
+      expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
+      expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");
+      expect(body()).toContain("Write at most 12 sentences in the first part.");
+      expect(body()).toContain("Write no name of a tool, no key of a document and no name of a field. Write no identifier of a task.");
+      // The web app reads the agents to hire from a main heading, so each main heading has the same level.
+      expect(body()).toContain("Give each main heading of the plan the same level.");
+      expect(first).toContain("The person must be able to decide from this part alone.");
+      expect(first.match(/^- .+\?/gm)).toHaveLength(5);
+      const change = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!.files[0]!.body;
+      expect(change).toContain("Write again each sentence of it that is no longer true.");
+      expect(change).toContain("The person reads the reason.");
+    });
+
     it("names no domain and supplies no answer an agent can copy", () => {
       expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
       expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
@@ -309,7 +327,7 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("11");
+    expect(String(skill.frontmatter.version)).toBe("12");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
     expect(body).toContain("For each routine, decide which documents each of its runs needs.");
