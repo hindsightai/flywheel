@@ -126,15 +126,6 @@ export async function main() {
   // with a time cap. A refresh writes `{}` for a tool with no annotations, so the next boot opens no session.
   void services.toolCatalogStart.run().catch((err) => log.error("could not read the tool catalogs and the waiting calls again", { error: describeError(err) }));
 
-  // Every team bank gets the bank template. Then each person rule is a directive in its team's bank, and a failed
-  // write waits for this resync. The template writes `person-outranks` too, so the two run one after the other.
-  // Neither one holds the start of the server, and each logs a bank that fails.
-  void services.teamBanks
-    .syncAllTemplates()
-    .catch((err) => log.error("could not write the bank template", { error: describeError(err) }))
-    .then(() => services.personRules.syncAllDirectives())
-    .catch((err) => log.error("could not write the directives of the person rules", { error: describeError(err) }));
-
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
   // company's data and its agents' keys to lose.

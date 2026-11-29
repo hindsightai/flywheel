@@ -143,8 +143,6 @@ export function createTeamService(deps: TeamServiceDeps) {
       const teamId = newId();
       const bank = teamBanks ? await teamBanks.ensure(company, { id: teamId, slug: input.slug, hindsightBankId: null }) : null;
       const id = await db.transaction((tx) => createWithin(tx, companyId, input, { id: teamId, hindsightBankId: bank?.bankId ?? null }));
-      // The bank was made before the team row, so `ensure` could not store its id. Now the team exists.
-      if (bank) deps.banks?.bankCreated?.(companyId, id);
       return one(companyId, id);
     },
 

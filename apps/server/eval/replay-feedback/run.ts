@@ -15,6 +15,7 @@ import { createRealHindsight, health, type HindsightBanks } from "@hindsight-os/
 import { TaskCreate } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../../test/support/fixtures";
+import { keyOfRule } from "../../src/repos/rules";
 import { createTestContext, type TestContext } from "../../test/support/harness";
 
 /** A number under this fails the run. */
@@ -208,8 +209,8 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
     const real = hits.filter((hit) => hit.kind !== "claimed" && hit.kind !== "tried");
     outcomes.set(n, real);
     if (real.length === 0) failedNotes.add(n);
-    const [row] = await ctx.db.select({ id: rules.id, text: rules.text }).from(rules).where(and(eq(rules.companyId, companyId), sql`${rules.quotes} @> ${JSON.stringify([{ sourceId }])}::jsonb`)).limit(1);
-    const key = row ? await ctx.services.personRules.ruleKeyOf(companyId, row.id) : null;
+    const [row] = await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), sql`${rules.quotes} @> ${JSON.stringify([{ sourceId }])}::jsonb`)).limit(1);
+    const key = row ? await keyOfRule(ctx.db, companyId, row) : null;
     if (key) keyOf.set(n, key);
     if (row && real.some((hit) => hit.kind === "new" || hit.kind === "replaces")) ruleOf.set(n, row.text);
   }

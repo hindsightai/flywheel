@@ -62,8 +62,8 @@ const recordingLog = () => {
   return { warnings, log };
 };
 /** A router of its own, with the notes and the tasks of the test context. */
-const routerWith = (over: { decide?: Pick<DecideService, "decide">; log?: Logger; readNote?: typeof ctx.services.personRules.readNote } = {}) =>
-  createFeedbackRouter({ db: ctx.db, log: over.log ?? silentLog, decide: over.decide ?? ctx.services.decide, notes: { readNote: over.readNote ?? ctx.services.personRules.readNote }, tasks: ctx.services.tasks });
+const routerWith = (over: { decide?: Pick<DecideService, "decide">; log?: Logger; readNote?: typeof ctx.services.personNotes.readNote } = {}) =>
+  createFeedbackRouter({ db: ctx.db, log: over.log ?? silentLog, decide: over.decide ?? ctx.services.decide, notes: { readNote: over.readNote ?? ctx.services.personNotes.readNote }, tasks: ctx.services.tasks });
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 5000;
   for (;;) {
@@ -227,7 +227,7 @@ describe("the task for the team lead", () => {
     answer("general", 0.95);
     const task = await aTask();
     const withVersion = (marked: string | null) => async (source: { companyId: string; sourceId: string }) => {
-      const note = await ctx.services.personRules.readNote(source);
+      const note = await ctx.services.personNotes.readNote(source);
       return note && { ...note, version: { workProductTitle: "Piece one", revisionNumber: 3, marked } };
     };
     const marked = await comment(task.id, "Note twenty.");

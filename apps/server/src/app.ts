@@ -145,7 +145,8 @@ import { createDecisionService } from "./services/decisions";
 import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
-import { createRuleService, type PersonRuleHooks } from "./services/rules";
+import { createRuleService } from "./services/rules";
+import { createPersonNotes } from "./services/person-notes";
 import { createPersonRules } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
@@ -626,18 +627,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A rule change reads each request the rule held again, and approves what nothing holds now. The tool layer reads a
   // held call again, and it is built below.
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
-  // Plan Part C, Task C4: an edit, a remove and a restore of a person rule reach Hindsight through the person rules, built below.
-  const personRuleHooksRef: { current: PersonRuleHooks | null } = { current: null };
-  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks });
-  const setupChanges = createSetupChangeService({ db: deps.db, notes: personRules });
-  personRuleHooksRef.current = personRules;
-  // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
-  banks.bankCreated = (companyId, teamId) => {
-    void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
-  };
+  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
+  const personRules = createPersonRules({ db: deps.db });
+  const personNotes = createPersonNotes({ db: deps.db });
+  const setupChanges = createSetupChangeService({ db: deps.db, notes: personNotes });
   // D1 sorts each note of the person. The note stays on its task, or the team lead gets a task.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, notes: personRules, tasks });
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, notes: personNotes, tasks });
   noteRouterRef.route = (source) => feedbackRouter.route(source);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
@@ -908,7 +903,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, decide, feedbackRouter, setupChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, personNotes, decide, feedbackRouter, setupChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

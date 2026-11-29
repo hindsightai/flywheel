@@ -5,7 +5,7 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { DecideResult, DecideService } from "./decide";
 import { D1_INSTRUCTIONS, D1_OPTIONS, type NoteSort } from "./decide-instructions";
-import type { NoteSource, ReadNote } from "./person-rules";
+import type { NoteSource, ReadNote } from "./person-notes";
 import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
 

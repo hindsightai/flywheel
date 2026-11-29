@@ -170,10 +170,10 @@ const bankOf = (installed: { teamSlug: string }) => `hos-acme-${installed.teamSl
 
 /** Part A: an install makes the bank of its team. */
 describe("the bank of an installed team", () => {
-  it("an install makes the team's bank, with the directive of the template", async () => {
+  it("an install makes the team's bank", async () => {
     const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     expect(res.status).toBe(201);
-    expect([...ctx.hindsight.banks.get(bankOf(body))!.directives.keys()]).toContain("person-outranks");
+    expect(ctx.hindsight.banks.has(bankOf(body))).toBe(true);
   });
 
   it("the team bank's reflect mission is the purpose in the team's plan", async () => {

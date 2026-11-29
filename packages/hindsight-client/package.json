@@ -7,8 +7,7 @@
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": {
     "@hindsight-os/shared": "workspace:*",
-    "@vectorize-io/hindsight-client": "1.0.0",
-    "zod": "^4.6.7"
+    "@vectorize-io/hindsight-client": "1.0.0"
   },
   "devDependencies": { "@types/node": "^24.10.0", "vitest": "^5.0.5" }
 }

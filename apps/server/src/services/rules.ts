@@ -21,19 +21,6 @@ export interface RuleServiceDeps {
   requests?: Pick<InteractionService, "releaseByRule"> | undefined;
   /** Reads the hold of a waiting request again. The checks act through services built after this one, so `app.ts` fills it in. */
   holdNow?: { current: HoldNowCheck | null } | undefined;
-  /** What a change of a person rule does after the commit. The person rules are built after this service, so `app.ts` fills it in. */
-  personRules?: { current: PersonRuleHooks | null } | undefined;
-}
-
-/**
- * Plan Part C, Task C4: the work after the commit when a person edits, removes or restores a person rule. Each
- * method never throws.
- */
-export interface PersonRuleHooks {
-  /** The key of the rule that this row belongs to: the id of the first row of its chain. */
-  ruleKeyOf(companyId: string, ruleId: string): Promise<string | null>;
-  /** The bank holds the directive of the rule when it is active, and none when it is not. */
-  syncDirective(companyId: string, key: string): Promise<void>;
 }
 
 /** What a rule change hands its caller: the requests to approve, and the requests to refuse with the reason, after the commit. */
@@ -482,48 +469,24 @@ export function createRuleService(deps: RuleServiceDeps) {
     return ahead;
   }
 
-  /** After the commit: the directive of a person rule that changed or came back is synced. */
-  async function afterPersonEdit(companyId: string, rule: Rule): Promise<void> {
-    const hooks = deps.personRules?.current;
-    if (!hooks || rule.source !== "person") return;
-    try {
-      const key = await hooks.ruleKeyOf(companyId, rule.id);
-      if (!key) return;
-      await hooks.syncDirective(companyId, key);
-    } catch (err) {
-      log.warn("a person rule did not reach Hindsight after a change", { companyId, ruleId: rule.id, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  /** A person restores a removed person rule. Its directive is synced. */
+  /** A person restores a removed person rule. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
     const { rule, droppedKey } = await db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       return restoreWithin(tx, companyId, id, actor);
     });
     log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
-    await afterPersonEdit(companyId, rule);
-    // The older rule that the restored rule replaced goes again, and so does its directive.
-    if (droppedKey) await deps.personRules?.current?.syncDirective(companyId, droppedKey);
     return liveRule(db, companyId, rule);
   }
 
-  /**
-   * After the commit of a drop: the directive goes. When the chain replaced an older rule, the older rule comes back,
-   * as a restore does.
-   */
+  /** After the commit of a drop: when the chain replaced an older rule, the older rule comes back, as a restore does. */
   async function afterPersonDrop(companyId: string, rule: Rule, actor: Actor): Promise<void> {
-    const hooks = deps.personRules?.current;
-    if (!hooks || rule.source !== "person") return;
-    const key = await hooks.ruleKeyOf(companyId, rule.id).catch(() => null);
-    if (!key) return;
-    await hooks.syncDirective(companyId, key);
-    if (!rule.supersedesRuleKey) return;
+    if (rule.source !== "person" || !rule.supersedesRuleKey) return;
     try {
       const older = (await historyWithin(db, companyId, rule.supersedesRuleKey)).at(-1);
       if (older?.source === "person" && older.status === "dropped") await restore(companyId, older.id, actor);
     } catch (err) {
-      log.warn("the older rule did not come back after a remove", { companyId, ruleKey: key, olderKey: rule.supersedesRuleKey, error: err instanceof Error ? err.message : String(err) });
+      log.warn("the older rule did not come back after a remove", { companyId, ruleId: rule.id, olderKey: rule.supersedesRuleKey, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -647,7 +610,6 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
-      await afterPersonEdit(companyId, rule);
       return liveRule(db, companyId, rule);
     },
 

@@ -350,7 +350,7 @@ describe("a message becoming work, and work becoming a message", () => {
     // Each route asks D1 one time, and the decision row holds the source of the note.
     const sorted = (await ctx.db.select().from(decisions).where(eq(decisions.companyId, company.id))).map((row) => row.subjectRef!);
     expect(sorted.map((sourceId) => sourceId.split(":")[0]).sort()).toEqual(["brief", "comment"]);
-    const notes = await Promise.all(sorted.map((sourceId) => ctx.services.personRules.readNote({ companyId: company.id, sourceId })));
+    const notes = await Promise.all(sorted.map((sourceId) => ctx.services.personNotes.readNote({ companyId: company.id, sourceId })));
     expect(notes.map((note) => note?.businessFunctionId)).toEqual([fn.id, fn.id]);
     expect((await ctx.db.select().from(rules).where(eq(rules.companyId, company.id))).filter((row) => row.source === "person")).toEqual([]);
   });

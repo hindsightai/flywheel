@@ -8,7 +8,6 @@ import { teamOfFunctionId } from "../repos/function-of-task";
 import { findTeam, listTeams, type TeamRow } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { BANK_TEMPLATE } from "./bank-template";
 import { activeNorthStarOf } from "./north-stars";
 
 export interface TeamBankDeps {
@@ -101,18 +100,9 @@ export function createTeamBanks(deps: TeamBankDeps) {
   async function ensure(company: CompanyRow, team: Pick<TeamRow, "id" | "slug" | "hindsightBankId">): Promise<OrganizationBank> {
     const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
     await writeBank(target, company, team.id);
-    // A failed import does not fail the create. It is logged, and the next boot resync applies the template.
-    try {
-      await target.hindsight.importTemplate(target.bankId, BANK_TEMPLATE);
-    } catch (err) {
-      log.error("the bank template did not reach a team bank", { companyId: company.id, teamId: team.id, bankId: target.bankId, error: err instanceof Error ? err.message : String(err) });
-    }
     if (team.hindsightBankId !== target.bankId) {
-      const stored = await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id))).returning({ id: teams.id });
+      await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id)));
       log.info("team bank created", { companyId: company.id, teamId: team.id, bankId: target.bankId });
-      // The new bank gets the directives of the person rules, after this call answers. A team
-      // that the caller has not inserted yet has no row here. The caller fires `bankCreated` after its insert.
-      if (stored.length > 0) banks.bankCreated?.(company.id, team.id);
     }
     return target;
   }
@@ -195,33 +185,6 @@ export function createTeamBanks(deps: TeamBankDeps) {
       } catch (err) {
         log.warn("the team banks did not take the plan's purpose", { companyId, pipelineId, error: err instanceof Error ? err.message : String(err) });
       }
-    },
-
-    /**
-     * At boot: each team bank, one after the other, gets the template. A bank that fails is logged, and the
-     * next bank goes on. Answers the number of banks that took it. This never throws.
-     */
-    async syncAllTemplates(): Promise<number> {
-      let synced = 0;
-      try {
-        const rows = await db.select().from(teams).where(isNotNull(teams.hindsightBankId));
-        const companies = new Map<string, CompanyRow | null>();
-        for (const team of rows) {
-          try {
-            if (!companies.has(team.companyId)) companies.set(team.companyId, await findCompanyById(db, team.companyId));
-            const company = companies.get(team.companyId);
-            if (!company) continue;
-            const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
-            await target.hindsight.importTemplate(target.bankId, BANK_TEMPLATE);
-            synced += 1;
-          } catch (err) {
-            log.error("the bank template did not reach a team bank", { companyId: team.companyId, teamId: team.id, bankId: team.hindsightBankId, error: err instanceof Error ? err.message : String(err) });
-          }
-        }
-      } catch (err) {
-        log.error("the bank templates did not reach Hindsight", { error: err instanceof Error ? err.message : String(err) });
-      }
-      return synced;
     },
 
     /** The organization's disposition changed: every team bank takes it. Throws on the first Hindsight failure. */

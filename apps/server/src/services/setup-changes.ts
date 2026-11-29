@@ -1,14 +1,14 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { businessFunctions, tasks, users, type Database } from "@hindsight-os/db";
 import type { SetupChange } from "@hindsight-os/shared";
-import type { PersonRules } from "./person-rules";
+import type { PersonNotes } from "./person-notes";
 import { NotFoundError } from "../errors";
 import { findTeam } from "../repos/teams";
 
 export interface SetupChangeDeps {
   db: Database;
   /** Reads the note of the person behind a setup change. */
-  notes?: Pick<PersonRules, "readNote"> | undefined;
+  notes?: Pick<PersonNotes, "readNote"> | undefined;
 }
 
 /** The most setup changes the settings show. */

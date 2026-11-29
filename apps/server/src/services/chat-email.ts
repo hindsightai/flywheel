@@ -9,7 +9,7 @@ import { AgentMailApiError, readAgentMailEvent, verifyAgentMailSignature, type A
 import { closeDelivery, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
 import type { ChatChannelsService } from "./chat-channels";
 import type { NoteRouter } from "./feedback-router";
-import type { NoteSource } from "./person-rules";
+import type { NoteSource } from "./person-notes";
 import type { TaskService } from "./tasks";
 import type { ToolConnectionsService } from "./tool-connections";
 

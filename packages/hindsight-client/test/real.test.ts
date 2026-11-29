@@ -16,22 +16,8 @@ describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url ?? ""} (c
     await hs.deleteBank(bankId);
   });
 
-  it("provisions, takes the template and a directive, resyncs, and deletes idempotently", async () => {
-    const outranks = { name: "person-outranks", content: "A rule from the person comes first.", priority: 1000, isActive: true, tags: [] };
-    const rule = { name: "rule:contract", content: "Give the price in each answer.", priority: 500, isActive: true, tags: [] };
+  it("provisions, resyncs, and deletes idempotently", async () => {
     await hs.ensureBank({ bankId, reflectMission: "Ship one great video a week", disposition });
-    await hs.importTemplate(bankId, { directives: [outranks] });
-    await hs.importTemplate(bankId, { directives: [outranks] });
-    expect((await hs.listDirectives(bankId)).map((d) => d.name)).toEqual(["person-outranks"]);
-
-    const made = await hs.writeDirective(bankId, rule, null);
-    const changed = await hs.writeDirective(bankId, { ...rule, content: "Give the price and the date in each answer." }, made.id);
-    expect(changed.id).toBe(made.id);
-    expect((await hs.listDirectives(bankId)).find((d) => d.id === made.id)?.content).toBe("Give the price and the date in each answer.");
-    await hs.deleteDirective(bankId, made.id);
-    await expect(hs.deleteDirective(bankId, made.id)).resolves.toBeUndefined();
-    expect((await hs.listDirectives(bankId)).map((d) => d.name)).toEqual(["person-outranks"]);
-
     await expect(hs.ensureBank({ bankId, reflectMission: "Ship two great videos a week", disposition: { ...disposition, empathy: 1 } })).resolves.toBeUndefined();
     await hs.deleteBank(bankId);
     await expect(hs.deleteBank(bankId)).resolves.toBeUndefined();
