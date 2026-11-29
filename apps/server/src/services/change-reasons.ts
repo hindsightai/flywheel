@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { tasks, type Executor } from "@hindsight-os/db";
+import { rules, tasks, type Executor } from "@hindsight-os/db";
 import type { ChangeReason, ChangeReasonKind, TaskStatus, WakeReason } from "@hindsight-os/shared";
-import { REASON_WAKES, REMOVED_RULE_FACT, RULE_FACT } from "./lead-tasks";
+import { REASON_WAKES, RULE_BEFORE_FACT } from "./lead-tasks";
 import type { PersonNotes } from "./person-notes";
 import { factOf } from "./triggered-tasks";
 
@@ -67,20 +67,21 @@ export async function tasksUnderReason(db: Executor, companyId: string, reasonTa
 type ReasonDeps = { db: Executor; notes: Pick<PersonNotes, "readNote"> };
 
 /** The words of a note: its text, its writer, its date and the task that it is on. Null when the server cannot read the note. */
-async function noteInWords(deps: ReasonDeps, companyId: string, sourceId: string): Promise<Pick<ChangeReason, "text" | "personName" | "at" | "writtenOn"> | null> {
+async function noteInWords(deps: ReasonDeps, companyId: string, sourceId: string): Promise<Pick<ChangeReason, "text" | "personName" | "at" | "writtenOn" | "rule"> | null> {
   const note = await deps.notes.readNote({ companyId, sourceId }).catch(() => null);
   if (!note) return null;
   const [on] = await deps.db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, note.taskId))).limit(1);
-  return { text: note.text, personName: note.speaker, at: note.at.toISOString(), writtenOn: on ?? null };
+  return { text: note.text, personName: note.speaker, at: note.at.toISOString(), writtenOn: on ?? null, rule: null };
 }
 
 /**
  * The reason of a reason task in words. A note gives its text, its writer, its date and the task that it is on. A
- * rule gives its text from the facts of the lead's task. Null when the task is no reason task of the organization.
+ * rule gives its text and its stage from the row of the rule. Only the text before a change comes from the facts of
+ * the lead's task, because no row of the task keeps it. Null when the task is no reason task of the organization.
  */
 export async function reasonInWords(deps: ReasonDeps, companyId: string, reasonTaskId: string): Promise<ChangeReason | null> {
   const [task] = await deps.db
-    .select({ id: tasks.id, identifier: tasks.identifier, description: tasks.description, openedWith: tasks.openedWith, noteSourceId: tasks.noteSourceId, createdAt: tasks.createdAt })
+    .select({ id: tasks.id, identifier: tasks.identifier, description: tasks.description, openedWith: tasks.openedWith, noteSourceId: tasks.noteSourceId, ruleId: tasks.ruleId, createdAt: tasks.createdAt })
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, reasonTaskId)))
     .limit(1);
@@ -88,10 +89,12 @@ export async function reasonInWords(deps: ReasonDeps, companyId: string, reasonT
   const kind = KIND_OF_WAKE[task.openedWith];
   const base = { taskId: task.id, identifier: task.identifier, kind, noteSourceId: task.noteSourceId };
   if (kind !== "note") {
-    return { ...base, text: factOf(task.description, kind === "rule_removed" ? REMOVED_RULE_FACT : RULE_FACT), personName: null, at: task.createdAt.toISOString(), writtenOn: null };
+    const [rule] = task.ruleId ? await deps.db.select({ id: rules.id, text: rules.text, stageKey: rules.stageKey }).from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, task.ruleId))).limit(1) : [];
+    const textBefore = kind === "rule_changed" ? factOf(task.description, RULE_BEFORE_FACT) : null;
+    return { ...base, text: rule?.text ?? null, personName: null, at: task.createdAt.toISOString(), writtenOn: null, rule: rule ? { id: rule.id, stageKey: rule.stageKey, textBefore } : null };
   }
   const words = task.noteSourceId ? await noteInWords(deps, companyId, task.noteSourceId) : null;
-  return { ...base, ...(words ?? { text: null, personName: null, at: task.createdAt.toISOString(), writtenOn: null }) };
+  return { ...base, ...(words ?? { text: null, personName: null, at: task.createdAt.toISOString(), writtenOn: null, rule: null }) };
 }
 
 /** The reason in words of a note that opened no task for the lead. Null when the server cannot read the note. */

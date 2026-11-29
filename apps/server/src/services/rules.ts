@@ -10,7 +10,7 @@ import { findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction,
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
-import { openTaskForLead, REMOVED_RULE_FACT, RULE_FACT } from "./lead-tasks";
+import { openTaskForLead, RULE_BEFORE_FACT } from "./lead-tasks";
 import type { HoldNowCheck } from "./rule-release";
 import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
 import { insertAuditEvent } from "../repos/tool-audit-events";
@@ -499,20 +499,20 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (!rule.businessFunctionId || rule.source === "guardrail") return;
     const facts: Fact[] =
       event === "rule_removed"
-        ? [[REMOVED_RULE_FACT, rule.text]]
+        ? [["Rule that the person removed", rule.text]]
         : [
-            [RULE_FACT, rule.text],
+            ["Rule of the person", rule.text],
             ["Stage of the rule", rule.stageKey ?? "Each stage"],
             ["Role of the rule", rule.roleKey ?? "Each role"],
             ...(event === "rule_changed" && before
               ? ([
-                  ["Rule before the change", before.text],
+                  [RULE_BEFORE_FACT, before.text],
                   ["Stage before the change", before.stageKey ?? "Each stage"],
                   ["Role before the change", before.roleKey ?? "Each role"],
                 ] as const)
               : []),
           ];
-    const opened = await openTaskForLead(tx, deps, { companyId, businessFunctionId: rule.businessFunctionId, title: `${RULE_TASK_TITLE[event]}: ${rule.text}`, wake: event, facts });
+    const opened = await openTaskForLead(tx, deps, { companyId, businessFunctionId: rule.businessFunctionId, title: `${RULE_TASK_TITLE[event]}: ${rule.text}`, wake: event, facts, ruleId: rule.id });
     if (!opened) log.warn("a rule of the person has no team lead to go to", { companyId, ruleId: rule.id, businessFunctionId: rule.businessFunctionId });
   }
 

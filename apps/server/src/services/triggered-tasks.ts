@@ -17,7 +17,7 @@ export interface TriggeredTask {
   /** The slug of the skill that holds the method. The description gives it as the last fact. */
   skill: string;
   /** The columns that 1 kind of task sets. They go to `createWithin` as they are. */
-  links?: { goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; noteSourceId?: string };
+  links?: { goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; noteSourceId?: string; ruleId?: string };
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();

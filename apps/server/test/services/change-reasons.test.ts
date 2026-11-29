@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { tasks, teams } from "@hindsight-os/db";
+import { rules, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type Task, type WakeReason } from "@hindsight-os/shared";
 import { reasonInWords, reasonTaskOf } from "../../src/services/change-reasons";
 import { factOf, factsDescription } from "../../src/services/triggered-tasks";
@@ -81,22 +81,46 @@ describe("the reason in words", () => {
 
   it("gives no text for a note that is gone, with the date of the lead's task", async () => {
     const reason = await aTask("Decide what this note changes", { openedWith: "setup_change", noteSourceId: "comment:00000000-0000-4000-8000-000000000000" });
-    expect(await reasonInWords(deps(), companyId, reason.id)).toMatchObject({ kind: "note", text: null, personName: null, writtenOn: null, at: reason.createdAt });
+    expect(await reasonInWords(deps(), companyId, reason.id)).toMatchObject({ kind: "note", text: null, personName: null, writtenOn: null, rule: null, at: reason.createdAt });
   });
 
-  it("gives the text of a rule that the person made, changed and removed", async () => {
-    const rule = await ctx.services.rules.create(companyId, { text: "Rule one.", businessFunctionId: functionId }, person());
-    await ctx.services.rules.change(companyId, rule.id, { text: "Rule one,\nchanged." }, person());
-    const [current] = (await ctx.services.rules.list(companyId)).filter((row) => row.text === "Rule one,\nchanged.");
-    await ctx.services.rules.drop(companyId, current!.id, person());
+  /** A rule that the person makes, changes and removes. Gives the 3 tasks of the lead, oldest first, and the 3 rows of the rule. */
+  const aRuleWithItsTasks = async () => {
+    const made = await ctx.services.rules.create(companyId, { text: "Rule one.", businessFunctionId: functionId }, person());
+    const changed = await ctx.services.rules.change(companyId, made.id, { text: "Rule one,\nchanged.", stageKey: "check" }, person());
+    const removed = await ctx.services.rules.drop(companyId, changed.id, person());
     const opened = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.openedWith, ["rule_made", "rule_changed", "rule_removed"]))).orderBy(tasks.createdAt, tasks.identifier);
+    return { opened, made, changed, removed };
+  };
+
+  it("gives the text and the stage of a rule that the person made, changed and removed, from the row of the rule", async () => {
+    const { opened, made, changed, removed } = await aRuleWithItsTasks();
+    expect(opened.map((task) => task.ruleId)).toEqual([made.id, changed.id, removed.id]);
     const words = await Promise.all(opened.map((task) => reasonInWords(deps(), companyId, task.id)));
-    expect(words.map((reason) => [reason!.kind, reason!.text])).toEqual([
-      ["rule_made", "Rule one."],
-      ["rule_changed", "Rule one,\nchanged."],
-      ["rule_removed", "Rule one,\nchanged."],
+    expect(words.map((reason) => [reason!.kind, reason!.text, reason!.rule])).toEqual([
+      ["rule_made", "Rule one.", { id: made.id, stageKey: null, textBefore: null }],
+      ["rule_changed", "Rule one,\nchanged.", { id: changed.id, stageKey: "check", textBefore: "Rule one." }],
+      ["rule_removed", "Rule one,\nchanged.", { id: removed.id, stageKey: "check", textBefore: null }],
     ]);
     expect(words[0]).toMatchObject({ personName: null, noteSourceId: null, writtenOn: null, at: opened[0]!.createdAt.toISOString() });
+  });
+
+  it("keeps the text of a rule when an edit of the description of the lead's task loses the facts", async () => {
+    const { opened } = await aRuleWithItsTasks();
+    await ctx.db.update(tasks).set({ description: "Other words." }).where(eq(tasks.companyId, companyId));
+    const words = await Promise.all(opened.map((task) => reasonInWords(deps(), companyId, task.id)));
+    expect(words.map((reason) => [reason!.text, reason!.rule?.textBefore])).toEqual([
+      ["Rule one.", null],
+      ["Rule one,\nchanged.", null],
+      ["Rule one,\nchanged.", null],
+    ]);
+  });
+
+  it("gives no text and no rule when the row of the rule is gone", async () => {
+    const { opened } = await aRuleWithItsTasks();
+    await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
+    expect((await ctx.db.select({ ruleId: tasks.ruleId }).from(tasks).where(inArray(tasks.id, opened.map((task) => task.id)))).map((task) => task.ruleId)).toEqual([null, null, null]);
+    expect(await reasonInWords(deps(), companyId, opened[1]!.id)).toMatchObject({ kind: "rule_changed", text: null, rule: null });
   });
 
   it("is null for a task that is no reason task", async () => {

@@ -125,7 +125,7 @@ describe("what the team did for a note", () => {
     const { sourceId, noted } = await aNote("Note two.", "this-work", 0.88);
     const body = await changesFor(`noteSourceId=${encodeURIComponent(sourceId)}`);
     expect(body).toEqual({
-      reason: { taskId: null, identifier: null, kind: "note", text: "Note two.", personName: ctx.operator.displayName, at: expect.any(String), noteSourceId: sourceId, writtenOn: { identifier: noted.identifier, title: "A task" } },
+      reason: { taskId: null, identifier: null, kind: "note", text: "Note two.", personName: ctx.operator.displayName, at: expect.any(String), noteSourceId: sourceId, writtenOn: { identifier: noted.identifier, title: "A task" }, rule: null },
       sorting: { answer: "this-work", confidence: 0.88 },
       stayedOnItsTask: true,
       leadTask: null,
@@ -208,7 +208,7 @@ describe("the history of a stage", () => {
     expect(body.skillText).toBe(byPerson);
     expect(body.nextBefore).toBeNull();
     const skill = { id: skillId, slug: "writing-a-draft", name: "writing-a-draft" };
-    const reason = { taskId: leadTask.id, identifier: leadTask.identifier, kind: "note", text: "Note one.", personName: ctx.operator.displayName, at: expect.any(String), noteSourceId: sourceId, writtenOn: { identifier: expect.any(String), title: "A task" } };
+    const reason = { taskId: leadTask.id, identifier: leadTask.identifier, kind: "note", text: "Note one.", personName: ctx.operator.displayName, at: expect.any(String), noteSourceId: sourceId, writtenOn: { identifier: expect.any(String), title: "A task" }, rule: null };
     const thePerson = { kind: "person", id: ctx.operator.id, name: ctx.operator.displayName };
     const theLead = { kind: "agent", id: lead.id, name: "Lead" };
     expect(body.items).toEqual([

@@ -60,6 +60,7 @@ export const noteReason = (overrides: Partial<ChangeReason> = {}): ChangeReason 
   at: "2026-11-23T09:00:00.000Z",
   noteSourceId: "comment:1",
   writtenOn: { identifier: "ACME-3", title: "LongMemEval explained" },
+  rule: null,
   ...overrides,
 });
 

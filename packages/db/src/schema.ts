@@ -601,6 +601,11 @@ export const tasks = hos.table(
      */
     noteSourceId: text("note_source_id"),
     /**
+     * The rule that opened this task for the lead: the row that the person made, changed or removed. Null for every
+     * other task, and for a rule whose row is gone.
+     */
+    ruleId: uuid("rule_id").references((): AnyPgColumn => rules.id, { onDelete: "set null" }),
+    /**
      * Part E: an agent wrote this task for the next stage. It waits until the work product enters that stage. Entry
      * clears it.
      */

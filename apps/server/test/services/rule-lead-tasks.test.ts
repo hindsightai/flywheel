@@ -47,10 +47,10 @@ const aLeadTask = (noteSourceId?: string) =>
 
 describe("a rule that the person writes by hand", () => {
   it("opens 1 task for the lead of its function, with the text, the stage and the role as facts, and a wake", async () => {
-    await aRule("Rule one.");
+    const rule = await aRule("Rule one.");
     const opened = await ruleTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, businessFunctionId: functionId, openedWith: "rule_made", noteSourceId: null, title: "Check the setup of the team against this new rule: Rule one." });
+    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, businessFunctionId: functionId, openedWith: "rule_made", noteSourceId: null, ruleId: rule.id, title: "Check the setup of the team against this new rule: Rule one." });
     expectFactLines(opened[0]!.description, SKILL);
     expect(opened[0]!.description.split("\n")).toEqual(["- Rule of the person: Rule one.", "- Stage of the rule: Each stage", "- Role of the rule: Each role", `- Skill: ${SKILL}`]);
     expect(await wakesOf("rule_made")).toHaveLength(1);

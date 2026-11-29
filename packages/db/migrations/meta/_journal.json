@@ -981,6 +981,13 @@
       "when": 1795933534092,
       "tag": "0139_skill_version_task",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1795937726306,
+      "tag": "0140_rule_task_rule",
+      "breakpoints": true
     }
   ]
 }

@@ -10,10 +10,8 @@ export const SETUP_SKILL = "changing-how-the-team-works";
 /** The wake reasons of the tasks that the server opens for the lead. Each such task is the reason of the changes made on it. */
 export const REASON_WAKES = ["setup_change", "rule_made", "rule_changed", "rule_removed"] as const satisfies readonly WakeReason[];
 
-/** The label of the fact that holds the text of a rule that the person made or changed. */
-export const RULE_FACT = "Rule of the person";
-/** The label of the fact that holds the text of a rule that the person removed. */
-export const REMOVED_RULE_FACT = "Rule that the person removed";
+/** The label of the fact that holds the text of a rule before the person changed it. The row of the rule holds the text after the change. */
+export const RULE_BEFORE_FACT = "Rule before the change";
 
 /** The longest title of a task. */
 const TITLE_MAX = 200;
@@ -27,6 +25,8 @@ export interface LeadTask {
   facts: readonly Fact[];
   /** The note of the person that opens the task. Left out for each other reason. */
   noteSourceId?: string;
+  /** The rule of the person that opens the task: the row that the person made, changed or removed. Left out for a note. */
+  ruleId?: string;
 }
 
 /**
@@ -46,6 +46,6 @@ export async function openTaskForLead(tx: Executor, deps: { tasks: Pick<TaskServ
     start: { wake: input.wake },
     facts: input.facts,
     skill: SETUP_SKILL,
-    ...(input.noteSourceId ? { links: { noteSourceId: input.noteSourceId } } : {}),
+    links: { ...(input.noteSourceId ? { noteSourceId: input.noteSourceId } : {}), ...(input.ruleId ? { ruleId: input.ruleId } : {}) },
   });
 }
