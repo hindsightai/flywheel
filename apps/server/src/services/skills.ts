@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -16,6 +16,7 @@ import {
   skillTestRuns,
   skillVersions,
   skills,
+  stageChanges,
   tasks,
   teams,
   type Database,
@@ -461,6 +462,38 @@ export function createSkillService(deps: SkillServiceDeps) {
       const role = solution.roles.find((candidate) => candidate.lead);
       if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId);
     }
+  }
+
+  /**
+   * Each stage of the function with no skill gets the skill of the step with its key in the catalog entry. The team
+   * gets its copy of the skill, as on an install. Answers the keys of the stages that got a skill.
+   *
+   * A stage with a skill keeps it. A stage whose skill a person or the lead changed stays as they left it: the change
+   * has a row in `stage_changes`. A stage whose key is on no step of the entry stays with no skill. A copy that the
+   * team turned off goes to no stage. The step changes no other part of a stage.
+   */
+  async function giveStageSkillsWithin(tx: Executor, fn: { companyId: string; teamId: string; pipelineId: string | null; solutionKey: string }): Promise<string[]> {
+    const solution = findSolution(fn.solutionKey);
+    if (!solution || !fn.pipelineId) return [];
+    const skillChanged = tx.select({ id: stageChanges.id }).from(stageChanges).where(and(eq(stageChanges.stageId, pipelineStages.id), eq(stageChanges.field, "skill")));
+    const stages = await tx
+      .select({ id: pipelineStages.id, key: pipelineStages.key })
+      .from(pipelineStages)
+      .where(and(eq(pipelineStages.companyId, fn.companyId), eq(pipelineStages.pipelineId, fn.pipelineId), isNull(pipelineStages.skillId), notExists(skillChanged)))
+      .orderBy(asc(pipelineStages.position));
+    const given: string[] = [];
+    for (const stage of stages) {
+      const slug = solution.steps.find((step) => step.key === stage.key)?.skill;
+      if (!slug) continue;
+      const entry = service.entryFor(slug, solution.key);
+      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${slug}, and nothing ships one`, { field: "skills", slug });
+      const skillId = await installForAgentsWithin(tx, fn.companyId, fn.teamId, entry, [], null);
+      const [copy] = await tx.select({ enabled: skills.enabled }).from(skills).where(eq(skills.id, skillId)).limit(1);
+      if (!copy?.enabled) continue;
+      await tx.update(pipelineStages).set({ skillId, updatedAt: now() }).where(eq(pipelineStages.id, stage.id));
+      given.push(stage.key);
+    }
+    return given;
   }
 
   /**
@@ -1232,6 +1265,22 @@ export function createSkillService(deps: SkillServiceDeps) {
           await db.transaction((tx) => giveLeadSkillsWithin(tx, row.companyId, row.id));
         } catch (err) {
           log.error("could not give the lead of a team the skills of a lead", { companyId: row.companyId, teamId: row.id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    },
+
+    /**
+     * The start of the server: each stage with no skill gets the skill of its step in the catalog entry. A function
+     * installed before its entry gave skills to its steps gets them here. 1 function that fails does not stop the others.
+     */
+    async giveStageSkillsAll(): Promise<void> {
+      const rows = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId, teamId: businessFunctions.teamId, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(isNotNull(businessFunctions.pipelineId));
+      for (const row of rows) {
+        try {
+          const given = await db.transaction((tx) => giveStageSkillsWithin(tx, row));
+          if (given.length > 0) log.info("the stages of a function got the skills of their steps", { companyId: row.companyId, businessFunctionId: row.id, stageKeys: given });
+        } catch (err) {
+          log.error("could not give the stages of a function the skills of their steps", { companyId: row.companyId, businessFunctionId: row.id, error: err instanceof Error ? err.message : String(err) });
         }
       }
     },
