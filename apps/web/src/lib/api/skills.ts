@@ -15,6 +15,7 @@ import {
   SkillTestRun,
   SkillTestRunList,
   SkillUpdateUnedited,
+  SkillVersionCompare,
   type CatalogInstall,
   type SkillSourceCreate,
   type SkillTestInputWrite,
@@ -89,6 +90,13 @@ export function useForkSkill(companyId: string) {
 }
 export function useResetSkill(companyId: string) {
   return useSkillWrite(companyId, ({ skillId, versionNumber }: { skillId: string; versionNumber: number }) => apiFetch(`/companies/${companyId}/skills/${skillId}/versions/${versionNumber}/reset`, { method: "POST", schema: SkillDetail }));
+}
+/** The `SKILL.md` of version `versionNumber` against version `against`, part by part. */
+export function useSkillVersionCompare(companyId: string, skillId: string, versionNumber: number, against: number) {
+  return useQuery({
+    queryKey: queryKeys.skillVersionCompare(companyId, skillId, versionNumber, against),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skills/${skillId}/versions/${versionNumber}/compare?against=${against}`, { schema: SkillVersionCompare, signal }),
+  });
 }
 export function useInstallUpdate(companyId: string) {
   return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/skills/${skillId}/install-update`, { method: "POST", schema: SkillDetail }));

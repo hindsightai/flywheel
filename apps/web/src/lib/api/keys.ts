@@ -132,6 +132,8 @@ export const queryKeys = {
   pipelines: (companyId: string) => ["company", companyId, "pipelines", "list"] as const,
   pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "pipelines", "one", pipelineId] as const,
   pipelineHealth: (companyId: string, pipelineId: string) => ["company", companyId, "pipelines", "health", pipelineId] as const,
+  /** One stage with the text of its skill and its history. */
+  stageHistory: (companyId: string, pipelineId: string, stageId: string) => ["company", companyId, "pipelines", "stage-history", pipelineId, stageId] as const,
   /** P6b W12: skills, under one prefix — installing one changes the list, the catalog and an agent's set at once. */
   skillsRoot: (companyId: string) => ["company", companyId, "skills"] as const,
   skills: (companyId: string) => ["company", companyId, "skills", "list"] as const,
@@ -142,6 +144,7 @@ export const queryKeys = {
   skillTestInputs: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-inputs", skillId] as const,
   skillTestRuns: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-runs", skillId] as const,
   skillComments: (companyId: string, skillId: string) => ["company", companyId, "skills", "comments", skillId] as const,
+  skillVersionCompare: (companyId: string, skillId: string, versionNumber: number, against: number) => ["company", companyId, "skills", "compare", skillId, versionNumber, against] as const,
   /** Plan Task G1: the weekly count of the memory writes that nothing reads. */
   /** Plan Task C5: the setup changes the lead made after a note of the person. */
   setupChanges: (companyId: string, teamId: string) => ["company", companyId, "setup-changes", teamId] as const,

@@ -1,10 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Pipeline,
   PipelineHealth,
   PipelineList,
+  StageHistory,
   type PipelineStageCreate,
   type PipelineStagePatch,
   type PipelineTransition,
@@ -47,6 +48,20 @@ export function usePipelineHealth(companyId: string, pipelineId: string, enabled
     queryKey: queryKeys.pipelineHealth(companyId, pipelineId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines/${pipelineId}/health`, { schema: PipelineHealth, signal }),
     enabled,
+  });
+}
+
+/**
+ * One stage in full, with the text of its skill and its history, newest first. A page holds 50 items. A screen asks
+ * for the history of a stage when it shows that stage.
+ */
+export function useStageHistory(companyId: string, pipelineId: string, stageId: string) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.stageHistory(companyId, pipelineId, stageId),
+    queryFn: ({ pageParam, signal }) =>
+      apiFetch(`/companies/${companyId}/pipelines/${pipelineId}/stages/${stageId}/history${pageParam ? `?before=${encodeURIComponent(pageParam)}` : ""}`, { schema: StageHistory, signal }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextBefore ?? undefined,
   });
 }
 
