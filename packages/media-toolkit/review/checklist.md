@@ -64,7 +64,7 @@ that channel's documents, not here.
   Reason: a crisp, perfect "4K" still next to period scans reads as generated
   and breaks the spell. No `qc` check: sharpness
   and flat-area noise did not set such a still apart from the stills the
-  person accepted, so this is a
+  boss accepted, so this is a
   judgment at phone size and at 100%, beside the nearest real scan.
 
 ### Legibility at real sizes
@@ -100,7 +100,7 @@ that channel's documents, not here.
 - Scene joins: play every change of place or time with the sound on. Default: the new picture lands in the pause,
   about 0.25 s or more before the next line (`qc joins`, which reads crossfades and wipes too, at the point half done), the old shot has stopped moving by then, and the incoming
   line says how we got there; a verbless fragment opening a new place ("Seat eighteen E, last row.") is a defect.
-  Why: the person said so. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
+  Why: the boss said so. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
 - On-screen text stays up at least 0.3 s per word and never under 1.2 s.
 - At most 3 flashes in any second.
 - Check frames around every cue (`qc frames`), not only scene starts.
@@ -205,7 +205,7 @@ reviewer runs it again.
   <project>/build/timeline.json` clean (run it next to `qc holds`). The
   animation explains how the thing works; the real images show the real
   thing. Each real item carries its source tag and is credited in the
-  upload text. Reason: the person found a long form hard to watch when it
+  upload text. Reason: the boss found a long form hard to watch when it
   is only animation for 10 minutes and asked for real photos, archive
   footage and clips through every chapter, not one near the start. The real-footage limits are under "Take joins and the look of generated images".
 - Consistency between scenes: the same palette, line widths (scaled with
@@ -232,7 +232,7 @@ Read the narration as one paragraph, with no beat numbers and no line breaks. Li
 - The turn given away, such as a "short answer" right after the hook, or a surprising detail explained in the very next line. A plain explanation at its place in the story is fine.
 - A strange or surprising detail cancelled in the next line by a hedge, a joke or "nobody knows why". Tell the explanation honestly, but later, as what it is.
 
-Reason: viewers leave a video that reads as a list. The person sent back scripts as "listy" four times before these checks were written.
+Reason: viewers leave a video that reads as a list. The boss sent back scripts as "listy" four times before these checks were written.
 
 ## Take joins and the look of generated images
 

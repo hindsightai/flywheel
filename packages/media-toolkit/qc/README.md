@@ -90,7 +90,7 @@ error.
   lines around it, such as digital silence between lines of a take with room tone), a step (the level changing over
   30 dB within 5 ms of a clip edge) and a take jump (two takes meeting with their speech more than 3 dB apart). A
   voice that gets brighter or darker across a take join is a note. Two more, anywhere between the first and the
-  last word (MEDAA-436, the person's Villisca note: "the narration audibly chops between takes" and a stutter at 6:16):
+  last word (MEDAA-436, the boss's Villisca note: "the narration audibly chops between takes" and a stutter at 6:16):
   - silence: 30 ms or more at or under -90 dBFS (digital silence: the room tone and breath switch off), with the level
     the sound switches back on at. A gap of digital silence is reported as silence, not also as a drop-out.
   - a scrap: a burst of voice 0.05 to 0.15 s long (frames within 18 dB of the narration's median speech level, dips
@@ -105,7 +105,7 @@ error.
 - `joins` finds the hard picture cuts in the video (ffmpeg scene score) and takes the word times from the timeline.
   A cut in a pause of 0.3 s or more after a sentence ends is a join: it prints the time since the last word and to
   the next word, and fails when the new picture arrives less than `--lead` (default 0.25 s) before the next word.
-  In the person's measure (MEDAA-417) shots cut at `cue(next line) - 0.1` held the whole pause on the old picture and
+  In the boss's measure (MEDAA-417) shots cut at `cue(next line) - 0.1` held the whole pause on the old picture and
   landed about 3 frames before the word, and `pace` passed them. Cuts inside a sentence are listed as not judged (a
   cut on an action word is a choice). It checks the picture only; beds and effects are not in the timeline.
   Only our own edits are judged (MEDAA-519): a picture change inside a `footage()` clip (the timeline's
@@ -136,7 +136,7 @@ error.
   `HOLD start-end: the same picture on screen N s of M s` with a sheet of four stills for each hold over `--max` s
   (the format's `hold_max_s`: 10 for a Short, 20 for long form), then with `--timeline` (a video-engine
   timeline's scene chapters) or `--chapters` (an upload text's `2:05 Title` lines) each chapter's longest hold, and
-  exits 1 when a hold is over the limit. 11 minutes take about 100 s. Made for MEDAA-391 (the person's Villisca
+  exits 1 when a hold is over the limit. 11 minutes take about 100 s. Made for MEDAA-391 (the boss's Villisca
   note: one newspaper page from 2:34 to 3:32).
 - `realmedia` reads the engine's record of the real photos and clips on screen (`real_media` in
   `build/timeline.json`, written by the picture render from `photo()` and `footage()`; video-engine README, Real
@@ -147,7 +147,7 @@ error.
   clip at most 30 s; a Short: a claim-risk clip at most 15 s); `--min-items`, `--max-gap` (0 turns it off),
   `--claim-share` and `--claim-clip-max` change them. It exits 1 on a defect, and on a timeline that has no record
   for the aspect (a build from before 2026-10-14, or a part render), since nothing shows its real media. It does
-  not look at the pixels: a real photo drawn with plain `image()` does not count. Made for MEDAA-429 (the person's
+  not look at the pixels: a real photo drawn with plain `image()` does not count. Made for MEDAA-429 (the boss's
   note on MEDAA-419).
 - `coldview` sends only the finished video to Gemini (`gemini-3.8-flash`,
   `--model` to change) in one `generateContent` request, with the format's

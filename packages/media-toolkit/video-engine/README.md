@@ -101,7 +101,7 @@ Long renders that hang Chromium under load: render in parts (`--from/--to --part
 
 ## Real photos and footage
 
-A long form that is only animation is hard to watch for ten minutes (the person, MEDAA-419): the animation explains how
+A long form that is only animation is hard to watch for ten minutes (the boss, MEDAA-419): the animation explains how
 the thing works, and real photos, archive footage and clips show the real thing, in every chapter. `engine/media.js`
 gives every scene, in every channel and format:
 
@@ -333,7 +333,7 @@ engine, so the music needs no license or credit. None has a kick drum, because a
 | `keys` | Lo-fi and calm, for relaxed explainers | Swung electric piano chords (ninths, thirteenths), round bass, soft brushes and hats, tape wobble, dull top end | 80 |
 | `pluck` | Bright and playful, for light explainers | Ukulele strums, pizzicato bass, a pizzicato melody and its answer, woodblock on 2 and 4 | 116 |
 | `retro` | Pixel-art videos that want normal music with an 8-bit touch | The `keys` bed (swung electric piano, round bass, brushes) with a soft pulse arpeggio and a triangle lead on top | 100 |
-| `chip` | A deliberate chiptune beat (the person preferred `retro` for pixel-art Shorts) | Square bass, soft pulse arpeggios, a triangle lead | 100 |
+| `chip` | A deliberate chiptune beat (the boss preferred `retro` for pixel-art Shorts) | Square bass, soft pulse arpeggios, a triangle lead | 100 |
 
 `mallet` takes `bpm`, `seed`, `loop`, `sections` (`[[cue, 'reef' | 'blueprint' | 'tension'], ...]`),
 `stops` and `stings`. `drone`, `musicbox`, `pulse`, `keys` and `pluck` (`engine/styles.py`) take `bpm`, `seed`, `loop`,
@@ -647,7 +647,7 @@ tests/         test_engine.py test_compose.py test_kit.py test_formats.py test_f
 
 - Written scores and the library styles were checked by measurement (loudness, clipping, hits on cues, notes on the
   beat grid, the dip under speech, and an audio-text model's mood scores; the SoundFont player against FluidSynth).
-  A person must still listen to each video's music against the voice.
+  The boss must still listen to each video's music against the voice.
 - The SoundFont player leaves out the LFOs (vibrato), pitch envelopes and the chorus and reverb sends; the filter
   envelope is approximated by blending two filters.
 - No thumbnails, stock-footage search, avatars, uploading or scheduling. Real footage the researcher found plays

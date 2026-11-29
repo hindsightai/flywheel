@@ -34,7 +34,7 @@ anywhere else: `tests/test_one_engine.py` fails on a comparison with `'short'`, 
    its brief names another. When Gemini cannot narrate after its retries, the local voice reads the whole narration
    and the build facts say so (`narration_fallback`). Do not stop to ask how to narrate: the engine always has a voice
    while `hos-say` is installed. Check `narrated_by` and `narration_engine` in `build/short-facts.txt` and say which
-   engine and voice read it. Takes are cached by text, so a reworded line re-reads only its take. A person still has
+   engine and voice read it. Takes are cached by text, so a reworded line re-reads only its take. The boss still has
    to listen to the voice and the music; you cannot. Cue times come from the local recognizer (about 0.1 s). When a
    `heavy` command is on PATH, renders wait for its `cpu-heavy` slot; `heavy status` shows the queue. A long-form
    final may be encoded on an Intel Arc GPU when the machine has one, else on the CPU as
@@ -75,7 +75,7 @@ Text-to-speech hygiene (engines read these unpredictably):
   identifier with underscores, a foreign name that needs its accent). Captions keep the written form.
 - Periods and commas set the pacing; a question mark raises the pitch.
 - An unfinished last sentence (an open-loop ending) may be read with a falling pitch, or the voice may finish it
-  itself. The engine cuts words the voice adds after the script's last word and prints a warning; a person listens
+  itself. The engine cuts words the voice adds after the script's last word and prints a warning; the boss listens
   to the seam before it ships.
 
 Titles name the topic; no part numbers. Keep every visible name fictional unless the video is about a real thing.
@@ -94,7 +94,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 - Animations start on the word, but a cut between sentences belongs in the pause before the line: about the middle
   of the pause, at least 0.25 s before the line's first word, with the outgoing shot settled. A cut at
   `cue('<next line>') - 0.1` leaves the whole pause on the old picture and lands on the word, which reads as a
-  jump. `qc joins final.mp4 --timeline build/timeline.json` fails each such cut (the person, MEDAA-417).
+  jump. `qc joins final.mp4 --timeline build/timeline.json` fails each such cut (the boss, MEDAA-417).
 - Never use absolute seconds in `scenes.js`. Real voice timing differs from the `--no-voice` estimate and moves
   whenever the text changes.
 - The stage has no crossfade between visual scenes and no chapter tag by default: films change sets behind a
@@ -112,7 +112,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 
 - Each video's music is written for that video: write `SCORE` in `script.py` (README, Written scores; start from
   `examples/scores/`). The library styles (`MUSIC = {'style': ...}`) are a fallback, and a build that uses one warns.
-  This is the default from the person's feedback (2026-10-13): videos kept the same songs, and some did not fit their
+  This is the default from the boss's feedback (2026-10-13): videos kept the same songs, and some did not fit their
   channel (an eerie bed under a playful explainer).
 - Write for the channel and for the beats of this video. The moods come from the channel file (`channel.json`).
   Name the channel and mood in the score; the build warns when the mood, a
@@ -149,7 +149,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 - `set()` replaces an element's whole transform, so call it once per element per frame with everything it needs.
 - SVG `drawOn` needs a solid stroke; dashed strokes fade instead of drawing.
 - STT differences: "500" vs "five hundred" and hyphenated compounds are harmless. A real mismatch goes on the list of
-  what a person must hear before you change text: regenerated sections often sound like a different voice.
+  what the boss must hear before you change text: regenerated sections often sound like a different voice.
 - ElevenLabs: free tier has no commercial licence and no library voices over the API. Never print, log or commit the key;
   it comes only from `ELEVENLABS_API_KEY`.
 - Do not run two builds on one project folder at once; they share `build/`.
@@ -233,7 +233,7 @@ A long-form video is told in chapters, and the engine reads them from `script.py
   before the next.
 - The upload text lists the chapters with their start times from `build/timeline.json`.
 - Put real photos and footage in every chapter, at least 2 real items each and no stretch over about 45 s without
-  one (the person, MEDAA-419): draw them with `photo()` and `footage()` (README, Real photos and footage), never plain
+  one (the boss, MEDAA-419): draw them with `photo()` and `footage()` (README, Real photos and footage), never plain
   `image()`, so the build records them, and run `qc realmedia <video> --timeline build/timeline.json`.
 
 A Short can have chapters too; nothing in the engine stops it. The format's `chapters` value only sets the default
