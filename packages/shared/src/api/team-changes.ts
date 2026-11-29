@@ -107,13 +107,19 @@ export type ReasonChangesQuery = z.infer<typeof ReasonChangesQuery>;
 export const STAGE_HISTORY_PAGE = 50;
 
 /**
- * One item of the history of a stage: a version of the skill that the stage uses now, or a change to the stage.
- * `reason` is the reason of the task on which an agent made the change. It is null for a change with no such task.
+ * One item of the history of a stage: a version of the skill that the stage uses now, a change to the stage, or an
+ * event of a rule of the stage. `reason` is the reason of the task on which an agent made the change. It is null for
+ * a change with no such task.
+ *
+ * A rule gives the item `made` when it becomes active on the stage, and `removed` when a person removes it there. The
+ * writer of `made` is the person who made the rule, or the agent that proposed it. `reason` is then the reason of the
+ * task on which the agent proposed it. A change of the text of a rule gives no item.
  */
 export const StageHistoryItem = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("skill_version"), ...SkillVersionFields, reason: ChangeReason.nullable() }),
     z.object({ kind: z.literal("stage_change"), ...StageChangeFields, reason: ChangeReason.nullable() }),
+    z.object({ kind: z.literal("rule"), at: z.iso.datetime(), event: z.enum(["made", "removed"]), ruleId: Id, text: z.string(), writer: ChangeWriter, reason: ChangeReason.nullable() }),
   ])
   .meta({ id: "StageHistoryItem" });
 export type StageHistoryItem = z.infer<typeof StageHistoryItem>;

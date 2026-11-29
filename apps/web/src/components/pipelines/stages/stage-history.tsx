@@ -14,10 +14,12 @@ import { useWriterWords } from "./writer-words";
 
 type SkillVersionItem = Extract<StageHistoryItem, { kind: "skill_version" }>;
 type StageChangeItem = Extract<StageHistoryItem, { kind: "stage_change" }>;
+type RuleItem = Extract<StageHistoryItem, { kind: "rule" }>;
 type Compared = Pick<SkillVersionItem, "skill" | "versionNumber"> & { against: number };
 
 /**
- * The history of 1 stage, newest first: each version of its skill and each change to the stage. `currentVersion` is
+ * The history of 1 stage, newest first: each version of its skill, each change to the stage, and each rule that
+ * became active on the stage or that a person removed. `currentVersion` is
  * the version of the skill that the stage uses now. Only that version offers the way back to the version before.
  * `onWentBack` runs after the person went back, so the caller loads the history again.
  */
@@ -49,8 +51,10 @@ export function StageHistoryList({
             </time>
             {item.kind === "skill_version" ? (
               <SkillVersionRow item={item} newest={item.versionNumber === currentVersion} onCompare={(against) => setCompared({ skill: item.skill, versionNumber: item.versionNumber, against })} onWentBack={onWentBack} />
-            ) : (
+            ) : item.kind === "stage_change" ? (
               <StageChangeRow item={item} />
+            ) : (
+              <RuleRow item={item} />
             )}
           </li>
         ))}
@@ -97,6 +101,20 @@ function StageChangeRow({ item }: { item: StageChangeItem }) {
         <dt className="text-muted-foreground">{t("now")}</dt>
         <dd className="break-words text-foreground">{item.now ?? t("noValue")}</dd>
       </dl>
+      <Reason reason={item.reason} />
+    </div>
+  );
+}
+
+/** A rule of the stage: who made it or removed it, and its text. A rule that an agent proposed gives the agent, and the day is the day that the rule became active. */
+function RuleRow({ item }: { item: RuleItem }) {
+  const t = useTranslations("pipelines.history");
+  const writer = useWriterWords()(item.writer);
+  const event = item.event === "removed" ? "removed" : item.writer.kind === "agent" ? "proposed" : "made";
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <p>{t(`rule.${event}`, { writer: writer.name })}</p>
+      <p className="max-w-[64ch] break-words text-foreground">{item.text}</p>
       <Reason reason={item.reason} />
     </div>
   );

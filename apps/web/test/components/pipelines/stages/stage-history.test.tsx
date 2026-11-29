@@ -5,7 +5,7 @@ import { api, company, ids, me } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { StageHistoryList } from "../../../../src/components/pipelines/stages/stage-history";
-import { noteReason, skillVersionItem, stageChangeItem, stageSkillId } from "../../../../src/components/pipelines/test-fixtures";
+import { noteReason, ruleItem, skillVersionItem, stageChangeItem, stageSkillId } from "../../../../src/components/pipelines/test-fixtures";
 import { detail } from "../../../../src/components/skills/test-fixtures";
 
 type Props = Partial<Parameters<typeof StageHistoryList>[0]>;
@@ -88,6 +88,26 @@ describe("the history of a stage", () => {
     show({ items: [stageChangeItem({ field: "owner", earlier: null, now: "Writer" })] });
     expect(screen.getByText("Editor changed the owner of this stage.")).toBeInTheDocument();
     expect(screen.getByText("Earlier").nextElementSibling).toHaveTextContent("None");
+  });
+
+  it("shows a rule that a person made for the stage, with its text and the day", () => {
+    show({ items: [ruleItem()] });
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByText("Dana made a rule for this stage.")).toBeInTheDocument();
+    expect(within(row).getByText("Put the full link to the preview at the top.")).toBeInTheDocument();
+    expect(within(row).getByText("Nov 21")).toBeInTheDocument();
+  });
+
+  it("calls the reader You when the reader removed the rule", async () => {
+    show({ items: [ruleItem({ event: "removed", writer: { kind: "person", id: ids.operator, name: "Local Operator" } })] }, [{ path: api("/me"), body: me() }]);
+    expect(await screen.findByText("You removed a rule of this stage.")).toBeInTheDocument();
+  });
+
+  it("gives the agent that proposed a rule, and the note that the agent worked from", () => {
+    show({ items: [ruleItem({ writer: { kind: "agent", id: ids.operator, name: "Editor" }, reason: noteReason({ text: "Show the address of the live page." }) })] });
+    expect(screen.getByText("Editor proposed a rule for this stage. The rule became active on this day.")).toBeInTheDocument();
+    expect(screen.getByText("“Show the address of the live page.”")).toBeInTheDocument();
+    expect(screen.getByText('Your note on "LongMemEval explained".')).toBeInTheDocument();
   });
 
   it("offers the compare on each version with a version before, and the way back only on the newest version", () => {

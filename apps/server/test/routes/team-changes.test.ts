@@ -188,7 +188,8 @@ describe("the history of a stage", () => {
     expect(staged.status, await staged.clone().text()).toBe(200);
     const byPerson = skillMd("# One", "Text by the person.");
     await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: byPerson }], summary: "An edit by the person" }, person());
-    await ctx.db.insert(rules).values({ id: newId(), companyId, businessFunctionId: functionId, text: "Rule of the draft.", stageKey: "draft", effect: "hold", source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
+    const rule = { id: newId() };
+    await ctx.db.insert(rules).values({ id: rule.id, companyId, businessFunctionId: functionId, text: "Rule of the draft.", stageKey: "draft", effect: "hold", source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
 
     const body = await historyOf("draft");
     expect(body.businessFunctionId).toBe(functionId);
@@ -212,12 +213,53 @@ describe("the history of a stage", () => {
     const thePerson = { kind: "person", id: ctx.operator.id, name: ctx.operator.displayName };
     const theLead = { kind: "agent", id: lead.id, name: "Lead" };
     expect(body.items).toEqual([
+      { kind: "rule", at: expect.any(String), event: "made", ruleId: rule.id, text: "Rule of the draft.", writer: thePerson, reason: null },
       { kind: "skill_version", at: expect.any(String), skill, versionNumber: 3, versionBefore: 2, writer: thePerson, reasonText: "An edit by the person", parts: { added: 0, changed: 1, removed: 2, partsBefore: 3 }, reason: null },
       { kind: "stage_change", at: expect.any(String), field: "description", earlier: "Write the draft.", now: "Write the draft with part three.", writer: theLead, reason },
       { kind: "skill_version", at: expect.any(String), skill, versionNumber: 2, versionBefore: 1, writer: theLead, reasonText: "The note asks for part three.", parts: { added: 1, changed: 1, removed: 0, partsBefore: 2 }, reason },
       { kind: "stage_change", at: expect.any(String), field: "skill", earlier: null, now: "writing-a-draft", writer: thePerson, reason: null },
       { kind: "skill_version", at: expect.any(String), skill, versionNumber: 1, versionBefore: null, writer: thePerson, reasonText: "Created", parts: { added: 2, changed: 0, removed: 0, partsBefore: 0 }, reason: null },
     ]);
+  });
+
+  it("gives 1 item when a rule becomes active on the stage and 1 item when a person removes it, and none for a change of its text", async () => {
+    const rulesOf = () => ctx.services.rules;
+    const forEachStage = await rulesOf().create(companyId, { businessFunctionId: functionId, text: "Rule one." }, person());
+    const made = await rulesOf().change(companyId, forEachStage.id, { stageKey: "done" }, person());
+    const changed = await rulesOf().change(companyId, made.id, { text: "Rule one, changed." }, person());
+    const removed = await rulesOf().drop(companyId, changed.id, person());
+    const restored = await rulesOf().restore(companyId, removed.id, person());
+
+    const thePerson = { kind: "person", id: ctx.operator.id, name: ctx.operator.displayName };
+    expect((await historyOf("done")).items).toEqual([
+      { kind: "rule", at: expect.any(String), event: "made", ruleId: restored.id, text: "Rule one, changed.", writer: thePerson, reason: null },
+      { kind: "rule", at: expect.any(String), event: "removed", ruleId: removed.id, text: "Rule one, changed.", writer: thePerson, reason: null },
+      { kind: "rule", at: expect.any(String), event: "made", ruleId: made.id, text: "Rule one.", writer: thePerson, reason: null },
+    ]);
+    expect((await historyOf("draft")).items.filter((item) => item.kind === "rule")).toEqual([]);
+  });
+
+  it("gives the agent that proposed a rule as its writer, with the reason of the task of the proposal", async () => {
+    const { sourceId } = await aNote("Note one.", "general", 0.93);
+    const leadTask = await aTask("Decide what this note changes: Note one.", lead.id, { openedWith: "setup_change", noteSourceId: sourceId });
+    const ruleRow = { companyId, businessFunctionId: functionId, text: "Rule two.", stageKey: "done", effect: "hold" as const, source: "proposed" as const };
+    const proposal = { ...ruleRow, id: newId(), status: "proposed" as const, createdByKind: "agent" as const, createdById: lead.id, proposedOnTaskId: leadTask.id, createdAt: new Date(Date.UTC(2030, 0, 1)), retiredAt: new Date(Date.UTC(2030, 0, 2)) };
+    const accepted = { ...ruleRow, id: newId(), status: "active" as const, createdByKind: "user" as const, createdById: ctx.operator.id, replacesRuleId: proposal.id, createdAt: new Date(Date.UTC(2030, 0, 2)) };
+    // A proposal that the person drops was no rule of the stage, so it gives no item.
+    const refused = { ...ruleRow, id: newId(), text: "Rule three.", status: "proposed" as const, createdByKind: "agent" as const, createdById: lead.id, createdAt: new Date(Date.UTC(2030, 0, 3)), retiredAt: new Date(Date.UTC(2030, 0, 4)) };
+    const dropped = { ...refused, id: newId(), status: "dropped" as const, createdByKind: "user" as const, createdById: ctx.operator.id, replacesRuleId: refused.id, createdAt: new Date(Date.UTC(2030, 0, 4)), retiredAt: null };
+    for (const row of [proposal, accepted, refused, dropped]) await ctx.db.insert(rules).values(row);
+    expect((await historyOf("done")).items).toEqual([
+      { kind: "rule", at: accepted.createdAt.toISOString(), event: "made", ruleId: accepted.id, text: "Rule two.", writer: { kind: "agent", id: lead.id, name: "Lead" }, reason: expect.objectContaining({ taskId: leadTask.id, kind: "note", text: "Note one." }) },
+    ]);
+  });
+
+  it("gives the rule to the stage that it moves to, and no item to the stage that it leaves", async () => {
+    const forEachStage = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Rule one." }, person());
+    const made = await ctx.services.rules.change(companyId, forEachStage.id, { stageKey: "draft" }, person());
+    const moved = await ctx.services.rules.change(companyId, made.id, { stageKey: "done" }, person());
+    expect((await historyOf("done")).items).toEqual([expect.objectContaining({ kind: "rule", event: "made", ruleId: moved.id })]);
+    expect((await historyOf("draft")).items.filter((item) => item.kind === "rule")).toEqual([expect.objectContaining({ kind: "rule", event: "made", ruleId: made.id })]);
   });
 
   it("gives the product as the writer of an update, also when a person started it", async () => {

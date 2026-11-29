@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { agents, decisions, deliverableTypes, documentRevisions, documents, pipelineStages, rules, skillFiles, skillVersions, skills, stageChanges, tasks, users, type Database, type StageChangeField } from "@hindsight-os/db";
 import { STAGE_HISTORY_PAGE, type ChangeReason, type ChangeWriter, type PartCounts, type ReasonChanges, type ReasonChangesQuery, type StageHistory, type StageHistoryItem, type StageHistoryQuery, type StageOfSkill, type TeamChange } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
@@ -36,6 +36,25 @@ const versionColumns = {
 type VersionRow = { id: string; versionNumber: number; summary: string | null; authorKind: "user" | "agent" | "system" | null; authorId: string | null; taskId: string | null; createdAt: Date; skillId: string; slug: string; name: string };
 type SkillVersionChange = Extract<TeamChange, { kind: "skill_version" }>;
 type StageChangeRow = typeof stageChanges.$inferSelect;
+type RuleRow = typeof rules.$inferSelect;
+/** An event of a rule on 1 stage: the row that made the rule active there, or the row that removed it. */
+type RuleEvent = { event: "made" | "removed"; row: RuleRow; proposal: RuleRow | null };
+
+/**
+ * The events of the rules of 1 stage. Each change to a rule writes a new row that replaces the row before. A row
+ * makes the rule active on the stage when it is active there and the row before was not. A row removes the rule when
+ * it is a dropped row and the row before was active there. `proposal` is the proposal that an active row accepts.
+ */
+function ruleEventsOf(rows: readonly RuleRow[], stageKey: string): RuleEvent[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows.flatMap((row): RuleEvent[] => {
+    if (row.stageKey !== stageKey) return [];
+    const before = row.replacesRuleId ? (byId.get(row.replacesRuleId) ?? null) : null;
+    const wasActiveHere = before?.status === "active" && before.stageKey === stageKey;
+    if (row.status === "active" && !wasActiveHere) return [{ event: "made", row, proposal: row.source === "proposed" && before?.status === "proposed" ? before : null }];
+    return row.status === "dropped" && wasActiveHere ? [{ event: "removed", row, proposal: null }] : [];
+  });
+}
 
 /** The changes that a team made to how it works: for 1 reason, each change that belongs to it, and for 1 stage, its history. */
 export function createTeamChangeService(deps: TeamChangeDeps) {
@@ -202,19 +221,22 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
 
   return {
     /**
-     * The history of 1 stage, newest first: each version of the skill that the stage uses now, and each change to the
-     * description, the owner or the skill of the stage. The answer also has the stage in full and the current text
-     * of its skill, so a page needs 1 read. One page has 50 items.
+     * The history of 1 stage, newest first: each version of the skill that the stage uses now, each change to the
+     * description, the owner or the skill of the stage, and each rule that became active on the stage or was removed
+     * from it. The answer also has the stage in full and the current text of its skill, so a page needs 1 read. One
+     * page has 50 items.
      */
     async stageHistory(companyId: string, pipelineId: string, stageId: string, query: StageHistoryQuery): Promise<StageHistory> {
-      const [stage] = await db.select({ skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId))).limit(1);
+      const [stage] = await db.select({ skillId: pipelineStages.skillId, key: pipelineStages.key }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId))).limit(1);
       if (!stage) throw new NotFoundError("Stage not found", { stageId });
       const fn = await functionOfPipeline(db, companyId, pipelineId);
-      const [types, activeRules, versionRows, changeRows, [current]] = await Promise.all([
+      const [types, activeRules, versionRows, changeRows, ruleRows, [current]] = await Promise.all([
         db.select({ key: deliverableTypes.key }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.pipelineId, pipelineId))),
         listActiveRules(db, companyId, fn ? [fn.id] : []),
         stage.skillId ? db.select(versionColumns).from(skillVersions).innerJoin(skills, eq(skills.id, skillVersions.skillId)).where(and(eq(skillVersions.companyId, companyId), eq(skillVersions.skillId, stage.skillId))) : [],
         db.select().from(stageChanges).where(and(eq(stageChanges.companyId, companyId), eq(stageChanges.stageId, stageId))),
+        // The rules that a stage shows: the rules of its function and the rules for every team. Each row of a rule is read, so an event can read the row before it.
+        db.select().from(rules).where(and(eq(rules.companyId, companyId), fn ? or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, fn.id)) : isNull(rules.businessFunctionId))),
         stage.skillId
           ? db.select({ body: skillFiles.body }).from(skills).innerJoin(skillFiles, eq(skillFiles.versionId, skills.currentVersionId)).where(and(eq(skills.companyId, companyId), eq(skills.id, stage.skillId), eq(skillFiles.path, "SKILL.md"))).limit(1)
           : [],
@@ -222,9 +244,11 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
       const inFull = (await stagesInFullOf(db, pipelineId, activeRules)).find((entry) => entry.stageId === stageId)!.stage;
 
       // The key of an item is the cursor of the page that ends with it.
-      const all = [...versionRows.map((version) => ({ key: `version:${version.id}`, at: version.createdAt, version })), ...changeRows.map((change) => ({ key: `change:${change.id}`, at: change.createdAt, change }))].sort(
-        (a, b) => b.at.getTime() - a.at.getTime() || b.key.localeCompare(a.key),
-      );
+      const all = [
+        ...versionRows.map((version) => ({ key: `version:${version.id}`, at: version.createdAt, version })),
+        ...changeRows.map((change) => ({ key: `change:${change.id}`, at: change.createdAt, change })),
+        ...ruleEventsOf(ruleRows, stage.key).map((rule) => ({ key: `rule:${rule.row.id}`, at: rule.row.createdAt, rule })),
+      ].sort((a, b) => b.at.getTime() - a.at.getTime() || b.key.localeCompare(a.key));
       const start = query.before ? all.findIndex((entry) => entry.key === query.before) + 1 : 0;
       if (query.before && start === 0) throw new ValidationError("No item of this stage has that cursor. Give the nextBefore of the answer before, or leave before out.", { field: "before" });
       const page = all.slice(start, start + STAGE_HISTORY_PAGE);
@@ -234,11 +258,13 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
       const pageVersions = page.flatMap((entry) => ("version" in entry ? [entry.version] : []));
       const versions = new Map((await versionsInWords(names, pageVersions)).map((version, at) => [pageVersions[at]!.id, version]));
       const items: StageHistoryItem[] = await Promise.all(
-        page.map(async (entry) =>
-          "version" in entry
-            ? { kind: "skill_version" as const, ...versions.get(entry.version.id)!, reason: await reasonOf(entry.version.taskId) }
-            : { kind: "stage_change" as const, ...(await stageChangeInWords(names, entry.change)), reason: await reasonOf(entry.change.taskId) },
-        ),
+        page.map(async (entry) => {
+          if ("version" in entry) return { kind: "skill_version" as const, ...versions.get(entry.version.id)!, reason: await reasonOf(entry.version.taskId) };
+          if ("change" in entry) return { kind: "stage_change" as const, ...(await stageChangeInWords(names, entry.change)), reason: await reasonOf(entry.change.taskId) };
+          const { event, row, proposal } = entry.rule;
+          const by = proposal ?? row;
+          return { kind: "rule" as const, at: row.createdAt.toISOString(), event, ruleId: row.id, text: row.text, writer: await writerOf(names, { kind: by.createdByKind, id: by.createdById }), reason: await reasonOf(proposal?.proposedOnTaskId ?? null) };
+        }),
       );
       return {
         businessFunctionId: fn?.id ?? null,

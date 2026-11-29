@@ -46,6 +46,7 @@ export const pipeline = (overrides: Partial<Pipeline> = {}): Pipeline => ({
 
 type SkillVersionItem = Extract<StageHistoryItem, { kind: "skill_version" }>;
 type StageChangeItem = Extract<StageHistoryItem, { kind: "stage_change" }>;
+type RuleItem = Extract<StageHistoryItem, { kind: "rule" }>;
 
 export const stageSkillId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f31";
 const editorId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f41";
@@ -86,6 +87,18 @@ export const stageChangeItem = (overrides: Partial<StageChangeItem> = {}): Stage
   earlier: "A sorted request.",
   now: "A sorted request with its priority.",
   writer: { kind: "agent", id: editorId, name: "Editor" },
+  reason: null,
+  ...overrides,
+});
+
+/** A rule of the stage that a person made. */
+export const ruleItem = (overrides: Partial<RuleItem> = {}): RuleItem => ({
+  kind: "rule",
+  at: "2026-11-21T10:00:00.000Z",
+  event: "made",
+  ruleId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f61",
+  text: "Put the full link to the preview at the top.",
+  writer: { kind: "person", id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f62", name: "Dana" },
   reason: null,
   ...overrides,
 });

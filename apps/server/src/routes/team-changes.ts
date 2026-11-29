@@ -29,7 +29,7 @@ const stageHistory = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/pipelines/{id}/stages/{stageId}/history",
   tags,
-  summary: "One stage in full with the text of its skill, and its history, newest first: each version of the skill and each change to the stage, at most 50",
+  summary: "One stage in full with the text of its skill, and its history, newest first: each version of the skill, each change to the stage and each rule made or removed, at most 50",
   request: { params: z.object({ companyId: z.uuid(), id: z.uuid(), stageId: z.uuid() }), query: StageHistoryQuery },
   responses: {
     200: { description: "The stage and 1 page of its history", content: { "application/json": { schema: StageHistory } } },
