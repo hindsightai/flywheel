@@ -31,6 +31,15 @@ describe("a tool description says what the call does", () => {
   });
 });
 
+describe("a tool whose text the person reads", () => {
+  const READ_BY_THE_PERSON = ["cancel_task", "suggest_tasks", "request_review", "block_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval", "propose_rule", "change_testing", "change_pacing", "propose_north_star_change", "propose_hypothesis", "decide_hypothesis", "set_goal", "change_goal", "decide_goal", "schedule_work", "write_skill"];
+
+  it.each(READ_BY_THE_PERSON)("%s gives the skill that holds the rules for that text", (name) => {
+    const tool = CATALOG.find((candidate) => candidate.name === name)!;
+    expect(tool.description).toMatch(/ The person reads [^.]+\. The section "Text that the person reads" of the skill writing-for-a-reader applies to that text\./);
+  });
+});
+
 describe("the check of 1 sentence", () => {
   const tokens = new Set(["taskId", "reason", "needsPerson"]);
 

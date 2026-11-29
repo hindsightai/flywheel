@@ -382,7 +382,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("10");
+    expect(String(asking.frontmatter.version)).toBe("11");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
@@ -404,13 +404,34 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });
 
+  /** A person read a request for a goal and did not understand the terms of the team in it. */
+  it("teach how to write text that the person reads, with no sample to copy", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
+    expect(String(skill.frontmatter.version)).toBe("2");
+    const body = skill.files[0]!.body;
+    const section = body.slice(body.indexOf("## Text that the person reads"), body.indexOf("## Words to leave out"));
+    expect(section).toContain("The person did not read your plan, your notes or the output of your tools.");
+    expect(section).toContain("Do not use a key, a slug or the name of a field.");
+    expect(section).toContain("add 1 concrete example of what the person will see");
+    expect(section).toContain("Give each number its unit, and say what the number counts.");
+    expect(section).toContain("Do not point to another document for a fact that the decision needs.");
+    expect(section).toContain("say what happens after a yes and what happens after a no");
+    expect(section).toContain("read it as a person who knows nothing of the work of the team");
+    expect(section).not.toMatch(/```|"|for instance|such as|e\.g\./i);
+  });
+
+  it.each(["writing-the-first-plan", "reviewing-the-strategy", "keeping-hypotheses", "asking-the-person-to-answer-or-approve", "planning-the-schedule-of-a-goal", "testing-two-values-of-a-choice"])("%s sends the agent to the rules for text that the person reads", (slug) => {
+    const body = shippedSkills().find((candidate) => candidate.slug === slug)!.files[0]!.body;
+    expect(body).toContain('Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.');
+  });
+
   /**
    * Task 4.6: a team tests two values of one choice and writes the result into the mission. The skill teaches
    * the method. It holds no result an agent could copy, and no statistic the server does not give.
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-two-values-of-a-choice")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `kept` with `value`: the value that won.");
     for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule", "start_experiment", "list_experiments", "decide_experiment"]) expect(body, tool).toContain(tool);

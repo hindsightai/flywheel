@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
-version: 8
+version: 9
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -27,6 +27,8 @@ Do not propose a hypothesis for a change the team makes for another reason. Do n
 Propose it with `propose_hypothesis`. Give one measure the function declares. Give the scope. A choice on one piece of work is the scope `piece`. A change to the whole team is the scope `team`.
 
 Write the statement in two parts. Say what the team believes. Then say why it believes it, with the facts behind it.
+
+The person reads the title, the statement, and later each decision with its reason. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
 
 The function keeps a limited number of open hypotheses. An open hypothesis is `proposed` or `testing`. When the limit stops you, decide or drop an open hypothesis first.
 

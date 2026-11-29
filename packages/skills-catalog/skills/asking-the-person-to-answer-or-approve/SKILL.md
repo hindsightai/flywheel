@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
-version: 10
+version: 11
 tags: [doctrine]
 builtIn: true
 ---
@@ -23,6 +23,8 @@ Ask the person only about the person's own work. That is its content, its priori
 Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection. Do not ask about a browser profile, a lock, a session or the browser limit. The server handles those.
 
 Ask in the words that the person uses. Write no status code and no tool name in a question.
+
+The person reads each question, each request and each rule that you propose. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
 
 ## Which tool to call
 

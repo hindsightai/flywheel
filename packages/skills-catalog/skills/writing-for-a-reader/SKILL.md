@@ -1,7 +1,7 @@
 ---
 name: writing-for-a-reader
-description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the words to leave out and the patterns to cut."
-version: 1
+description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the rules for text that the person reads, the words to leave out and the patterns to cut."
+version: 2
 tags: [doctrine, writing]
 builtIn: true
 always: true
@@ -31,6 +31,22 @@ These rules apply to each message, comment, document and summary that you write.
 - Make a person, an agent or a program the subject of the sentence.
 - Tell the reader what to do. Explain how the system works only when the reader needs that to act.
 - Do not express a feeling that you do not have. Do not apologise unless you caused the problem.
+
+## Text that the person reads
+
+The person reads each question, request for approval, goal, hypothesis, reason and summary of work that you write.
+
+The person did not read your plan, your notes or the output of your tools. Write the text so that a person who reads only this text understands it.
+
+- Use the words that the person uses.
+- Do not use a term that you or the team made. Do not use a key, a slug or the name of a field.
+- When you must use such a term, say what it means in plain words at its first use.
+- Say what happens in the real world. When a general statement is hard to picture, add 1 concrete example of what the person will see.
+- Give each number its unit, and say what the number counts.
+- Do not point to another document for a fact that the decision needs. Write the fact in the text.
+- When you ask for a decision, say what you ask. Then say what happens after a yes and what happens after a no.
+
+Before you send the text, read it as a person who knows nothing of the work of the team. Write again each sentence that this person cannot understand.
 
 ## Words to leave out
 

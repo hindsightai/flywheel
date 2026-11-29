@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
-version: 8
+version: 9
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -53,6 +53,8 @@ Choose a smaller change when the gap is small and the trend moves toward the don
 ## 5. Act on the choice
 
 Record each chosen option as a hypothesis with `propose_hypothesis`. Set a goal that tests it with `set_goal`.
+
+The person reads the hypothesis, the goal and each reason that you give. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
 
 Change what the option needs. Change the plan with `write_plan`. Put the work on the schedule with `schedule_work`. Change a routine, a skill or the team when the option needs it.
 
