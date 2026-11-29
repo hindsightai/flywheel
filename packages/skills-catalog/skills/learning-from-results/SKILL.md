@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 16
+version: 17
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -85,15 +85,9 @@ When the prompt cuts your charter, shorten it.
 
 Change one thing for each finding. Then the next result tells you which change caused it.
 
-Change a skill when the method is wrong. Use `write_skill`. Change the step of the method that the finding is about.
+When you lead the team, make each other change with the skill `changing-how-the-team-works`.
 
-Read `list_skills` before you write a skill. Change the skill that holds the method before you add a new skill.
-
-Read the current version with `get_skill` before you write a new one.
-
-Change a routine when the timing or the order is wrong. Use `update_routine`.
-
-Change the plan when the strategy is wrong. Use `write_plan`.
+When you do not lead the team, change only the method of your own work. Change the step that the finding is about, with `write_skill` or `update_routine`. Read `list_skills` and the current version with `get_skill` first. Only the lead changes the plan with `write_plan`.
 
 When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.
 

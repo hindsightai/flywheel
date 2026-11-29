@@ -1220,6 +1220,22 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
     },
 
+    /**
+     * The start of the server: the lead of each team gets the skills of a lead. A lead skill that ships after the
+     * install of a team reaches the lead of that team here. A skill that the lead holds stays as it is. 1 team that
+     * fails does not stop the others.
+     */
+    async giveLeadSkillsAll(): Promise<void> {
+      const rows = await db.select({ id: teams.id, companyId: teams.companyId }).from(teams).where(isNotNull(teams.leadAgentId));
+      for (const row of rows) {
+        try {
+          await db.transaction((tx) => giveLeadSkillsWithin(tx, row.companyId, row.id));
+        } catch (err) {
+          log.error("could not give the lead of a team the skills of a lead", { companyId: row.companyId, teamId: row.id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    },
+
     /** Bring an installed catalog or source skill up to what upstream has now. Agents keep it; the files change. */
     async installUpdate(companyId: string, skillId: string, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);

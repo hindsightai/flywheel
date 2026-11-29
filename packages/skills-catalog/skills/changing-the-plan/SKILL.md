@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
-description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
-version: 10
+description: "Open this when you lead a business function and the plan must change: the person tells the team something new about the work, a rule changes the approach, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
+version: 11
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -20,7 +20,7 @@ Change the plan for these events only:
 ## Events that do not change the plan
 
 - You send back 1 work product, or you find 1 fault in 1 work product. Write the change in the note of the send-back.
-- You find the same fault in several work products of 1 stage. Write the check into the skill of the agent that owns that stage, with `write_skill`.
+- You find the same fault in several work products of 1 stage. Change how that stage is done, with the skill `changing-how-the-team-works`.
 - The person adds a rule that changes nothing in the approach. Every agent of the team reads the rules in its prompt.
 
 ## How to change the plan
@@ -30,6 +30,8 @@ Change the plan for these events only:
 3. Call `write_plan` with the whole plan. Give the event as the reason: what the person said, or the reading with its day.
 
 `write_plan` keeps the reason of each revision. Do not write a list of past events or past faults in the plan.
+
+Keep a requirement of 1 stage out of the plan. The skill `changing-how-the-team-works` says where each other change goes.
 
 A revision of an accepted plan needs no approval. Give the reason for each revision.
 
@@ -57,11 +59,3 @@ For each routine, decide which documents each of its runs needs.
 The section "Your business function" of your prompt gives the id and the size of each document.
 
 Create a task for each new chance that the numbers show. Give each task an end that an agent can reach.
-
-## A change to how the team works
-
-The person can ask in a note for a change to how the team works. The server then gives the lead a task with that note.
-
-1. Make the change in the setup of the team: a routine, a connector or a deliverable type.
-2. When you close the task, give a resolution that says what you changed. The person reads the resolution.
-3. When no setting fits, say so in the resolution. The person can then add the line in the settings of the team, under Instructions.

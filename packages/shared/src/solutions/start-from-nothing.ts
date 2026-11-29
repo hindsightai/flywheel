@@ -14,6 +14,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 const LEAD_SKILLS = [
   "writing-the-first-plan",
   "changing-the-plan",
+  "changing-how-the-team-works",
   "keeping-hypotheses",
   "planning-the-schedule-of-a-goal",
   "reviewing-the-strategy",

@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-how-the-team-works", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -203,10 +203,10 @@ describe("the shipped skills", () => {
     });
   });
 
-  it("give writing-the-first-plan and changing-the-plan to the lead of every catalog entry, and to nobody else", () => {
+  it("give writing-the-first-plan, changing-the-plan and changing-how-the-team-works to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
-      for (const slug of ["writing-the-first-plan", "changing-the-plan"]) {
+      for (const slug of ["writing-the-first-plan", "changing-the-plan", "changing-how-the-team-works"]) {
         const declared = solution.skills.filter((skill) => skill.slug === slug);
         expect(declared.map((skill) => skill.roles), `${solution.key} ${slug}`).toEqual([[lead]]);
       }
@@ -309,7 +309,7 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("10");
+    expect(String(skill.frontmatter.version)).toBe("11");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
     expect(body).toContain("For each routine, decide which documents each of its runs needs.");
@@ -458,7 +458,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("16");
+      expect(String(skill().frontmatter.version)).toBe("17");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -477,6 +477,60 @@ describe("the shipped skills", () => {
     it("keeps each sentence under 20 words, with no em dash", () => {
       expect(body()).not.toContain("\u2014");
       const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
+      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    });
+  });
+
+  /**
+   * The lead changes how the team works for a note of the person, for a rule of the person, and for a result of the
+   * team's own work. The skill teaches 1 method for each reason. It holds no text that an agent can copy.
+   */
+  describe("changing-how-the-team-works", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "changing-how-the-team-works")!;
+    const body = () => skill().files[0]!.body;
+    const text = () => body().replace(/^---[\s\S]*?\n---\n/, "");
+
+    it("is a skill of the lead that every agent can open after the 2 skills it requires", () => {
+      expect(String(skill().frontmatter.description)).toMatch(/^Open this when you lead a business function /);
+      expect(skill().frontmatter.builtIn).toBeUndefined();
+      expect(skill().frontmatter.requires).toEqual(["starting-and-ending-a-task", "asking-the-person-to-answer-or-approve"]);
+    });
+
+    it("gives each reason for a change: a note, a rule, and a result of the team's own work", () => {
+      expect(String(skill().frontmatter.description)).toContain("the person said so in a note, the person made, changed or removed a rule, or a result of the team's own work shows it");
+      expect(text()).toContain("The method is the same for each reason.");
+      expect(text()).toContain("For a result, the reason gives the result and where the team measured it.");
+    });
+
+    it("gives each tool of the method by its name", () => {
+      for (const tool of ["list_notes_of_the_person", "list_stages", "get_skill", "list_skills", "list_rules", "list_routines", "list_documents", "get_document", "get_agent", "edit_document", "write_plan", "update_stage", "write_skill", "update_routine", "propose_rule", "create_task", "list_document_revisions", "update_task"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    it("teaches each step in its order", () => {
+      const steps = ["## 1. Read the reason", "## 2. Decide whether anything lasting changes", "## 3. Read the whole setup", "## 4. Find every place that the change affects", "## 5. Choose the place by what the change is about", "## 6. When a change is right for 1 function and wrong for another", "## 7. Write each change", "## 8. A rule that the person made, changed or removed", "## 9. Close the task", "## What you do not do"];
+      const places = steps.map((step) => text().indexOf(step));
+      expect(places.every((place) => place >= 0), steps[places.findIndex((place) => place < 0)]).toBe(true);
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+      expect(text()).toContain("Do not stop at the first place that fits.");
+      expect(text()).toContain("Add no second copy of a line.");
+      expect(text()).toContain("Keep a requirement of 1 stage out of the plan.");
+      expect(text()).toContain("This is the last choice.");
+    });
+
+    it("teaches the lead to give 1 function its own version of a skill with a new slug and the stages of that function", () => {
+      expect(text()).toContain("Give it a slug of its own, and that slug as the name in SKILL.md.");
+      expect(text()).toContain("For each one, call `update_stage` with the new slug in `skillSlug`.");
+      expect(text()).toContain("So a function cannot have its own version of a built-in skill.");
+    });
+
+    it("supplies no answer that an agent can copy, and gives no domain", () => {
+      expect(text()).not.toMatch(/```|^\s*\|.*\|\s*$|^\s*>|example|for instance|such as|e\.g\.|https?:/im);
+      expect(text()).not.toMatch(/\b(videos?|articles?|blogs?|channels?|profiles?|subscribers?|followers?|previews?|pull requests?|site|sites|audience|seo|keywords?|marketing|views|posts?|newsletters?|competitors?|customers?|emails?|invoices?)\b/i);
+    });
+
+    it("keeps each sentence under 20 words, in plain words", () => {
+      expect(text()).not.toMatch(/\u2014|\b(objectives?|key results?|assumptions?|org proposals?|workstreams?|chief of staff|company|companies|cases?|catalogues?|names)\b/i);
+      const sentences = text().replace(/^#.*$/gm, "").split(/(?<=[.!?:])\s+/);
       for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
     });
   });
@@ -1024,10 +1078,10 @@ describe("every skill a solution declares", () => {
   });
 
   /** The largest entry declares sixteen: its 5 lead skills, 6 skills of its trade and 5 skills of its stages. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between five and sixteen", () => {
+  it("goes to at least one role, and each entry declares between five and seventeen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(5);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(16);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(17);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }

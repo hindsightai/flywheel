@@ -654,7 +654,7 @@ describe("the entry that starts from nothing", () => {
 
   it("gives the lead the general skills, and no skill of a trade", () => {
     const slugs = entry().skills.map((skill) => skill.slug);
-    for (const slug of ["writing-the-first-plan", "changing-the-plan"]) expect(slugs, slug).toContain(slug);
+    for (const slug of ["writing-the-first-plan", "changing-the-plan", "changing-how-the-team-works"]) expect(slugs, slug).toContain(slug);
     for (const skill of entry().skills) expect(skill.roles, skill.slug).toEqual(["lead"]);
     expect(slugs).not.toContain("writing-and-checking-a-battlecard");
     expect(slugs).not.toContain("answering-a-chat-message");

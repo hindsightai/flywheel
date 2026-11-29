@@ -108,7 +108,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         title: cut(`Decide what this note changes: ${note.text.replace(/\s+/g, " ")}`, 200),
         start: { wake: "setup_change" },
         facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...about, ...answer],
-        skill: "changing-the-plan",
+        skill: "changing-how-the-team-works",
         links: { noteSourceId: note.sourceId },
       });
     });

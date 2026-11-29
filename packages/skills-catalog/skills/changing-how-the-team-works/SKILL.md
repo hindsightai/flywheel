@@ -1,0 +1,136 @@
+---
+name: changing-how-the-team-works
+description: "Open this when you lead a business function and there is a reason to change how the team works: the person said so in a note, the person made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
+version: 1
+tags: [doctrine, plan]
+requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
+---
+
+# Changing how the team works
+
+## The reasons for a change
+
+A team changes how it works for these reasons:
+
+- The person said so in a note. The server gives you a task with the note.
+- The person made, changed or removed a rule. The server gives you a task with the rule.
+- A result of the team's own work shows it. A review of the results or of the strategy gives the finding.
+
+The method is the same for each reason. Follow each step in its order.
+
+The setup of the team is its plan, its stages, its skills, its rules and its routines. Its reference documents and the charters of its agents are part of the setup too.
+
+## 1. Read the reason
+
+Read the task: the note, the rule or the finding, and the work that it is about. Read each fact that the server gives.
+
+For a note, the server gives the answer of a sorting model. That answer is a hint. You decide what the note changes.
+
+For a note or a rule, read the earlier notes of the person with `list_notes_of_the_person`. When the person says a thing again, the earlier wording failed. Find that wording in step 4.
+
+For a result, read the result itself and where the team measured it. Judge first whether the finding is real, with the skill `learning-from-results`.
+
+## 2. Decide whether anything lasting changes
+
+These things change nothing lasting:
+
+- A question. Answer it in the resolution of the task.
+- A test, or a request about 1 piece of work.
+- A finding that you judge to be noise.
+
+Then say so in the resolution, and stop.
+
+When you cannot tell what the person wants, ask the person before you change anything. Follow the skill `asking-the-person-to-answer-or-approve`.
+
+## 3. Read the whole setup
+
+Read all of the setup before you change any part of it.
+
+1. Read the plan of the function.
+2. Read each stage with `list_stages`. When the team has more than 1 function, read the stages of each function.
+3. Read the skill of each stage with `get_skill`.
+4. Read the other skills of the team with `list_skills`. The answer gives the agents that have each skill.
+5. Read the rules with `list_rules`.
+6. Read the routines with `list_routines`.
+7. Read the reference documents of the team with `list_documents` and `get_document`.
+8. Read the charter of each agent that the change concerns, with `get_agent`.
+
+## 4. Find every place that the change affects
+
+One reason can need more than 1 change. Look at each of these places:
+
+- The stage that does the step.
+- A later stage that must check the step.
+- The task that an earlier stage writes for the stage.
+- The plan.
+- A routine that starts the work.
+
+Do not stop at the first place that fits.
+
+In each place, find each line that already says the same thing. Find each line that says the opposite. Change those lines. Add no second copy of a line.
+
+When earlier wording failed, replace it. For a note or a rule, use the person's own words for the specific thing that they asked for.
+
+## 5. Choose the place by what the change is about
+
+- A fact about a subject goes in the reference document for that subject. Change it with `edit_document`.
+- What the function makes, how much and for whom goes in the plan. Change it with `write_plan`. Follow the skill `changing-the-plan`.
+- What 1 stage hands over goes in the description of that stage. Change it with `update_stage`.
+- How 1 stage is done goes in the description or the skill of that stage.
+- How more than 1 stage does a kind of work goes in the skill for that work.
+- When work starts, and in which order, goes in a routine. Change it with `update_routine`.
+- A thing that the person wants enforced, checked or held for approval is a rule. Propose it with `propose_rule`. The person accepts it.
+- How 1 agent works goes in the charter of that agent. Give that agent a task with `create_task` to change its charter. This is the last choice.
+
+Keep a requirement of 1 stage out of the plan.
+
+## 6. When a change is right for 1 function and wrong for another
+
+Each team owns its skills. Each function of a team reads the skills of that team. So a change to a skill reaches each function that reads it.
+
+`list_stages` gives the skill of each stage. `list_skills` gives the agents that have each skill. Read both for each function before you change a skill.
+
+When the change is right for each function that reads the skill, change the skill.
+
+When the change is wrong for 1 of those functions, give the first function its own version:
+
+1. Read the skill with `get_skill`.
+2. Write the new version as a new skill with `write_skill`. Give it a slug of its own, and that slug as the name in SKILL.md. Send every file. Say in its description which function it is for.
+3. In `agentIds` of that call, give the agents of the first function that have the earlier skill. With no `agentIds`, the new skill goes to you.
+4. Find each stage of the first function that has the earlier skill. For each one, call `update_stage` with the new slug in `skillSlug`.
+5. Read the stages again with `list_stages`. Each stage of the first function now has the new skill. Each stage of the other function has the earlier skill.
+
+To take the earlier skill off an agent, write the earlier skill again with `agentIds`. That list replaces the agents that have it.
+
+An agent that works for both functions can hold both skills. The description of each skill tells that agent which function the skill is for.
+
+A built-in skill is different. Every agent reads it, and a stage cannot take it. `write_skill` with its slug makes a copy for your team. Each agent of your team then reads that copy. Each other team keeps the shared skill. The copy keeps its text when a new shipped version arrives. So a function cannot have its own version of a built-in skill. Put what differs for 1 function in the description or the skill of its stages.
+
+## 7. Write each change
+
+Write each change to a skill as a full new version with `write_skill`. Read the current version with `get_skill` first. Change the lines that the change is about. Keep the other lines word for word.
+
+Give a reason with each change.
+
+- For a note or a rule, the reason gives the person's words and the task.
+- For a result, the reason gives the result and where the team measured it. Link the change as the skill `learning-from-results` says.
+
+A rule can hold a change for the person. The answer of the tool says so. You are woken when the person decides.
+
+## 8. A rule that the person made, changed or removed
+
+For a rule that the person made or changed, the task gives its text, its stage and its role. Check the plan, the stages and the skills for a line that says otherwise. Change each such line.
+
+For a rule that the person removed, the task gives the text of the rule. Read what the team changed for that rule. `list_skills` gives the reason of the last change of each skill. `get_skill` with `version` gives an earlier version. `list_document_revisions` gives the earlier versions of a document. Decide which of those changes to take back.
+
+## 9. Close the task
+
+Mark the task done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The person reads the resolution.
+
+A result can come with no task from the server. Then write that list on the task of the review.
+
+## What you do not do
+
+- Do not change a tool setting. The person does that on the Tools page.
+- Do not write a rule yourself. You propose it, and only the accept of the person makes it a rule.
+- Do not change the charter of another agent directly. Give that agent a task.

@@ -217,6 +217,7 @@ const definition: SolutionInput = {
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-the-first-plan", roles: ["distribution-lead"] },
     { slug: "changing-the-plan", roles: ["distribution-lead"] },
+    { slug: "changing-how-the-team-works", roles: ["distribution-lead"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["distribution-lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.

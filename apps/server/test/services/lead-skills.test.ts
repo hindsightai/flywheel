@@ -98,3 +98,27 @@ describe("an agent that becomes the lead of a team", () => {
     expect(await heldOf(second, teamId)).toEqual([]);
   });
 });
+
+describe("the start of the server", () => {
+  const SHIPPED_LATER = "changing-how-the-team-works";
+
+  it("gives the lead of a team a lead skill that shipped after the install, and keeps a skill that the team changed", async () => {
+    const { teamId, lead, second } = await anInstalledTeam();
+    // The team as an install before the skill shipped left it: no copy of the skill, and no holder.
+    await ctx.db.delete(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SHIPPED_LATER)));
+    expect(await readBy(lead)).not.toContain(SHIPPED_LATER);
+    const changedText = "---\nname: changing-the-plan\ndescription: Open this when the plan must change.\n---\n\nThe text of the team.\n";
+    const [plan] = await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, "changing-the-plan")));
+    await ctx.services.skills.write(companyId, plan!.id, { files: [{ path: "SKILL.md", body: changedText }], summary: "The team changed it." }, person());
+
+    await ctx.services.skills.giveLeadSkillsAll();
+    await ctx.services.skills.giveLeadSkillsAll();
+
+    expect(await heldOf(lead, teamId)).toContain(SHIPPED_LATER);
+    expect(await readBy(lead)).toContain(SHIPPED_LATER);
+    expect(await readBy(second)).not.toContain(SHIPPED_LATER);
+    expect((await ctx.services.skills.forAgent(companyId, lead)).find((skill) => skill.slug === "changing-the-plan")?.body).toBe("The text of the team.");
+    const copies = await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SHIPPED_LATER)));
+    expect(copies).toHaveLength(1);
+  });
+});

@@ -136,6 +136,8 @@ export async function main() {
   // Every agent reads its methods from skills. An organization made before this version gets its built-in rows
   // here, and each unchanged copy takes the shipped text, before HTTP listens and before the scheduler starts a run.
   await services.skills.bringUpToShippedAll().catch((err: unknown) => log.error("could not bring the skills up to the shipped version", { error: describeError(err) }));
+  // A team made before a lead skill shipped has a lead with no such skill. The lead gets it here, before a run starts.
+  await services.skills.giveLeadSkillsAll().catch((err: unknown) => log.error("could not give the leads the skills of a lead", { error: describeError(err) }));
   // An organization made before the default rules gets them here. The prompt no longer holds their text.
   await ensureDefaultRulesOfEveryOrganization(database, services.rules, log);
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {

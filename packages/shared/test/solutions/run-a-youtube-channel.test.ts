@@ -34,11 +34,12 @@ describe("run a YouTube channel", () => {
 
   it("gives four skills to the three roles that make or judge a video, and one to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Nine declared: working-on-the-youtube-channel for every role, the three video skills, and writing-the-first-plan,
-    // changing-the-plan, keeping-hypotheses, planning-the-schedule-of-a-goal and reviewing-the-strategy
+    // Ten declared: working-on-the-youtube-channel for every role, the three video skills, and writing-the-first-plan,
+    // changing-the-plan, changing-how-the-team-works, keeping-hypotheses, planning-the-schedule-of-a-goal and
+    // reviewing-the-strategy
     // for the Producer, who leads.
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(9);
-    expect(skillsOf("producer")).toHaveLength(9);
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(10);
+    expect(skillsOf("producer")).toHaveLength(10);
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
     expect(skillsOf("producer")).toContain("planning-the-schedule-of-a-goal");
     expect(skillsOf("producer")).toContain("reviewing-the-strategy");

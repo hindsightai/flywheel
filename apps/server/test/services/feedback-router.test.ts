@@ -113,14 +113,14 @@ describe("a note that D1 sorts as how the team works", () => {
     const opened = await leadTasks();
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, noteSourceId: sourceId, businessFunctionId: functionId, title: "Decide what this note changes: Note three." });
-    expectFactLines(opened[0]!.description, "changing-the-plan");
+    expectFactLines(opened[0]!.description, "changing-how-the-team-works");
     expect(opened[0]!.description.split("\n")).toEqual([
       "- From: " + ctx.operator.displayName,
       `- Written on: ${task.identifier} (A task)`,
       "- Note of the person: Note three.",
       "- Answer of the sorting model: The note says how the team works in general.",
       "- Confidence of the answer: 0.95",
-      "- Skill: changing-the-plan",
+      "- Skill: changing-how-the-team-works",
     ]);
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "setup_change")));
     expect(wakes).toHaveLength(1);
@@ -233,7 +233,7 @@ describe("the task for the team lead", () => {
     const marked = await comment(task.id, "Note twenty.");
     await routerWith({ readNote: withVersion("Line one.\nLine two.") }).route({ companyId, sourceId: marked });
     const [first] = await leadTasks(marked);
-    expectFactLines(first!.description, "changing-the-plan");
+    expectFactLines(first!.description, "changing-how-the-team-works");
     expect(first!.description.split("\n")).toEqual([
       "- From: " + ctx.operator.displayName,
       `- Written on: ${task.identifier} (A task)`,
@@ -244,7 +244,7 @@ describe("the task for the team lead", () => {
       "  > Line two.",
       "- Answer of the sorting model: The note says how the team works in general.",
       "- Confidence of the answer: 0.95",
-      "- Skill: changing-the-plan",
+      "- Skill: changing-how-the-team-works",
     ]);
 
     const unmarked = await comment(task.id, "Note twenty-one.");
