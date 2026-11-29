@@ -1,6 +1,7 @@
 import { ActKind, CONNECTOR_KINDS, SOLUTIONS, TaskStatus } from "@hindsight-os/shared";
 import { apiSection } from "../../../src/runtime/prompt/api";
 import { ALWAYS_SKILLS_CUT_NOTE } from "../../../src/runtime/prompt/skills";
+import { STAGES_IN_FULL } from "../../../src/runtime/prompt/stage";
 import { TEAM_RUNTIME_FAULTS_WORDS } from "../../../src/runtime/prompt/team-work";
 import { WAKE_FACTS } from "../../../src/runtime/prompt/wake";
 import { RAISED_SLOT_FALLBACK } from "../../../src/services/improvements";
@@ -167,7 +168,6 @@ export const FACTS: RegExp[] = [
   fixed("- When this task is done: it closes."),
   line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),
   fixed("- It is out. Done on this task does not move it."),
-  line(`- (?:Next|Earlier) stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\.`),
   line(`- Description of ${V}: ${M}`),
   line(`- Skill of ${V}: ${V}\\.(?: ${M})?`),
   line(`- Rule of ${V}: ${M}(?: Check: ${M})?`),
@@ -177,6 +177,7 @@ export const FACTS: RegExp[] = [
   line(`- Skill of this stage: ${V}\\.(?: File: ${V}| It is turned off, so this run does not have it\\.)?`),
   line(`- The work product is in ${V} now\\.`),
   line(`- The stages: ${V}(?: \\(${V}\\))?(?: → ${V}(?: \\(${V}\\))?)*`),
+  fixed(STAGES_IN_FULL),
   // outcome.ts
   line(`North star: ${M} \\(${V}: (?:no settled reading yet|${N})(?:, done at ${N})?\\)\\.`),
   line(`Your task serves goal ${V}: ${V} from ${N} to ${N} by ${V}\\. Approach: ${V}`),

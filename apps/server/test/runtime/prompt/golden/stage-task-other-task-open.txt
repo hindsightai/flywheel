@@ -59,13 +59,10 @@ Each task is done.
 - Fields: search-term "vector database pricing"; page-kind "comparison"
 - Deliverable: version 2, written by Wren on 2026-11-25. Its note: "Outline".
 - When this task is done: 1 other task of it is open, so it does not move. Done on the last open task moves it.
-- Earlier stage: "Brief", key "brief", owner Researcher.
-- Description of "Brief": The brief of the page, as the team wants it.
-- Skill of "Brief": doing-the-brief. Open this when you do the brief of a page.
-- Rule of "Brief": Each brief gives its sources. Check: Does the brief give each source?
 
 ## Your stage
 - Stage: "Draft", key "draft". Owner: Writer.
+- `list_stages` gives each stage in full. An agent reads it before it writes the task of a send-back.
 
 ## Plan
 - The lead of "SEO" owns the plan.
@@ -117,4 +114,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3697,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":698,"Your stage":61,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3502,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":401,"Your stage":163,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

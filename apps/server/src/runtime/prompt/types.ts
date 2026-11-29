@@ -32,8 +32,6 @@ export interface TaskWorkProduct {
   /** The stage this task was opened for. Null for a task with no stage. */
   taskStage: TaskStage | null;
   stages: Array<{ name: string; owner: string | null }>;
-  /** Each stage before the stage it is in, in full, first stage first. A send-back goes to 1 of them. */
-  earlier?: StageInFull[] | undefined;
   done: TaskDone;
   resolution: string | null;
   /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */

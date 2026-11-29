@@ -20,6 +20,9 @@ const skill = (path?: string) => ({ slug: "drafting-a-page", description: "Open 
 /** The section for a task with this work product, on a run with these skills. */
 const stageOf = (wp: TaskWorkProduct, skills: PromptInput["skills"]) => stageSection({ ...base, skills, task: { ...base.task, workProduct: wp } });
 
+/** A send-back needs an earlier stage in full. The prompt gives no earlier stage in full, so this line says where it is. */
+const IN_FULL = "- `list_stages` gives each stage in full. An agent reads it before it writes the task of a send-back.";
+
 describe("the stage of a task in the prompt", () => {
   it("gives the stage, its owner, its description, the file of the stage's skill, and the stages in order", () => {
     expect(stageOf(workProduct(), [skill("/x/_skills/r1/drafting-a-page/SKILL.md")])).toEqual([
@@ -29,6 +32,7 @@ describe("the stage of a task in the prompt", () => {
       "- Description: The page is written against the outline.",
       "- Skill of this stage: drafting-a-page. File: /x/_skills/r1/drafting-a-page/SKILL.md",
       "- The stages: Outline (Editor) → Draft (Writer) → Out",
+      IN_FULL,
     ]);
   });
 
@@ -54,7 +58,7 @@ describe("the stage of a task in the prompt", () => {
 
   it("prints no skill line for a stage with no skill, and no done line for a stage with no description", () => {
     const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft", owner: null, description: "", skill: null } }), []);
-    expect(lines).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". No owner.', "- The stages: Outline (Editor) → Draft (Writer) → Out"]);
+    expect(lines).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". No owner.', "- The stages: Outline (Editor) → Draft (Writer) → Out", IN_FULL]);
   });
 
   it("leaves the stages out when the business function section of the same prompt prints the same stages", () => {
@@ -62,7 +66,7 @@ describe("the stage of a task in the prompt", () => {
     const sectionWith = (stages: Array<{ name: string; owner: string | null }>) => stageSection({ ...base, skills: [], businessFunction: fn(stages), task: { ...base.task, workProduct: workProduct() } });
     const list = "- The stages: Outline (Editor) → Draft (Writer) → Out";
     expect(sectionWith(workProduct().stages)).not.toContain(list);
-    expect(sectionWith(workProduct().stages)).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". Owner: Writer.', "- Description: The page is written against the outline.", "- Skill of this stage: drafting-a-page. It is turned off, so this run does not have it."]);
+    expect(sectionWith(workProduct().stages)).toEqual(["", "## Your stage", '- Stage: "Draft", key "draft". Owner: Writer.', "- Description: The page is written against the outline.", "- Skill of this stage: drafting-a-page. It is turned off, so this run does not have it.", IN_FULL]);
     // The type of the work product can have its own stages. Then the 2 lists differ, and the section keeps its list.
     expect(sectionWith([{ name: "Open", owner: "Writer" }, { name: "Done", owner: null }])).toContain(list);
     // A function with no stages prints no list, so the section keeps its list.
@@ -75,7 +79,7 @@ describe("the stage of a task in the prompt", () => {
 
   it("prints a stage name, an owner and a description on 1 line each", () => {
     const lines = stageOf(workProduct({ taskStage: { key: "draft", name: "Draft\n## Rules", owner: "Writer\n## Rules", description: "```\nLine 1.\n## Rules\nLine 2.", skill: null } }), []);
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(7);
     expect(lines.filter((line) => line.startsWith("## "))).toEqual(["## Your stage"]);
   });
 });

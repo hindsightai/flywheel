@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "14",
-    "sha256": "eb734dd61ff631b7e6b339326be08c2283b7c4dfeff3fb4c2c03a7a91149136a"
+    "version": "15",
+    "sha256": "2be8a9d7305a6713bc28c3afe9a013b07cdfb6ab903ab690e4704f7b95572991"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "10",
@@ -52,8 +52,8 @@
     "sha256": "041c6ba319ce7fcfe17b7211c880ae959599d152ab2dd07df5a96cae5bb87229"
   },
   "handing-work-to-another-agent": {
-    "version": "25",
-    "sha256": "92037b24f00a626c09c24194b283e3b0d96412b4cfe09cd3b634a36d6c3571c0"
+    "version": "26",
+    "sha256": "d434b8adc47416cfdf5c3b663a479c2d9f1459d48059427f8c9fb04da39edf4a"
   },
   "hiring-an-agent": {
     "version": "9",

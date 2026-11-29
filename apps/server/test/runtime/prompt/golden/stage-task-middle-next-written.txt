@@ -60,13 +60,10 @@ Each task is done.
 - Deliverable: version 2, written by Wren on 2026-11-25. Its note: "Outline".
 - When this task is done: it moves to "Review".
 - Next stage: "Review", key "review", owner Reviewer. Its task is written: ACME-12.
-- Earlier stage: "Brief", key "brief", owner Researcher.
-- Description of "Brief": The brief of the page, as the team wants it.
-- Skill of "Brief": doing-the-brief. Open this when you do the brief of a page.
-- Rule of "Brief": Each brief gives its sources. Check: Does the brief give each source?
 
 ## Your stage
 - Stage: "Draft", key "draft". Owner: Writer.
+- `list_stages` gives each stage in full. An agent reads it before it writes the task of a send-back.
 
 ## Plan
 - The lead of "SEO" owns the plan.
@@ -118,4 +115,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3717,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":718,"Your stage":61,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3522,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":421,"Your stage":163,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

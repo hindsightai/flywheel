@@ -64,6 +64,7 @@ Each task is done.
 ## Your stage
 - Stage: "Draft", key "draft". Owner: Writer.
 - Description: The page is written against the brief.
+- `list_stages` gives each stage in full. An agent reads it before it writes the task of a send-back.
 
 ## Plan
 - The lead of "SEO" owns the plan.
@@ -114,4 +115,4 @@ skill:d96f4c42a9f9a78b
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3208,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":115,"Plan":116,"Skills":170,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}
+{"chars":3310,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":170,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":1,"skillSlugs":["starting-and-ending-a-task"],"leftOut":0}

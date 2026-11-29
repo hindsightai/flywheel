@@ -67,6 +67,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["handing-work-to-another-agent", "`task` of `create_work_product`"],
   ["handing-work-to-another-agent", "## What the task of a stage says"],
   ["handing-work-to-another-agent", "`list_stages` gives any other stage."],
+  ["handing-work-to-another-agent", "A send-back needs `list_stages`, because the prompt gives no earlier stage in full."],
+  ["asking-for-and-doing-a-review", "The section \"What the task of a stage says\" of the skill `handing-work-to-another-agent` gives the content of that task."],
   ["handing-work-to-another-agent", "Then read the skill with `get_skill` and its slug."],
   ["handing-work-to-another-agent", "What that stage must produce."],
   ["handing-work-to-another-agent", "Each requirement of that stage that its owner needs to do the work."],

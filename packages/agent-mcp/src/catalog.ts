@@ -917,7 +917,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_stages",
     title: "List the stages",
     description:
-      "Each stage of your function in full: its owner, description, skill, next stages and rules. It shows where a change to the work of the team belongs. Give businessFunctionId when you work for more than 1 function.",
+      "Each stage of your function in full: its owner, description, skill, next stages and rules. Each agent of the team can read it. It gives what the task of a send-back or of another stage needs. It shows the lead where a change to the work of the team belongs. Give businessFunctionId when you work for more than 1 function.",
     input: { businessFunctionId: Id.nullish() },
     claims: [],
     sideEffect: "read",

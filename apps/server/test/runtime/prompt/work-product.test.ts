@@ -75,7 +75,7 @@ describe("the work product of a task in the prompt", () => {
 describe("the work product section", () => {
   const wp = { id: "wp-1", title: "Vector database pricing", typeId: "type-1", label: "Article", sendsOut: true, fields: { "search-term": "vector database pricing" }, stage: "Draft", taskStage: null, stages: [{ name: "Draft", owner: "Writer" }, { name: "Review", owner: "Reviewer" }], done: { kind: "moves" as const, to: "Review", toKey: "review", owner: "Reviewer" as string | null, nextStages: 1, written: null as string | null, stage: null as StageInFull | null }, resolution: null, deliverable: { version: 2, note: "Outline", writer: "Writer", writtenOn: "2026-11-20" } };
   const built = (workProduct: object) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct as never } }).prompt;
-  const section = (done: Partial<typeof wp.done> = {}) => sectionNamed(built({ ...wp, done: { ...wp.done, ...done } }), "## The work product").trimEnd().split("\n");
+  const section = (done: Partial<typeof wp.done> = {}, more: object = {}) => sectionNamed(built({ ...wp, ...more, done: { ...wp.done, ...done } }), "## The work product").trimEnd().split("\n");
 
   it("is the rows of the work product, its deliverable, what done does and the next stage", () => {
     expect(section()).toEqual([
@@ -154,15 +154,9 @@ describe("the work product section", () => {
     expect(text.slice(-7)).toEqual(['- Next stage: "Review", key "review", owner Reviewer.', ...inFull, '- Next stage: "Dropped", key "dropped", no owner.', '- Description of "Dropped": Nobody works on the page.']);
   });
 
-  it("gives each earlier stage in full, after the next stage", () => {
-    const text = sectionNamed(built({ ...wp, earlier: [stage("brief", "Brief", "Researcher", { description: "The facts\nthat the page needs." }), stage("outline", "Outline", null)] }), "## The work product").trimEnd().split("\n");
-    expect(text.slice(-4)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', '- Earlier stage: "Brief", key "brief", owner Researcher.', '- Description of "Brief": The facts that the page needs.', '- Earlier stage: "Outline", key "outline", no owner.']);
-  });
-
   it("gives no part of the stage of the task, because the section Your stage has it", () => {
     const own = { key: "review", name: "Review", owner: "Reviewer", description: "Each number in the page has a source.", skill: "checking-a-page" };
-    const text = sectionNamed(built({ ...wp, taskStage: own, earlier: [review], done: { ...wp.done, stage: review } }), "## The work product").trimEnd().split("\n");
-    expect(text.slice(-2)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', '- Earlier stage: "Review", key "review", owner Reviewer.']);
+    expect(section({ stage: review }, { taskStage: own }).at(-1)).toBe('- Next stage: "Review", key "review", owner Reviewer. Its task: not written.');
   });
 
   it("holds no method", () => {

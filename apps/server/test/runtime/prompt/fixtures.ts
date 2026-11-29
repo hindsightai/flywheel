@@ -93,14 +93,13 @@ const stageTaskRun: PromptInput = {
 const with_ = (change: Partial<PromptInput>): PromptInput => ({ ...stageTaskRun, ...change });
 /** The stage of a task, from the name of a stage of `workProduct`. */
 const taskStageOf = (stage: string): TaskWorkProduct["taskStage"] => ({ key: stage.toLowerCase(), name: stage, owner: workProduct.stages.find((one) => one.name === stage)?.owner ?? null, description: "", skill: null });
-const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput =>
-  with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage, taskStage: taskStageOf(stage), earlier: workProduct.stages.slice(0, workProduct.stages.findIndex((one) => one.name === stage)).map((one) => stageInFull(one.name.toLowerCase(), one.name, one.owner!)), done } } });
+const stageTask = (done: TaskWorkProduct["done"], stage: string): PromptInput => with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, stage, taskStage: taskStageOf(stage), done } } });
 
 /** Each kind of run, by the name of its stored file. */
 export const kinds: Record<string, PromptInput> = {
   "stage-task-first": stageTask({ kind: "moves", to: "Draft", toKey: "draft", owner: "Writer", nextStages: 1, written: null, stage: stageInFull("draft", "Draft", "Writer", { description: "", skill: null, rules: [] }) }, "Brief"),
   "stage-task-middle": stageTaskRun,
-  "stage-task-middle-stages-in-full": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, earlier: [stageInFull("brief", "Brief", "Researcher")], done: { kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: null, stage: stageInFull("review", "Review", "Reviewer") } } } }),
+  "stage-task-middle-next-stage-in-full": with_({ task: { ...stageTaskRun.task!, workProduct: { ...workProduct, done: { kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: null, stage: stageInFull("review", "Review", "Reviewer") } } } }),
   "stage-task-middle-next-written": stageTask({ kind: "moves", to: "Review", toKey: "review", owner: "Reviewer", nextStages: 1, written: "ACME-12", stage: null }, "Draft"),
   "stage-task-before-last": stageTask({ kind: "sends_out" }, "Review"),
   "stage-task-last": stageTask({ kind: "closes" }, "Published"),

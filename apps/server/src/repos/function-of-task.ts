@@ -199,8 +199,6 @@ export interface WorkProductOfTask {
   taskStage: TaskStage | null;
   /** The type's stages in order, each with its owner's name. */
   stages: Array<{ name: string; owner: string | null }>;
-  /** Each stage before the stage it is in, in full, first stage first. A send-back goes to 1 of them. Empty when it is out. */
-  earlier: StageInFull[];
   done: DoneOnTask;
   resolution: string | null;
   /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */
@@ -242,9 +240,11 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     return stages.filter((stage, later) => later > index && targets.has(stage.id));
   };
   const isTerminal = (index: number) => (edges.length === 0 ? stages[index]?.isTerminal === true : forwardOf(index).length === 0);
-  // The agent writes the task of a next stage, and the task of an earlier stage on a send-back. `list_stages` reads the same rows.
-  const all = row.pipelineId && !row.out && at >= 0 ? await stagesInFullOf(db, row.pipelineId, await listActiveRules(db, companyId, [row.functionId])) : [];
-  const inFull = (wanted: ReadonlyArray<{ id: string }>): StageInFull[] => wanted.flatMap((stage) => all.filter((one) => one.stageId === stage.id).map((one) => one.stage));
+  // The stages that the agent writes a task for, in full. `list_stages` reads the same rows.
+  const inFull = async (wanted: ReadonlyArray<{ id: string }>): Promise<StageInFull[]> => {
+    const all = await stagesInFullOf(db, row.pipelineId!, await listActiveRules(db, companyId, [row.functionId]));
+    return wanted.flatMap((stage) => all.filter((one) => one.stageId === stage.id).map((one) => one.stage));
+  };
   let done: DoneOnTask = { kind: "nothing" };
   if (row.out) done = { kind: "out" };
   else if (at >= 0) {
@@ -256,7 +256,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const forward = forwardOf(at);
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
-    else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name), stages: inFull(forward) };
+    else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name), stages: await inFull(forward) };
     // A last stage with an owner is work. The server moves the work product into it, and its owner gets the written task.
     else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
     else if (next) {
@@ -266,7 +266,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
         .from(tasks)
         .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), eq(tasks.workProductStageId, next.id), eq(tasks.waitsForStage, true), sql`${tasks.status} not in ('done', 'cancelled')`))
         .limit(1);
-      const [stage] = next.owner && !written ? inFull([next]) : [];
+      const [stage] = next.owner && !written ? await inFull([next]) : [];
       done = { kind: "moves", to: next.name, toKey: next.key, owner: next.owner ?? null, nextStages: forward.length, written: written?.identifier ?? null, stage: stage ?? null };
     }
   }
@@ -312,7 +312,6 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     stage: nameOf(row.stageId),
     taskStage: taskStage ? { key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
-    earlier: inFull(stages.slice(0, Math.max(at, 0))),
     done,
     resolution: row.resolution,
     deliverable: deliverable ? { version: deliverable.version, note: deliverable.note, writer: actorName(deliverable.authorKind, deliverable.authorId), writtenOn: dayOf(deliverable.createdAt) } : null,

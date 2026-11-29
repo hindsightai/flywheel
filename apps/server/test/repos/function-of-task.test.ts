@@ -251,8 +251,8 @@ describe("the work product a task is a step of", () => {
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", written: null });
   });
 
-  /** The agent that ends a stage writes the task of the next stage. The agent that sends work back writes the task of an earlier stage. */
-  it("gives the next stage in full while its task is not written, and each earlier stage in full", async () => {
+  /** The agent that ends a stage writes the task of the next stage. Only that stage is in full. */
+  it("gives the next stage in full while its task is not written, and no stage in full after that", async () => {
     type Hired = { id: string };
     const writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as Hired;
     const reviewer = (await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } })) as Hired;
@@ -268,23 +268,19 @@ describe("the work product a task is a step of", () => {
     const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId: made.id, typeId, title: "Prices" });
 
     const review = { key: "review", name: "Review", owner: { id: reviewer.id, name: "Reviewer" }, description: "Each number has a source.", skill: { slug: "checking-a-page", description: "Open this when you check a page.", version: 1 }, rules: [{ text: "Each page has 1 table.", roleKey: null, checkQuestion: "Does the page have 1 table?" }] };
-    const inDraft = (await workProductOfTask(ctx.db, companyId, draft!.id))!;
-    expect(inDraft.done).toMatchObject({ kind: "moves", toKey: "review", written: null, stage: review });
-    expect(inDraft.earlier).toEqual([]);
+    expect((await workProductOfTask(ctx.db, companyId, draft!.id))!.done).toMatchObject({ kind: "moves", toKey: "review", written: null, stage: review });
 
     // The task of the next stage is written, so the prompt does not need that stage.
     await aWrittenTask(ctx, companyId, workProduct.id, "review");
     expect((await workProductOfTask(ctx.db, companyId, draft!.id))!.done).toMatchObject({ kind: "moves", toKey: "review", stage: null });
 
-    // In the stage before the last stage, the done sends the work out. A send-back goes to Draft.
+    // An earlier stage is never in full. Its rule and the description of its skill are in no part of the answer.
+    await ctx.db.insert(rules).values({ ...rule, id: newId(), text: "Each draft has 1 title.", stageKey: "draft" });
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stageIds.get("draft")!));
     await ctx.db.update(workProducts).set({ stageId: stageIds.get("review")! }).where(eq(workProducts.id, workProduct.id));
     const inReview = (await workProductOfTask(ctx.db, companyId, draft!.id))!;
     expect(inReview.done).toEqual({ kind: "sends_out" });
-    expect(inReview.earlier).toMatchObject([{ key: "draft", owner: { name: "Writer" }, description: "The page is written.", skill: null, rules: [] }]);
-
-    // A work product that is out takes no send-back.
-    await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, workProduct.id));
-    expect((await workProductOfTask(ctx.db, companyId, draft!.id))!.earlier).toEqual([]);
+    expect(JSON.stringify(inReview)).not.toMatch(/Each draft has 1 title|Open this when you check a page/);
   });
 
   /** A last stage with an owner is work: the server moves the work product into it and opens a task for its owner. */

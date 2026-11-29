@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 14
+version: 15
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -41,7 +41,7 @@ Decide in the same run. Each decision carries a note.
 
 To approve it, mark your task done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The done moves the work product to its next stage.
 
-To send it back, move it with `move_work_product` to the earlier stage that must change it. In the note, give each change as a sentence that the owner can act on. Write the task of that stage in `task`: a title, and what its owner does this time. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. The send-back closes your task. Do not mark it done first: a done moves the work product on.
+To send it back, move it with `move_work_product` to the earlier stage that must change it. In the note, give each change as a sentence that the owner can act on. Write the task of that stage in `task`: a title, and what its owner does this time. The section "What the task of a stage says" of the skill `handing-work-to-another-agent` gives the content of that task. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. The send-back closes your task. Do not mark it done first: a done moves the work product on.
 
 Do not stop a work product to send it back. `stop_work_product` ends the work.
 

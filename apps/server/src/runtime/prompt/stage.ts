@@ -4,6 +4,9 @@ import type { PromptInput } from "./types";
 /** The stages in order on 1 line, each with the name of its owner. */
 export const stagesInOrder = (stages: ReadonlyArray<{ name: string; owner: string | null }>): string => stages.map((one) => (one.owner ? `${oneLine(one.name)} (${oneLine(one.owner)})` : oneLine(one.name))).join(" → ");
 
+/** The prompt gives the stages by name, key and owner. A send-back needs the description, the skill and the rules of an earlier stage. */
+export const STAGES_IN_FULL = "- `list_stages` gives each stage in full. An agent reads it before it writes the task of a send-back.";
+
 /**
  * The stage of a task: its key, its owner, its description, its skill and the stages in order. A person or the lead
  * writes each of these on the stage. The section prints them as they are stored. A task with no stage has no section.
@@ -26,5 +29,6 @@ export function stageSection(input: PromptInput): string[] {
   if (wp.stage && wp.stage !== stage.name) lines.push(`- The work product is in ${JSON.stringify(oneLine(wp.stage))} now.`);
   const list = stagesInOrder(wp.stages);
   if (wp.stages.length > 0 && list !== stagesInOrder(input.businessFunction?.stages ?? [])) lines.push(`- The stages: ${list}`);
+  lines.push(STAGES_IN_FULL);
   return lines;
 }

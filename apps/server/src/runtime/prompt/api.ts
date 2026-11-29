@@ -13,6 +13,8 @@ const ROUTES: ReadonlyArray<readonly [what: string, route: string, body?: string
   ["Your charter", "POST /api/v1/agents/me/documents", `{"ownerKind": "agent", "key": "${CHARTER_DOCUMENT.key}", "title": ${JSON.stringify(CHARTER_DOCUMENT.title)}, "body": "...", "summary": "..."}`],
   ["The deliverable of a work product", "GET /api/v1/agents/me/deliverable?workProductId=...&revision=<n>"],
   ["A new version of the deliverable", "PUT /api/v1/agents/me/deliverable", '{"workProductId": "...", "body": "...", "note": "..."}'],
+  ["Each stage of a function in full, as `list_stages` gives it", "GET /api/v1/agents/me/stages?businessFunctionId=..."],
+  ["A skill of your team, as `get_skill` gives it", "GET /api/v1/agents/me/skills/<slug>"],
   ["A suggestion to connect a tool", "POST /api/v1/agents/me/connection-suggestions", '{"businessFunctionId": "...", "slotKey" or "kind": "...", "why": "...", "cost": "..."}'],
 ];
 
