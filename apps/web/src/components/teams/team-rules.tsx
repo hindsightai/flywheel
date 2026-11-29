@@ -220,8 +220,7 @@ function RuleList({ rules, functions }: { rules: readonly Rule[]; functions: rea
 }
 
 /**
- * One rule: the sentence, where it came from, how many notes said it, the note that said it, what holds it, and what
- * the person can do with it.
+ * One rule: the sentence, where it came from, what holds it, and what the person can do with it.
  */
 function RuleRow({ rule, fn, functions }: { rule: Rule; fn: BusinessFunction | null; functions: readonly BusinessFunction[] }) {
   const company = useCompany();
@@ -259,8 +258,6 @@ function RuleRow({ rule, fn, functions }: { rule: Rule; fn: BusinessFunction | n
         : rule.source === "proposed"
           ? t("source.accepted", { date })
           : t("source.person", { date });
-  // A rule from a note shows the newest words of the person that said it.
-  const note = rule.quotes.at(-1);
   // A rule sits under its function's heading, or under the organization's, so the row does not repeat where it applies.
   const details = settingWords(t, rule.setting);
   // Removing or declining a rule changes what the agents may do, so each asks once, on the row. Both went at one click.
@@ -297,16 +294,6 @@ function RuleRow({ rule, fn, functions }: { rule: Rule; fn: BusinessFunction | n
               {source} {isProposal && rule.reason ? `${rule.reason} ` : null}
               {details.join(" ")}
             </p>
-            {rule.timesSaid > 1 ? (
-              <p data-testid="rule-times-said" className="mt-0.5 text-[12px] leading-[17px] text-muted-foreground">
-                {t("timesSaid", { count: rule.timesSaid })}
-              </p>
-            ) : null}
-            {note ? (
-              <p data-testid="rule-note" className="mt-0.5 text-[12px] italic leading-[17px] text-muted-foreground">
-                {t("quote", { quote: note.quote })}
-              </p>
-            ) : null}
             {effect === "holds" && !isProposal && rule.cleanInARow > 0 ? (
               <p data-testid="rule-clean-count" className="mt-0.5 text-[12px] leading-[17px] text-foreground">
                 {approvedInARow(rule.cleanInARow)}

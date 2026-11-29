@@ -40,17 +40,6 @@ export const RuleOffer = z
   .meta({ id: "RuleOffer" });
 export type RuleOffer = z.infer<typeof RuleOffer>;
 
-/** Part C: the person's own words in one note that said a rule. `sourceId` names the note. */
-export const RuleQuote = z
-  .object({
-    sourceId: z.string(),
-    taskId: Id.nullable(),
-    quote: z.string(),
-    at: z.iso.datetime(),
-  })
-  .meta({ id: "RuleQuote" });
-export type RuleQuote = z.infer<typeof RuleQuote>;
-
 export const Rule = z
   .object({
     id: Id,
@@ -92,12 +81,6 @@ export const Rule = z
     roleKey: z.string().nullable(),
     /** Part C: a yes or no question a review answers to see if work follows the rule. Null means no check. */
     checkQuestion: z.string().nullable(),
-    /** Part C: how many notes of the person said this rule. */
-    timesSaid: z.number().int(),
-    /** Part C: the person's own words, newest last. */
-    quotes: z.array(RuleQuote),
-    /** Part C: the key of the rule that a later note replaced with this chain. The first row gets it, and each later row copies it. */
-    supersedesRuleKey: Id.nullable(),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: Id.nullable(),
     /** When a later row replaced this row. Null on the current row. */
@@ -217,27 +200,6 @@ export type RuleProposal = z.infer<typeof RuleProposal>;
 export const HOLD_DECISIONS = ["allow", "sample_allow", "wait"] as const;
 export const HoldDecision = z.enum(HOLD_DECISIONS);
 export type HoldDecision = z.infer<typeof HoldDecision>;
-
-/** One person rule that the person removed, by its key. A restore sends the key. */
-export const LearnedRule = z.object({ key: Id, rule: Rule }).meta({ id: "LearnedRule" });
-export type LearnedRule = z.infer<typeof LearnedRule>;
-
-/** The person rules of one team that the person removed in the last 30 days, newest first. */
-export const LearnedRuleList = z.object({ removed: z.array(LearnedRule) }).meta({ id: "LearnedRuleList" });
-export type LearnedRuleList = z.infer<typeof LearnedRuleList>;
-
-/**
- * Part K, Task K1: how often the person repeated themself. `notes` counts the notes of the window with a hit of
- * kind `new`, `repeat`, `replaces` or `none`, one per source. `repeated` counts the notes with a `repeat` hit.
- */
-export const RepeatRate = z
-  .object({
-    days: z.number().int().positive(),
-    notes: z.number().int().nonnegative(),
-    repeated: z.number().int().nonnegative(),
-  })
-  .meta({ id: "RepeatRate" });
-export type RepeatRate = z.infer<typeof RepeatRate>;
 
 /**
  * One active rule as `list_rules` gives it to an agent. A null function is a rule of the organization. `effect` is

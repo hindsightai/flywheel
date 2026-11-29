@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId, tasks, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -44,9 +44,6 @@ interface Release {
   approve: string[];
   refuse: Array<{ id: string; reason: string }>;
 }
-
-/** The reason on a rule that a later note replaced. */
-export const REPLACED_BY_NOTE = "A later note of the person replaced this rule.";
 
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
@@ -109,12 +106,10 @@ export interface NewRule {
   tool?: RuleTool | null;
   source: RuleSource;
   status: RuleStatus;
-  /** Part C: the scope, the check, the quotes and the replaced key of a person's rule. Left out, each is empty. */
+  /** Part C: the scope and the check of a person's rule. Left out, each is empty. */
   stageKey?: string | null;
   roleKey?: string | null;
   checkQuestion?: string | null;
-  quotes?: RuleQuote[];
-  supersedesRuleKey?: string | null;
   /** The task of the run in which an agent proposed the rule. Left out, the row has none. */
   proposedOnTaskId?: string | null;
 }
@@ -209,8 +204,6 @@ export function createRuleService(deps: RuleServiceDeps) {
       stageKey: rule.stageKey ?? null,
       roleKey: rule.roleKey ?? null,
       checkQuestion: rule.checkQuestion ?? null,
-      quotes: rule.quotes ?? [],
-      supersedesRuleKey: rule.supersedesRuleKey ?? null,
       proposedOnTaskId: rule.proposedOnTaskId ?? null,
       createdByKind: actor.kind,
       createdById: actor.id,
@@ -223,7 +216,7 @@ export function createRuleService(deps: RuleServiceDeps) {
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
    * new row when the act and the effect stay the same. A new act or a new effect starts its count at zero, and so
-   * does a drop. The scope, the check, the count and the quotes move to the new row.
+   * does a drop. The scope and the check move to the new row.
    */
   async function replaceWithin(
     tx: Executor,
@@ -254,13 +247,10 @@ export function createRuleService(deps: RuleServiceDeps) {
       changesAsked: carry ? retired.changesAsked : 0,
       lastOfferedAt: carry ? retired.lastOfferedAt : null,
       lastApprovedTool: carry ? retired.lastApprovedTool : null,
-      // Part C: an accept or a drop keeps the scope, the check, the count and the quotes. An edit can set the scope and the check.
+      // Part C: an accept or a drop keeps the scope and the check. An edit can set the scope and the check.
       stageKey: stageKey === undefined ? retired.stageKey : stageKey,
       roleKey: roleKey === undefined ? retired.roleKey : roleKey,
       checkQuestion: checkQuestion === undefined ? retired.checkQuestion : checkQuestion,
-      timesSaid: retired.timesSaid,
-      quotes: retired.quotes,
-      supersedesRuleKey: retired.supersedesRuleKey,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
       createdById: actor.id,
@@ -294,26 +284,20 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /**
    * A person restores a removed person rule or a removed guardrail: a new active row under the same key, on the
-   * caller's transaction. When the chain replaced an older rule that is active now, the older rule is dropped again.
-   * Answers the restored row and the key of the older rule it dropped.
+   * caller's transaction.
    *
    * Task C2: Ask me first on an act of the "Hindsight OS" group of the Tools page restores the team's guardrail.
    * Only a guardrail of that group comes back. A guardrail of a retired act, such as `new_kind_of_act` or
    * `delete_outside`, keeps the 409. A restore adds a hold, so no waiting request goes ahead. A second restore of a
    * guardrail that is active again answers the active row, so two tabs write one rule.
    */
-  async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<{ rule: Rule; droppedKey: string | null }> {
+  async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
     const groupGuardrail = current.source === "guardrail" && current.act !== null && HINDSIGHT_OS_ACTS.has(current.act);
-    if (groupGuardrail && current.status === "active") return { rule: current, droppedKey: null };
+    if (groupGuardrail && current.status === "active") return current;
     if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person or a removed guardrail of Hindsight OS can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
-    const rule = await replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
-    if (!rule.supersedesRuleKey) return { rule, droppedKey: null };
-    const older = (await historyWithin(tx, companyId, rule.supersedesRuleKey).catch(() => [])).at(-1);
-    if (older?.source !== "person" || older.status !== "active") return { rule, droppedKey: null };
-    await dropWithin(tx, companyId, older.id, actor, REPLACED_BY_NOTE);
-    return { rule, droppedKey: rule.supersedesRuleKey };
+    return replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
   }
 
   async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
@@ -529,35 +513,16 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /** A person restores a removed person rule. The restored rule is a rule that the person makes, so the lead gets its task. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
-    const { rule, droppedKey } = await db.transaction(async (tx) => {
+    const rule = await db.transaction(async (tx) => {
       if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       const before = (await historyWithin(tx, companyId, id)).at(-1)!;
       const restored = await restoreWithin(tx, companyId, id, actor);
       // A second restore of an active guardrail answers the active row, and no event happened.
-      if (before.status === "dropped") await openRuleTaskWithin(tx, companyId, restored.rule, "rule_made");
+      if (before.status === "dropped") await openRuleTaskWithin(tx, companyId, restored, "rule_made");
       return restored;
     });
-    log.info("a person restored a rule", { companyId, ruleId: rule.id, droppedKey });
+    log.info("a person restored a rule", { companyId, ruleId: rule.id });
     return liveRule(db, companyId, rule);
-  }
-
-  /**
-   * After the commit of a drop: when the chain replaced an older rule, the older rule comes back, as a restore does.
-   * The drop opened the task of the lead, and `list_rules` shows the older rule. So this opens no second task.
-   */
-  async function afterPersonDrop(companyId: string, rule: Rule, actor: Actor): Promise<void> {
-    if (rule.source !== "person" || !rule.supersedesRuleKey) return;
-    try {
-      const older = (await historyWithin(db, companyId, rule.supersedesRuleKey)).at(-1);
-      if (older?.source !== "person" || older.status !== "dropped") return;
-      const restored = await db.transaction(async (tx) => {
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
-        return restoreWithin(tx, companyId, older.id, actor);
-      });
-      log.info("a rule came back after the remove of the rule that replaced it", { companyId, ruleId: restored.rule.id, droppedKey: restored.droppedKey });
-    } catch (err) {
-      log.warn("the older rule did not come back after a remove", { companyId, ruleId: rule.id, olderKey: rule.supersedesRuleKey, error: err instanceof Error ? err.message : String(err) });
-    }
   }
 
   /** True when the change can let go of what the rule held: a new effect, a new act or a new setting. */
@@ -707,7 +672,6 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { rule, release: await releaseHeldWithin(tx, companyId, rule.id) };
       });
       await releaseAfter(companyId, rule.id, release, RULE_REMOVED);
-      await afterPersonDrop(companyId, rule, actor);
       return liveRule(db, companyId, rule);
     },
 

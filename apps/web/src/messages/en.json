@@ -3955,15 +3955,6 @@
   },
   "teams": {
     "title": "Team",
-    "learnedFromYou": {
-      "title": "Learned from your notes",
-      "restore": "Restore",
-      "restoreLabel": "Restore the rule: {rule}",
-      "removedTitle": "Removed",
-      "removedNote": "The rules you removed in the last 30 days.",
-      "loadFailed": "The rules from you did not load. {reason}",
-      "repeatRate": "You repeated yourself {repeated} of {notes, plural, one {# time} other {# times}} in the last {days, plural, one {day} other {# days}}."
-    },
     "handedOver": "Handed over",
     "state": {
       "working": "Working now",
@@ -4367,8 +4358,6 @@
       "accepted": "An agent proposed it. You accepted it on {date}.",
       "proposal": "Proposed by {agent}, {date}."
     },
-    "quote": "“{quote}”",
-    "timesSaid": "You said this {count} times",
     "stageLabel": "Stage",
     "everyStage": "Every stage",
     "roleLabel": "Role",

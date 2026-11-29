@@ -22,14 +22,9 @@ afterAll(() => ctx.close());
 
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 
-const SUPERSEDED = "00000000-0000-4000-8000-0000000000c1";
-const QUOTES = [
-  { sourceId: "comment:first", taskId: null, quote: "Keep the intro under ten seconds.", at: "2026-11-01T10:00:00.000Z" },
-  { sourceId: "comment:second", taskId: null, quote: "The intro is too long again.", at: "2026-11-02T10:00:00.000Z" },
-];
-const PART_C = { stageKey: "make", roleKey: "editor", checkQuestion: "Is the intro under ten seconds?", timesSaid: 2, quotes: QUOTES, supersedesRuleKey: SUPERSEDED };
+const PART_C = { stageKey: "make", roleKey: "editor", checkQuestion: "Is the intro under ten seconds?" };
 
-/** Write the six columns on a row, the way a later task of part C writes them. */
+/** Write the scope and the check on a row. */
 async function withPartC(id: string): Promise<void> {
   await ctx.db.update(rules).set(PART_C).where(eq(rules.id, id));
 }
@@ -43,19 +38,16 @@ const partCOf = (row: Awaited<ReturnType<typeof rowOf>>) => ({
   stageKey: row.stageKey,
   roleKey: row.roleKey,
   checkQuestion: row.checkQuestion,
-  timesSaid: row.timesSaid,
-  quotes: row.quotes,
-  supersedesRuleKey: row.supersedesRuleKey,
 });
 
 describe("replaceWithin", () => {
-  it("gives a new rule a count of one and no quotes", async () => {
+  it("gives a new rule no scope and no check", async () => {
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Keep the intro short." }, person());
-    expect(partCOf(await rowOf(rule.id))).toEqual({ stageKey: null, roleKey: null, checkQuestion: null, timesSaid: 1, quotes: [], supersedesRuleKey: null });
-    expect(rule).toMatchObject({ stageKey: null, roleKey: null, checkQuestion: null, timesSaid: 1, quotes: [], supersedesRuleKey: null });
+    expect(partCOf(await rowOf(rule.id))).toEqual({ stageKey: null, roleKey: null, checkQuestion: null });
+    expect(rule).toMatchObject({ stageKey: null, roleKey: null, checkQuestion: null });
   });
 
-  it("keeps the scope, the check, the count and the quotes on an edit and a drop", async () => {
+  it("keeps the scope and the check on an edit and a drop", async () => {
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Keep the intro short." }, person());
     await withPartC(rule.id);
 
@@ -67,7 +59,7 @@ describe("replaceWithin", () => {
     expect(partCOf(await rowOf(dropped.id))).toEqual(PART_C);
   });
 
-  it("keeps the scope, the check, the count and the quotes on an accept", async () => {
+  it("keeps the scope and the check on an accept", async () => {
     const proposed = await ctx.db.transaction((tx) =>
       ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: null, text: "Keep the intro short.", reason: "The person said it twice.", act: null, setting: null, source: "proposed", status: "proposed" }, person()),
     );

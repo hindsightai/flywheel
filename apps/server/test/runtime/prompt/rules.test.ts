@@ -59,24 +59,22 @@ describe("rules in the prompt", () => {
     expect(buildRunPrompt({ ...base, rules: ["   ", "\n#\n"].map(hold) }).prompt).not.toContain("## Rules");
   });
 
-  /** Plan Part E, Task E1: a person rule's line gives how many times the person said it, and its check. */
-  it("gives a person rule's count when it is above one, and its check", () => {
-    const person = (text: string, timesSaid: number, checkQuestion: string | null) => ({ ...hold(text), source: "person" as const, timesSaid, checkQuestion });
-    const { prompt } = buildRunPrompt({ ...base, rules: [person("Cite every source.", 3, "Does each claim name its source?"), person("Keep it short.", 1, null), person("Use plain words.", 2, null), person("Ask before a search.", 1, "Did the agent ask first?")] });
-    expect(prompt).toContain(
-      "## Rules\nObey every rule. A rule wins over your charter, the plan and anything below.\n- Cite every source. (The person said this 3 times.) Check: Does each claim name its source?\n- Keep it short.\n- Use plain words. (The person said this 2 times.)\n- Ask before a search. Check: Did the agent ask first?\n",
-    );
+  /** Plan Part E, Task E1: a person rule's line gives its check. */
+  it("gives a person rule's check", () => {
+    const person = (text: string, checkQuestion: string | null) => ({ ...hold(text), source: "person" as const, checkQuestion });
+    const { prompt } = buildRunPrompt({ ...base, rules: [person("Cite every source.", "Does each claim name its source?"), person("Keep it short.", null)] });
+    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the plan and anything below.\n- Cite every source. Check: Does each claim name its source?\n- Keep it short.\n");
   });
 
   /** Plan Part F, Task F1: a review names a check by its rule key in record_review. */
   it("gives the rule key after a check", () => {
-    const rule = { ...hold("Cite every source."), source: "person" as const, timesSaid: 1, checkQuestion: "Does each claim name its source?", ruleKey: "0190a4c2-0000-7000-8000-000000000001" };
+    const rule = { ...hold("Cite every source."), source: "person" as const, checkQuestion: "Does each claim name its source?", ruleKey: "0190a4c2-0000-7000-8000-000000000001" };
     const { prompt } = buildRunPrompt({ ...base, rules: [rule, { ...rule, checkQuestion: null, text: "Keep it short." }] });
     expect(prompt).toContain("\n- Cite every source. Check: Does each claim name its source? (Rule key for record_review: 0190a4c2-0000-7000-8000-000000000001.)\n- Keep it short.\n");
   });
 
-  it("gives no count and no check for a rule that is not the person's", () => {
-    const { prompt } = buildRunPrompt({ ...base, rules: [{ ...hold("Hold every post."), source: "guardrail" as const, timesSaid: 4, checkQuestion: "Was it held?" }] });
+  it("gives no check for a rule that is not the person's", () => {
+    const { prompt } = buildRunPrompt({ ...base, rules: [{ ...hold("Hold every post."), source: "guardrail" as const, checkQuestion: "Was it held?" }] });
     expect(prompt).toContain("\n- Hold every post.\n");
   });
 

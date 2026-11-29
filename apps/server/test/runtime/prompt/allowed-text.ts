@@ -95,7 +95,7 @@ export const FACTS: RegExp[] = [
   fixed("The plan has no text yet."),
   line(`\\(The prompt shows the first [\\d,]+ characters of the (?:plan|charter)\\.\\)`),
   // rules.ts
-  line(`- ${M}(?: \\(The server holds the act ${ACT}\\.\\)| \\(act ${ACT}\\))?(?: \\(The person said this \\d+ times\\.\\))?(?: Check: ${M}(?: \\(Rule key for record_review: ${V}\\.\\))?)?`),
+  line(`- ${M}(?: \\(The server holds the act ${ACT}\\.\\)| \\(act ${ACT}\\))?(?: Check: ${M}(?: \\(Rule key for record_review: ${V}\\.\\))?)?`),
   // wake.ts
   fixed("Your last run moved this task forward, then stopped with nothing scheduled."),
   fixed("An agent of your team blocked its task. You are the lead of the team."),

@@ -547,7 +547,6 @@ export function createExecutor(deps: ExecutorDeps) {
         tool: rule.tool,
         act: rule.act,
         source: rule.source,
-        timesSaid: rule.timesSaid,
         checkQuestion: rule.checkQuestion,
         ruleKey: rule.source === "person" && rule.checkQuestion ? await keyOfRule(db, run.companyId, rule) : null,
       })),

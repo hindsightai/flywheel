@@ -165,26 +165,6 @@ describe("TeamRules", () => {
     expect(await rowOf("Never name a competing memory product in a post.")).toHaveTextContent("From you, Oct 17, 2026.");
   });
 
-  it("shows a rule from a note 1 time, with the newest words of the note, and shows no note on a rule that has none", async () => {
-    const fromNote = rule({
-      id: ruleIds.earlier,
-      text: "Never praise a competitor.",
-      act: null,
-      timesSaid: 2,
-      quotes: [
-        { sourceId: "comment:1", taskId: null, quote: "Stop praising Zep.", at: "2026-11-18T10:00:00.000Z" },
-        { sourceId: "comment:2", taskId: ids.task1, quote: "Do not praise Zep again.", at: "2026-11-20T10:00:00.000Z" },
-      ],
-    });
-    mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ rules: [fromPerson, fromNote] })]);
-    renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });
-    const row = await rowOf("Never praise a competitor.");
-    expect(within(row).getByTestId("rule-note")).toHaveTextContent("“Do not praise Zep again.”");
-    expect(row).not.toHaveTextContent("Stop praising Zep.");
-    expect(screen.getAllByText("Never praise a competitor.")).toHaveLength(1);
-    expect(within(await rowOf("Never name a competing memory product in a post.")).queryByTestId("rule-note")).toBeNull();
-  });
-
   it("says the server holds an act it holds, and that the agents check every other", async () => {
     // Part C5b: the server holds no write to an outside tool by its act alone, so the agents check it.
     const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
@@ -684,13 +664,6 @@ describe("TeamRules", () => {
       expect(within(screen.getByLabelText("Role")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Every role"]);
       expect(screen.getByLabelText("Check")).toHaveValue("");
     });
-  });
-
-  it("says how many times the person said a rule, from 2 times", async () => {
-    renderRules([rule({ id: ruleIds.earlier, text: "Never praise a competitor.", act: null, timesSaid: 3 }), fromPerson]);
-    expect(within(await rowOf("Never praise a competitor.")).getByTestId("rule-times-said")).toHaveTextContent("You said this 3 times");
-    // One note said it, so the line does not show.
-    expect(within(await rowOf("Never name a competing memory product in a post.")).queryByTestId("rule-times-said")).toBeNull();
   });
 
   it("shows the server's sentence when a change changes nothing", async () => {

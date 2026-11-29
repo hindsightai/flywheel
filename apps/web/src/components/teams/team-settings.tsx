@@ -21,7 +21,6 @@ import { SetupChanges } from "@/components/teams/setup-changes";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules, useWaitingRuleCount } from "@/components/teams/team-rules";
-import { LearnedFromYou } from "@/components/teams/learned-from-you";
 import { TeamFunctions, TeamLead, TeamRoutines, TeamSkills, TeamSpend, TeamTools } from "@/components/teams/team-settings-sections";
 import { TEAM_SETTINGS_PAGES, type TeamSettingsPage } from "@/components/teams/team-settings-pages";
 
@@ -151,12 +150,10 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
     case "functions":
       return <TeamFunctions functions={team.functions} members={members} leadAgentId={team.team.leadAgentId} />;
     case "rules":
-      // Under the team's rules: the repeat rate and the removed rules from the person's notes, then the setup changes
-      // the lead made after a note. Each of the 2 shows nothing until it has something to show.
+      // Under the team's rules: the setup changes the lead made after a note. It shows nothing until it has a change.
       return (
         <div className="flex flex-col gap-8">
           <TeamRules functions={team.functions} />
-          <LearnedFromYou teamId={team.team.id} />
           <SetupChanges teamId={team.team.id} />
         </div>
       );

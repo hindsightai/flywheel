@@ -150,7 +150,6 @@ import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
 import { createPersonNotes } from "./services/person-notes";
 import { createTeamSetupService } from "./services/team-setup";
-import { createPersonRules } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
 import { loadHarnessSecrets } from "./runtime/executor";
@@ -632,7 +631,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // held call again, and it is built below.
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, tasks });
-  const personRules = createPersonRules({ db: deps.db });
   const personNotes = createPersonNotes({ db: deps.db });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personNotes });
   const teamChanges = createTeamChangeService({ db: deps.db, notes: personNotes });
@@ -910,7 +908,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personRules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1006,7 +1004,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", experimentRoutes({ experiments, principal }));
   app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
-  app.route("/", ruleRoutes({ rules, ruleHolds, principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, personRules: services.personRules }));
+  app.route("/", ruleRoutes({ rules, ruleHolds, principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));

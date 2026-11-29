@@ -74,7 +74,7 @@ async function aCheck(stageKey: string, question = QUESTION): Promise<string> {
   const made = await ctx.services.rules.createWithin(
     ctx.db,
     companyId,
-    { businessFunctionId: functionId, text: "Name the source of each claim.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey, roleKey: null, checkQuestion: question, quotes: [], supersedesRuleKey: null },
+    { businessFunctionId: functionId, text: "Name the source of each claim.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey, roleKey: null, checkQuestion: question },
     { kind: "user", id: ctx.operator.id },
   );
   return made.id;

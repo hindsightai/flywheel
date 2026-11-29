@@ -18,7 +18,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -5275,12 +5275,8 @@ export const rules = hos.table(
     roleKey: text("role_key"),
     /** A yes or no question a review answers to see if work follows the rule. Null: no check. */
     checkQuestion: text("check_question"),
-    /** How many notes of the person said this rule. */
-    timesSaid: integer("times_said").notNull().default(1),
-    /** The person's own words, newest last. */
-    quotes: jsonb("quotes").$type<RuleQuote[]>().notNull().default([]),
-    /** The key of the rule a later note replaced with this chain. The first row gets it, and each later row copies it. */
-    supersedesRuleKey: uuid("supersedes_rule_key"),
+    /** The words of the person in each note that said this rule. The server writes none. Only `eval/replay-feedback` reads it. */
+    quotes: jsonb("quotes").$type<Array<{ sourceId: string; taskId: string | null; quote: string; at: string }>>().notNull().default([]),
     /** The task of the run in which an agent proposed this rule. Null on each other row. */
     proposedOnTaskId: uuid("proposed_on_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     /** The row this row replaces. Null on the first row of a rule. */
@@ -5299,12 +5295,6 @@ export const rules = hos.table(
   ],
 );
 
-/**
- * Part C: what each note of the person did to the rules. The key of a rule is the id of the first row of its chain.
- *
- * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed` or `check_failed`. A claim marks a note
- * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
- */
 /**
  * A task that a person rule opened for a team's lead. One task for each rule, team and kind. An organization rule has
  * one for each team. The server writes the kind `method`: change the method, because the rule's check failed twice.
@@ -5329,13 +5319,19 @@ export const ruleTasks = hos.table(
   (t) => [uniqueIndex("rule_tasks_rule_team_kind_uq").on(t.ruleKey, t.teamId, t.kind), index("rule_tasks_company_idx").on(t.companyId), check("rule_tasks_kind_check", sql`${t.kind} in ('plan', 'method')`)],
 );
 
+/**
+ * A failed check of a rule of the person. The key of a rule is the id of the first row of its chain.
+ *
+ * The server writes the kind `check_failed`. `sourceId` is `review:<id>`: the answer of the review that failed the
+ * check. An older row can hold another kind.
+ */
 export const ruleHits = hos.table(
   "rule_hits",
   {
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     businessFunctionId: uuid("business_function_id"),
-    /** The key of the rule. Null on a claim, and on a note that made no rule. */
+    /** The key of the rule. An older row can hold null. */
     ruleKey: uuid("rule_key"),
     sourceId: text("source_id").notNull(),
     kind: text("kind").notNull(),
@@ -5344,8 +5340,6 @@ export const ruleHits = hos.table(
   (t) => [
     index("rule_hits_company_created_idx").on(t.companyId, t.createdAt),
     index("rule_hits_source_idx").on(t.companyId, t.sourceId),
-    /** One claim per note, so two distillations of one note cannot run. */
-    uniqueIndex("rule_hits_claim_uq").on(t.companyId, t.sourceId).where(sql`kind = 'claimed'`),
   ],
 );
 

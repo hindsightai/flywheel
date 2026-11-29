@@ -272,10 +272,8 @@ export interface PromptRule {
   tool: RuleTool | null;
   /** The act of the rule. Null for a rule that is in the prompt only. */
   act?: ActKind | null | undefined;
-  /** Who made the rule. Only a person rule shows its count and its check. */
+  /** Who made the rule. Only a person rule shows its check. */
   source?: RuleSource | undefined;
-  /** How many notes of the person said the rule. */
-  timesSaid?: number | undefined;
   /** A yes or no question a review answers to see if work follows the rule. */
   checkQuestion?: string | null | undefined;
   /** The key of a person rule with a check. `record_review` names the check by it. */

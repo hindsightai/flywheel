@@ -9,7 +9,7 @@ import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { leadOfFunction } from "../repos/function-of-task";
-import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf, type RuleRow } from "../repos/rules";
+import { findCurrentOfKey, keyOfRule, lastChangeOf, listActiveRules, stageKeyOf } from "../repos/rules";
 import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, listWorkProductActivity, openTasksOf, type WorkProductRow } from "../repos/work-products";
@@ -289,36 +289,19 @@ export function createReviewService(deps: ReviewServiceDeps) {
 
   const nameOf = async (exec: Executor, companyId: string, agentId: string) => (await findAgent(exec, companyId, agentId))?.name ?? "An agent";
 
-  /**
-   * The failures of the check of one rule since `since`, oldest first. A failed answer of a send-back is a failure. A
-   * repeat of the person is a failure when a review passed the check after `start`, before the repeat.
-   */
-  async function failuresSince(exec: Executor, companyId: string, rule: RuleRow, key: string, since: Date, start: Date): Promise<Failure[]> {
+  /** The failures of the check of one rule since `since`, oldest first. A failed answer of a send-back is a failure. */
+  async function failuresSince(exec: Executor, companyId: string, key: string, since: Date): Promise<Failure[]> {
     const hits = await exec
       .select()
       .from(ruleHits)
-      .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), inArray(ruleHits.kind, ["check_failed", "repeat"]), gte(ruleHits.createdAt, since)))
+      .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), eq(ruleHits.kind, "check_failed"), gte(ruleHits.createdAt, since)))
       .orderBy(asc(ruleHits.createdAt), asc(ruleHits.id));
-    if (hits.length === 0) return [];
-    const passed = await exec
-      .select()
-      .from(reviewChecks)
-      .where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.ruleKey, key), eq(reviewChecks.passed, true), gte(reviewChecks.createdAt, start)))
-      .orderBy(asc(reviewChecks.createdAt), asc(reviewChecks.id));
     const failures: Failure[] = [];
     for (const hit of hits) {
-      if (hit.kind === "check_failed") {
-        const [answer] = await exec.select().from(reviewChecks).where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.id, hit.sourceId.slice("review:".length)))).limit(1);
-        if (!answer) continue;
-        const note = answer.note ? ` The note: ${answer.note}` : " It gave no note.";
-        failures.push({ at: hit.createdAt, businessFunctionId: hit.businessFunctionId, line: `${await nameOf(exec, companyId, answer.agentId)} failed the check.${note} The work: ${await versionOf(exec, companyId, answer)}` });
-        continue;
-      }
-      const before = passed.filter((answer) => answer.createdAt.getTime() <= hit.createdAt.getTime()).at(-1);
-      if (!before) continue;
-      const quote = rule.quotes.find((said) => said.sourceId === hit.sourceId)?.quote;
-      const words = quote ? ` The person wrote: "${quote}"` : "";
-      failures.push({ at: hit.createdAt, businessFunctionId: hit.businessFunctionId, line: `${await nameOf(exec, companyId, before.agentId)} passed the check, and then the person said the rule again.${words} The work: ${await versionOf(exec, companyId, before)}` });
+      const [answer] = await exec.select().from(reviewChecks).where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.id, hit.sourceId.slice("review:".length)))).limit(1);
+      if (!answer) continue;
+      const note = answer.note ? ` The note: ${answer.note}` : " It gave no note.";
+      failures.push({ at: hit.createdAt, businessFunctionId: hit.businessFunctionId, line: `${await nameOf(exec, companyId, answer.agentId)} failed the check.${note} The work: ${await versionOf(exec, companyId, answer)}` });
     }
     return failures;
   }
@@ -335,7 +318,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
       const rule = found?.row;
       if (!rule || rule.source !== "person" || rule.status !== "active" || !rule.checkQuestion) return;
       const start = await lastChangeOf(tx, companyId, rule);
-      const recent = await failuresSince(tx, companyId, rule, key, start, start);
+      const recent = await failuresSince(tx, companyId, key, start);
       // An organization rule has no function. Its task goes to the team of the newest failure.
       const functionId = rule.businessFunctionId ?? recent.at(-1)?.businessFunctionId ?? null;
       const fn = functionId ? await findFunction(tx, companyId, functionId) : null;

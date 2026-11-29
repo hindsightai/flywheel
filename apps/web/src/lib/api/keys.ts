@@ -203,9 +203,6 @@ export const queryKeys = {
   rules: (companyId: string, functionId: string | null) => ["company", companyId, "rules", "list", functionId ?? "all"] as const,
   /** Every list of rules of the organization. */
   ruleLists: (companyId: string) => ["company", companyId, "rules", "list"] as const,
-  /** The rules from the person's notes that the person removed, for one team. */
-  learnedRules: (companyId: string, teamId: string) => ["company", companyId, "rules", "learned", teamId] as const,
-  repeatRate: (companyId: string, teamId: string, days: number) => ["company", companyId, "rules", "repeat-rate", teamId, days] as const,
   ruleHistory: (companyId: string, ruleId: string) => ["company", companyId, "rules", "history", ruleId] as const,
   ruleHolding: (companyId: string, ruleId: string, requestId: string | null) => ["company", companyId, "rules", "holding", ruleId, requestId ?? "none"] as const,
   /** P7.3: today's clock slots of one function. Under the function. */

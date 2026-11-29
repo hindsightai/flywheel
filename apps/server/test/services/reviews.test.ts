@@ -66,7 +66,7 @@ beforeEach(async () => {
     await ctx.services.rules.createWithin(
       ctx.db,
       companyId,
-      { businessFunctionId: functionId, text: "Name the source of each claim.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: "review", roleKey: null, checkQuestion: QUESTION, quotes: [], supersedesRuleKey: null },
+      { businessFunctionId: functionId, text: "Name the source of each claim.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: "review", roleKey: null, checkQuestion: QUESTION },
       { kind: "user", id: ctx.operator.id },
     )
   ).id;
@@ -128,15 +128,6 @@ async function failTheCheck(cardId: string, review: Task, note: string): Promise
   await settle();
 }
 
-/** The Analyst passes the check and marks its review done. */
-async function passTheCheck(cardId: string, review: Task): Promise<void> {
-  const key = await keyOn(analyst, review.id);
-  expect((await ctx.request("POST", `/api/v1/agents/me/work-products/${cardId}/review`, { checks: [{ ruleKey, passed: true }] }, key)).status).toBe(200);
-  const res = await done(review.id, key);
-  expect(res.status, await res.clone().text()).toBe(200);
-  await settle();
-}
-
 describe("a check that fails twice", () => {
   it("1 failure opens no task", async () => {
     const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
@@ -166,7 +157,6 @@ describe("a check that fails twice", () => {
     expect(task.description).toMatch(/The skills Writer reads now: [^.]*claim-sourcing[^.]*starting-and-ending-a-task[^.]*\./);
     const links = await ctx.db.select().from(ruleTasks).where(eq(ruleTasks.companyId, companyId));
     expect(links.map((link) => ({ ruleKey: link.ruleKey, kind: link.kind, taskId: link.taskId }))).toEqual([{ ruleKey, kind: "method", taskId: task.id }]);
-    expect(await ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "method_task")))).toHaveLength(0);
   });
 
   it("names the skills in the prompt of the run that made the version, when the run recorded them", async () => {
@@ -195,20 +185,6 @@ describe("a check that fails twice", () => {
     const comments = await until(() => commentsOn(task!.id), (rows) => rows.length > 0);
     expect(comments).toHaveLength(1);
     expect(comments[0]!.body).toContain("The launch date has no source.");    expect(await methodTasks()).toHaveLength(1);
-  });
-
-  it("a repeat hit of the rule after a review passed its check counts as a failure", async () => {
-    const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
-    await failTheCheck(card.id, review, "The price has no source.");
-    await passTheCheck(card.id, await draft(card.id, "The second draft."));
-    expect(await methodTasks()).toHaveLength(0);
-    // A database can hold a repeat hit: a note of the person that said the rule again.
-    await ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey, sourceId: `comment:${newId()}`, kind: "repeat" });
-    ctx.services.reviews.afterFailures(companyId, [ruleKey]);
-    await settle();
-    const opened = await methodTasks();
-    expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain("Analyst passed the check, and then the person said the rule again.");
   });
 
   it("a failure before the rule changed does not count", async () => {

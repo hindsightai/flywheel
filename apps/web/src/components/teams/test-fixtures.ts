@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedRuleList, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@test/fixtures";
 import type { MockRoute } from "@test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -486,8 +486,6 @@ export function teamRoutes(
     changing?: string[];
     /** The organization's current rules. A list for a function answers that function's rules and the rules for every team. */
     rules?: Rule[];
-    /** Plan Part C, Task C4: what each team learned from the person, by team id. A team left out learned nothing. */
-    learnedRules?: Record<string, LearnedRuleList>;
     /** The setup changes of each team, by team id. A team left out has none. */
     setupChanges?: Record<string, SetupChange[]>;
     /** Task 9.5: the plan of each function, by function id. A function left out answers a plan the lead has not written. */
@@ -546,10 +544,6 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
-    {
-      path: new RegExp(`^${api(`/companies/${ids.company}/rules/learned`)}\\?teamId=`),
-      body: (_: unknown, url: string) => options.learnedRules?.[new URL(url, "http://localhost").searchParams.get("teamId") ?? ""] ?? { removed: [] },
-    },
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/teams`)}/[0-9a-f-]+/setup-changes$`),
       body: (_: unknown, url: string) => ({ items: options.setupChanges?.[url.split("/").at(-2) ?? ""] ?? [] }),
@@ -625,9 +619,6 @@ export const rule = (overrides: Partial<Rule> = {}): Rule => ({
   stageKey: null,
   roleKey: null,
   checkQuestion: null,
-  timesSaid: 1,
-  quotes: [],
-  supersedesRuleKey: null,
   replacesRuleId: null,
   retiredAt: null,
   createdBy: { kind: "user", id: ids.operator },

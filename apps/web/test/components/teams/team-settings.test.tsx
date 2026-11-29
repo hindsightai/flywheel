@@ -7,7 +7,7 @@ import { agent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { skill } from "@/components/skills/test-fixtures";
-import { businessFunction, functionIds, routine, rule, ruleIds, team, teamIds, teamRoutes } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, routine, team, teamIds, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "../../../src/components/teams/team-settings";
 import type { TeamSettingsPage } from "../../../src/components/teams/team-settings-pages";
 
@@ -17,19 +17,15 @@ const renderWith = (routines: ReturnType<typeof routine>[], section: TeamSetting
 };
 
 describe("TeamSettings", () => {
-  /** The Rules page holds the team's rules, then the removed rules from the person's notes, then the setup changes. */
-  it("shows the removed rules from the person's notes and the setup changes on the Rules page, under the team's rules", async () => {
-    const learned = { removed: [{ key: ruleIds.person, rule: rule({ text: "A removed rule", status: "dropped" }) }] };
+  /** The Rules page holds the team's rules, then the setup changes. */
+  it("shows the setup changes on the Rules page, under the team's rules", async () => {
     const change = { id: ids.task1, identifier: "ACME-40", title: "Title one", kind: "note" as const, status: "done" as const, change: "The change of the lead", quote: null, personName: null, link: null, saidAt: null, doneAt: "2026-11-21T10:00:00.000Z" };
-    mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: [] } }, ...teamRoutes({ learnedRules: { [teamIds.video]: learned }, setupChanges: { [teamIds.video]: [change] } })]);
+    mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: [] } }, ...teamRoutes({ setupChanges: { [teamIds.video]: [change] } })]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });
     const rules = await screen.findByTestId("team-rules");
-    const learnedPanel = await screen.findByTestId("learned-from-you");
     const changes = await screen.findByTestId("setup-changes");
-    expect(within(learnedPanel).getByText("A removed rule")).toBeInTheDocument();
     expect(within(changes).getByText("The change of the lead")).toBeInTheDocument();
-    expect(rules.compareDocumentPosition(learnedPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(learnedPanel.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rules.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   /** Each part of the settings is its own page. The menu links to each page and marks the one the person is on. */

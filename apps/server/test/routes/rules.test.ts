@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
-import { newId, ruleHits, rules, toolPermissions } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, RULE_CANNOT_ALLOW_A_TOOL, type LearnedRuleList, type RuleQuote } from "@hindsight-os/shared";
+import { newId, rules, toolPermissions } from "@hindsight-os/db";
+import { EFFECT_MESSAGE, RULE_CANNOT_ALLOW_A_TOOL } from "@hindsight-os/shared";
 import * as rulesRepo from "../../src/repos/rules";
-import { REPLACED_BY_NOTE } from "../../src/services/rules";
 import { PERMISSION_AS_HOLD, TOOL_SET_TO_ALLOW } from "../../src/services/rules";
 import { aConnection, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -415,21 +414,14 @@ describe("the effect and the tool of a rule", () => {
   });
 });
 
-/** Plan Part C, Task C4: the person sees, edits, removes and restores the rules the team learned from the person. */
+/** Plan Part C, Task C4: the person edits, removes and restores a rule of the person. */
 describe("a person rule", () => {
   const person = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const quote = (text: string, at = "2026-11-20T10:00:00.000Z"): RuleQuote => ({ sourceId: `comment:${text.length}`, taskId: null, quote: text, at });
-  /** A person rule of the function, as a note made it. */
-  async function aPersonRule(text = "Never praise a competitor.", over: { supersedesRuleKey?: string | null } = {}): Promise<string> {
-    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: over.supersedesRuleKey ?? null }, person());
+  /** A person rule of the function. */
+  async function aPersonRule(text = "Never praise a competitor."): Promise<string> {
+    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null }, person());
     return made.id;
   }
-  const currentOf = async (key: string) => (await history(key)).at(-1)!;
-  const learned = async (): Promise<LearnedRuleList> => {
-    const res = await ctx.request("GET", `${base()}/learned?teamId=${teamId}`);
-    expect(res.status, await res.clone().text()).toBe(200);
-    return res.json();
-  };
 
   it("takes an edit of the text, the stage, the role and the check", async () => {
     const key = await aPersonRule();
@@ -438,12 +430,10 @@ describe("a person rule", () => {
     expect(await res.json()).toMatchObject({ text: "Never praise a rival.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a rival?", status: "active", source: "person", replacesRuleId: key });
   });
 
-  it("keeps its stage, its role, its check, its count and its quotes when the person edits the text", async () => {
-    const said = quote("Never praise Mem0 in a script.");
-    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Never praise a competitor.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", quotes: [said], supersedesRuleKey: null }, person());
+  it("keeps its stage, its role and its check when the person edits the text", async () => {
+    const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Never praise a competitor.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?" }, person());
     const edited = await ctx.services.rules.change(companyId, made.id, { text: "Never praise a competitor by name." }, person());
-    expect(edited).toMatchObject({ text: "Never praise a competitor by name.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", timesSaid: 1 });
-    expect(edited.quotes.map((one) => one.quote)).toEqual(["Never praise Mem0 in a script."]);
+    expect(edited).toMatchObject({ text: "Never praise a competitor by name.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?" });
   });
 
   it("takes an edit that changes only the check", async () => {
@@ -461,16 +451,6 @@ describe("a person rule", () => {
     expect(await res.json()).toMatchObject({ status: "dropped", replacesRuleId: edited.id });
   });
 
-  it("on Remove brings back the older rule that its chain replaced", async () => {
-    const older = await aPersonRule("Never praise a competitor.");
-    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, older, person(), REPLACED_BY_NOTE));
-    const newer = await aPersonRule("Never name a competitor.", { supersedesRuleKey: older });
-    expect((await ctx.request("POST", `${base()}/${newer}/drop`)).status).toBe(200);
-    const back = await currentOf(older);
-    expect(back).toMatchObject({ status: "active", text: "Never praise a competitor.", retiredAt: null });
-    expect((await currentOf(newer)).status).toBe("dropped");
-  });
-
   it("on Restore gets a new active row under the same key, and the old rows stay retired", async () => {
     const key = await aPersonRule();
     const dropped = (await (await ctx.request("POST", `${base()}/${key}/drop`)).json()) as RuleBody;
@@ -482,19 +462,6 @@ describe("a person rule", () => {
     expect(rows.slice(0, 2).every((row) => row.retiredAt !== null)).toBe(true);
   });
 
-  it("on Restore of a rule that replaced an older rule drops the older rule again, so one rule is active", async () => {
-    const older = await aPersonRule("Never praise a competitor.");
-    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, older, person(), REPLACED_BY_NOTE));
-    const newer = await aPersonRule("Never name a competitor.", { supersedesRuleKey: older });
-    // The Remove brings the older rule back.
-    expect((await ctx.request("POST", `${base()}/${newer}/drop`)).status).toBe(200);
-    expect((await currentOf(older)).status).toBe("active");
-    const res = await ctx.request("POST", `${base()}/${newer}/restore`);
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(await currentOf(older)).toMatchObject({ status: "dropped", reason: REPLACED_BY_NOTE });
-    expect((await currentOf(newer)).status).toBe("active");
-  });
-
   it("refuses a Restore of a rule that is not removed", async () => {
     const key = await aPersonRule();
     expect((await ctx.request("POST", `${base()}/${key}/restore`)).status).toBe(409);
@@ -502,70 +469,5 @@ describe("a person rule", () => {
     const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     await ctx.request("POST", `${base()}/${proposal.id}/drop`);
     expect((await ctx.request("POST", `${base()}/${proposal.id}/restore`)).status).toBe(409);
-  });
-
-  it("is listed under Removed by its key for 30 days after a Remove, and an active rule is left out", async () => {
-    await aPersonRule("Never praise a competitor.");
-    const gone = await aPersonRule("Use short words.");
-    await ctx.request("POST", `${base()}/${gone}/drop`);
-    const old = await aPersonRule("Write in plain words.");
-    const oldDrop = (await (await ctx.request("POST", `${base()}/${old}/drop`)).json()) as RuleBody;
-    await ctx.db.update(rules).set({ createdAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(rules.id, oldDrop.id));
-    // A rule that a later note replaced is no rule the person removed.
-    const replaced = await aPersonRule("Post at noon.");
-    await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, replaced, person(), REPLACED_BY_NOTE));
-    // A rule the person wrote by hand quotes no note, so its Remove does not list it.
-    const byHand = await created({ businessFunctionId: functionId, text: "Never post on a Sunday." });
-    await ctx.request("POST", `${base()}/${byHand.id}/drop`);
-
-    const list = await learned();
-    expect(list).toEqual({ removed: [expect.objectContaining({ key: gone })] });
-    expect(list.removed[0]!.rule).toMatchObject({ status: "dropped", text: "Use short words." });
-  });
-});
-
-/** Plan Part K, Task K1: the share of the person's notes that restate a rule the team already had. */
-describe("the repeat rate", () => {
-  const hit = (sourceId: string, kind: string, over: { businessFunctionId?: string | null; createdAt?: Date } = {}) =>
-    ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: over.businessFunctionId === undefined ? functionId : over.businessFunctionId, ruleKey: kind === "claimed" || kind === "none" ? null : newId(), sourceId, kind, ...(over.createdAt ? { createdAt: over.createdAt } : {}) });
-  const rate = async (query: string) => {
-    const res = await ctx.request("GET", `${base()}/repeat-rate?${query}`);
-    expect(res.status, await res.clone().text()).toBe(200);
-    return res.json();
-  };
-
-  it("counts the notes with a new, repeat, replaces or none hit, and leaves out check_failed, claimed, tried and failed", async () => {
-    await hit("comment:1", "new");
-    await hit("comment:2", "replaces");
-    await hit("comment:3", "none");
-    await hit("comment:4", "repeat");
-    await hit("comment:5", "claimed");
-    await hit("comment:5", "new");
-    // A failed check and a note with no outcome are no notes of the rate.
-    await hit("review:1", "check_failed");
-    await hit("review:2", "check_failed");
-    await hit("comment:6", "tried");
-    await hit("comment:7", "failed");
-    await hit("comment:8", "claimed");
-    // A note of 31 days ago, and a note of another function, are not in the window or the scope.
-    await hit("comment:9", "repeat", { createdAt: new Date(Date.now() - 31 * 86_400_000) });
-    const other = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Other channel", slug: "other-channel" })).id;
-    await hit("comment:10", "repeat", { businessFunctionId: other });
-    expect(await rate(`businessFunctionId=${functionId}&days=30`)).toEqual({ days: 30, notes: 5, repeated: 1 });
-    // The team reads the notes of each of its functions.
-    expect(await rate(`teamId=${teamId}`)).toEqual({ days: 30, notes: 6, repeated: 2 });
-  });
-
-  it("counts a note that repeats 2 rules once", async () => {
-    await hit("comment:1", "repeat");
-    await hit("comment:1", "repeat");
-    await hit("comment:2", "new");
-    await hit("comment:2", "repeat");
-    await hit("comment:3", "new");
-    expect(await rate(`businessFunctionId=${functionId}`)).toEqual({ days: 30, notes: 3, repeated: 2 });
-  });
-
-  it("asks for a function or a team", async () => {
-    expect((await ctx.request("GET", `${base()}/repeat-rate`)).status).toBe(400);
   });
 });

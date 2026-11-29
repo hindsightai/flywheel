@@ -12,12 +12,9 @@ import {
   measureIds,
   oneOfEach,
   routine,
-  rule as teamRule,
-  ruleIds,
   sreFunction,
   stagedFunction,
   team,
-  teamIds,
   teamRoutes,
   videoArtifact,
   waitingGroup,
@@ -120,15 +117,6 @@ describe("TeamDashboard", () => {
     expect(empty).toHaveTextContent("The team works on. It asks you when it reaches something only you can answer.");
     expect(screen.queryByTestId("next-action")).toBeNull();
     expect(screen.getAllByText("Nothing waits on you")).toHaveLength(1);
-  });
-
-  /** 2026-11-22: the owner does not want what the team learned on the team page. It is on Team settings, Rules. */
-  it("leaves Learned from you off the team page", async () => {
-    const learned = { key: ruleIds.person, rule: teamRule({ act: null, text: "Never praise a competitor.", status: "dropped" }) };
-    render({ groups: [], learnedRules: { [teamIds.video]: { removed: [learned] } } });
-    await screen.findByTestId("nothing-waits");
-    expect(screen.queryByTestId("learned-from-you")).toBeNull();
-    expect(screen.queryByText("Never praise a competitor.")).toBeNull();
   });
 
   /** PRD 4.4: the person can tell a quiet team from a stalled one. */
