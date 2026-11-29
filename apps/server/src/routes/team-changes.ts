@@ -1,5 +1,5 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { ReasonChanges, ReasonChangesQuery } from "@hindsight-os/shared";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { ReasonChanges, ReasonChangesQuery, StageHistory, StageHistoryQuery } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { TeamChangeService } from "../services/team-changes";
 import { CompanyIdParam } from "./params";
@@ -7,7 +7,7 @@ import { errorResponse } from "./responses";
 
 /** The changes that a team made to how it works. Any person of the organization reads them. */
 export interface TeamChangeRouteDeps {
-  teamChanges: Pick<TeamChangeService, "forReason">;
+  teamChanges: Pick<TeamChangeService, "forReason" | "stageHistory">;
 }
 
 const tags = ["Team changes"];
@@ -25,8 +25,25 @@ const forReason = createRoute({
   },
 });
 
+const stageHistory = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/pipelines/{id}/stages/{stageId}/history",
+  tags,
+  summary: "One stage in full with the text of its skill, and its history, newest first: each version of the skill and each change to the stage, at most 50",
+  request: { params: z.object({ companyId: z.uuid(), id: z.uuid(), stageId: z.uuid() }), query: StageHistoryQuery },
+  responses: {
+    200: { description: "The stage and 1 page of its history", content: { "application/json": { schema: StageHistory } } },
+    400: errorResponse("A cursor that no item of the stage has"),
+    404: errorResponse("Organization, pipeline or stage not found"),
+  },
+});
+
 export function teamChangeRoutes(deps: TeamChangeRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(forReason, async (c) => c.json(await deps.teamChanges.forReason(c.req.valid("param").companyId, c.req.valid("query")), 200));
+  app.openapi(stageHistory, async (c) => {
+    const { companyId, id, stageId } = c.req.valid("param");
+    return c.json(await deps.teamChanges.stageHistory(companyId, id, stageId, c.req.valid("query")), 200);
+  });
   return app;
 }

@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { agents, decisions, documentRevisions, documents, pipelineStages, rules, skillFiles, skillVersions, skills, stageChanges, tasks, users, type Database, type StageChangeField } from "@hindsight-os/db";
-import type { ChangeWriter, PartCounts, ReasonChanges, ReasonChangesQuery, StageOfSkill, TeamChange } from "@hindsight-os/shared";
-import { NotFoundError } from "../errors";
+import { agents, decisions, deliverableTypes, documentRevisions, documents, pipelineStages, rules, skillFiles, skillVersions, skills, stageChanges, tasks, users, type Database, type StageChangeField } from "@hindsight-os/db";
+import { STAGE_HISTORY_PAGE, type ChangeReason, type ChangeWriter, type PartCounts, type ReasonChanges, type ReasonChangesQuery, type StageHistory, type StageHistoryItem, type StageHistoryQuery, type StageOfSkill, type TeamChange } from "@hindsight-os/shared";
+import { NotFoundError, ValidationError } from "../errors";
 import { functionOfPipeline } from "../repos/function-of-task";
+import { listActiveRules } from "../repos/rules";
+import { stagesInFullOf } from "../repos/stage-definitions";
 import { noteReasonInWords, reasonInWords, reasonTaskOf, tasksUnderReason } from "./change-reasons";
 import type { PersonNotes } from "./person-notes";
 import { TOOL_SET_TO_ALLOW } from "./rules";
@@ -35,7 +37,7 @@ type VersionRow = { id: string; versionNumber: number; summary: string | null; a
 type SkillVersionChange = Extract<TeamChange, { kind: "skill_version" }>;
 type StageChangeRow = typeof stageChanges.$inferSelect;
 
-/** The changes that a team made to how it works: for 1 reason, each change that belongs to it. */
+/** The changes that a team made to how it works: for 1 reason, each change that belongs to it, and for 1 stage, its history. */
 export function createTeamChangeService(deps: TeamChangeDeps) {
   const { db } = deps;
 
@@ -146,6 +148,16 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
     return decided.status === "active" || decided.reason === TOOL_SET_TO_ALLOW ? "accepted" : "dropped";
   }
 
+  /** Gives the reason of the task of a change in words. It reads each task and each reason 1 time for 1 answer. */
+  function reasonsOf(companyId: string) {
+    const read = new Map<string, Promise<ChangeReason | null>>();
+    const ofTask = async (taskId: string) => {
+      const reasonTaskId = await reasonTaskOf(db, companyId, taskId);
+      return reasonTaskId ? (read.get(`reason:${reasonTaskId}`) ?? read.set(`reason:${reasonTaskId}`, reasonInWords(deps, companyId, reasonTaskId)).get(`reason:${reasonTaskId}`)!) : null;
+    };
+    return (taskId: string | null): Promise<ChangeReason | null> => (taskId ? (read.get(taskId) ?? read.set(taskId, ofTask(taskId)).get(taskId)!) : Promise.resolve(null));
+  }
+
   /** Each change made on the reason task or on a task under it, oldest first. */
   async function changesOf(companyId: string, leadTask: { id: string; assigneeId: string | null }): Promise<TeamChange[]> {
     const under = await tasksUnderReason(db, companyId, leadTask.id);
@@ -189,6 +201,54 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
   }
 
   return {
+    /**
+     * The history of 1 stage, newest first: each version of the skill that the stage uses now, and each change to the
+     * description, the owner or the skill of the stage. The answer also has the stage in full and the current text
+     * of its skill, so a page needs 1 read. One page has 50 items.
+     */
+    async stageHistory(companyId: string, pipelineId: string, stageId: string, query: StageHistoryQuery): Promise<StageHistory> {
+      const [stage] = await db.select({ skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId))).limit(1);
+      if (!stage) throw new NotFoundError("Stage not found", { stageId });
+      const fn = await functionOfPipeline(db, companyId, pipelineId);
+      const [types, activeRules, versionRows, changeRows, [current]] = await Promise.all([
+        db.select({ key: deliverableTypes.key }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.pipelineId, pipelineId))),
+        listActiveRules(db, companyId, fn ? [fn.id] : []),
+        stage.skillId ? db.select(versionColumns).from(skillVersions).innerJoin(skills, eq(skills.id, skillVersions.skillId)).where(and(eq(skillVersions.companyId, companyId), eq(skillVersions.skillId, stage.skillId))) : [],
+        db.select().from(stageChanges).where(and(eq(stageChanges.companyId, companyId), eq(stageChanges.stageId, stageId))),
+        stage.skillId
+          ? db.select({ body: skillFiles.body }).from(skills).innerJoin(skillFiles, eq(skillFiles.versionId, skills.currentVersionId)).where(and(eq(skills.companyId, companyId), eq(skills.id, stage.skillId), eq(skillFiles.path, "SKILL.md"))).limit(1)
+          : [],
+      ]);
+      const inFull = (await stagesInFullOf(db, pipelineId, activeRules)).find((entry) => entry.stageId === stageId)!.stage;
+
+      // The key of an item is the cursor of the page that ends with it.
+      const all = [...versionRows.map((version) => ({ key: `version:${version.id}`, at: version.createdAt, version })), ...changeRows.map((change) => ({ key: `change:${change.id}`, at: change.createdAt, change }))].sort(
+        (a, b) => b.at.getTime() - a.at.getTime() || b.key.localeCompare(a.key),
+      );
+      const start = query.before ? all.findIndex((entry) => entry.key === query.before) + 1 : 0;
+      if (query.before && start === 0) throw new ValidationError("No item of this stage has that cursor. Give the nextBefore of the answer before, or leave before out.", { field: "before" });
+      const page = all.slice(start, start + STAGE_HISTORY_PAGE);
+
+      const names = namesOf(companyId);
+      const reasonOf = reasonsOf(companyId);
+      const pageVersions = page.flatMap((entry) => ("version" in entry ? [entry.version] : []));
+      const versions = new Map((await versionsInWords(names, pageVersions)).map((version, at) => [pageVersions[at]!.id, version]));
+      const items: StageHistoryItem[] = await Promise.all(
+        page.map(async (entry) =>
+          "version" in entry
+            ? { kind: "skill_version" as const, ...versions.get(entry.version.id)!, reason: await reasonOf(entry.version.taskId) }
+            : { kind: "stage_change" as const, ...(await stageChangeInWords(names, entry.change)), reason: await reasonOf(entry.change.taskId) },
+        ),
+      );
+      return {
+        businessFunctionId: fn?.id ?? null,
+        stage: { ...inFull, typeKeys: types.map((type) => type.key).sort() },
+        skillText: current?.body ?? null,
+        items,
+        nextBefore: start + STAGE_HISTORY_PAGE < all.length ? page.at(-1)!.key : null,
+      };
+    },
+
     /**
      * What the team did for 1 reason: the reason in words, the lead's task, and each change that belongs to the reason.
      * A task id gives the reason of that task, so a subtask gives the reason of the lead's task above it. A note

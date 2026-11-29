@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { decisions, newId, pipelines, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type ReasonChanges, type Task, type TeamChange, type WakeReason } from "@hindsight-os/shared";
+import { decisions, newId, pipelines, rules, skillFiles, skillVersions, stageChanges, tasks, teams } from "@hindsight-os/db";
+import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TeamChange, type WakeReason } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -16,6 +16,7 @@ let teamId: string;
 let functionId: string;
 let stageIds: Map<string, string>;
 let skillId: string;
+let pipelineId: string;
 
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const skillMd = (...parts: string[]) => `---\nname: writing-a-draft\ndescription: How the team writes a draft.\n---\n\n${parts.join("\n\n")}\n`;
@@ -36,7 +37,7 @@ beforeEach(async () => {
   stageIds = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id, description: "Write the draft." }, { key: "done", name: "Done" }], []);
   await ctx.db.update(pipelines).set({ businessFunctionId: functionId }).where(eq(pipelines.key, `stages-${typeId.slice(-8)}`));
   skillId = (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("# One", "Text one.", "## Two", "Text two.") }] }, person(), { teamId })).id;
-  const pipelineId = (await ctx.services.pipelines.listPipelines(companyId)).find((pipeline) => pipeline.stages.some((stage) => stage.id === stageIds.get("draft")))!.id;
+  pipelineId = (await ctx.services.pipelines.listPipelines(companyId)).find((pipeline) => pipeline.stages.some((stage) => stage.id === stageIds.get("draft")))!.id;
   await ctx.services.pipelines.patchStage(companyId, pipelineId, stageIds.get("draft")!, { skillId }, { actor: person() });
 });
 afterAll(() => ctx.close());
@@ -166,5 +167,92 @@ describe("a reason that the route does not give", () => {
   it("answers 400 with no task and no note, and with both", async () => {
     expect((await read("")).status).toBe(400);
     expect((await read(`taskId=${UNKNOWN_ID}&noteSourceId=comment:${UNKNOWN_ID}`)).status).toBe(400);
+  });
+});
+
+describe("the history of a stage", () => {
+  const historyPath = (stageKey: string, query = "", company = companyId, pipeline = pipelineId) => `/api/v1/companies/${company}/pipelines/${pipeline}/stages/${stageIds.get(stageKey)}/history${query}`;
+  const historyOf = async (stageKey: string, query = "") => {
+    const res = await ctx.request("GET", historyPath(stageKey, query));
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json()) as StageHistory;
+  };
+
+  it("gives the stage in full, the text of its skill, and each version and each change, newest first, with the reason", async () => {
+    const { sourceId } = await aNote("Note one.", "general", 0.93);
+    const leadTask = await aTask("Decide what this note changes: Note one.", lead.id, { openedWith: "setup_change", noteSourceId: sourceId });
+    const leadKey = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, leadTask.id)).id);
+    const wrote = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "writing-a-draft", files: [{ path: "SKILL.md", body: skillMd("# One", "Text one.", "## Two", "New text two.", "## Three", "Text three.") }], reason: "The note asks for part three." }, leadKey);
+    expect(wrote.status, await wrote.clone().text()).toBe(201);
+    const staged = await ctx.request("PATCH", "/api/v1/agents/me/stages", { stageKey: "draft", description: "Write the draft with part three." }, leadKey);
+    expect(staged.status, await staged.clone().text()).toBe(200);
+    const byPerson = skillMd("# One", "Text by the person.");
+    await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: byPerson }], summary: "An edit by the person" }, person());
+    await ctx.db.insert(rules).values({ id: newId(), companyId, businessFunctionId: functionId, text: "Rule of the draft.", stageKey: "draft", effect: "hold", source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
+
+    const body = await historyOf("draft");
+    expect(body.businessFunctionId).toBe(functionId);
+    expect(body.stage).toEqual({
+      key: "draft",
+      name: "Draft",
+      position: 0,
+      isLast: false,
+      typeKeys: ["piece"],
+      owner: { id: writer.id, name: "Writer" },
+      description: "Write the draft with part three.",
+      skill: { slug: "writing-a-draft", name: "writing-a-draft", description: "How the team writes a draft.", version: 3 },
+      nextStageKeys: ["done"],
+      goesBackTo: null,
+      rules: [{ text: "Rule of the draft.", roleKey: null, checkQuestion: null }],
+    });
+    expect(body.skillText).toBe(byPerson);
+    expect(body.nextBefore).toBeNull();
+    const skill = { id: skillId, slug: "writing-a-draft", name: "writing-a-draft" };
+    const reason = { taskId: leadTask.id, identifier: leadTask.identifier, kind: "note", text: "Note one.", personName: ctx.operator.displayName, at: expect.any(String), noteSourceId: sourceId, writtenOn: { identifier: expect.any(String), title: "A task" } };
+    const thePerson = { kind: "person", id: ctx.operator.id, name: ctx.operator.displayName };
+    const theLead = { kind: "agent", id: lead.id, name: "Lead" };
+    expect(body.items).toEqual([
+      { kind: "skill_version", at: expect.any(String), skill, versionNumber: 3, versionBefore: 2, writer: thePerson, reasonText: "An edit by the person", parts: { added: 0, changed: 1, removed: 2, partsBefore: 3 }, reason: null },
+      { kind: "stage_change", at: expect.any(String), field: "description", earlier: "Write the draft.", now: "Write the draft with part three.", writer: theLead, reason },
+      { kind: "skill_version", at: expect.any(String), skill, versionNumber: 2, versionBefore: 1, writer: theLead, reasonText: "The note asks for part three.", parts: { added: 1, changed: 1, removed: 0, partsBefore: 2 }, reason },
+      { kind: "stage_change", at: expect.any(String), field: "skill", earlier: null, now: "writing-a-draft", writer: thePerson, reason: null },
+      { kind: "skill_version", at: expect.any(String), skill, versionNumber: 1, versionBefore: null, writer: thePerson, reasonText: "Created", parts: { added: 2, changed: 0, removed: 0, partsBefore: 0 }, reason: null },
+    ]);
+  });
+
+  it("gives the product as the writer of an update, also when a person started it", async () => {
+    const versionId = newId();
+    await ctx.db.insert(skillVersions).values({ id: versionId, companyId, skillId, versionNumber: 2, summary: "Updated from catalog", authorKind: "user", authorId: ctx.operator.id });
+    await ctx.db.insert(skillFiles).values({ id: newId(), companyId, versionId, path: "SKILL.md", body: skillMd("# One", "Text one.") });
+    const body = await historyOf("draft");
+    expect(body.items[0]).toMatchObject({ kind: "skill_version", versionNumber: 2, writer: { kind: "product", id: null, name: null }, reasonText: "Updated from catalog", parts: { added: 0, changed: 0, removed: 1, partsBefore: 2 } });
+  });
+
+  it("gives a stage with no skill and no change an empty history and no text", async () => {
+    const body = await historyOf("done");
+    expect(body).toMatchObject({ stage: { key: "done", isLast: true, skill: null }, skillText: null, items: [], nextBefore: null });
+  });
+
+  it("gives 50 items for each page, and the cursor gives the next page", async () => {
+    const rows = Array.from({ length: 58 }, (_, at) => ({ id: newId(), companyId, stageId: stageIds.get("draft")!, field: "description" as const, earlierValue: `Text ${at}.`, newValue: `Text ${at + 1}.`, actorKind: "user" as const, actorId: ctx.operator.id, createdAt: new Date(Date.UTC(2030, 0, 1, 0, at)) }));
+    await ctx.db.insert(stageChanges).values(rows);
+    const first = await historyOf("draft");
+    expect(first.items).toHaveLength(50);
+    expect(first.items[0]).toMatchObject({ kind: "stage_change", now: "Text 58." });
+    expect(first.nextBefore).toBe(`change:${rows[8]!.id}`);
+    const second = await historyOf("draft", `?before=${encodeURIComponent(first.nextBefore!)}`);
+    // The second page has the 8 oldest rows of the test, the skill that the person gave the stage, and version 1.
+    expect(second.items).toHaveLength(10);
+    expect(second.items[0]).toMatchObject({ kind: "stage_change", now: "Text 8." });
+    expect(second.items.at(-1)).toMatchObject({ kind: "skill_version", versionNumber: 1 });
+    expect(second.nextBefore).toBeNull();
+    expect((await ctx.request("GET", historyPath("draft", "?before=change:nothing"))).status).toBe(400);
+  });
+
+  it("answers 404 for an unknown stage, a stage of another pipeline and a stage of another organization", async () => {
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${UNKNOWN_ID}/history`)).status).toBe(404);
+    expect((await ctx.request("GET", historyPath("draft", "", companyId, UNKNOWN_ID))).status).toBe(404);
+    expect((await ctx.request("GET", historyPath("draft", "", other))).status).toBe(404);
   });
 });

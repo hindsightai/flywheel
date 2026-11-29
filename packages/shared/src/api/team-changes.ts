@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ChangeReason } from "./change-reasons";
+import { StageDefinition } from "./stages";
 import { TaskStatus } from "./tasks";
 
 /**
@@ -87,3 +88,32 @@ export const ReasonChangesQuery = z
   .object({ taskId: Id.optional(), noteSourceId: z.string().min(1).max(200).optional() })
   .refine((query) => (query.taskId === undefined) !== (query.noteSourceId === undefined), { message: "Give taskId or noteSourceId, and only 1 of them." });
 export type ReasonChangesQuery = z.infer<typeof ReasonChangesQuery>;
+
+/** The most items that 1 page of the history of a stage gives. */
+export const STAGE_HISTORY_PAGE = 50;
+
+/**
+ * One item of the history of a stage: a version of the skill that the stage uses now, or a change to the stage.
+ * `reason` is the reason of the task on which an agent made the change. It is null for a change with no such task.
+ */
+export const StageHistoryItem = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("skill_version"), ...SkillVersionFields, reason: ChangeReason.nullable() }),
+    z.object({ kind: z.literal("stage_change"), ...StageChangeFields, reason: ChangeReason.nullable() }),
+  ])
+  .meta({ id: "StageHistoryItem" });
+export type StageHistoryItem = z.infer<typeof StageHistoryItem>;
+
+/**
+ * One stage with its history. `stage` is the stage in full, as `list_stages` gives it. `skillText` is the current
+ * `SKILL.md` of the skill of the stage, null for a stage with no skill. `items` is newest first. `nextBefore` is the
+ * cursor of the next page, null when no earlier item is left.
+ */
+export const StageHistory = z
+  .object({ businessFunctionId: Id.nullable(), stage: StageDefinition, skillText: z.string().nullable(), items: z.array(StageHistoryItem), nextBefore: z.string().nullable() })
+  .meta({ id: "StageHistory" });
+export type StageHistory = z.infer<typeof StageHistory>;
+
+/** `before` is the `nextBefore` of an earlier answer. The call then gives the items before that one. */
+export const StageHistoryQuery = z.object({ before: z.string().min(1).max(100).optional() });
+export type StageHistoryQuery = z.infer<typeof StageHistoryQuery>;
