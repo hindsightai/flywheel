@@ -923,6 +923,23 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "read",
     call: (a, api) => api("GET", `/api/v1/agents/me/stages${a.businessFunctionId ? `?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}` : ""}`),
   }),
+  define({
+    name: "update_stage",
+    title: "Change a stage",
+    description:
+      "Change the description, the owner or the skill of 1 stage of your function. Only the team lead may do this. Give stageKey, and each part that changes: description, ownerAgentId or skillSlug.",
+    input: {
+      businessFunctionId: Id.nullish(),
+      stageKey: z.string().min(1).max(120),
+      typeKey: z.string().min(1).max(64).nullish().describe("The work product type of the stage. Give typeKey when 2 types have a stage with this key."),
+      description: z.string().max(2000).nullish(),
+      ownerAgentId: Id.nullish(),
+      skillSlug: z.string().min(1).max(100).nullish().describe("The slug of a skill of your team or of the organization. The server refuses a built-in skill."),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("PATCH", "/api/v1/agents/me/stages", setOnly(a)),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

@@ -2978,6 +2978,10 @@
         "done": "{agent} wrote a skill",
         "tried": "{agent} tried to write a skill"
       },
+      "updateStage": {
+        "done": "{agent} changed a stage",
+        "tried": "{agent} tried to change a stage"
+      },
       "openPullRequest": {
         "done": "{agent} opened or updated the pull request",
         "tried": "{agent} tried to open or update the pull request"

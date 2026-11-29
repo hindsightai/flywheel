@@ -159,6 +159,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   skill_test_runs: "runtime",
   skill_versions: "derived",
   skills: "exported",
+  /** Who changed the description, the owner or the skill of a stage, and when. It stays here, as the rule hits do. */
+  stage_changes: "runtime",
   status_card_updates: "runtime",
   status_cards: "runtime",
   summary_slot_revisions: "runtime",

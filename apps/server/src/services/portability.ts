@@ -676,7 +676,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
             for (const stage of pipeline.stages) {
               if (!stage.skillSlug) continue;
               const skillId = skillIdBySlug.get(stage.skillSlug);
-              const set = skillId ? await deps.pipelines.patchStage(tid, made.id, stageId.get(stage.key)!, { skillId }).then(() => true, () => false) : false;
+              const set = skillId ? await deps.pipelines.patchStage(tid, made.id, stageId.get(stage.key)!, { skillId }, { actor }).then(() => true, () => false) : false;
               if (!set) warnings.push(`The stage ${stage.name} of ${pipeline.name} used the skill ${stage.skillSlug}, which is not here or is turned off. It arrives without it.`);
             }
             const transitions = pipeline.transitions.flatMap((t) => (stageId.has(t.fromKey) && stageId.has(t.toKey) ? [{ fromStageId: stageId.get(t.fromKey)!, toStageId: stageId.get(t.toKey)! }] : []));

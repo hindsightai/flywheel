@@ -1057,6 +1057,7 @@ describe("OpenAPI document", () => {
       "SolutionTeamSuggestion",
       "SolutionType",
       "SourceTrust",
+      "AgentStageUpdate",
       "StageDefinition",
       "StageDefinitionList",
       "StageRule",

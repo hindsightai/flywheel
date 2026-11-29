@@ -3832,6 +3832,40 @@ export const pipelineTransitions = hos.table(
 
 // ---- P6b W10: recurring work, and the clock or the webhook that starts it ----
 
+/** The parts of a stage that keep a history. Each change to one of them writes a row in `stage_changes`. */
+export type StageChangeField = "description" | "owner" | "skill";
+
+/**
+ * One change to the description, the owner or the skill of a stage, by a person or by the team lead.
+ *
+ * `earlierValue` and `newValue` hold the text of a description, the id of an owner agent or the id of a skill. Null
+ * means the stage had none. `taskId` is the task of the run that made the change. `noteSourceId` is the note of the
+ * person that the task is about. Both are null for a change that a person makes.
+ */
+export const stageChanges = hos.table(
+  "stage_changes",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    stageId: uuid("stage_id")
+      .notNull()
+      .references(() => pipelineStages.id, { onDelete: "cascade" }),
+    field: text("field").$type<StageChangeField>().notNull(),
+    earlierValue: text("earlier_value"),
+    newValue: text("new_value"),
+    actorKind: actorKind("actor_kind").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    noteSourceId: text("note_source_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("stage_changes_stage_created_idx").on(t.stageId, t.createdAt),
+    index("stage_changes_company_created_idx").on(t.companyId, t.createdAt),
+    check("stage_changes_field_check", sql`${t.field} in ('description', 'owner', 'skill')`),
+  ],
+);
+
 /**
  * A recurring piece of work, written once.
  *

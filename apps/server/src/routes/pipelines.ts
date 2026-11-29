@@ -63,7 +63,7 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
   });
   app.openapi(r.patchStage, async (c) => {
     const { companyId, id, stageId } = c.req.valid("param");
-    return c.json(await pipelines.patchStage(companyId, id, stageId, c.req.valid("json")), 200);
+    return c.json(await pipelines.patchStage(companyId, id, stageId, c.req.valid("json"), { actor: await deps.currentActor(c) }), 200);
   });
   app.openapi(r.removeStage, async (c) => {
     const { companyId, id, stageId } = c.req.valid("param");

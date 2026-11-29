@@ -169,3 +169,20 @@ export type StageDefinitionList = z.infer<typeof StageDefinitionList>;
 
 /** The function of a call. With none, the server uses the function of the run's task, else the agent's only function. */
 export const FunctionOfCallQuery = z.object({ businessFunctionId: Id.optional() });
+
+/**
+ * What the team lead sends to `update_stage`: the stage by its key, and each part that changes. A null owner or a
+ * null skill takes it off the stage. `typeKey` says which work product type, when 2 types have a stage with the key.
+ */
+export const AgentStageUpdate = z
+  .object({
+    businessFunctionId: Id.optional(),
+    stageKey: z.string().trim().min(1).max(120),
+    typeKey: z.string().trim().min(1).max(64).optional(),
+    description: PipelineStagePatch.shape.description,
+    ownerAgentId: PipelineStagePatch.shape.ownerAgentId,
+    skillSlug: Slug.nullable().optional(),
+  })
+  .refine((update) => update.description !== undefined || update.ownerAgentId !== undefined || update.skillSlug !== undefined, { message: "Give description, ownerAgentId or skillSlug." })
+  .meta({ id: "AgentStageUpdate" });
+export type AgentStageUpdate = z.infer<typeof AgentStageUpdate>;

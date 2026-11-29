@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
-import { businessFunctions, newId, pipelines, rules, teams } from "@hindsight-os/db";
-import type { StageDefinitionList } from "@hindsight-os/shared";
+import { asc, eq } from "drizzle-orm";
+import { businessFunctions, newId, pipelineStages, pipelines, rules, stageChanges, tasks, teams } from "@hindsight-os/db";
+import type { StageDefinition, StageDefinitionList } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -61,7 +61,7 @@ describe("list_stages", () => {
 
   it("gives each stage of the function in full, in order", async () => {
     const pipelineId = (await ctx.services.pipelines.listPipelines(companyId)).find((pipeline) => pipeline.stages.some((stage) => stage.id === stageIds.get("draft")))!.id;
-    await ctx.services.pipelines.patchStage(companyId, pipelineId, stageIds.get("draft")!, { skillId });
+    await ctx.services.pipelines.patchStage(companyId, pipelineId, stageIds.get("draft")!, { skillId }, { actor: person() });
     await rule({ text: "Each claim has a source.", stageKey: "review", roleKey: "reviewer", checkQuestion: "Does each claim have a source?" });
     await rule({ text: "Write in plain words.", stageKey: "draft" });
     await rule({ text: "A rule of every stage." });
@@ -120,5 +120,117 @@ describe("list_stages", () => {
     const run = await startRun(ctx, companyId, writer.id, task.id);
     const ofTask = await read(writer, "", boundAgent(writer.apiKey.token, run.id));
     expect(((await ofTask.json()) as StageDefinitionList).businessFunctionId).toBe(functionId);
+  });
+});
+
+describe("update_stage", () => {
+  const leadTask = async (noteSourceId: string | null = null) => {
+    const task = (await createTask(ctx, companyId, { title: "Decide what this note changes", businessFunctionId: functionId, assignee: { kind: "agent", id: lead.id } })) as { id: string };
+    if (noteSourceId) await ctx.db.update(tasks).set({ noteSourceId }).where(eq(tasks.id, task.id));
+    return task.id;
+  };
+  /** A change by an agent, from a run on a task of its own. */
+  const change = async (agent: Hired, body: Record<string, unknown>, taskId?: string) => {
+    const run = await startRun(ctx, companyId, agent.id, taskId ?? (await leadTask()));
+    return ctx.request("PATCH", "/api/v1/agents/me/stages", body, boundAgent(agent.apiKey.token, run.id));
+  };
+  const changesOf = (key: string) => ctx.db.select().from(stageChanges).where(eq(stageChanges.stageId, stageIds.get(key)!)).orderBy(asc(stageChanges.createdAt), asc(stageChanges.field));
+  const stageRow = async (key: string) => (await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, stageIds.get(key)!)))[0]!;
+  const messageOf = async (res: Response) => ((await res.json()) as { error: { code: string; message: string } }).error;
+
+  it("the lead changes the description, the owner and the skill, and each change has a row with the task and the note", async () => {
+    const taskId = await leadTask("comment:a-note");
+    const res = await change(lead, { stageKey: "draft", description: "Write the draft from the outline.", ownerAgentId: lead.id, skillSlug: "writing-a-draft" }, taskId);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()) as StageDefinition).toMatchObject({ key: "draft", description: "Write the draft from the outline.", owner: { id: lead.id, name: "Lead" }, skill: { slug: "writing-a-draft", version: 1 } });
+    expect(await stageRow("draft")).toMatchObject({ name: "Draft", position: 0, description: "Write the draft from the outline.", ownerAgentId: lead.id, skillId });
+    const by = { companyId, actorKind: "agent", actorId: lead.id, taskId, noteSourceId: "comment:a-note" };
+    expect((await changesOf("draft")).sort((a, b) => a.field.localeCompare(b.field))).toMatchObject([
+      { ...by, field: "description", earlierValue: "Write the draft from the brief.", newValue: "Write the draft from the outline." },
+      { ...by, field: "owner", earlierValue: writer.id, newValue: lead.id },
+      { ...by, field: "skill", earlierValue: null, newValue: skillId },
+    ]);
+  });
+
+  it("a change from a task with no note has a row with no note, and a null takes the owner and the skill off", async () => {
+    const taskId = await leadTask();
+    expect((await change(lead, { stageKey: "draft", skillSlug: "writing-a-draft" }, taskId)).status).toBe(200);
+    expect((await change(lead, { stageKey: "draft", ownerAgentId: null, skillSlug: null }, taskId)).status).toBe(200);
+    expect(await stageRow("draft")).toMatchObject({ ownerAgentId: null, skillId: null });
+    expect((await changesOf("draft")).map((row) => [row.field, row.earlierValue, row.newValue, row.taskId, row.noteSourceId])).toEqual(
+      expect.arrayContaining([
+        ["skill", null, skillId, taskId, null],
+        ["owner", writer.id, null, taskId, null],
+        ["skill", skillId, null, taskId, null],
+      ]),
+    );
+  });
+
+  it("a change by the person writes the same rows, with the person and no task", async () => {
+    const pipelineId = (await stageRow("review")).pipelineId;
+    const patch = (body: Record<string, unknown>) => ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stageIds.get("review")}`, body);
+    expect((await patch({ description: "Check each claim.", ownerAgentId: writer.id, skillId, name: "Check" })).status).toBe(200);
+    // A value that does not change, and a part with no history, write no row.
+    expect((await patch({ description: "Check each claim.", slaMinutes: 60 })).status).toBe(200);
+    const by = { actorKind: "user", actorId: ctx.operator.id, taskId: null, noteSourceId: null };
+    expect((await changesOf("review")).sort((a, b) => a.field.localeCompare(b.field))).toMatchObject([
+      { ...by, field: "description", earlierValue: "Check the draft against the rules.", newValue: "Check each claim." },
+      { ...by, field: "owner", earlierValue: lead.id, newValue: writer.id },
+      { ...by, field: "skill", earlierValue: null, newValue: skillId },
+    ]);
+  });
+
+  it("refuses an agent that is not the lead, and changes nothing", async () => {
+    const res = await change(writer, { stageKey: "draft", description: "Write less." });
+    expect(res.status).toBe(403);
+    expect(await messageOf(res)).toMatchObject({ code: "forbidden", message: "Only the team lead changes a stage. Tell the lead what should change." });
+    expect((await stageRow("draft")).description).toBe("Write the draft from the brief.");
+    expect(await changesOf("draft")).toEqual([]);
+  });
+
+  it("refuses the function of another team", async () => {
+    const res = await change(lead, { businessFunctionId: otherFunctionId, stageKey: "draft", description: "Write less." });
+    expect(res.status).toBe(403);
+    expect((await messageOf(res)).message).toBe("That business function belongs to another team.");
+  });
+
+  it("refuses a built-in skill with the refusal of a change by the person, and writes no row", async () => {
+    const builtIn = (await ctx.services.skills.listForTeamOfAgent(companyId, lead.id)).items.find((skill) => skill.builtIn)!;
+    const res = await change(lead, { stageKey: "draft", skillSlug: builtIn.slug });
+    expect(res.status).toBe(409);
+    const refusal = await messageOf(res);
+    expect(refusal.message).toBe(`${builtIn.slug} is a built-in skill. Every agent reads it in every run. Give the stage a skill for the work of this stage.`);
+    const pipelineId = (await stageRow("draft")).pipelineId;
+    const byPerson = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stageIds.get("draft")}`, { skillId: builtIn.id });
+    expect(byPerson.status).toBe(409);
+    expect((await messageOf(byPerson)).message).toBe(refusal.message);
+    expect((await stageRow("draft")).skillId).toBeNull();
+    expect(await changesOf("draft")).toEqual([]);
+  });
+
+  it("refuses a stage, a skill and an owner that the function, the team and the organization do not have", async () => {
+    const noStage = await change(lead, { stageKey: "publish", description: "Publish it." });
+    expect(noStage.status).toBe(400);
+    expect((await messageOf(noStage)).message).toContain("Your function has no stage publish. Its stages:");
+    const noSkill = await change(lead, { stageKey: "draft", skillSlug: "no-such-skill" });
+    expect(noSkill.status).toBe(404);
+    expect((await messageOf(noSkill)).message).toBe("Your team has no skill called no-such-skill. To see the skills of your team, use list_skills.");
+    const elsewhere = (await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" })).id;
+    const stranger = (await hireAgent(ctx, elsewhere, { name: "Stranger", title: "Stranger" })) as Hired;
+    expect((await change(lead, { stageKey: "draft", ownerAgentId: stranger.id })).status).toBe(404);
+    expect((await change(lead, { stageKey: "draft" })).status).toBe(400);
+    expect((await change(lead, { stageKey: "draft", name: "Outline", description: "Write the outline." })).status).toBe(200);
+    expect(await stageRow("draft")).toMatchObject({ name: "Draft", ownerAgentId: writer.id, skillId: null });
+  });
+
+  it("asks for the type when 2 types of the function have a stage with the key", async () => {
+    const declared = await ctx.request("POST", `/api/v1/companies/${companyId}/business-functions/${functionId}/deliverable-types`, { key: "report", label: "Report" });
+    expect(declared.status, await declared.clone().text()).toBe(201);
+    const unclear = await change(lead, { stageKey: "done", description: "The work is out." });
+    expect(unclear.status).toBe(400);
+    expect((await messageOf(unclear)).message).toBe("More than 1 work product type has a stage done. Give typeKey.");
+    const clear = await change(lead, { stageKey: "done", typeKey: "piece", description: "The work is out." });
+    expect(clear.status, await clear.clone().text()).toBe(200);
+    expect((await stageRow("done")).description).toBe("The work is out.");
   });
 });

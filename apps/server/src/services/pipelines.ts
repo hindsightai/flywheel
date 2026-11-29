@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
 import type {
   Actor,
   IntakeField,
@@ -15,6 +15,7 @@ import type {
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import { isBuiltInSlug, type SkillCatalog } from "../repos/skill-scope";
 
@@ -37,6 +38,12 @@ type PipelineRow = typeof pipelines.$inferSelect;
 
 /** A work product that went out or closed is not in a stage's count. */
 const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt));
+
+/** Who changes a stage. The team lead also gives the task of its run, and the change keeps the note of the person behind that task. */
+export interface StageChangeBy {
+  actor: Actor;
+  taskId?: string | null;
+}
 
 /** A stage as server code creates it. Only server code gives `skillId`: the route of a person sets a stage's skill with a patch, which checks it. */
 export type StageToCreate = PipelineStageCreate & { skillId?: string | null };
@@ -302,7 +309,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       return onePipeline(companyId, pipelineId);
     },
 
-    async patchStage(companyId: string, pipelineId: string, stageId: string, input: PipelineStagePatch): Promise<Pipeline> {
+    /**
+     * A change to a stage. Each change to the description, the owner or the skill writes a row in `stage_changes`,
+     * with who made it. A person and the team lead both change a stage here, so both get the same checks.
+     */
+    async patchStage(companyId: string, pipelineId: string, stageId: string, input: PipelineStagePatch, by: StageChangeBy): Promise<Pipeline> {
       const [stage] = await db
         .select()
         .from(pipelineStages)
@@ -310,17 +321,31 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         .limit(1);
       if (!stage) throw new NotFoundError("Stage not found", { stageId });
       const changes: Record<string, unknown> = { updatedAt: now() };
+      const history: Array<{ field: StageChangeField; earlierValue: string | null; newValue: string | null }> = [];
       if (input.name !== undefined) changes.name = input.name.trim();
-      if (input.description !== undefined) changes.description = input.description;
+      if (input.description !== undefined) {
+        changes.description = input.description;
+        if (input.description !== stage.description) history.push({ field: "description", earlierValue: stage.description, newValue: input.description });
+      }
       if (input.position !== undefined) changes.position = input.position;
-      if (input.ownerAgentId !== undefined) changes.ownerAgentId = input.ownerAgentId;
+      if (input.ownerAgentId !== undefined) {
+        if (input.ownerAgentId !== null && !(await findAgent(db, companyId, input.ownerAgentId))) throw new NotFoundError("Agent not found. Give the id of an agent of this organization as the owner.", { field: "ownerAgentId", agentId: input.ownerAgentId });
+        changes.ownerAgentId = input.ownerAgentId;
+        if (input.ownerAgentId !== stage.ownerAgentId) history.push({ field: "owner", earlierValue: stage.ownerAgentId, newValue: input.ownerAgentId });
+      }
       if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
       if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
       if (input.skillId !== undefined) {
         if (input.skillId !== null) await requireStageSkill(companyId, pipelineId, input.skillId);
         changes.skillId = input.skillId;
+        if (input.skillId !== stage.skillId) history.push({ field: "skill", earlierValue: stage.skillId, newValue: input.skillId });
       }
-      await db.update(pipelineStages).set(changes).where(eq(pipelineStages.id, stageId));
+      const [task] = by.taskId && history.length > 0 ? await db.select({ id: tasks.id, noteSourceId: tasks.noteSourceId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, by.taskId))).limit(1) : [];
+      await db.transaction(async (tx) => {
+        await tx.update(pipelineStages).set(changes).where(eq(pipelineStages.id, stageId));
+        if (history.length === 0) return;
+        await tx.insert(stageChanges).values(history.map((change) => ({ id: newId(), companyId, stageId, ...change, actorKind: by.actor.kind, actorId: by.actor.id, taskId: task?.id ?? null, noteSourceId: task?.noteSourceId ?? null })));
+      });
       return onePipeline(companyId, pipelineId);
     },
 
