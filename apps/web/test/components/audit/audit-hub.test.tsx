@@ -134,7 +134,7 @@ describe("AuditHub", () => {
     /** Run six: the server added these refusals. Each one reads as a sentence, never as "the server answered 409". */
     it.each([
       ["PATCH /companies/{id}/tasks/{id}", 409, "not_a_finishing_stage", "Producer tried to update MYORGA-79. Refused: the task is not in a stage it goes out from."],
-      ["POST /agents/me/tasks/{id}/request-review", 409, "nothing_to_review", "Producer tried to ask for a review of MYORGA-79. Refused: the routine's run filed no work, so nothing goes to a person for review."],
+      ["POST /agents/me/tasks/{id}/request-review", 409, "nothing_to_review", "Producer tried to ask for a review of MYORGA-79. Refused: the routine's run filed no work, so nothing goes to the boss for review."],
       ["PATCH /companies/{id}/tasks/{id}", 403, "forbidden", "Producer tried to update MYORGA-79. Refused: the agent may not do this."],
       ["POST /agents/me/tasks", 400, "validation_failed", "Producer tried to create a task. Refused: the request was not valid."],
       ["POST /companies/{id}/tasks/{id}/move", 404, "not_found", "Producer tried to move MYORGA-79 to another stage. Refused: the thing it named does not exist."],

@@ -2769,8 +2769,8 @@
         "tried": "{agent} tried to attach a file to {task}"
       },
       "askPerson": {
-        "done": "{agent} asked a person about {task}",
-        "tried": "{agent} tried to ask a person about {task}"
+        "done": "{agent} asked the boss about {task}",
+        "tried": "{agent} tried to ask the boss about {task}"
       },
       "requestReview": {
         "done": "{agent} asked for a review of {task}",
@@ -3026,14 +3026,14 @@
       "forbidden": "the agent may not do this",
       "missing_claim": "the agent does not have the permission for this",
       "outside_boundary": "the target is outside what the agent may touch",
-      "operator_only": "only a person may do this",
+      "operator_only": "only the boss may do this",
       "run_not_active": "the run had already stopped",
       "assignment_blocked": "the agent may not assign tasks",
       "not_project_lead": "only the project's lead may do this",
       "not_a_finishing_stage": "the task is not in a stage it goes out from",
-      "nothing_to_review": "the routine's run filed no work, so nothing goes to a person for review",
-      "held": "a rule holds this act until a person approves it",
-      "waits_on_person": "the person still owes an answer on the task",
+      "nothing_to_review": "the routine's run filed no work, so nothing goes to the boss for review",
+      "held": "a rule holds this act until the boss approves it",
+      "waits_on_person": "the boss still owes an answer on the task",
       "unauthorized": "the agent's key was not accepted",
       "internal": "the server failed"
     },
@@ -3405,7 +3405,7 @@
       "ruleTitle": "The rule that stops the work",
       "fromSetup": "This rule came with the setup of the function.",
       "youWrote": "You wrote this rule on {date}.",
-      "personWrote": "A person wrote this rule on {date}.",
+      "personWrote": "The boss wrote this rule on {date}.",
       "agentProposed": "An agent proposed this rule on {date}.",
       "serverStops": "Hindsight OS stops the work itself. It does not depend on an agent.",
       "changeTitle": "When you ask for a change",
