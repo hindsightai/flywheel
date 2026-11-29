@@ -12,7 +12,7 @@ import { usePatchStage } from "@/lib/api/pipelines";
 import { useSkills } from "@/lib/api/skills";
 import { formatMonthDay } from "@/lib/format";
 import { SectionAction } from "./section";
-import { skillBody } from "./skill-text";
+import { skillBody } from "@/components/skills/skill-text";
 import { useWriterWords } from "./writer-words";
 
 const NO_SKILL = "none";

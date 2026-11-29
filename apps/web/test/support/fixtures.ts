@@ -304,6 +304,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     createdByRunId: null,
     moves: null,
     attachedDocuments: [],
+    reasonKind: null,
     ...overrides,
   };
 }
@@ -433,6 +434,7 @@ export function thread(): TaskThread {
       { type: "comment", comment: comment() },
       { type: "activity", activity: activity({ id: ids.activity2, actor: { kind: "agent", id: ids.cmo }, kind: "assigned", data: { before: null, after: { kind: "agent", id: ids.writer } }, createdAt: "2026-10-18T12:00:00.000Z" }) },
     ],
+    notes: [],
   };
 }
 

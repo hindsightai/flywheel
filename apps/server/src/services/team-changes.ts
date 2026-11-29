@@ -79,6 +79,12 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
     return { kind: "product", id: null, name: null };
   }
 
+  /** The agent or the person that has a task, with the name. Null for a task that nobody has. */
+  async function assigneeOf(names: Names, task: { assigneeKind: "user" | "agent" | "system" | null; assigneeId: string | null }): Promise<{ id: string; name: string | null } | null> {
+    if (!task.assigneeId || task.assigneeKind === "system") return null;
+    return { id: task.assigneeId, name: await (task.assigneeKind === "user" ? names.person(task.assigneeId) : names.agent(task.assigneeId)) };
+  }
+
   /** The `SKILL.md` of each version given, and of the version before it, by skill and version number. */
   async function skillTexts(rows: readonly VersionRow[]): Promise<Map<string, string>> {
     const numbers = new Map<string, Set<number>>();
@@ -131,8 +137,8 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
       .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.skillId, skillId)))
       .orderBy(asc(pipelineStages.pipelineId), asc(pipelineStages.position));
     return Promise.all(
-      rows.map(async ({ pipelineId, ...stage }) => {
-        const fn = await functionOfPipeline(db, companyId, pipelineId);
+      rows.map(async (stage) => {
+        const fn = await functionOfPipeline(db, companyId, stage.pipelineId);
         return { ...stage, businessFunction: fn ? { id: fn.id, name: fn.name } : null };
       }),
     );
@@ -185,12 +191,12 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
     const [versionRows, stageRows, revisionRows, ruleRows] = await Promise.all([
       db.select(versionColumns).from(skillVersions).innerJoin(skills, eq(skills.id, skillVersions.skillId)).where(and(eq(skillVersions.companyId, companyId), inArray(skillVersions.taskId, taskIds))),
       db
-        .select({ change: stageChanges, key: pipelineStages.key, name: pipelineStages.name })
+        .select({ change: stageChanges, pipelineId: pipelineStages.pipelineId, key: pipelineStages.key, name: pipelineStages.name })
         .from(stageChanges)
         .innerJoin(pipelineStages, eq(pipelineStages.id, stageChanges.stageId))
         .where(and(eq(stageChanges.companyId, companyId), inArray(stageChanges.taskId, taskIds))),
       db
-        .select({ at: documentRevisions.createdAt, revisionNumber: documentRevisions.revisionNumber, note: documentRevisions.summary, id: documents.id, title: documents.title, key: documents.key, ownerKind: documents.ownerKind })
+        .select({ at: documentRevisions.createdAt, revisionNumber: documentRevisions.revisionNumber, note: documentRevisions.summary, id: documents.id, title: documents.title, key: documents.key, ownerKind: documents.ownerKind, ownerId: documents.ownerId })
         .from(documentRevisions)
         .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
         .where(and(eq(documentRevisions.companyId, companyId), inArray(documentRevisions.taskId, taskIds))),
@@ -201,7 +207,7 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
     const stagesOnce = (skillId: string) => stagesBySkill.get(skillId) ?? stagesBySkill.set(skillId, stagesOfSkill(companyId, skillId)).get(skillId)!;
     const changes: TeamChange[] = [
       ...(await Promise.all(versions.map(async (version) => ({ kind: "skill_version" as const, ...version, stages: await stagesOnce(version.skill.id) })))),
-      ...(await Promise.all(stageRows.map(async (row) => ({ kind: "stage_change" as const, ...(await stageChangeInWords(names, row.change)), stage: { id: row.change.stageId, key: row.key, name: row.name } })))),
+      ...(await Promise.all(stageRows.map(async (row) => ({ kind: "stage_change" as const, ...(await stageChangeInWords(names, row.change)), stage: { id: row.change.stageId, pipelineId: row.pipelineId, key: row.key, name: row.name } })))),
       ...revisionRows.map(({ at, revisionNumber, note, ...document }) => ({ kind: "document_revision" as const, at: at.toISOString(), document, revisionNumber, note })),
       ...(await Promise.all(ruleRows.map(async (row) => ({ kind: "proposed_rule" as const, at: row.createdAt.toISOString(), ruleId: row.id, text: row.text, status: await proposalStatus(companyId, row) })))),
       // A task that the lead keeps is the lead's own work. A task that another agent or a person has is work that the lead gave away.
@@ -212,7 +218,7 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
             kind: "subtask" as const,
             at: task.createdAt.toISOString(),
             task: { id: task.id, identifier: task.identifier, title: task.title, status: task.status },
-            assignee: task.assigneeId && task.assigneeKind !== "system" ? { id: task.assigneeId, name: await (task.assigneeKind === "user" ? names.person(task.assigneeId) : names.agent(task.assigneeId)) } : null,
+            assignee: await assigneeOf(names, task),
           })),
       )),
     ];
@@ -296,13 +302,23 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
             .limit(1)
         : [];
       const [leadTask] = reasonTaskId
-        ? await db.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status, resolution: tasks.resolution, assigneeId: tasks.assigneeId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, reasonTaskId))).limit(1)
+        ? await db.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status, resolution: tasks.resolution, businessFunctionId: tasks.businessFunctionId, assigneeKind: tasks.assigneeKind, assigneeId: tasks.assigneeId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, reasonTaskId))).limit(1)
         : [];
       return {
         reason,
         sorting: sorted ?? null,
         stayedOnItsTask: reason.kind === "note" && !leadTask,
-        leadTask: leadTask ? { id: leadTask.id, identifier: leadTask.identifier, title: leadTask.title, status: leadTask.status, resolution: leadTask.status === "done" ? leadTask.resolution : null } : null,
+        leadTask: leadTask
+          ? {
+              id: leadTask.id,
+              identifier: leadTask.identifier,
+              title: leadTask.title,
+              status: leadTask.status,
+              resolution: leadTask.status === "done" ? leadTask.resolution : null,
+              businessFunctionId: leadTask.businessFunctionId,
+              assignee: await assigneeOf(namesOf(companyId), leadTask),
+            }
+          : null,
         changes: leadTask ? await changesOf(companyId, leadTask) : [],
       };
     },

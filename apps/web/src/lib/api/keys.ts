@@ -148,6 +148,10 @@ export const queryKeys = {
   /** Plan Task G1: the weekly count of the memory writes that nothing reads. */
   /** Plan Task C5: the setup changes the lead made after a note of the person. */
   setupChanges: (companyId: string, teamId: string) => ["company", companyId, "setup-changes", teamId] as const,
+  /** Each read of what the team did for a reason. A change to a skill from a card loads them again. */
+  reasonChangesRoot: (companyId: string) => ["company", companyId, "reason-changes"] as const,
+  /** What the team did for 1 reason, by a task of the reason or by the source id of a note. */
+  reasonChanges: (companyId: string, by: "task" | "note", id: string) => ["company", companyId, "reason-changes", by, id] as const,
   /** P6b W13: plugins, instance and company views under one prefix — enabling one changes the manager and the company's navigation at once. */
   pluginsRoot: () => ["plugins"] as const,
   instancePlugins: (companyId: string | null) => ["plugins", "instance", companyId] as const,

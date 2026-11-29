@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -23,7 +24,7 @@ import { StageSection } from "./stage-section";
  * history of a stage only when it shows that stage.
  *
  * Under 700 pixels the order is the first screen and a stage is the second screen. `selected` is null until the
- * person opens a stage. A wide screen then shows the first stage.
+ * person opens a stage. A wide screen then shows the first stage. A link with `?stage=<id>` opens the page on that stage.
  */
 export function StagesPage({ pipelineId }: { pipelineId: string }) {
   const company = useCompany();
@@ -35,7 +36,7 @@ export function StagesPage({ pipelineId }: { pipelineId: string }) {
   const team = useTeams(company.id).data?.items.find((item) => item.id === fn?.teamId);
   const rules = useRules(company.id, fn?.id ?? null, fn !== undefined);
   const skills = useSkills(company.id);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(useSearchParams()?.get("stage") ?? null);
 
   if (pipeline.isError) return <ErrorState error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
   if (pipeline.isPending || !pipeline.data) return <CardSkeleton />;

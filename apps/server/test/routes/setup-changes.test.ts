@@ -19,8 +19,8 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 /**
- * A setup change that the lead closed shows in the team's settings, with its kind, the person's words and the date.
- * An open one, a cancelled one and one of another team do not show.
+ * A task that the server opened for the lead shows in the team's settings, with its kind, the person's words and the
+ * dates. An open one shows with its status. A cancelled one and one of another team do not show.
  */
 describe("the setup changes from the person's words", () => {
   const changes = async (team = teamId) => {
@@ -29,7 +29,7 @@ describe("the setup changes from the person's words", () => {
     return ((await res.json()) as SetupChangeList).items;
   };
 
-  it("shows a closed setup change with its title, the quote, the person, the date and what the lead changed", async () => {
+  it("shows a closed setup change with what the lead changed, and an open one with its status, newest first", async () => {
     const lead = (await hireAgent(ctx, companyId, { name: "Lead" })) as { id: string };
     const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work" });
     const other = await createBusinessFunction(ctx, companyId, { teamId: (await createTeam(ctx, companyId, { name: "Other", slug: "other" })).id, name: "Other work", slug: "other-work" });
@@ -39,7 +39,7 @@ describe("the setup changes from the person's words", () => {
     const open = (title: string, functionId: string) =>
       ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title, assignee: { kind: "agent", id: lead.id }, businessFunctionId: functionId }), null, { silentAssign: true, openedWith: "setup_change", noteSourceId: `comment:${commentId}` })) as Task);
     const done = await open("Setup change one", fn.id);
-    await open("Setup change still open", fn.id);
+    const stillOpen = await open("Setup change still open", fn.id);
     const cancelled = await open("Setup change cancelled", fn.id);
     const elsewhere = await open("Setup change of another team", other.id);
     // A lead that closed the task and said nothing gives the person no change to read, so the row does not show.
@@ -49,11 +49,18 @@ describe("the setup changes from the person's words", () => {
     await ctx.db.update(tasks).set({ status: "done", resolution: "Not mine." }).where(eq(tasks.id, elsewhere.id));
     await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, cancelled.id));
 
+    await ctx.db.update(tasks).set({ status: "in_progress", createdAt: new Date(Date.UTC(2020, 0, 1)) }).where(eq(tasks.id, stillOpen.id));
+
     const items = await changes();
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: done.id, identifier: done.identifier, title: "Setup change one", kind: "note", change: "The routine now runs on the first day.", quote: "The words of the person", personName: ctx.operator.displayName, link: { kind: "task", identifier: noted.identifier } });
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ id: done.id, identifier: done.identifier, title: "Setup change one", kind: "note", status: "done", change: "The routine now runs on the first day.", quote: "The words of the person", personName: ctx.operator.displayName, link: { kind: "task", identifier: noted.identifier } });
     expect(Date.parse(items[0]!.saidAt!)).toBeGreaterThan(Date.now() - 60_000);
-    expect(Date.parse(items[0]!.doneAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(Date.parse(items[0]!.doneAt!)).toBeGreaterThan(Date.now() - 60_000);
+    expect(items[1]).toMatchObject({ id: stillOpen.id, title: "Setup change still open", kind: "note", status: "in_progress", change: null, doneAt: null, quote: "The words of the person" });
+
+    // An open task that is newer than the close of a done task comes first.
+    await ctx.db.update(tasks).set({ createdAt: new Date(Date.now() + 60_000) }).where(eq(tasks.id, stillOpen.id));
+    expect((await changes()).map((item) => item.id)).toEqual([stillOpen.id, done.id]);
   });
 
   it("shows the task of each rule that the person made, changed and removed, with the kind and the text of the rule", async () => {

@@ -303,7 +303,7 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const thread = await deps.tasks.thread(companyId, id);
     const p = await deps.principal(c);
     if (p.kind !== "agent") return c.json(thread, 200);
-    return c.json({ items: thread.items.map((item) => (item.type === "comment" ? { ...item, comment: deps.trust.redactForAgent(item.comment, p) } : item)) }, 200);
+    return c.json({ ...thread, items: thread.items.map((item) => (item.type === "comment" ? { ...item, comment: deps.trust.redactForAgent(item.comment, p) } : item)) }, 200);
   });
   app.openapi(blockersRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

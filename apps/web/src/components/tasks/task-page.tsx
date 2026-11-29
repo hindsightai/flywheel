@@ -44,6 +44,7 @@ import { rememberRecentTask } from "@/lib/recent-tasks";
 import { requestedDocuments, requestToReadFirst } from "@/lib/requested-documents";
 import { useStickyTop } from "@/lib/use-sticky-top";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { ReasonCard } from "@/components/changes/reason-card";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { AttachedDocumentsDialog } from "@/components/tasks/attached-documents-dialog";
@@ -296,6 +297,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           style={panel === "documents" ? { top: mainTop } : undefined}
           className={cn("flex min-w-0 flex-col gap-6", panel === "documents" ? "lg:sticky lg:w-[380px] lg:shrink-0 xl:w-[420px]" : "flex-1", panel === "documents" && documentWide && "lg:hidden")}
         >
+          {/* A task that the server opened for the lead shows its reason, and what the team did for it. */}
+          {task.reasonKind ? <ReasonCard query={{ taskId: task.id }} leadTaskStamp={task.updatedAt} /> : null}
           {/* Part 8: the steps under this task, with who holds each and where it is. The rail's tab shows the same. */}
           {task.children.length > 0 ? (
             <section aria-labelledby="task-children-heading" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">

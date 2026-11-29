@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ChangeReason } from "./change-reasons";
+import { DocumentOwnerKind } from "./documents";
 import { StageDefinition } from "./stages";
 import { TaskStatus } from "./tasks";
 
@@ -32,8 +33,8 @@ export type SkillPartChange = z.infer<typeof SkillPartChange>;
 export const SkillVersionCompare = z.object({ skillId: Id, versionNumber: z.number().int(), against: z.number().int(), parts: z.array(SkillPartChange) }).meta({ id: "SkillVersionCompare" });
 export type SkillVersionCompare = z.infer<typeof SkillVersionCompare>;
 
-/** A stage that uses a skill, with the function of the stage. */
-export const StageOfSkill = z.object({ id: Id, key: z.string(), name: z.string(), businessFunction: z.object({ id: Id, name: z.string() }).nullable() }).meta({ id: "StageOfSkill" });
+/** A stage that uses a skill, with its pipeline and the function of the stage. */
+export const StageOfSkill = z.object({ id: Id, pipelineId: Id, key: z.string(), name: z.string(), businessFunction: z.object({ id: Id, name: z.string() }).nullable() }).meta({ id: "StageOfSkill" });
 export type StageOfSkill = z.infer<typeof StageOfSkill>;
 
 /**
@@ -69,8 +70,8 @@ const StageChangeFields = {
 export const TeamChange = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("skill_version"), ...SkillVersionFields, stages: z.array(StageOfSkill) }),
-    z.object({ kind: z.literal("stage_change"), ...StageChangeFields, stage: z.object({ id: Id, key: z.string(), name: z.string() }) }),
-    z.object({ kind: z.literal("document_revision"), at: z.iso.datetime(), document: z.object({ id: Id, title: z.string(), key: z.string(), ownerKind: z.string() }), revisionNumber: z.number().int(), note: z.string().nullable() }),
+    z.object({ kind: z.literal("stage_change"), ...StageChangeFields, stage: z.object({ id: Id, pipelineId: Id, key: z.string(), name: z.string() }) }),
+    z.object({ kind: z.literal("document_revision"), at: z.iso.datetime(), document: z.object({ id: Id, title: z.string(), key: z.string(), ownerKind: DocumentOwnerKind, ownerId: Id }), revisionNumber: z.number().int(), note: z.string().nullable() }),
     z.object({ kind: z.literal("proposed_rule"), at: z.iso.datetime(), ruleId: Id, text: z.string(), status: z.enum(["proposed", "accepted", "dropped"]) }),
     z.object({ kind: z.literal("subtask"), at: z.iso.datetime(), task: z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus }), assignee: z.object({ id: Id, name: z.string().nullable() }).nullable() }),
   ])
@@ -84,14 +85,17 @@ export type NoteSorting = z.infer<typeof NoteSorting>;
 /**
  * What the team did for 1 reason. `sorting` is null for a rule, and for a note that the model did not sort.
  * `stayedOnItsTask` is true for a note that opened no task for the lead. Then `leadTask` is null and `changes` is
- * empty. The `resolution` of the lead's task is null until the task is done. `changes` is oldest first.
+ * empty. The `resolution` of the lead's task is null until the task is done. `assignee` is the agent or the person
+ * that has the lead's task. `changes` is oldest first.
  */
 export const ReasonChanges = z
   .object({
     reason: ChangeReason,
     sorting: NoteSorting.nullable(),
     stayedOnItsTask: z.boolean(),
-    leadTask: z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, resolution: z.string().nullable() }).nullable(),
+    leadTask: z
+      .object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, resolution: z.string().nullable(), businessFunctionId: Id.nullable(), assignee: z.object({ id: Id, name: z.string().nullable() }).nullable() })
+      .nullable(),
     changes: z.array(TeamChange),
   })
   .meta({ id: "ReasonChanges" });

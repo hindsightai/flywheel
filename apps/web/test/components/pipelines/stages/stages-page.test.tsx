@@ -52,6 +52,14 @@ describe("the stages page", () => {
     expect(calls.filter((call) => call.url.endsWith("/history")).map((call) => call.url)).toEqual([historyPath("triage")]);
   });
 
+  it("opens on the stage that the link gives", async () => {
+    globalThis.__hosTestSearch = `stage=${stageIds.working}`;
+    const calls = show();
+    expect(await screen.findByRole("heading", { level: 2, name: "Working" })).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.url === historyPath("working"))).toBe(true));
+    expect(calls.some((call) => call.url === historyPath("triage"))).toBe(false);
+  });
+
   it("reads the history of another stage when the person opens that stage", async () => {
     const calls = show();
     await openStage(/^Working/);

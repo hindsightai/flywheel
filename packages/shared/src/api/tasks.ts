@@ -4,6 +4,7 @@ import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { BlockedReason } from "./blockers";
+import { ChangeReasonKind } from "./change-reasons";
 import { TaskInteraction } from "./interactions";
 import { SourceTrust } from "./trust";
 
@@ -330,6 +331,11 @@ export const TaskDetail = z
     moves: z.object({ measureId: Id, key: z.string(), name: z.string() }).nullable(),
     /** The documents that the maker attached, in the order of the maker. */
     attachedDocuments: z.array(AttachedDocument),
+    /**
+     * Why the server opened this task for the team lead: a note of the person, or a rule that the person made, changed
+     * or removed. Null for each other task. `reason-changes` gives what the team did for the reason.
+     */
+    reasonKind: ChangeReasonKind.nullable().default(null),
   })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;
@@ -424,5 +430,13 @@ export const ThreadItem = z
   .meta({ id: "ThreadItem" });
 export type ThreadItem = z.infer<typeof ThreadItem>;
 
-export const TaskThread = z.object({ items: z.array(ThreadItem) }).meta({ id: "TaskThread" });
+/**
+ * What happened to 1 comment of a person that the server sorted as a note. `leadTask` is the task that the note
+ * opened for the team lead. It is null for a note that stayed on its task.
+ */
+export const SortedNote = z.object({ commentId: Id, leadTask: z.object({ id: Id, identifier: z.string(), status: TaskStatus }).nullable() }).meta({ id: "SortedNote" });
+export type SortedNote = z.infer<typeof SortedNote>;
+
+/** `notes` has 1 entry for each comment of the thread that is a sorted note. A comment with no entry is no note, or the server did not sort it yet. */
+export const TaskThread = z.object({ items: z.array(ThreadItem), notes: z.array(SortedNote).default([]) }).meta({ id: "TaskThread" });
 export type TaskThread = z.infer<typeof TaskThread>;

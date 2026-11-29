@@ -9,6 +9,7 @@ import { renderWithProviders } from "@test/render";
 import { pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
 import { businessFunction, functionIds, rule, team } from "@/components/teams/test-fixtures";
+import { leadTask, reasonChanges } from "@/components/changes/test-fixtures";
 import { TaskPage } from "../../../src/components/tasks/task-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -114,6 +115,62 @@ describe("TaskPage", () => {
     expect(screen.queryAllByText(/^The runtime$/)).toHaveLength(0);
     await userEvent.click(fold);
     expect(screen.getAllByText("The runtime")).toHaveLength(3);
+  });
+
+  describe("a note or a rule of the person that went to the team lead", () => {
+    const reasonPath = `${base}/reason-changes?taskId=${ids.task1}`;
+    const asked = (calls: ReturnType<typeof mockFetch>) => calls.filter((call) => call.url.includes("/reason-changes"));
+
+    it("shows the card of the reason at the top of a task that the server opened for the lead", async () => {
+      mockFetch([{ path: reasonPath, body: reasonChanges({ leadTask: leadTask({ id: ids.task1, identifier: "ACME-1" }) }) }, ...shared(), ...liveTask(taskDetail({ reasonKind: "note", status: "done" }))]);
+      open();
+      const card = await screen.findByTestId("reason-card");
+      expect(await within(card).findByRole("heading", { level: 2, name: "What the team did with your note" })).toBeInTheDocument();
+      expect(within(card).getByText("The skill of the stage Triage says it now.")).toBeInTheDocument();
+      // The card is on the page of the lead's task, so it gives no link to that task.
+      expect(within(card).queryByRole("link", { name: /Open the task/ })).toBeNull();
+      expect(card.compareDocumentPosition(screen.getByTestId("task-description")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("shows no card, and asks for no reason, on a task that is no reason task", async () => {
+      const calls = mockFetch([...shared(), ...liveTask()]);
+      open();
+      await screen.findByTestId("task-description");
+      expect(screen.queryByTestId("reason-card")).toBeNull();
+      expect(asked(calls)).toEqual([]);
+    });
+
+    it("says under a comment what happened to the note, from the thread, and reads the card only when the person opens it", async () => {
+      const toLead = comment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b01", body: "Always show the link." });
+      const stayed = comment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b02", body: "Fix the second line.", createdAt: "2026-10-18T12:20:00.000Z" });
+      const plain = comment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b03", body: "Thanks.", createdAt: "2026-10-18T12:30:00.000Z" });
+      const notePath = `${base}/reason-changes?noteSourceId=${encodeURIComponent(`comment:${toLead.id}`)}`;
+      const calls = mockFetch([
+        {
+          path: `${base}/tasks/${ids.task1}/thread`,
+          body: { items: [toLead, stayed, plain].map((item) => ({ type: "comment", comment: item })), notes: [{ commentId: toLead.id, leadTask: { id: ids.task2, identifier: "ACME-7", status: "in_progress" } }, { commentId: stayed.id, leadTask: null }] },
+        },
+        { path: notePath, body: reasonChanges({ leadTask: leadTask({ status: "in_progress", resolution: null }) }) },
+        ...shared(),
+        ...liveTask(),
+      ]);
+      open();
+      const first = (await screen.findByText("Always show the link.")).closest("article")!;
+      const line = within(first).getByTestId("note-outcome");
+      expect(line).toHaveTextContent("This note went to the team lead.");
+      expect(within(line).getByRole("link", { name: "ACME-7" })).toHaveAttribute("href", "/c/acme/tasks/ACME-7");
+      expect(within(line).getByText("In progress")).toBeInTheDocument();
+      const second = screen.getByText("Fix the second line.").closest("article")!;
+      expect(within(second).getByTestId("note-outcome")).toHaveTextContent("This note stayed on this task. It changed nothing in how the team works.");
+      expect(within(screen.getByText("Thanks.").closest("article")!).queryByTestId("note-outcome")).toBeNull();
+      expect(asked(calls)).toEqual([]);
+
+      await userEvent.click(within(line).getByRole("button", { name: "What the team did" }));
+      expect(await within(line).findByText("Editor has the task and has not finished it.")).toBeInTheDocument();
+      // The words of the person are in the comment above, so the card does not quote them again.
+      expect(within(line).queryByText("Put the full link to the preview at the top.")).toBeNull();
+      expect(asked(calls).map((call) => call.url)).toEqual([notePath]);
+    });
   });
 
   it("explains an unknown identifier with a way back", async () => {

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { decisions, newId, pipelines, rules, skillFiles, skillVersions, stageChanges, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TeamChange, type WakeReason } from "@hindsight-os/shared";
+import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TaskDetail, type TaskThread, type TeamChange, type WakeReason } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -95,20 +95,20 @@ describe("what the team did for a note", () => {
     expect(body.reason).toMatchObject({ taskId: leadTask.id, identifier: leadTask.identifier, kind: "note", text: "Note one.", personName: ctx.operator.displayName, noteSourceId: sourceId, writtenOn: { identifier: noted.identifier, title: "A task" } });
     expect(body.sorting).toEqual({ answer: "general", confidence: 0.93 });
     expect(body.stayedOnItsTask).toBe(false);
-    expect(body.leadTask).toEqual({ id: leadTask.id, identifier: leadTask.identifier, title: "Decide what this note changes: Note one.", status: "done", resolution: "The skill of the Draft stage has part three and part four." });
+    expect(body.leadTask).toEqual({ id: leadTask.id, identifier: leadTask.identifier, title: "Decide what this note changes: Note one.", status: "done", resolution: "The skill of the Draft stage has part three and part four.", businessFunctionId: functionId, assignee: { id: lead.id, name: "Lead" } });
     expect(body.changes.map((change) => change.at)).toEqual(body.changes.map((change) => change.at).sort());
 
-    const stage = { id: stageIds.get("draft")!, key: "draft", name: "Draft", businessFunction: { id: functionId, name: "Work" } };
+    const stage = { id: stageIds.get("draft")!, pipelineId, key: "draft", name: "Draft", businessFunction: { id: functionId, name: "Work" } };
     expect(ofKind(body.changes, "skill_version")).toEqual([
       { kind: "skill_version", at: expect.any(String), skill: { id: skillId, slug: "writing-a-draft", name: "writing-a-draft" }, versionNumber: 2, versionBefore: 1, writer: { kind: "agent", id: lead.id, name: "Lead" }, reasonText: "The note asks for part three.", parts: { added: 1, changed: 1, removed: 0, partsBefore: 2 }, stages: [stage] },
       { kind: "skill_version", at: expect.any(String), skill: { id: skillId, slug: "writing-a-draft", name: "writing-a-draft" }, versionNumber: 3, versionBefore: 2, writer: { kind: "agent", id: writer.id, name: "Writer" }, reasonText: "The lead asked for part four.", parts: { added: 1, changed: 0, removed: 1, partsBefore: 3 }, stages: [stage] },
     ]);
     const stageChanges = ofKind(body.changes, "stage_change").sort((a, b) => a.field.localeCompare(b.field));
     expect(stageChanges).toEqual([
-      { kind: "stage_change", at: expect.any(String), stage: { id: stageIds.get("draft")!, key: "draft", name: "Draft" }, field: "description", earlier: "Write the draft.", now: "Write the draft with part three.", writer: { kind: "agent", id: lead.id, name: "Lead" } },
-      { kind: "stage_change", at: expect.any(String), stage: { id: stageIds.get("draft")!, key: "draft", name: "Draft" }, field: "owner", earlier: "Writer", now: "Lead", writer: { kind: "agent", id: lead.id, name: "Lead" } },
+      { kind: "stage_change", at: expect.any(String), stage: { id: stageIds.get("draft")!, pipelineId, key: "draft", name: "Draft" }, field: "description", earlier: "Write the draft.", now: "Write the draft with part three.", writer: { kind: "agent", id: lead.id, name: "Lead" } },
+      { kind: "stage_change", at: expect.any(String), stage: { id: stageIds.get("draft")!, pipelineId, key: "draft", name: "Draft" }, field: "owner", earlier: "Writer", now: "Lead", writer: { kind: "agent", id: lead.id, name: "Lead" } },
     ]);
-    expect(ofKind(body.changes, "document_revision")).toEqual([{ kind: "document_revision", at: expect.any(String), document: { id: expect.any(String), title: "Style guide", key: "style-guide", ownerKind: "company" }, revisionNumber: 1, note: "The note asks for a guide." }]);
+    expect(ofKind(body.changes, "document_revision")).toEqual([{ kind: "document_revision", at: expect.any(String), document: { id: expect.any(String), title: "Style guide", key: "style-guide", ownerKind: "company", ownerId: companyId }, revisionNumber: 1, note: "The note asks for a guide." }]);
     expect(ofKind(body.changes, "proposed_rule").map((rule) => [rule.text, rule.status])).toEqual([
       ["Rule that the person accepts.", "accepted"],
       ["Rule that the person drops.", "dropped"],
@@ -147,6 +147,48 @@ describe("what the team did for a rule", () => {
     const [ruleTask] = await ctx.db.select().from(tasks).where(eq(tasks.openedWith, "rule_made"));
     const body = await changesFor(`taskId=${ruleTask!.id}`);
     expect(body).toMatchObject({ reason: { taskId: ruleTask!.id, kind: "rule_made", text: "Rule one.", personName: null, noteSourceId: null, writtenOn: null }, sorting: null, stayedOnItsTask: false, leadTask: { id: ruleTask!.id, status: "todo" }, changes: [] });
+  });
+});
+
+describe("what the page of a task knows about a reason", () => {
+  it("gives the kind of the reason in the read of a task that the server opened for the lead, and null for each other task", async () => {
+    const { sourceId } = await aNote("Note one.", "general", 0.9);
+    const leadTask = await aTask("Decide what this note changes", lead.id, { openedWith: "setup_change", noteSourceId: sourceId });
+    const under = await aTask("A task under it", writer.id, { parentTaskId: leadTask.id });
+    await ctx.services.rules.create(companyId, { text: "Rule one.", businessFunctionId: functionId }, person());
+    const [ruleTask] = await ctx.db.select().from(tasks).where(eq(tasks.openedWith, "rule_made"));
+    const kindOf = async (taskId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()) as TaskDetail).reasonKind;
+    expect(await kindOf(leadTask.id)).toBe("note");
+    expect(await kindOf(ruleTask!.id)).toBe("rule_made");
+    expect(await kindOf(under.id)).toBeNull();
+  });
+
+  it("gives, with the thread, what happened to each comment that is a sorted note", async () => {
+    const noted = (await createTask(ctx, companyId, { title: "A task", businessFunctionId: functionId })) as Task;
+    const say = async (text: string) => ((await (await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${noted.id}/comments`, { body: text })).json()) as { id: string }).id;
+    const [toLead, stayed, notSure, notSorted] = [await say("Note for the lead."), await say("Note that stays."), await say("Note with no sure answer."), await say("Note with no answer.")];
+    await ctx.services.feedbackRouter.idle();
+    await ctx.db.delete(tasks).where(eq(tasks.openedWith, "setup_change"));
+    await ctx.db.delete(decisions).where(eq(decisions.companyId, companyId));
+    const sorted = (commentId: string, answer: string, outcome: "decided" | "asked", createdAt: Date) => ({ id: newId(), companyId, decision: "d1" as const, state: { state: "", instructions: "", options: [] }, answer, confidence: 0.9, threshold: 0.8, outcome, subjectRef: `comment:${commentId}`, createdAt });
+    await ctx.db.insert(decisions).values([
+      sorted(toLead, "general", "decided", new Date(Date.UTC(2030, 0, 1))),
+      // The server sorted this note 2 times. The newest answer says that it stays.
+      sorted(stayed, "general", "decided", new Date(Date.UTC(2030, 0, 1))),
+      sorted(stayed, "this-work", "decided", new Date(Date.UTC(2030, 0, 2))),
+      sorted(notSure, "this-work", "asked", new Date(Date.UTC(2030, 0, 1))),
+    ]);
+    const leadTask = await aTask("Decide what this note changes", lead.id, { openedWith: "setup_change", noteSourceId: `comment:${toLead}` });
+
+    const thread = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${noted.id}/thread`)).json()) as TaskThread;
+    expect(thread.items.filter((item) => item.type === "comment")).toHaveLength(4);
+    expect([...thread.notes].sort((a, b) => a.commentId.localeCompare(b.commentId))).toEqual(
+      [
+        { commentId: toLead, leadTask: { id: leadTask.id, identifier: leadTask.identifier, status: "todo" } },
+        { commentId: stayed, leadTask: null },
+      ].sort((a, b) => a.commentId.localeCompare(b.commentId)),
+    );
+    expect(thread.notes.some((note) => note.commentId === notSure || note.commentId === notSorted)).toBe(false);
   });
 });
 

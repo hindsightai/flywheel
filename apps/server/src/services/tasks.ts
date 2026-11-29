@@ -1,5 +1,6 @@
-import { newId, runs, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
   SourceTrust,
@@ -20,6 +21,7 @@ import type {
   TaskRelationCreate,
   TaskRelationKind,
   TaskStatus,
+  SortedNote,
   TaskThread,
   ThreadItem,
   TenancySlot,
@@ -49,6 +51,7 @@ import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
+import { reasonKindOf } from "./change-reasons";
 import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
@@ -194,6 +197,24 @@ export function mergeThread(commentRows: readonly comments.CommentRow[], activit
   ];
   keyed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return keyed.map((entry) => entry.item);
+}
+
+/**
+ * What happened to each comment of a person on 1 task that the server sorted as a note, in 1 query. A note that
+ * opened a task for the team lead gives that task. A note that the sorting model decided is only about this work
+ * gives no task. A comment with no task and no such answer gives no entry.
+ */
+async function sortedNotesOf(db: Executor, companyId: string, taskId: string): Promise<SortedNote[]> {
+  const leadTask = alias(taskRows, "lead_task");
+  const sourceId = sql`'comment:' || ${taskComments.id}::text`;
+  // A note that the server sorts 2 times has 2 rows. The newest row is the answer.
+  const stayed = sql<boolean>`coalesce((select ${decisions.outcome} = 'decided' and ${decisions.answer} = 'this-work' from ${decisions} where ${decisions.companyId} = ${taskComments.companyId} and ${decisions.decision} = 'd1' and ${decisions.subjectRef} = ${sourceId} order by ${decisions.createdAt} desc, ${decisions.id} desc limit 1), false)`;
+  const rows = await db
+    .select({ commentId: taskComments.id, leadId: leadTask.id, identifier: leadTask.identifier, status: leadTask.status, stayed })
+    .from(taskComments)
+    .leftJoin(leadTask, and(eq(leadTask.companyId, taskComments.companyId), eq(leadTask.noteSourceId, sourceId)))
+    .where(and(eq(taskComments.companyId, companyId), eq(taskComments.taskId, taskId), eq(taskComments.authorKind, "user")));
+  return rows.flatMap((row): SortedNote[] => (row.leadId && row.identifier && row.status ? [{ commentId: row.commentId, leadTask: { id: row.leadId, identifier: row.identifier, status: row.status } }] : row.stayed ? [{ commentId: row.commentId, leadTask: null }] : []));
 }
 
 export function createTaskService(deps: TaskServiceDeps) {
@@ -674,6 +695,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           createdByRunId: row.createdByRunId,
           moves: await movesOfRow(tx, companyId, row),
           attachedDocuments: (await listAttachedDocuments(tx, companyId, row.id)).map(toAttachedDocument),
+          reasonKind: reasonKindOf(row.openedWith),
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1304,12 +1326,13 @@ export function createTaskService(deps: TaskServiceDeps) {
     async thread(companyId: string, taskId: string): Promise<TaskThread> {
       await requireCompany(companyId);
       await load(db, companyId, taskId);
-      const [commentRows, activityRows, interactionRows] = await Promise.all([
+      const [commentRows, activityRows, interactionRows, notes] = await Promise.all([
         comments.listCommentsForTask(db, companyId, taskId),
         listActivityForTask(db, companyId, taskId),
         listInteractionsForTask(db, companyId, taskId),
+        sortedNotesOf(db, companyId, taskId),
       ]);
-      return { items: mergeThread(commentRows, activityRows, interactionRows) };
+      return { items: mergeThread(commentRows, activityRows, interactionRows), notes };
     },
 
     /**

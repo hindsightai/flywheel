@@ -3864,6 +3864,95 @@
       "deliverable_done": "Marked done by a person"
     }
   },
+  "reasonCard": {
+    "title": {
+      "note": "What the team did with your note",
+      "noteOf": "What the team did with the note of {person}",
+      "rule_made": "What the team did with your new rule",
+      "rule_changed": "What the team did with your changed rule",
+      "rule_removed": "What the team did after you removed a rule"
+    },
+    "loading": "Hindsight OS reads what the team did.",
+    "failed": "What the team did with this did not load: {reason}",
+    "gone": {
+      "note": "Hindsight OS can no longer read this note.",
+      "rule": "Hindsight OS can no longer read this rule."
+    },
+    "source": {
+      "youWrote": "You wrote this note on {date}.",
+      "wrote": "{person} wrote this note on {date}.",
+      "onTask": "It is on this task:",
+      "rule_made": "You made this rule on {date}.",
+      "rule_changed": "You changed this rule on {date}.",
+      "rule_removed": "You removed this rule on {date}."
+    },
+    "rule": {
+      "forStage": "It is for the stage {stage}.",
+      "forEachStage": "It is for each stage.",
+      "before": "The rule before the change: {text}",
+      "title": "The team proposed a rule.",
+      "status": {
+        "proposed": "Waits for your answer",
+        "accepted": "Accepted",
+        "dropped": "Not accepted"
+      },
+      "open": "Open the rules"
+    },
+    "theLead": "The team lead",
+    "openTask": "Open the task {identifier}",
+    "stayed": {
+      "title": "This note stayed on its task.",
+      "detail": "The team read it as a note about this piece of work only."
+    },
+    "nothingLater": {
+      "title": "Nothing changed for later work.",
+      "detail": "No stage, skill, plan or rule changed."
+    },
+    "open": {
+      "title": "{lead} has the task and has not finished it.",
+      "titleNobody": "Nobody has the task now, and it is not finished.",
+      "detail": "This card shows each change when the task is done."
+    },
+    "closing": {
+      "title": "What {lead} wrote when it closed the task",
+      "none": "{lead} closed the task and wrote nothing."
+    },
+    "none": {
+      "title": "The team changed nothing.",
+      "detail": "The words of {lead} say why."
+    },
+    "changes": {
+      "title": "{count, plural, one {The team made 1 change.} other {The team made # changes.}}",
+      "detail": "You can compare each version of a skill with the version before, and go back."
+    },
+    "skill": {
+      "stageOf": "{function}, stage {stage}",
+      "stage": "Stage {stage}",
+      "noStage": "No stage uses this skill now.",
+      "line": "The skill {skill}, version {n}.",
+      "first": "This is the first version of the skill."
+    },
+    "stage": {
+      "description": "What this stage hands over changed.",
+      "owner": "The owner of this stage changed.",
+      "skill": "The skill of this stage changed."
+    },
+    "document": {
+      "plan": "The plan",
+      "planOf": "The plan of {function}",
+      "version": "Version {n}."
+    },
+    "subtask": {
+      "has": "{assignee} has this task.",
+      "someone": "An agent",
+      "nobody": "Nobody has this task."
+    },
+    "note": {
+      "stayed": "This note stayed on this task. It changed nothing in how the team works.",
+      "toLead": "This note went to the team lead.",
+      "show": "What the team did"
+    }
+  },
   "teams": {
     "title": "Team",
     "learnedFromYou": {
@@ -3978,7 +4067,7 @@
     "seeAllInProgressCount": "{count, plural, one {# more in progress} other {# more in progress}}",
     "setupChanges": {
       "title": "Changes people asked for",
-      "note": "Each change came from a note or a rule of a person. The team lead made it.",
+      "note": "Each row is a note or a rule of a person that went to the team lead.",
       "loadFailed": "The setup changes did not load: {reason}",
       "kind": {
         "note": "From a note",
@@ -3988,7 +4077,9 @@
       },
       "quote": "“{quote}”",
       "saidBy": "{name} said it on {date}.",
-      "doneOn": "The lead made the change on {date}."
+      "doneOn": "The lead made the change on {date}.",
+      "open": "The lead has not finished this task.",
+      "show": "What the team did"
     }
   },
   "removal": {

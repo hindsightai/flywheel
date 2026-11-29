@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
+import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type SortedNote, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,6 +35,7 @@ import { useDeleteComment, usePatchComment, usePatchTask, useThread } from "@/li
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { ActorMark, SystemMark, useActorLabel } from "@/components/actor-chip";
+import { NoteOutcome } from "@/components/changes/note-outcome";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -204,6 +205,8 @@ export function TaskConversation({
   const runItems = runs.data?.items ?? [];
   const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? [], elsewhere.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
+  // The thread says which comments are notes that the server sorted. No comment asks the server on its own.
+  const notes = new Map(thread.data.notes.map((note) => [note.commentId, note]));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
   // Who answers a comment. With no agent assigned, a person's comment wakes the agent that made the task.
   const assigneeName = task.assignee ? label(task.assignee) : task.createdBy?.kind === "agent" ? label(task.createdBy) : null;
@@ -239,7 +242,7 @@ export function TaskConversation({
               </li>
             ) : entry.item.type === "comment" ? (
               <li key={`comment-${entry.item.comment.id}`}>
-                <CommentEntry comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} />
+                <CommentEntry comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} note={notes.get(entry.item.comment.id)} />
               </li>
             ) : entry.item.type === "activity" ? (
               <li key={`activity-${entry.item.activity.id}`} className="px-3">
@@ -439,7 +442,7 @@ function RunEntry({ run, task, companyId, slug, note }: { run: Run; task: TaskDe
   );
 }
 
-function CommentEntry({ comment, companyId, own }: { comment: TaskComment; companyId: string; own: boolean }) {
+function CommentEntry({ comment, companyId, own, note }: { comment: TaskComment; companyId: string; own: boolean; note: SortedNote | undefined }) {
   const company = useCompany();
   const t = useTranslations("task");
   const tt = useTranslations("tasks");
@@ -532,6 +535,7 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
         <Markdown slug={company.slug}>{comment.body}</Markdown>
       )}
       <CommentAttachments companyId={companyId} taskId={comment.taskId} commentId={comment.id} />
+      {note ? <NoteOutcome note={note} /> : null}
     </article>
   );
 }

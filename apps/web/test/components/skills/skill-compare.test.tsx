@@ -3,8 +3,8 @@ import type { SkillPartChange } from "@hindsight-os/shared";
 import { api, company, ids } from "@test/fixtures";
 import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { SkillCompare } from "../../../../src/components/pipelines/stages/skill-compare";
-import { stageSkillId } from "../../../../src/components/pipelines/test-fixtures";
+import { SkillCompare } from "../../../src/components/skills/skill-compare";
+import { stageSkillId } from "../../../src/components/pipelines/test-fixtures";
 
 const path = `${api(`/companies/${ids.company}`)}/skills/${stageSkillId}/versions/4/compare?against=3`;
 const parts: SkillPartChange[] = [

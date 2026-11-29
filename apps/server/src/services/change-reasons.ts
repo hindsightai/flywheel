@@ -10,7 +10,10 @@ type ReasonWake = (typeof REASON_WAKES)[number];
 const isReasonWake = (wake: WakeReason | null): wake is ReasonWake => wake !== null && (REASON_WAKES as readonly WakeReason[]).includes(wake);
 
 /** The kind of reason that each wake of a lead's task gives. */
-export const KIND_OF_WAKE: Record<ReasonWake, ChangeReasonKind> = { setup_change: "note", rule_made: "rule_made", rule_changed: "rule_changed", rule_removed: "rule_removed" };
+const KIND_OF_WAKE: Record<ReasonWake, ChangeReasonKind> = { setup_change: "note", rule_made: "rule_made", rule_changed: "rule_changed", rule_removed: "rule_removed" };
+
+/** The kind of reason of a task that the server opened with this wake. Null for a task that is no reason task. */
+export const reasonKindOf = (openedWith: WakeReason | null): ChangeReasonKind | null => (isReasonWake(openedWith) ? KIND_OF_WAKE[openedWith] : null);
 
 /**
  * The reason task of a task: the task itself when the server opened it for the lead, else the first such task among
