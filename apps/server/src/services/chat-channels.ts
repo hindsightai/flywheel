@@ -28,7 +28,7 @@ import { DiscordApiError, discordAuthorizationUrl, verifyDiscordSignature, type 
 import { TelegramApiError, TELEGRAM_ALLOWED_UPDATES, newTelegramWebhookSecret, verifyTelegramSecret, type TelegramClient } from "./telegram";
 import { TeamsApiError, createTeamsKeyStore, verifyTeamsToken, type TeamsClient, type TeamsKeyStore } from "./teams";
 import type { RequestActor } from "../auth/current-actor";
-import type { NoteSeam } from "./person-rules";
+import type { NoteRouter } from "./feedback-router";
 import type { TaskService } from "./tasks";
 import type { ToolConnectionsService } from "./tool-connections";
 
@@ -155,8 +155,8 @@ export interface ChatChannelsServiceDeps {
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "createConnection" | "patchConnection">;
   /** Inbound turns a message into a task or a comment; both go through the one service that owns them. */
   tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
-  /** Task C2: a linked person's thread and messages become rules after the commit. */
-  personRules?: NoteSeam | undefined;
+  /** The router gets a linked person's thread and messages after the commit. */
+  notes?: NoteRouter | undefined;
   slack: SlackClient;
   discord: DiscordClient;
   telegram: TelegramClient;
@@ -733,13 +733,13 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   // second place for the answer to drift.
 
   /**
-   * Task C2: the words of a linked person can become rules after the commit. `briefs` holds the task of each new
+   * The words of a linked person go to the router after the commit. `briefs` holds the task of each new
    * thread that a linked person started. `said` holds the comments of a linked person. A stranger has neither.
    */
   function notesFrom(companyId: string, briefs: readonly string[], said: readonly string[]): void {
-    if (!deps.personRules) return;
-    for (const taskId of briefs) void deps.personRules.fromNote({ companyId, sourceId: `brief:${taskId}` });
-    for (const commentId of said) void deps.personRules.fromNote({ companyId, sourceId: `comment:${commentId}` });
+    if (!deps.notes) return;
+    for (const taskId of briefs) void deps.notes.route({ companyId, sourceId: `brief:${taskId}` });
+    for (const commentId of said) void deps.notes.route({ companyId, sourceId: `comment:${commentId}` });
   }
 
   /**

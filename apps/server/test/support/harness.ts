@@ -229,7 +229,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     version: "development",
     releaseFile: undefined,
     releaseNotesFile: undefined,
-    // The decision model answers from the fake's map. A suite sets the answers it needs.
+    // The decision model answers from the fake's map. `sortNotesOntoTheirTask` gives the map its answer for D1.
     decideUrl: "http://decide.test",
     decideApiKey: undefined,
     decideMode: "fake",
@@ -329,6 +329,10 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     },
   };
   const services = createServices({ config, deps });
+  // D1 sorts each note of the person as only this piece of work, so a note opens no task for a team lead. A suite
+  // about the routing of notes sets its own answer, or clears the map.
+  const sortNotesOntoTheirTask = () => void services.decide.fake.set("d1", { type: "choice", choice: "this-work", confidence: 1 });
+  sortNotesOntoTheirTask();
   const app = createApp({ config, deps, services });
   appRef.app = app;
 
@@ -381,6 +385,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       await services.personRules.idle();
       // A note routes after the response of its trigger, such as a person's answer. It must end before the tables go.
       await services.feedbackRouter.idle();
+      sortNotesOntoTheirTask();
       fakeAdapter.behave({});
       // The record of what agents saw belongs to the test that drove them. It accumulated across a whole file
       // before P4a, which made `calls[0]` the first run of the *suite* and `toHaveLength(0)` unwritable — a test

@@ -146,13 +146,13 @@ import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService, type PersonRuleHooks } from "./services/rules";
-import { createPersonRules, type NoteSeam } from "./services/person-rules";
+import { createPersonRules } from "./services/person-rules";
 import { createDecideService } from "./services/decide";
 import { createHarnessDecider, instanceHarness } from "./services/decide-harness";
 import { loadHarnessSecrets } from "./runtime/executor";
 import { createSetupChangeService } from "./services/setup-changes";
 import { createTaskSkillService } from "./services/task-skill";
-import { createFeedbackRouter } from "./services/feedback-router";
+import { createFeedbackRouter, type NoteRouter } from "./services/feedback-router";
 import { createReviewService } from "./services/reviews";
 import { createRuleSweep } from "./services/rule-sweep";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
@@ -434,9 +434,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     }
     await routinesRef.current.runSoonWithin(tx, companyId, routine.id, reasons.map(reasonWords));
   };
-  // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
-  const personRulesRef: NoteSeam = { fromNote: async () => {} };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, personRules: personRulesRef });
+  // Each place where the person writes a note hands it to the router. The router is built later, so the seam is filled in late.
+  const noteRouterRef: NoteRouter = { route: async () => {} };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
   // The decisions of a function, each with the move of the north star's measure after it.
   const decisions = createDecisionService({ db: deps.db });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
@@ -477,7 +477,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, personRules: personRulesRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef });
   const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
@@ -580,7 +580,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
     toolConnections,
     tasks,
-    personRules: personRulesRef,
+    notes: noteRouterRef,
     slack: deps.slack ?? createSlackClient(),
     discord: deps.discord ?? createDiscordClient(),
     telegram: deps.telegram ?? createTelegramClient(),
@@ -599,7 +599,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
     toolConnections,
     tasks,
-    personRules: personRulesRef,
+    notes: noteRouterRef,
     channels,
     agentmail: deps.agentmail ?? createAgentMailClient(),
     publicUrl: config.publicUrl,
@@ -632,17 +632,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
   // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
   const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, skillCatalog });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, sweep: ruleSweep, reviews });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, sweep: ruleSweep });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
   banks.bankCreated = (companyId, teamId) => {
     void personRules.syncTeamBank(companyId, teamId).catch((err: unknown) => deps.log.warn("the directives of a new team bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) }));
   };
-  // Every place where the person writes a note calls this seam. The router sends the note to a rule, a setup change
-  // or the task. Until D1 has a threshold from calibration, every note goes to `fromNote`.
-  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, personRules, interactions, tasks });
-  personRulesRef.fromNote = (source) => feedbackRouter.route(source);
+  // D1 sorts each note of the person. The note stays on its task, or the team lead gets a task.
+  const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, notes: personRules, tasks });
+  noteRouterRef.route = (source) => feedbackRouter.route(source);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
   // Task A8: the Tools page lists, sets and clears the settings. An Allow reads each waiting call again through the rules.

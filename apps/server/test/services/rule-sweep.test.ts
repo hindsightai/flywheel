@@ -1,12 +1,12 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { pipelineStages, agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, skills, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
+import type { RuleQuote } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
-import { CHANGE_THE_PLAN, keepOnce, sweepQuery } from "../../src/services/rule-sweep";
+import { CHANGE_THE_PLAN, HINDSIGHT_SCHEMA_TYPES, keepOnce, SWEEP_SCHEMA, sweepQuery } from "../../src/services/rule-sweep";
 import { functionsOfAgents } from "../../src/services/skill-amendments";
 
 // A test waits up to 5 s for work that runs after the commit. The test timeout must be longer than that wait.
@@ -113,6 +113,13 @@ describe("keepOnce", () => {
   it("keeps a quote that occurs exactly once, and drops a quote that is not in the body or occurs twice", () => {
     const body = "One.\nTwo.\nOne more.\nTwo.";
     expect(keepOnce(body, [{ quote: "One more.", replacement: "A" }, { quote: "Three.", replacement: "B" }, { quote: "Two.", replacement: "C" }])).toEqual([{ quote: "One more.", replacement: "A" }]);
+  });
+});
+
+describe("the response schema of the sweep", () => {
+  it("gives each property one type that Hindsight accepts", () => {
+    const properties = (SWEEP_SCHEMA as { properties: Record<string, { type?: unknown }> }).properties;
+    for (const property of Object.values(properties)) expect(HINDSIGHT_SCHEMA_TYPES.has(property.type as string)).toBe(true);
   });
 });
 
@@ -236,34 +243,6 @@ describe("the sweep of the plan", () => {
 });
 
 describe("when the sweep runs", () => {
-  const distilled = (words: string, rule = RULE) =>
-    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes(words), { text: "", structured: { isRule: true, rule, repeats: [], replaces: [], stage: null, role: null, check: null }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
-  const aTask = () => ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Hook video", assignee: { kind: "agent", id: writer.id }, status: "in_progress", businessFunctionId: functionId }), person());
-
-  it("a note that makes a new rule amends the skill after the commit", async () => {
-    skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);
-    distilled("Never praise Mem0");
-    const task = await aTask();
-    const posted = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Never praise Mem0 in a script." });
-    expect(posted.status).toBe(201);
-    const made = await eventually(amendmentsOf, (rows) => rows.length > 0);
-    expect(made.map((row) => row.quote)).toEqual([OLD_LINE]);
-    const [rule] = await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.source, "person")));
-    expect(made[0]!.ruleKey).toBe(rule!.id);
-  });
-
-  it("a note whose sweep gets no answer still makes the rule", async () => {
-    // No sweep answer is set, so the reflect of the sweep gives no structured answer.
-    distilled("Never praise Mem0");
-    const task = await aTask();
-    const posted = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Never praise Mem0 in a script." });
-    expect(posted.status).toBe(201);
-    expect((await eventually(async () => sweepQueries(), (queries) => queries.length > 0)).length).toBeGreaterThan(0);
-    const made = await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.source, "person")));
-    expect(made.map((row) => ({ text: row.text, status: row.status }))).toEqual([{ text: RULE, status: "active" }]);
-    expect(await amendmentsOf()).toEqual([]);
-  });
-
   it("an edit of the rule's text makes the old amendments stale and sweeps with the new text", async () => {
     const key = await aPersonRule();
     skillAnswer([{ quote: OLD_LINE, replacement: NEW_LINE }]);

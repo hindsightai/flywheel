@@ -167,7 +167,7 @@
   },
   "health": {
     "memoryDown": "Memory service unreachable",
-    "memoryDownHint": "A note from you cannot become a rule until it is back.",
+    "memoryDownHint": "You cannot create a team until it is back.",
     "apiDown": "Cannot reach the Hindsight OS server",
     "apiDownHint": "This page tries again every 10 seconds. If it does not come back, run hindsight-os restart on the computer that runs Hindsight OS.",
     "runtimeDown": "Agents cannot save files on this server.",

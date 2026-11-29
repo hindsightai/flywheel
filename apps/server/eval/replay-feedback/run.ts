@@ -206,7 +206,7 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
     await ctx.db.insert(taskComments).values({ id, companyId, taskId, authorKind: "user", authorId: ctx.operator.id, body: event.text });
     const sourceId = `comment:${id}`;
     sourceOf.set(event.n, sourceId);
-    await ctx.services.personRules.fromNote({ companyId, sourceId });
+    await ctx.services.feedbackRouter.route({ companyId, sourceId });
   }
 
   // The outcome hits of each note, and the key of the rule each note made or counted.

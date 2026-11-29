@@ -1,5 +1,4 @@
 import { and, eq, like } from "drizzle-orm";
-import type { ReflectResult } from "@hindsight-os/hindsight-client";
 import { agentSkills, documentRevisions, documents, newId, ruleHits, ruleTasks, runEvents, skills, taskComments, tasks } from "@hindsight-os/db";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
@@ -20,7 +19,6 @@ let writer: Agent;
 let analyst: Agent;
 let functionId: string;
 let ruleKey: string;
-const BANK = "hos-acme-battlecards-team";
 const QUESTION = "Does each claim name its source?";
 const TITLE = `Change the method: '${QUESTION}' failed twice`;
 
@@ -199,22 +197,18 @@ describe("a check that fails twice", () => {
     expect(comments[0]!.body).toContain("The launch date has no source.");    expect(await methodTasks()).toHaveLength(1);
   });
 
-  it("a person's repeat of the rule after a review passed its check counts as a failure", async () => {
+  it("a repeat hit of the rule after a review passed its check counts as a failure", async () => {
     const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
     await failTheCheck(card.id, review, "The price has no source.");
     await passTheCheck(card.id, await draft(card.id, "The second draft."));
     expect(await methodTasks()).toHaveLength(0);
-    // The person reads the card that went out and says the rule again.
-    const answer: ReflectResult = { text: "", structured: { isRule: true, rule: "Name the source of each claim.", repeats: [ruleKey], replaces: [], stage: null, role: null, check: null }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } };
-    ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes("Again"), answer);
-    const onCard = (await detailOf(card.id)).tasks.items[0]!;
-    const posted = await ctx.request("POST", `${base()}/tasks/${onCard.id}/comments`, { body: "Again: the user count has no source." });
-    expect(posted.status).toBe(201);
-    const repeats = await until(() => ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "repeat"))), (rows) => rows.length > 0);
-    expect(repeats).toHaveLength(1);
-    const opened = await until(methodTasks, (rows) => rows.length > 0);
+    // A database can hold a repeat hit: a note of the person that said the rule again.
+    await ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey, sourceId: `comment:${newId()}`, kind: "repeat" });
+    ctx.services.reviews.afterFailures(companyId, [ruleKey]);
+    await settle();
+    const opened = await methodTasks();
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.description).toContain("Again: the user count has no source.");
+    expect(opened[0]!.description).toContain("Analyst passed the check, and then the person said the rule again.");
   });
 
   it("a failure before the rule changed does not count", async () => {

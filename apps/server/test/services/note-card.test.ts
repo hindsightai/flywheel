@@ -1,13 +1,13 @@
 import { and, eq, ne } from "drizzle-orm";
-import { accessRequests, businessFunctions, taskInteractions, tasks } from "@hindsight-os/db";
-import { InteractionCreate, type Actor } from "@hindsight-os/shared";
+import { accessRequests, businessFunctions, newId, taskInteractions, tasks } from "@hindsight-os/db";
+import type { Actor } from "@hindsight-os/shared";
 import { createCompany, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { EVERY, NOTE_QUESTION_ID, ONLY_THIS } from "../../src/services/feedback-router";
 
 /**
- * Plan 2026-11-22, Task C1: the server's question about a note of the person carries `blocksTask: false`. The person
- * sees it and answers it. It changes nothing else about its task.
+ * A request with `blocksTask: false` in its payload never holds its task. No agent asked it. The person sees it and
+ * answers it. It changes nothing else about its task. A database can hold such a request: the question about a note
+ * of the person.
  *
  * The proof: a connect task holds a setup request and a sign-in, and a second task holds only a sign-in. Each task
  * behaves the same with and without a card on it, when the card is the oldest open request on it. The same reads give the same answers, and the same
@@ -33,12 +33,23 @@ async function behaviorOfConnectTask(withCard: boolean) {
 
   const cardIds: string[] = [];
   if (withCard) for (const on of [task!.id, plain.id]) {
-    const input = InteractionCreate.parse({
-      kind: "questions",
-      title: "Placeholder question",
-      payload: { questions: [{ id: NOTE_QUESTION_ID, prompt: "Placeholder", selectionMode: "single", required: true, allowOther: false, options: [{ id: EVERY, label: "One" }, { id: ONLY_THIS, label: "Two" }] }] },
-    });
-    const card = await ctx.db.transaction((tx) => ctx.services.interactions.askAboutNoteWithin(tx, companyId, on, input, `comment:${on}`));
+    const [card] = await ctx.db
+      .insert(taskInteractions)
+      .values({
+        id: newId(),
+        companyId,
+        taskId: on,
+        kind: "questions",
+        status: "pending",
+        title: "Placeholder question",
+        payload: { questions: [{ id: "applies_to", prompt: "Placeholder", selectionMode: "single", required: true, allowOther: false, options: [{ id: "every", label: "One" }, { id: "only", label: "Two" }] }], noteSourceId: `comment:${on}`, blocksTask: false },
+        requestedByAgentId: null,
+        sourceRunId: null,
+        idempotencyKey: `note:comment:${on}`,
+        delivery: "not_applicable",
+      })
+      .returning();
+    if (!card) throw new Error("The card was not written.");
     cardIds.push(card.id);
     // The card is the oldest open request on the task, so a read that takes the first one would find it.
     const old = new Date("2000-01-01T00:00:00.000Z");
@@ -67,7 +78,7 @@ async function behaviorOfConnectTask(withCard: boolean) {
   return { before, after: { task: await taskState(), requests: requests.map((row) => row.status).sort(), function: fn!.status } };
 }
 
-describe("the question about a note of the person", () => {
+describe("a request with blocksTask false", () => {
   it("leaves a task with a sign-in and a setup request behaving the same", async () => {
     const without = await behaviorOfConnectTask(false);
     const withCard = await behaviorOfConnectTask(true);

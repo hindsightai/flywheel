@@ -1,53 +1,52 @@
 import { and, eq, sql } from "drizzle-orm";
-import { deliverableTypes, teams, workProducts, type Database } from "@hindsight-os/db";
-import { InteractionCreate } from "@hindsight-os/shared";
+import { deliverableTypes, tasks, teams, workProducts, type Database } from "@hindsight-os/db";
 import type { Logger } from "../log";
-import { findInteraction } from "../repos/interactions";
 import { leadOfFunction } from "../repos/function-of-task";
-import { findTask, lockTask, type TaskRow } from "../repos/tasks";
-import type { DecideService } from "./decide";
-import type { InteractionService } from "./interactions";
-import { D1_INSTRUCTIONS, D1_OPTIONS, type NotePath } from "./decide-instructions";
+import { findTask, type TaskRow } from "../repos/tasks";
+import type { DecideResult, DecideService } from "./decide";
+import { D1_INSTRUCTIONS, D1_OPTIONS, type NoteSort } from "./decide-instructions";
 import type { NoteSource, ReadNote } from "./person-rules";
 import type { TaskService } from "./tasks";
 
 /**
- * Each note of the person goes to one path. The decision D1 says which path.
+ * Each note of the person stays on its task or goes to the team lead. The decision D1 sorts the note.
  *
- * - `rule` makes a rule, as `personRules.fromNote` does.
- * - `setup` opens a task for the team lead, who changes the team's setup.
- * - `one-off` writes nothing more. The note stays on its task.
+ * The router reads the outcome of D1. The outcome is `decided` when the confidence of the answer is at or above the
+ * threshold of D1 in the thresholds file. Each other outcome gives no sure answer. The router knows 2 kinds of note.
  *
- * When D1 is unsure, the server asks the person on the note's task. The server asks, so no agent can forget to ask.
- * When no backend can decide D1, every note goes to `fromNote`. A backend is the decision model or the harness.
- * When the model cannot be reached, the note goes to `fromNote`.
+ * - A note about work that exists: a comment, a verdict or an answer. It stays on its task only when D1 decides
+ *   `this-work`. Each other result opens one task for the lead of the note's function.
+ * - The brief of a task that the person opens. The task is the work, so the brief opens a task for the lead only
+ *   when D1 decides `general`. Each other result does nothing more.
+ *
+ * When a note stays, the row in the table `decisions` is the record. The lead decides what to change. The server
+ * writes no rule from a note.
  */
 
 // The calibration reads the same text, so it lives in its own file.
-export { D1_INSTRUCTIONS, type NotePath } from "./decide-instructions";
+export { D1_INSTRUCTIONS } from "./decide-instructions";
 
-/** The question card's two answers. */
-export const EVERY = "every";
-export const ONLY_THIS = "only";
-export const NOTE_QUESTION_ID = "applies_to";
+/** Every place where the person writes a note hands the note to this seam after the commit. `app.ts` fills it in. */
+export interface NoteRouter {
+  route(source: NoteSource): Promise<void>;
+}
 
 export interface FeedbackRouterDeps {
   db: Database;
   log: Logger;
-  decide: Pick<DecideService, "decide" | "canDecide">;
-  personRules: { readNote(source: NoteSource): Promise<ReadNote | null>; fromNote(source: NoteSource): Promise<unknown> };
-  interactions: Pick<InteractionService, "askAboutNoteWithin">;
+  decide: Pick<DecideService, "decide">;
+  notes: { readNote(source: NoteSource): Promise<ReadNote | null> };
   tasks: Pick<TaskService, "openTriggered">;
 }
 
-/** What D1 reads besides the note, and who did the work. */
-interface NoteContext {
-  note: ReadNote;
-  task: TaskRow;
-  teamName: string;
-  /** The name of the work product's deliverable type. Null for a task with no work product. */
-  typeName: string | null;
-}
+/** The answer of D1 as the lead reads it. */
+const ANSWER_IN_WORDS: Record<NoteSort, string> = {
+  "this-work": "The note is only about this piece of work.",
+  general: "The note says how the team works in general.",
+};
+
+/** True for the brief of a task that the person opens. Each other source is a note about work that exists. */
+const isBrief = (source: NoteSource) => source.sourceId.startsWith("brief:");
 
 const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -55,99 +54,59 @@ const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0,
 export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   const { db, log } = deps;
 
-  async function contextOf(note: ReadNote): Promise<NoteContext | null> {
-    const task = await findTask(db, note.companyId, note.taskId);
-    if (!task) return null;
+  /** What D1 reads: the team, the kind of work, the task and the note. */
+  async function stateOf(note: ReadNote, task: TaskRow): Promise<string> {
     const [team] = await db.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, note.companyId), eq(teams.id, note.teamId))).limit(1);
     const [type] = task.workProductId
       ? await db.select({ name: deliverableTypes.label }).from(workProducts).innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId)).where(and(eq(workProducts.companyId, note.companyId), eq(workProducts.id, task.workProductId))).limit(1)
       : [];
-    return { note, task, teamName: team?.name ?? "", typeName: type?.name ?? null };
+    return [`Team: ${team?.name ?? ""}`, `Work: ${type?.name ?? "a task"}`, `Task: ${task.title}`, "The note:", note.text].join("\n");
   }
 
-  const stateOf = (c: NoteContext) => [`Team: ${c.teamName}`, `Work: ${c.typeName ?? "a task"}`, `Task: ${c.task.title}`, "The note:", c.note.sent.note].join("\n");
-
-  /** Spec §6.1, D1 unsure: one question on the note's task. A second ask for the same note opens nothing. */
-  async function ask(c: NoteContext): Promise<void> {
-    const { note } = c;
-    const what = c.typeName ?? "task";
-    const input = InteractionCreate.parse({
-      kind: "questions",
-      title: cut(`Should this apply to every ${what}, or only this one?`, 200),
-      payload: {
-        questions: [
-          {
-            id: NOTE_QUESTION_ID,
-            prompt: cut(`You wrote: "${note.sent.note}"\n\nShould this apply to every ${what}, or only this one?`, 4000),
-            selectionMode: "single",
-            required: true,
-            allowOther: false,
-            options: [
-              { id: EVERY, label: cut(`Every ${what}`, 200) },
-              { id: ONLY_THIS, label: "Only this one" },
-            ],
-          },
-        ],
-      },
-    });
-    await db.transaction(async (tx) => {
-      // The task row is locked first, so two cards on one task at once, such as the task's brief and a comment,
-      // take turns. When the lock of the task was FOR UPDATE, each card held the key-share lock of its insert and
-      // waited on the other for the task lock: Postgres ended one as a deadlock. See `lockTask`.
-      if (!(await lockTask(tx, note.companyId, note.taskId))) return;
-      const [open] = await tx.execute<{ id: string }>(sql`select id from hindsight_os.task_interactions where company_id = ${note.companyId} and task_id = ${note.taskId} and idempotency_key = ${`note:${note.sourceId}`} limit 1`);
-      if (open) return;
-      await deps.interactions.askAboutNoteWithin(tx, note.companyId, note.taskId, input, note.sourceId);
-    });
-  }
-
-  /** Spec §6.1, `setup`: a task for the lead of the note's function, with the person's words. */
-  async function openSetupChange(c: NoteContext): Promise<boolean> {
-    const { note } = c;
-    const lead = await leadOfFunction(db, note.companyId, note.businessFunctionId);
-    if (!lead) return false;
-    await db.transaction((tx) =>
-      deps.tasks.openTriggered(tx, {
-        companyId: note.companyId,
-        businessFunctionId: note.businessFunctionId,
-        agentId: lead,
-        title: cut(`Change how the team works: ${note.sent.note.replace(/\s+/g, " ")}`, 200),
-        start: { wake: "setup_change" },
-        facts: [
-          ["From", note.sent.speaker],
-          ["Written on", `${c.task.identifier} (${c.task.title})`],
-          ["Note of the person", note.sent.note],
-        ],
-        skill: "changing-the-plan",
-        links: { noteSourceId: note.sourceId },
-      }),
-    );
-    return true;
-  }
-
-  /** The path the note takes. A setup change with no team lead to take it becomes a rule. */
-  async function take(c: NoteContext, path: NotePath, source: NoteSource): Promise<void> {
-    if (path === "rule") await deps.personRules.fromNote(source);
-    else if (path === "setup") {
-      if (!(await openSetupChange(c))) await deps.personRules.fromNote(source);
+  /** The answer of D1 to the note. Null when the context of the note cannot be read, or the call fails. */
+  async function sort(note: ReadNote, task: TaskRow): Promise<DecideResult | null> {
+    try {
+      return await deps.decide.decide({ companyId: note.companyId, decision: "d1", state: await stateOf(note, task), instructions: D1_INSTRUCTIONS, options: [...D1_OPTIONS], subjectRef: note.sourceId });
+    } catch (err) {
+      log.warn("a note of the person was not sorted", { companyId: note.companyId, sourceId: note.sourceId, error: errorOf(err) });
+      return null;
     }
   }
 
   /**
-   * The person answered the server's question about a note. "Every" makes the note a rule. "Only this one" and a
-   * refusal leave it on its task. False for an answer to any other request.
+   * A task for the lead of the note's function, with the words of the person and the answer of D1. One note opens
+   * at most 1 task: a second route of the note finds the task of the first and opens nothing.
    */
-  async function settleAnswer(source: NoteSource): Promise<boolean> {
-    const [prefix, id] = source.sourceId.split(":");
-    if (prefix !== "answer" || !id) return false;
-    const row = await findInteraction(db, source.companyId, id);
-    const noteSourceId = row?.payload.noteSourceId;
-    if (!row || typeof noteSourceId !== "string") return false;
-    const answers = Array.isArray(row.result?.answers) ? (row.result.answers as Array<{ optionIds?: unknown }>) : [];
-    const every = row.status === "answered" && answers.some((answer) => Array.isArray(answer.optionIds) && answer.optionIds.includes(EVERY));
-    if (!every) return true;
-    await deps.personRules.fromNote({ companyId: source.companyId, sourceId: noteSourceId });
-    return true;
+  async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null): Promise<void> {
+    const lead = await leadOfFunction(db, note.companyId, note.businessFunctionId);
+    if (!lead) {
+      log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
+      return;
+    }
+    const answer =
+      d1?.answer != null && d1.confidence != null
+        ? ([
+            ["Answer of the sorting model", ANSWER_IN_WORDS[d1.answer as NoteSort]],
+            ["Confidence of the answer", d1.confidence.toFixed(2)],
+          ] as const)
+        : ([["Answer of the sorting model", "The model gave no answer."]] as const);
+    await db.transaction(async (tx) => {
+      // The lock of the note makes two routes of one note take turns, so the second finds the task of the first.
+      // It locks no row, so it never waits on a transaction that holds the note's task.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`note:${note.companyId}:${note.sourceId}`}, 0))`);
+      const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, note.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1);
+      if (open) return;
+      await deps.tasks.openTriggered(tx, {
+        companyId: note.companyId,
+        businessFunctionId: note.businessFunctionId,
+        agentId: lead,
+        title: cut(`Decide what this note changes: ${note.text.replace(/\s+/g, " ")}`, 200),
+        start: { wake: "setup_change" },
+        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...answer],
+        skill: "changing-the-plan",
+        links: { noteSourceId: note.sourceId },
+      });
+    });
   }
 
   /** The routes that run now. A trigger does not wait for its route, so a caller that must, such as a test, waits on `idle`. */
@@ -161,16 +120,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
 
   async function routeOnce(source: NoteSource): Promise<void> {
     try {
-      if (await settleAnswer(source)) return;
-      if (!deps.decide.canDecide("d1")) return void (await deps.personRules.fromNote(source));
-      const note = await deps.personRules.readNote(source);
-      const c = note ? await contextOf(note) : null;
-      if (!c) return void (await deps.personRules.fromNote(source));
-      const d1 = await deps.decide.decide({ companyId: source.companyId, decision: "d1", state: stateOf(c), instructions: D1_INSTRUCTIONS, options: [...D1_OPTIONS], subjectRef: source.sourceId });
-      if (d1.outcome === "unreachable") return void (await deps.personRules.fromNote(source));
-      // An unsure harness gives `asked` with no answer. The person then chooses.
-      if (d1.outcome === "asked") return void (await ask(c));
-      await take(c, d1.answer as NotePath, source);
+      const note = await deps.notes.readNote(source);
+      // A source with no words of the person, such as an answer that only picks an option, is no note.
+      if (!note) return;
+      const task = await findTask(db, note.companyId, note.taskId);
+      if (!task) throw new Error("The task of the note is gone.");
+      const d1 = await sort(note, task);
+      const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
+      const toLead = isBrief(note) ? decided === "general" : decided !== "this-work";
+      if (toLead) await openLeadTask(note, task, d1);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
     }

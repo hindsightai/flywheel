@@ -1,17 +1,15 @@
-import { and, eq, ne, sql } from "drizzle-orm";
-import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agents, newId, ruleHits, rules, skillAmendments, skills, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type Task } from "@hindsight-os/shared";
+import { eq, sql } from "drizzle-orm";
+import { agents, businessFunctions, newId, rules, taskComments, tasks, teams } from "@hindsight-os/db";
+import { TaskCreate, type RuleQuote, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findCompanyById } from "../../src/repos/companies";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { createAmendmentWithin } from "../../src/services/skill-amendments";
 import { createTeamBanks } from "../../src/services/team-banks";
 
 // A test waits up to 5 s for work that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
 
-/** Plan Part C, Task C2: a note of the person becomes a rule, and a repeat is counted. */
+/** The notes of the person, and the directive of each person rule in the bank of its team. */
 
 let ctx: TestContext;
 let companyId: string;
@@ -46,228 +44,63 @@ async function comment(taskId: string, body: string): Promise<string> {
   return `comment:${((await posted.json()) as { id: string }).id}`;
 }
 
-/** The answer of the distiller. The fields a test leaves out say: a new rule for every stage and every role. */
-const answer = (over: Record<string, unknown> = {}): ReflectResult => ({
-  text: "",
-  structured: { isRule: true, rule: "Never praise a competitor.", repeats: [], replaces: [], stage: null, role: null, check: null, ...over },
-  basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] },
-});
-const answerFor = (words: string, over: Record<string, unknown> = {}) => ctx.hindsight.setReflectAnswer(BANK, (query) => query.includes(words), answer(over));
+const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+/** An active person rule of the function. The fields a test leaves out say: every stage, every role, no check and no quote. */
+const aPersonRule = (over: { text?: string; stageKey?: string; roleKey?: string; checkQuestion?: string; quotes?: RuleQuote[] } = {}) =>
+  ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Never praise a competitor.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [], ...over }, by());
 
-const hitsOf = (sourceId: string) => ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId)));
-/** The outcome hits of a note. The distillation runs after the commit, so this waits for at least one, bounded. */
-async function outcomesOf(sourceId: string) {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    const hits = (await hitsOf(sourceId)).filter((hit) => hit.kind !== "claimed");
-    if (hits.length > 0 || Date.now() > deadline) return hits;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-const currentRules = () => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), ne(rules.source, "guardrail")));
-const reflectCalls = () => ctx.hindsight.calls.filter((call) => call.operation === "reflect");
-/** The person rules, so a guardrail or an entry rule of the install does not count. */
-const personRules = async () => (await currentRules()).filter((row) => row.source === "person");
+describe("a note of the person", () => {
+  const readNote = (sourceId: string) => ctx.services.personRules.readNote({ companyId, sourceId });
 
-describe("a person's note", () => {
-  it("that gives a rule creates one active person rule and one new hit", async () => {
-    answerFor("Never praise Mem0", { stage: "draft", role: "writer", check: "Does the work praise a competitor?" });
+  it("in a comment is read with its words, its writer, its task, its function and its team", async () => {
     const task = await aTask();
-    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    const hits = await outcomesOf(sourceId);
-    const made = await personRules();
-    expect(made).toHaveLength(1);
-    const rule = made[0]!;
-    expect(rule).toMatchObject({ text: "Never praise a competitor.", source: "person", status: "active", act: null, businessFunctionId: functionId, stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", timesSaid: 1, createdByKind: "user", createdById: ctx.operator.id });
-    expect(rule.quotes).toEqual([expect.objectContaining({ sourceId, taskId: task.id, quote: "Never praise Mem0 in a script." })]);
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "new", ruleKey: rule.id }]);
-    // The query holds the stages, the roles and the note.
-    const query = (reflectCalls()[0]!.input as { query: string }).query;
-    expect(query).toContain("The stages of this team: draft, published. The roles: writer.");
+    const sourceId = await comment(task.id, "  Never praise Mem0 in a script.  ");
+    const [fn] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    expect(await readNote(sourceId)).toMatchObject({ companyId, sourceId, taskId: task.id, personId: ctx.operator.id, businessFunctionId: functionId, teamId: fn!.teamId, speaker: ctx.operator.displayName, text: "Never praise Mem0 in a script." });
   });
 
-  it("that says a rule again counts it on a new current row under the same key, with both quotes", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    answerFor("Again: do not praise", { repeats: [key] });
-    const sourceId = await comment(task.id, "Again: do not praise Zep.");
-    const hits = await outcomesOf(sourceId);
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "repeat", ruleKey: key }]);
-    const rows = await personRules();
-    expect(rows).toHaveLength(2);
-    const current = rows.find((row) => row.retiredAt === null)!;
-    expect(current.replacesRuleId).toBe(key);
-    expect(current.timesSaid).toBe(2);
-    expect(current.quotes.map((quote) => quote.quote)).toEqual(["Never praise Mem0 in a script.", "Again: do not praise Zep."]);
-    expect((await ctx.services.rules.historyWithin(ctx.db, companyId, current.id))[0]!.id).toBe(key);
-  });
-
-  it("that changes a rule drops the old chain and starts a new chain that names the old key", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    answerFor("You may praise", { rule: "Praise a competitor only for a fact the viewer can check.", replaces: [key] });
-    const sourceId = await comment(task.id, "You may praise a competitor when the fact is true.");
-    const hits = await outcomesOf(sourceId);
-    const rows = await personRules();
-    const old = rows.filter((row) => row.id === key || row.replacesRuleId === key);
-    expect(old.find((row) => row.retiredAt === null)?.status).toBe("dropped");
-    const fresh = rows.find((row) => row.supersedesRuleKey === key)!;
-    expect(fresh).toMatchObject({ text: "Praise a competitor only for a fact the viewer can check.", status: "active", replacesRuleId: null, retiredAt: null });
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "replaces", ruleKey: key }]);
-  });
-
-  it("that changes a rule removes each change that the old rule made to a skill", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    const [skill] = await ctx.db.select({ id: skills.id }).from(skills).where(eq(skills.companyId, companyId)).limit(1);
-    const amendmentId = await createAmendmentWithin(ctx.db, { companyId, skillId: skill!.id, ruleKey: key, quote: "A line of the skill.", replacement: "The line as the rule wants it." });
-    answerFor("You may praise", { rule: "Praise a competitor only for a fact the viewer can check.", replaces: [key] });
-    await outcomesOf(await comment(task.id, "You may praise a competitor when the fact is true."));
-    expect((await ctx.db.select({ status: skillAmendments.status }).from(skillAmendments).where(eq(skillAmendments.id, amendmentId)))[0]?.status).toBe("removed");
-  });
-
-  it("that another call holds does nothing on a second fromNote", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    const sourceId = `brief:${task.id}`;
-    await ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey: null, sourceId, kind: "claimed" });
-    const before = reflectCalls().length;
-    await ctx.services.personRules.fromNote({ companyId, sourceId });
-    expect(reflectCalls().length).toBe(before);
-    expect((await hitsOf(sourceId)).map((hit) => hit.kind)).toEqual(["claimed"]);
-  });
-
-  it("makes a rule whose edit keeps its scope, its check, its count and its quotes", async () => {
-    answerFor("Never praise Mem0", { stage: "draft", role: "writer", check: "Does the work praise a competitor?" });
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    const edited = await ctx.services.rules.change(companyId, key, { text: "Never praise a competitor by name." }, { kind: "user", id: ctx.operator.id });
-    expect(edited).toMatchObject({ text: "Never praise a competitor by name.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", timesSaid: 1 });
-    expect(edited.quotes.map((quote) => quote.quote)).toEqual(["Never praise Mem0 in a script."]);
-  });
-
-  it("that gives no rule writes one none hit and no rule", async () => {
-    answerFor("Fix the typo", { isRule: false });
-    const task = await aTask();
-    const sourceId = await comment(task.id, "Fix the typo in line 2.");
-    const hits = await outcomesOf(sourceId);
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "none", ruleKey: null }]);
-    expect(await personRules()).toEqual([]);
-  });
-
-  it("that quotes no general words writes one none hit and no rule, even when the answer says isRule", async () => {
-    answerFor("Fix the typo", { generalWords: "", repeats: [] });
-    const task = await aTask();
-    const sourceId = await comment(task.id, "Fix the typo in line 2.");
-    const hits = await outcomesOf(sourceId);
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "none", ruleKey: null }]);
-    expect(await personRules()).toEqual([]);
-  });
-
-  it("drops an unknown id in repeats and an unknown stage key", async () => {
-    answerFor("Never praise Mem0", { repeats: [newId()], stage: "final-cut", role: "editor" });
-    const task = await aTask();
-    const hits = await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const made = await personRules();
-    expect(made).toHaveLength(1);
-    expect(made[0]).toMatchObject({ stageKey: null, roleKey: null, timesSaid: 1 });
-    expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
-  });
-
-  it("whose reflect fails writes one try and no rule", async () => {
-    ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
-    const task = await aTask();
-    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    // The call after the commit reads the error and writes one try. Wait until it has.
-    const deadline = Date.now() + 5000;
-    while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
-    expect(await personRules()).toEqual([]);
-  });
-
-  it("in a verdict is distilled with the work product and its version", async () => {
-    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every script for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
-    answerFor("Name the price");
+  it("in a verdict is read with the note of the verdict", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every script for my approval before it goes out.", act: "send_out_deliverable" }, by());
     const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
     await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: writer.id }).where(eq(tasks.id, task!.id));
     const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
     const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
     expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the price in each script." })).status).toBe(200);
-    const hits = await outcomesOf(`verdict:${task!.id}:r1`);
-    expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
-    const query = (reflectCalls().find((call) => (call.input as { query: string }).query.includes("Name the price"))!.input as { query: string }).query;
-    expect(query).toContain("The note, by Boss, on the card");
+    expect(await readNote(`verdict:${task!.id}:r1`)).toMatchObject({ taskId: task!.id, personId: ctx.operator.id, businessFunctionId: functionId, text: "Name the price in each script." });
+    expect(await readNote(`verdict:${task!.id}:r2`)).toBeNull();
   });
 
-  it("in a stage task that the server opens for the person is never distilled", async () => {
-    answerFor("Mem0 video");
-    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
-    expect(task).toBeTruthy();
-    const before = reflectCalls().length;
-    await ctx.services.personRules.fromNote({ companyId, sourceId: `brief:${task!.id}` });
-    expect(reflectCalls().length).toBe(before);
-    expect(await hitsOf(`brief:${task!.id}`)).toEqual([]);
-  });
-
-  it("whose apply fails writes one try, the same as a reflect error", async () => {
-    answerFor("Never praise Mem0");
-    const create = vi.spyOn(ctx.services.rules, "createWithin").mockRejectedValueOnce(new Error("the write failed"));
-    try {
-      const task = await aTask();
-      const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-      const deadline = Date.now() + 5000;
-      while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-      expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
-      expect(await personRules()).toEqual([]);
-    } finally {
-      create.mockRestore();
-    }
-  });
-
-  it("writes nothing when another call wrote the outcome during the reflect", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    await outcomesOf(sourceId);
-    await ctx.db.delete(ruleHits).where(eq(ruleHits.sourceId, sourceId));
-    await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
-    const note = await ctx.services.personRules.readNote({ companyId, sourceId });
-    await ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey: null, sourceId, kind: "none" });
-    expect(await ctx.services.personRules.apply(note!, { isRule: true, rule: "Never praise a competitor.", repeats: [], replaces: [], stage: null, role: null, check: null })).toEqual([]);
-    expect(await personRules()).toEqual([]);
-  });
-
-  it("that replaces 2 rules writes one replaces hit for each old rule", async () => {
-    const task = await aTask();
-    answerFor("Never praise Mem0", { rule: "Do not praise competitor A." });
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    answerFor("Never praise Zep", { rule: "Do not praise competitor B." });
-    await outcomesOf(await comment(task.id, "Never praise Zep in a script."));
-    const [first, second] = (await personRules()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    answerFor("Praise any competitor", { rule: "Praise a competitor only for a true fact.", replaces: [first!.id, second!.id] });
-    const sourceId = await comment(task.id, "Praise any competitor for a true fact.");
-    const hits = await outcomesOf(sourceId);
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey })).sort((a, b) => String(a.ruleKey).localeCompare(String(b.ruleKey)))).toEqual(
-      [first!.id, second!.id].sort().map((key) => ({ kind: "replaces", ruleKey: key })),
-    );
-    expect((await personRules()).find((row) => row.text === "Praise a competitor only for a true fact.")?.supersedesRuleKey).toBe(first!.id);
-  });
-
-  it("in a task the person creates is distilled", async () => {
-    answerFor("Every video opens with a number");
+  it("in a task the person creates is read with the title and the description", async () => {
     const res = await ctx.request("POST", `${base()}/tasks`, { title: "Every video opens with a number", description: "Do this on each video from now on.", businessFunctionId: functionId });
     expect(res.status).toBe(201);
     const task = (await res.json()) as Task;
-    const hits = await outcomesOf(`brief:${task.id}`);
-    expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
-    expect((await personRules())[0]!.quotes[0]).toMatchObject({ sourceId: `brief:${task.id}`, taskId: task.id });
+    expect(await readNote(`brief:${task.id}`)).toMatchObject({ taskId: task.id, text: "Every video opens with a number\n\nDo this on each video from now on." });
+  });
+
+  it("is not in a stage task that the server opens for the person", async () => {
+    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
+    expect(task).toBeTruthy();
+    expect(await readNote(`brief:${task!.id}`)).toBeNull();
+  });
+
+  it("is not in a comment of an agent, or in a source the server does not know", async () => {
+    const task = await aTask();
+    const id = newId();
+    await ctx.db.insert(taskComments).values({ id, companyId, taskId: task.id, authorKind: "agent", authorId: writer.id, body: "The work is done." });
+    expect(await readNote(`comment:${id}`)).toBeNull();
+    expect(await readNote(`comment:${newId()}`)).toBeNull();
+    expect(await readNote("other:1")).toBeNull();
+  });
+});
+
+describe("a person rule", () => {
+  it("keeps its scope, its check, its count and its quotes when the person edits it", async () => {
+    const task = await aTask();
+    const quote: RuleQuote = { sourceId: `comment:${newId()}`, taskId: task.id, quote: "Never praise Mem0 in a script.", at: new Date().toISOString() };
+    const key = (await aPersonRule({ stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", quotes: [quote] })).id;
+    const edited = await ctx.services.rules.change(companyId, key, { text: "Never praise a competitor by name." }, by());
+    expect(edited).toMatchObject({ text: "Never praise a competitor by name.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?", timesSaid: 1 });
+    expect(edited.quotes.map((said) => said.quote)).toEqual(["Never praise Mem0 in a script."]);
   });
 });
 
@@ -283,47 +116,34 @@ describe("the directive of a person rule", () => {
       await new Promise((r) => setTimeout(r, 10));
     }
   }
+  /** A rule of the function. Answers its key when its directive is in the bank. */
+  async function aRule(): Promise<string> {
+    const key = (await aPersonRule()).id;
+    await ctx.services.personRules.syncDirective(companyId, key);
+    return key;
+  }
 
-  it("of a new rule holds the text, the check, the stage and the function tag", async () => {
-    answerFor("Never praise Mem0", { stage: "draft", check: "Does the work praise a competitor?" });
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    const directive = await directiveWhen(`rule:${key}`, (d) => d !== undefined);
-    expect(directive).toMatchObject({ name: `rule:${key}`, content: "Never praise a competitor. Check: Does the work praise a competitor? (Stage: Draft.)", priority: 101, isActive: true, tags: ["fn:videos"] });
+  it("of a rule holds the text, the check, the stage and the function tag", async () => {
+    const key = (await aPersonRule({ stageKey: "draft", checkQuestion: "Does the work praise a competitor?" })).id;
+    await ctx.services.personRules.syncDirective(companyId, key);
+    expect(directivesOf().get(`rule:${key}`)).toMatchObject({ name: `rule:${key}`, content: "Never praise a competitor. Check: Does the work praise a competitor? (Stage: Draft.)", priority: 101, isActive: true, tags: ["fn:videos"] });
   });
 
-  it("gets a higher priority when the person says the rule again", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    await directiveWhen(`rule:${key}`, (d) => d?.priority === 101);
-    answerFor("Again: do not praise", { repeats: [key] });
-    await outcomesOf(await comment(task.id, "Again: do not praise Zep."));
-    const directive = await directiveWhen(`rule:${key}`, (d) => d?.priority === 102);
-    expect(directive).toMatchObject({ priority: 102, content: "Never praise a competitor." });
+  it("has a priority of 100 plus the count of times the person said the rule", async () => {
+    const key = await aRule();
+    await ctx.db.update(rules).set({ timesSaid: 2 }).where(eq(rules.id, key));
+    await ctx.services.personRules.syncDirective(companyId, key);
+    expect(directivesOf().get(`rule:${key}`)).toMatchObject({ priority: 102, content: "Never praise a competitor." });
   });
 
-  it("is deleted when a later note retires the rule", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
-    answerFor("You may praise", { rule: "Praise a competitor only for a fact the viewer can check.", replaces: [key] });
-    await outcomesOf(await comment(task.id, "You may praise a competitor when the fact is true."));
+  it("is deleted when the person removes the rule", async () => {
+    const key = await aRule();
+    await ctx.services.rules.drop(companyId, key, by());
     expect(await directiveWhen(`rule:${key}`, (d) => d === undefined)).toBeUndefined();
-    const fresh = (await personRules()).find((row) => row.supersedesRuleKey === key)!;
-    expect(await directiveWhen(`rule:${fresh.id}`, (d) => d !== undefined)).toMatchObject({ content: "Praise a competitor only for a fact the viewer can check." });
   });
 
   it("is written again by the boot resync, with the person-outranks directive", async () => {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
+    const key = await aRule();
     directivesOf().clear();
     await ctx.services.personRules.syncAllDirectives();
     expect(directivesOf().get(`rule:${key}`)).toMatchObject({ content: "Never praise a competitor.", priority: 101, tags: ["fn:videos"] });
@@ -341,30 +161,19 @@ describe("the directive of a person rule", () => {
     expect(directivesOf().get(`rule:${made.id}`)).toMatchObject({ content: "Write in plain words.", priority: 101, tags: [] });
   });
 
-  it("that fails to write does not fail the note", async () => {
-    answerFor("Never praise Mem0");
+  it("that fails to write does not fail the sync", async () => {
+    const key = (await aPersonRule()).id;
     const upsert = vi.spyOn(ctx.hindsight, "writeDirective").mockRejectedValue(new Error("Hindsight is down"));
     try {
-      const task = await aTask();
-      const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-      expect((await outcomesOf(sourceId)).map((hit) => hit.kind)).toEqual(["new"]);
+      await expect(ctx.services.personRules.syncDirective(companyId, key)).resolves.toBeUndefined();
       await expect(ctx.services.personRules.syncAllDirectives()).resolves.toBeTypeOf("number");
       expect(upsert).toHaveBeenCalled();
     } finally {
       upsert.mockRestore();
     }
-    expect((await hitsOf((await personRules())[0]!.quotes[0]!.sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new"]);
+    expect(directivesOf().has(`rule:${key}`)).toBe(false);
   });
 
-  /** A rule of the function, made from a note. Answers its key when its directive is in the bank. */
-  async function aRule(): Promise<string> {
-    answerFor("Never praise Mem0");
-    const task = await aTask();
-    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
-    const key = (await personRules())[0]!.id;
-    await directiveWhen(`rule:${key}`, (d) => d !== undefined);
-    return key;
-  }
   const callsOf = (operation: string, bankId = BANK) => ctx.hindsight.calls.filter((call) => call.operation === operation && call.bankId === bankId);
 
   it("is not written back by a sync that read the rule before a retire and finished after it", async () => {
@@ -435,8 +244,7 @@ describe("the directive of a person rule", () => {
 
   it("is resynced at boot with one list for each bank, and no write or delete it does not need", async () => {
     const key = await aRule();
-    answerFor("Use short words", { rule: "Use short words." });
-    await outcomesOf(await comment((await aTask()).id, "Use short words in a script."));
+    await ctx.services.personRules.syncDirective(companyId, (await aPersonRule({ text: "Use short words." })).id);
     await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
     await ctx.services.personRules.syncDirective(companyId, key);
     expect(directivesOf().has(`rule:${key}`)).toBe(false);

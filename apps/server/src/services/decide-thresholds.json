@@ -1,4 +1,6 @@
 {
-  "note": "Each decision is closed until a calibration sets its threshold. A decision with no threshold has 1.01, so HOS asks the person.",
-  "decisions": {}
+  "note": "Each decision has one threshold, for every backend. An answer with a confidence at or above it is decided.",
+  "decisions": {
+    "d1": { "threshold": 0.8 }
+  }
 }

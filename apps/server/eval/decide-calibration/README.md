@@ -8,7 +8,7 @@ The decision is D1.
 
 ## When to run it
 
-Run it before a decision turns on, and after each change to:
+Run it after each change to:
 - the instructions of a decision;
 - the state that a caller sends;
 - the model version.
@@ -63,30 +63,23 @@ HOS_DECIDE_BACKEND=harness pnpm --filter @hindsight-os/server eval:decide
 HOS_DECIDE_BACKEND=harness HOS_DECIDE_HARNESS=codex_local pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
 ```
 
-A harness that says it is unsure gives no confidence. The table counts it in **to the person**.
+A harness that says it is unsure gives no confidence. The table counts it in **below the step**.
 
 The runner calls `decide` with `record: false`, so it writes no row. It prints one table for each decision. Each row
 is a confidence step of 0.05. It gives:
 - **decided**: the answers at or above the step;
 - **accuracy**: the share of those answers that match the label;
-- **to the person**: the share of all answers below the step. An unreachable answer counts here.
+- **below the step**: the share of all answers below the step. An unreachable answer counts here. The server does not act on such an answer of D1: the note goes to the team lead.
 
 The last line of each table gives the lowest step where the accuracy is at least 95%.
 
 ## After the run
 
-Write each threshold into `apps/server/src/services/decide-thresholds.json`. Give the date and the numbers in
-`calibration`:
+Write each threshold into `apps/server/src/services/decide-thresholds.json`. A decision has one threshold, for the
+decision model and for the harness. Give the date and the numbers in `calibration`:
 
 ```json
-"d1": { "threshold": <step>, "calibration": { "date": "<date>", "cases": <n>, "accuracy": <at the step>, "toThePerson": <share> } }
-```
-
-A harness threshold goes in `harness` inside the entry of the decision. With none, each harness answer that is not
-unsure is decided:
-
-```json
-"d1": { "harness": { "threshold": <step> } }
+"d1": { "threshold": <step>, "calibration": { "date": "<date>", "cases": <n>, "accuracy": <at the step>, "belowTheStep": <share> } }
 ```
 
 Commit the thresholds in their own commit: `feat(memory): thresholds from calibration`.

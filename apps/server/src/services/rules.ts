@@ -222,15 +222,14 @@ export function createRuleService(deps: RuleServiceDeps) {
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
    * new row when the act and the effect stay the same. A new act or a new effect starts its count at zero, and so
-   * does a drop. The scope, the check, the count and the quotes move to the new row. Only a repeat of the person
-   * sets a new count and new quotes.
+   * does a drop. The scope, the check, the count and the quotes move to the new row.
    */
   async function replaceWithin(
     tx: Executor,
     companyId: string,
     id: string,
     actor: Actor,
-    next: (old: repo.RuleRow) => Required<Pick<NewRule, "effect" | "tool">> & Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status"> & { timesSaid?: number; quotes?: RuleQuote[]; stageKey?: string | null; roleKey?: string | null; checkQuestion?: string | null },
+    next: (old: repo.RuleRow) => Required<Pick<NewRule, "effect" | "tool">> & Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status"> & { stageKey?: string | null; roleKey?: string | null; checkQuestion?: string | null },
     trust: "carry" | "reset" = "carry",
     options: { fromDropped?: boolean } = {},
   ): Promise<Rule> {
@@ -238,7 +237,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (old.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
     // Only a restore replaces a dropped row.
     if (old.status === "dropped" && !options.fromDropped) throw new ConflictError("This rule was dropped. Write a new rule.", { ruleId: id });
-    const { timesSaid, quotes, stageKey, roleKey, checkQuestion, ...values } = next(old);
+    const { stageKey, roleKey, checkQuestion, ...values } = next(old);
     const now = new Date();
     // The guard on `retired_at` makes a second change of the same row fail here, and not split the history.
     const retired = await repo.retireRule(tx, companyId, old.id, now);
@@ -258,8 +257,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       stageKey: stageKey === undefined ? retired.stageKey : stageKey,
       roleKey: roleKey === undefined ? retired.roleKey : roleKey,
       checkQuestion: checkQuestion === undefined ? retired.checkQuestion : checkQuestion,
-      timesSaid: timesSaid ?? retired.timesSaid,
-      quotes: quotes ?? retired.quotes,
+      timesSaid: retired.timesSaid,
+      quotes: retired.quotes,
       supersedesRuleKey: retired.supersedesRuleKey,
       replacesRuleId: old.id,
       createdByKind: actor.kind,

@@ -12,7 +12,6 @@ import { skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { updateTask } from "../repos/tasks";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { createAmendmentWithin, functionsOfAgents, markWithin, occurrences, scopesOverlap } from "./skill-amendments";
-import { REFLECT_MAX_TOKENS } from "./distill";
 import type { TaskService } from "./tasks";
 import { createTeamBanks } from "./team-banks";
 import { factsDescription, type Fact } from "./triggered-tasks";
@@ -25,6 +24,15 @@ import { factsDescription, type Fact } from "./triggered-tasks";
  * next edit of the rule sweeps again. After an edit, the old amendments of a skill stay live until the new reflect on
  * that skill answers. Then one transaction marks them `stale` and makes the new ones.
  */
+
+/**
+ * Each reflect of the sweep uses `budget: "low"` and this many tokens. With no budget, Hindsight runs a long tool
+ * loop, and the reflect passes the client's 30-second limit on a full bank.
+ */
+export const REFLECT_MAX_TOKENS = 1200;
+
+/** The property types Hindsight accepts in a response schema. A list of types, such as `["string", "null"]`, gets HTTP 500. */
+export const HINDSIGHT_SCHEMA_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
 
 /** The title of the task that asks the lead to change the plan. */
 export const CHANGE_THE_PLAN = "Change the plan: it conflicts with the person's rule";

@@ -1,64 +1,53 @@
-import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, pipelineStages, ruleHits, rules, taskActivity, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
-import type { Actor, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import type { LearnedRuleList, RepeatRate } from "@hindsight-os/shared";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { NotFoundError } from "../errors";
-import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
+import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
 import { findTask } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
-import { distill, type DistillAnswer, type DistillInput } from "./distill";
 import { answerInWords } from "./interactions";
 import { withOffers } from "./rule-holds";
-import type { ReviewService } from "./reviews";
-import { REPLACED_BY_NOTE, type RuleService } from "./rules";
+import { REPLACED_BY_NOTE } from "./rules";
 import type { RuleSweep } from "./rule-sweep";
 import { restoreForRule } from "./skill-amendments";
 import { speakerOf } from "./speaker";
 import { PERSON_OUTRANKS } from "./bank-template";
 import { createTeamBanks } from "./team-banks";
-import { verdictSubject } from "./verdict-subject";
 
-/** Plan Part C, Task C2: one note of the person, named by its `sourceId`. */
+/** One note of the person. Its `sourceId` says where the person wrote it. */
 export interface NoteSource {
   companyId: string;
   /** `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. */
   sourceId: string;
 }
 
-/** The seam the four places where the person writes call after the commit. `app.ts` fills it in. */
-export interface NoteSeam {
-  fromNote(source: NoteSource): Promise<void>;
-}
-
-/** A note as the distiller reads it, with the stages, the roles and the rules the server sent. */
+/** A note with its words, its writer, and the task, the function and the team it is about. */
 export interface ReadNote extends NoteSource {
   taskId: string;
   personId: string;
   businessFunctionId: string;
   teamId: string;
   at: Date;
-  sent: DistillInput;
+  /** The name of the person who wrote the note. */
+  speaker: string;
+  text: string;
 }
 
 export interface PersonRuleDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
-  rules: Pick<RuleService, "createWithin" | "replaceWithin" | "dropWithin">;
-  /** Plan Part D, Task D2: checks the skills and the plan against a new rule, after the commit. */
+  /** Plan Part D, Task D2: checks the skills and the plan against a rule. */
   sweep?: Pick<RuleSweep, "sweepRule"> | undefined;
-  /** Plan Part F, Task F2: a repeat of a rule whose check a review passed counts as a failure of the check. */
-  reviews?: Pick<ReviewService, "afterFailures"> | undefined;
 }
 
-/** The hits that are no outcome of a note: a claim, and a reflect that failed. */
-const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
 export { REPLACED_BY_NOTE } from "./rules";
 
@@ -109,25 +98,8 @@ function answerHasWords(result: Record<string, unknown>): boolean {
 }
 
 /**
- * The part of the answer that `apply` keeps. A key in `repeats` or `replaces` that the server did not send is
- * dropped. A key in both counts as a replace. A stage or a role that the server did not send is null. It reads and
- * writes nothing, so a dry run uses it too.
- */
-export function planOf(sent: DistillInput, result: DistillAnswer): { replaces: string[]; repeats: string[]; stageKey: string | null; roleKey: string | null } {
-  const sentKeys = new Set(sent.active.map((rule) => rule.key));
-  const replaces = [...new Set(result.replaces.filter((key) => sentKeys.has(key)))];
-  const repeats = [...new Set(result.repeats.filter((key) => sentKeys.has(key) && !replaces.includes(key)))];
-  const stageKey = result.stage && sent.stages.some((stage) => stage.key === result.stage) ? result.stage : null;
-  const roleKey = result.role && sent.roles.some((role) => role.key === result.role) ? result.role : null;
-  return { replaces, repeats, stageKey, roleKey };
-}
-
-/**
- * Plan Part C, Task C2: a note of the person becomes a rule, and a repeat is counted.
- *
- * Each note gets one claim and one outcome. A claim is a `claimed` hit. The unique index on claims lets one
- * distillation run per note. Each outcome writes a hit: `new`, `repeat`, `replaces` or `none`.
- * A reflect error writes a `tried` hit, which is no outcome.
+ * The rules of the person in Hindsight, and the notes of the person. Each active person rule has one directive in
+ * each bank it belongs to. `readNote` reads one note of the person by its source.
  */
 export function createPersonRules(deps: PersonRuleDeps) {
   const { db, log } = deps;
@@ -150,23 +122,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return repo.findCurrentOfKey(executor, companyId, key);
   }
 
-  /** What the distiller reads besides the note: the stages, the roles and the active rules of the function. */
-  async function contextOf(companyId: string, functionId: string, pipelineId: string | null, teamId: string) {
-    const types = await db.select({ pipelineId: deliverableTypes.pipelineId }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)));
-    const pipelineIds = [...new Set([pipelineId, ...types.map((t) => t.pipelineId)].filter((id): id is string => id !== null))];
-    const stageRows = pipelineIds.length === 0 ? [] : await db.select({ key: pipelineStages.key }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), inArray(pipelineStages.pipelineId, pipelineIds))).orderBy(asc(pipelineStages.position));
-    // An agent that the team created itself has no role key. Its rules apply to every role.
-    const roleRows = await db
-      .select({ key: agents.solutionRoleKey })
-      .from(agents)
-      .where(and(eq(agents.companyId, companyId), isNotNull(agents.solutionRoleKey), ne(agents.status, "retired"), or(eq(agents.teamId, teamId), eq(agents.businessFunctionId, functionId))));
-    // A rule that holds an act or names a tool is a permission. A note does not repeat, change or drop it.
-    const current = (await repo.listCurrentRules(db, companyId, functionId)).filter((row) => row.status === "active" && row.act === null && row.tool === null);
-    const active = await Promise.all(current.map(async (row) => ({ key: await keyOf(db, companyId, row), text: row.text })));
-    const unique = (keys: Array<string | null>) => [...new Set(keys.filter((key): key is string => !!key))].map((key) => ({ key }));
-    return { stages: unique(stageRows.map((r) => r.key)), roles: unique(roleRows.map((r) => r.key)), active };
-  }
-
   /**
    * The function of a note's task. A task with no function, such as a chat thread, takes the function of the agent
    * it is assigned to: the agent's own function, else the function the agent leads.
@@ -185,21 +140,21 @@ export function createPersonRules(deps: PersonRuleDeps) {
     const { companyId, sourceId } = source;
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
-    let found: { taskId: string; personId: string; text: string; subject: (identifier: string, title: string) => string; excerpt: string | null; at: Date } | null = null;
+    let found: { taskId: string; personId: string; text: string; at: Date } | null = null;
     if (prefix === "comment") {
       const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
       if (!row || row.authorKind !== "user" || !row.authorId || row.sourceTrust || !row.body.trim()) return null;
-      found = { taskId: row.taskId, personId: row.authorId, text: row.body.trim(), subject: (identifier, title) => `the task ${identifier} (${title})`, excerpt: null, at: row.createdAt };
+      found = { taskId: row.taskId, personId: row.authorId, text: row.body.trim(), at: row.createdAt };
     } else if (prefix === "brief") {
       const task = await findTask(db, companyId, id);
       // Only a task the person wrote holds the person's words. A stage task or a suggested task holds server text.
       if (!task || !task.fromPerson || task.createdByKind !== "user" || !task.createdById) return null;
       const text = [task.title, task.description.trim()].filter(Boolean).join("\n\n");
-      found = { taskId: task.id, personId: task.createdById, text, subject: (identifier) => `a new task, ${identifier}`, excerpt: null, at: task.createdAt };
+      found = { taskId: task.id, personId: task.createdById, text, at: task.createdAt };
     } else if (prefix === "answer") {
       const row = await findInteraction(db, companyId, id);
       if (!row || row.kind === "approve" || row.resolvedByKind !== "user" || !row.resolvedById || !row.resolvedAt || !answerHasWords(row.result ?? {})) return null;
-      found = { taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), subject: (identifier) => `the question "${row.title}" on ${identifier}`, excerpt: null, at: row.resolvedAt };
+      found = { taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), at: row.resolvedAt };
     } else if (prefix === "verdict" && round?.startsWith("r")) {
       // The round counts every decision on the task's approve requests, oldest first.
       const n = Number(round.slice(1));
@@ -207,34 +162,15 @@ export function createPersonRules(deps: PersonRuleDeps) {
       const decision = Number.isInteger(n) && n > 0 ? decisions[n - 1] : undefined;
       const note = str(decision?.data.note).trim();
       if (!decision || decision.actorKind !== "user" || !decision.actorId || !note) return null;
-      const request = await findInteraction(db, companyId, str(decision.data.interactionId));
-      const subject = request ? await verdictSubject(db, companyId, request, decision.actorId).catch(() => null) : null;
-      const card = request?.title ?? "a request";
-      found = { taskId: id, personId: decision.actorId, text: note, subject: () => (subject ? `${subject.workProductTitle}, version ${subject.revisionNumber}` : `the card "${card}"`), excerpt: subject?.excerpt ?? null, at: decision.createdAt };
+      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt };
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
     const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
-    const context = await contextOf(companyId, fn.id, fn.pipelineId, fn.teamId);
-    return {
-      companyId,
-      sourceId,
-      taskId: task.id,
-      personId: found.personId,
-      businessFunctionId: fn.id,
-      teamId: fn.teamId,
-      at: found.at,
-      sent: { speaker: speaker.name, subject: found.subject(task.identifier, task.title), note: found.text, excerpt: found.excerpt, ...context },
-    };
+    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text };
   }
-
-  const hasOutcome = async (executor: Executor, companyId: string, sourceId: string): Promise<boolean> =>
-    (await executor.select({ id: ruleHits.id }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId), notInArray(ruleHits.kind, NOT_OUTCOMES))).limit(1)).length > 0;
-
-  const writeHit = (tx: Executor, note: ReadNote, kind: "new" | "repeat" | "replaces" | "none" | "tried", ruleKey: string | null) =>
-    tx.insert(ruleHits).values({ id: newId(), companyId: note.companyId, businessFunctionId: note.businessFunctionId, ruleKey, sourceId: note.sourceId, kind });
 
   /** The name of the stage with this key in the pipelines of the function, or of the organization. Null when none has it. */
   async function stageNameOf(executor: Executor, companyId: string, functionId: string | null, stageKey: string): Promise<string | null> {
@@ -467,110 +403,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return { days, notes: row?.notes ?? 0, repeated: row?.repeated ?? 0 };
   }
 
-  /** After the commit: the directive of each changed rule is synced. */
-  async function afterChange(note: ReadNote, keys: readonly string[]): Promise<void> {
-    for (const key of keys) {
-      await syncDirective(note.companyId, key);
-    }
-  }
-
-  /**
-   * Writes what the answer says, on one transaction, and the hits. Answers the keys of the rules it changed.
-   *
-   * It checks the answer first. A key in `repeats` or `replaces` that the server did not send is dropped. A stage or
-   * a role that the server did not send is null. A rule that changed after the reflect is left out.
-   */
-  async function apply(note: ReadNote, result: DistillAnswer): Promise<string[]> {
-    const { replaces, repeats, stageKey, roleKey } = planOf(note.sent, result);
-    const actor: Actor = { kind: "user", id: note.personId };
-    const quote: RuleQuote = { sourceId: note.sourceId, taskId: note.taskId, quote: note.sent.note, at: note.at.toISOString() };
-    const none = { changed: [] as string[], made: null as string | null };
-    const { changed, made } = await db.transaction(async (tx) => {
-      // The company lock makes two notes at once change the rules one after the other.
-      if (!(await lockCompany(tx, note.companyId))) return none;
-      // A slow reflect can outlive its claim. Then another call can write the outcome first, and this call writes nothing.
-      if (await hasOutcome(tx, note.companyId, note.sourceId)) return none;
-      if (!result.isRule) {
-        await writeHit(tx, note, "none", null);
-        return none;
-      }
-      const keys: string[] = [];
-      for (const key of repeats) {
-        const found = await currentOf(tx, note.companyId, key);
-        if (found?.row.status !== "active" || found.row.retiredAt) continue;
-        await deps.rules.replaceWithin(tx, note.companyId, found.row.id, actor, (old) => ({ text: old.text, reason: old.reason, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: old.status, timesSaid: old.timesSaid + 1, quotes: [...old.quotes, quote] }));
-        await writeHit(tx, note, "repeat", key);
-        keys.push(key);
-      }
-      const dropped: string[] = [];
-      for (const key of replaces) {
-        const found = await currentOf(tx, note.companyId, key);
-        if (found?.row.status !== "active" || found.row.retiredAt) continue;
-        await deps.rules.dropWithin(tx, note.companyId, found.row.id, actor, REPLACED_BY_NOTE);
-        dropped.push(key);
-      }
-      if (keys.length > 0 && dropped.length === 0) return { changed: keys, made: null };
-      const made = await deps.rules.createWithin(
-        tx,
-        note.companyId,
-        { businessFunctionId: note.businessFunctionId, text: result.rule, reason: null, act: null, setting: null, source: "person", status: "active", stageKey, roleKey, checkQuestion: result.check, quotes: [quote], supersedesRuleKey: dropped[0] ?? null },
-        actor,
-      );
-      // One `replaces` hit names each old rule. The new chain names the first old rule.
-      if (dropped.length === 0) await writeHit(tx, note, "new", made.id);
-      for (const key of dropped) await writeHit(tx, note, "replaces", key);
-      return { changed: [...keys, ...dropped, made.id], made: made.id };
-    });
-    log.info("a note of the person was distilled", { companyId: note.companyId, sourceId: note.sourceId, isRule: result.isRule, changed: changed.length });
-    await afterChange(note, changed);
-    const repeated = changed.filter((key) => repeats.includes(key));
-    if (repeated.length > 0) deps.reviews?.afterFailures(note.companyId, repeated);
-    // Plan Part D, Task D2: a new rule, or a rule that replaces one, is checked against the skills and the plan. A
-    // repeat keeps the text, so it is not checked again. The sweep never throws.
-    if (made) await deps.sweep?.sweepRule(note.companyId, made);
-    return changed;
-  }
-
-  /**
-   * Distils one note. A note with an outcome, or a note another call claimed, is left alone. A reflect error or an
-   * apply error keeps the claim and writes a `tried` hit. Answers false when the source is no note of the person,
-   * and true otherwise. This never throws.
-   */
-  async function fromNote(source: NoteSource): Promise<boolean> {
-    try {
-      const note = await readNote(source);
-      if (!note) return false;
-      if (await hasOutcome(db, note.companyId, note.sourceId)) return true;
-      const claimed = await db
-        .insert(ruleHits)
-        .values({ id: newId(), companyId: note.companyId, businessFunctionId: note.businessFunctionId, ruleKey: null, sourceId: note.sourceId, kind: "claimed" })
-        .onConflictDoNothing()
-        .returning({ id: ruleHits.id });
-      if (claimed.length === 0) return true;
-      let answer: DistillAnswer;
-      try {
-        const company = await findCompanyById(db, note.companyId);
-        const bank = company ? await teamBanks.ofTeamId(company, note.teamId) : null;
-        if (!bank) throw new Error("The team of the note has no bank.");
-        answer = await distill(bank.hindsight, bank.bankId, note.sent);
-      } catch (err) {
-        await writeHit(db, note, "tried", null);
-        log.warn("a note of the person was not distilled", { companyId: note.companyId, sourceId: note.sourceId, error: errorOf(err) });
-        return true;
-      }
-      try {
-        await apply(note, answer);
-      } catch (err) {
-        await writeHit(db, note, "tried", null);
-        log.warn("a note of the person did not become a rule", { companyId: note.companyId, sourceId: note.sourceId, error: errorOf(err) });
-      }
-      return true;
-    } catch (err) {
-      log.warn("a note of the person did not become a rule", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
-      return true;
-    }
-  }
-
   /**
    * Plan Part D, Task D2: after an edit of the text or the role, the sweep checks the rule again. The old amendments
    * stay live until the new reflect on their skill answers. The caller does not wait for the sweep, because its
@@ -595,7 +427,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
+  return { readNote, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

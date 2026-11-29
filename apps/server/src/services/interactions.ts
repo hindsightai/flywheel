@@ -35,7 +35,7 @@ import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 import { answerOutcomeOf } from "./answer-outcome";
-import type { NoteSeam } from "./person-rules";
+import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
 
 export interface InteractionServiceDeps {
@@ -65,8 +65,8 @@ export interface InteractionServiceDeps {
    * layer is built after this service, so the seam is filled in late.
    */
   toolCalls?: HeldCallSeam;
-  /** Task C2: a person's verdict or answer with a note becomes a rule after the commit. The service is built later. */
-  personRules?: NoteSeam | undefined;
+  /** The router gets a person's verdict or answer with a note after the commit. The router is built later. */
+  notes?: NoteRouter | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -292,8 +292,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return repo.toTaskInteraction(updated);
     });
     const asked = answered as repo.InteractionRow | null;
-    // Task C2: an answer with the person's own words can become a rule. The distiller reads the answer and skips one with no words.
-    if (asked && by.kind === "user" && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `answer:${asked.id}` });
+    // The router gets the answer. An answer with no words of the person is no note.
+    if (asked && by.kind === "user" && deps.notes) void deps.notes.route({ companyId, sourceId: `answer:${asked.id}` });
     return done;
   }
 
@@ -599,8 +599,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
     // The work product moves after the decision is written, because the move closes the task that holds the request.
     const outcome = after as { row: repo.InteractionRow; round: number } | null;
-    // Task C2: a person's verdict with a note can become a rule.
-    if (decided && outcome && by.kind === "user" && note.trim() && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
+    if (decided && outcome && by.kind === "user" && note.trim() && deps.notes) void deps.notes.route({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
     return decided;
   }
 
@@ -703,32 +702,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         requestedByAgentId: null,
         sourceRunId: null,
         idempotencyKey: null,
-        delivery: "not_applicable",
-      });
-      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
-      await deps.governance.recompute(tx, companyId, taskId);
-      return repo.toTaskInteraction(row);
-    },
-
-    /**
-     * Plan Task C1: the server asks the person whether a note applies to every piece of work, on the note's task.
-     *
-     * No agent asked it, so no answer wakes an agent. The payload carries `noteSourceId`, the note it is about. The
-     * feedback router reads the answer by that mark. The request carries `blocksTask: false`, so it does not block the
-     * task an agent works on. The person owes the answer, so Waiting on you and the inbox show it.
-     */
-    async askAboutNoteWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, noteSourceId: string): Promise<TaskInteraction> {
-      const row = await repo.insertInteraction(tx, {
-        id: newId(),
-        companyId,
-        taskId,
-        kind: input.kind,
-        status: "pending",
-        title: input.title,
-        payload: { ...(input.payload as unknown as Record<string, unknown>), noteSourceId, blocksTask: false },
-        requestedByAgentId: null,
-        sourceRunId: null,
-        idempotencyKey: `note:${noteSourceId}`,
         delivery: "not_applicable",
       });
       await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });

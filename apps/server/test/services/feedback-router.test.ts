@@ -1,21 +1,19 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { decisions, newId, ruleHits, taskComments, taskInteractions, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
-import { TaskCreate, type Task } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { decisions, newId, ruleHits, rules, taskComments, taskInteractions, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
+import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
+import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { createDecideService, HOSTED_DECIDE_URL, type ModelAnswer } from "../../src/services/decide";
+import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
 import { expectFactLines } from "../support/fact-lines";
-import { createFeedbackRouter, EVERY, NOTE_QUESTION_ID, ONLY_THIS } from "../../src/services/feedback-router";
+import { createFeedbackRouter } from "../../src/services/feedback-router";
+import type { Logger } from "../../src/log";
 
 vi.setConfig({ testTimeout: 15_000 });
 
 /**
- * Each note of the person goes to one path. The decision model runs in its fake mode. The thresholds here are open,
- * so a fake answer above them is decided. The notes are placeholders.
+ * Each note of the person stays on its task or goes to the team lead. The decision model runs in its fake mode. The
+ * threshold of D1 is the one in the shipped file, 0.80. The notes are placeholders.
  */
 let ctx: TestContext;
 let companyId: string;
@@ -24,12 +22,8 @@ let functionId: string;
 let writer: { id: string };
 let lead: { id: string };
 
-const dir = mkdtempSync(join(tmpdir(), "hos-decide-"));
-const OPEN = join(dir, "open.json");
-writeFileSync(OPEN, JSON.stringify({ decisions: { d1: { threshold: 0.8 } } }));
-
 beforeAll(async () => {
-  ctx = await createTestContext({ decideThresholdsFile: OPEN }, { runtime: "manual", databaseSuffix: "feedbackrouter" });
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "feedbackrouter" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -46,15 +40,30 @@ afterAll(() => ctx.close());
 
 const router = () => ctx.services.feedbackRouter;
 const answer = (choice: string, confidence = 0.95) => ctx.services.decide.fake.set("d1", { type: "choice", choice, confidence } satisfies ModelAnswer);
-const aTask = (over: { assignee?: string } = {}) =>
-  ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: over.assignee ?? writer.id }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true })) as Task);
+const aTask = () =>
+  ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: writer.id }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true })) as Task);
 /** A comment of the person, written to the table, so no trigger routes it before the test does. */
 async function comment(taskId: string, body: string): Promise<string> {
   const id = newId();
   await ctx.db.insert(taskComments).values({ id, companyId, taskId, authorKind: "user", authorId: ctx.operator.id, body });
   return `comment:${id}`;
 }
-const hitsOf = (sourceId: string) => ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId)));
+/** The tasks that a note opened for the lead. */
+const leadTasks = (sourceId?: string) =>
+  ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.openedWith, "setup_change"), ...(sourceId ? [eq(tasks.noteSourceId, sourceId)] : [])));
+const decisionsOf = (sourceId: string) => ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, sourceId)));
+const personRules = () => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.source, "person")));
+const hits = () => ctx.db.select().from(ruleHits).where(eq(ruleHits.companyId, companyId));
+const cards = () => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
+/** A logger that keeps each warning. */
+const recordingLog = () => {
+  const warnings: { msg: string; meta: Record<string, unknown> | undefined }[] = [];
+  const log: Logger = { ...silentLog, warn: (msg, meta) => void warnings.push({ msg, meta }) };
+  return { warnings, log };
+};
+/** A router of its own, with the notes and the tasks of the test context. */
+const routerWith = (over: { decide?: Pick<DecideService, "decide">; log?: Logger; readNote?: typeof ctx.services.personRules.readNote } = {}) =>
+  createFeedbackRouter({ db: ctx.db, log: over.log ?? silentLog, decide: over.decide ?? ctx.services.decide, notes: { readNote: over.readNote ?? ctx.services.personRules.readNote }, tasks: ctx.services.tasks });
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 5000;
   for (;;) {
@@ -64,187 +73,293 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Pr
   }
 }
 
-describe("D1 sends each note to its path", () => {
-  it("rule: the note goes to fromNote", async () => {
-    answer("rule");
+describe("a note that D1 sorts as only this piece of work", () => {
+  it("with a confidence of 0.80 produces no rule, no task and no card, and the decision row is the record", async () => {
+    answer("this-work", 0.8);
     const task = await aTask();
+    const before = await ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.companyId, companyId));
     const sourceId = await comment(task.id, "Note one.");
     await router().route({ companyId, sourceId });
-    expect((await hitsOf(sourceId)).length).toBeGreaterThan(0);
+    expect(await personRules()).toEqual([]);
+    expect(await hits()).toEqual([]);
+    expect(await ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.companyId, companyId))).toEqual(before);
+    expect(await cards()).toEqual([]);
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id))).toEqual([]);
+    expect((await decisionsOf(sourceId)).map((row) => [row.decision, row.answer, row.confidence, row.threshold, row.outcome])).toEqual([["d1", "this-work", 0.8, 0.8, "decided"]]);
   });
 
-  it("setup: the lead gets a setup change task with the person's words and a wake, and nothing goes to fromNote", async () => {
-    answer("setup");
+  it("with a confidence under 0.80 opens the task for the team lead", async () => {
+    answer("this-work", 0.79);
     const task = await aTask();
     const sourceId = await comment(task.id, "Note two.");
     await router().route({ companyId, sourceId });
-    const opened = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.openedWith, "setup_change")));
+    const opened = await leadTasks(sourceId);
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, noteSourceId: sourceId, businessFunctionId: functionId });
+    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id });
+    expect(opened[0]!.description).toContain("- Answer of the sorting model: The note is only about this piece of work.");
+    expect(opened[0]!.description).toContain("- Confidence of the answer: 0.79");
+    expect((await decisionsOf(sourceId)).map((row) => row.outcome)).toEqual(["asked"]);
+    expect(await personRules()).toEqual([]);
+    expect(await cards()).toEqual([]);
+  });
+});
+
+describe("a note that D1 sorts as how the team works", () => {
+  it("opens the task for the team lead, with the words of the person, the answer, the confidence and a wake", async () => {
+    answer("general", 0.95);
+    const task = await aTask();
+    const sourceId = await comment(task.id, "Note three.");
+    await router().route({ companyId, sourceId });
+    const opened = await leadTasks();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id, noteSourceId: sourceId, businessFunctionId: functionId, title: "Decide what this note changes: Note three." });
     expectFactLines(opened[0]!.description, "changing-the-plan");
-    expect(opened[0]!.description).toContain("- Note of the person: Note two.");
-    expect(opened[0]!.description).not.toMatch(/Make the change|resolution/);
+    expect(opened[0]!.description.split("\n")).toEqual([
+      "- From: " + ctx.operator.displayName,
+      `- Written on: ${task.identifier} (A task)`,
+      "- Note of the person: Note three.",
+      "- Answer of the sorting model: The note says how the team works in general.",
+      "- Confidence of the answer: 0.95",
+      "- Skill: changing-the-plan",
+    ]);
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "setup_change")));
     expect(wakes).toHaveLength(1);
-    expect(await hitsOf(sourceId)).toEqual([]);
+    expect(await personRules()).toEqual([]);
+    expect(await hits()).toEqual([]);
+    expect(await cards()).toEqual([]);
   });
 
-  it("one-off: nothing more is written, and nothing goes to fromNote", async () => {
-    answer("one-off");
+  it("opens the task with a confidence under 0.80 too", async () => {
+    answer("general", 0.3);
     const task = await aTask();
-    const sourceId = await comment(task.id, "Note eight.");
+    const sourceId = await comment(task.id, "Note four.");
     await router().route({ companyId, sourceId });
-    expect(await hitsOf(sourceId)).toEqual([]);
-    expect(await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.openedWith, "setup_change")))).toEqual([]);
+    const opened = await leadTasks(sourceId);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.description).toContain("- Confidence of the answer: 0.30");
+    expect(await personRules()).toEqual([]);
   });
 });
 
-describe("D1 unsure: the server asks the person", () => {
-  const cardsOn = (taskId: string) => ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId)));
+describe("a note that D1 gives no answer to", () => {
+  const noAnswer = "- Answer of the sorting model: The model gave no answer.";
 
-  it("opens one card on the note's task, and a second route of the note opens no other", async () => {
-    answer("rule", 0.5);
+  it("goes to the team lead when no backend can decide, and the decision row says unreachable", async () => {
+    // The fake mode holds no answer and runs no harness.
     const task = await aTask();
-    const sourceId = await comment(task.id, "Note nine.");
+    const sourceId = await comment(task.id, "Note five.");
     await router().route({ companyId, sourceId });
-    await router().route({ companyId, sourceId });
-    const cards = await cardsOn(task.id);
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ kind: "questions", status: "pending", requestedByAgentId: null, title: "Should this apply to every task, or only this one?" });
-    expect(cards[0]!.payload).toMatchObject({ noteSourceId: sourceId, blocksTask: false });
-    expect(cards[0]!.payload).not.toHaveProperty("optional");
-    expect(await hitsOf(sourceId)).toEqual([]);
+    const opened = await leadTasks(sourceId);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.description).toContain(noAnswer);
+    expect(opened[0]!.description).not.toContain("Confidence of the answer");
+    expect((await decisionsOf(sourceId)).map((row) => [row.decision, row.outcome])).toEqual([["d1", "unreachable"]]);
+    expect(await personRules()).toEqual([]);
+    expect(await cards()).toEqual([]);
   });
 
-  it("the person sees the card in Waiting on you and in the inbox, the task is not blocked, and a sign-in on the task still shows", async () => {
-    answer("rule", 0.5);
+  it("goes to the team lead when the model cannot be reached", async () => {
+    // The real mode, with a model that refuses the connection and no harness.
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: "http://127.0.0.1:9", decideApiKey: "test-key", decideMode: "real", decideThresholdsFile: undefined } });
     const task = await aTask();
-    const sourceId = await comment(task.id, "Note twelve.");
-    await router().route({ companyId, sourceId });
-    const [card] = await cardsOn(task.id);
-    const signIn = (await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Account one", purpose: "Placeholder purpose", origins: ["https://one.example.com"] }, { kind: "user", id: ctx.operator.id }, { taskId: task.id }))!;
-
-    const waiting = await ctx.services.waiting.list(companyId, new Date());
-    expect(waiting.groups.flatMap((group) => group.questions).map((question) => question.id)).toContain(card!.id);
-    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json()) as { decisions: { kind: string; interaction?: { id: string }; request?: { id: string } }[] };
-    expect(inbox.decisions.some((row) => row.interaction?.id === card!.id)).toBe(true);
-    expect(inbox.decisions.some((row) => row.kind === "access_request" && row.request?.id === signIn.id)).toBe(true);
-    const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, task.id));
-    expect(row).toMatchObject({ status: "in_progress", blockedReasonCode: null });
+    const sourceId = await comment(task.id, "Note six.");
+    await routerWith({ decide }).route({ companyId, sourceId });
+    expect((await leadTasks(sourceId)).map((row) => row.description.includes(noAnswer))).toEqual([true]);
+    expect((await decisionsOf(sourceId)).map((row) => row.outcome)).toEqual(["unreachable"]);
   });
 
-  /**
-   * CI at 23b59e4f: a new task routes its brief as a note, and a comment routed at the same moment lost its card.
-   * Two cards on one task, asked at once, must both open.
-   */
-  it("opens a card for each of two notes on one task routed at the same moment", async () => {
-    answer("rule", 0.5);
+  it("goes to the team lead when the harness is unsure, and stays on its task when the harness decides this-work at 0.80", async () => {
+    // The real mode with no decision model. Only the harness answers. No CLI starts.
+    let reply: HarnessAsk = { backend: "codex_local", answer: { unsure: true } };
+    const harness: HarnessDecider = { ask: async () => reply };
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, harness });
+    const local = routerWith({ decide });
     const task = await aTask();
-    for (let round = 0; round < 5; round += 1) {
-      const sources = [await comment(task.id, `Note a${round}.`), await comment(task.id, `Note b${round}.`)];
-      await Promise.all(sources.map((sourceId) => router().route({ companyId, sourceId })));
-      const marks = (await cardsOn(task.id)).map((card) => (card.payload as { noteSourceId?: string }).noteSourceId);
-      for (const sourceId of sources) expect(marks).toContain(sourceId);
-    }
+    const unsure = await comment(task.id, "Note seven.");
+    await local.route({ companyId, sourceId: unsure });
+    expect((await leadTasks(unsure)).map((row) => row.description.includes(noAnswer))).toEqual([true]);
+    expect((await decisionsOf(unsure))[0]).toMatchObject({ outcome: "asked", answer: null, backend: "codex_local" });
+
+    reply = { backend: "codex_local", answer: { answer: "this-work", confidence: 0.7 } };
+    const low = await comment(task.id, "Note eight.");
+    await local.route({ companyId, sourceId: low });
+    expect(await leadTasks(low)).toHaveLength(1);
+    expect((await decisionsOf(low))[0]).toMatchObject({ outcome: "asked", answer: "this-work", threshold: 0.8, backend: "codex_local" });
+
+    reply = { backend: "codex_local", answer: { answer: "this-work", confidence: 0.8 } };
+    const sure = await comment(task.id, "Note nine.");
+    await local.route({ companyId, sourceId: sure });
+    expect(await leadTasks(sure)).toEqual([]);
+    expect((await decisionsOf(sure))[0]).toMatchObject({ outcome: "decided", answer: "this-work", backend: "codex_local" });
   });
 
-  it("does not stop the agent's own question: the agent asks with the card open, and the answer releases the task", async () => {
-    answer("rule", 0.5);
-    const asker = (await hireAgent(ctx, companyId, { name: "Asker", title: "Asker", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
-    // `aTask` writes no brief. A task the person writes through the route routes its brief after the response, and
-    // that route outlived the test: the next test's reset then met its transaction in a deadlock.
-    const task = await aTask({ assignee: asker.id });
-    const sourceId = await comment(task.id, "Note thirteen.");
-    await router().route({ companyId, sourceId });
-    expect((await cardsOn(task.id)).map((card) => (card.payload as { noteSourceId?: string }).noteSourceId)).toEqual([sourceId]);
-
-    const run = await startRun(ctx, companyId, asker.id, task.id);
-    const blocked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which one?", needsPerson: true }, boundAgent(asker.apiKey.token, run.id));
-    expect(blocked.status, await blocked.clone().text()).toBe(200);
-    const asked = (await cardsOn(task.id)).find((card) => card.requestedByAgentId === asker.id);
-    expect(asked).toMatchObject({ kind: "questions", status: "pending", title: "Which one" });
-    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]).toMatchObject({ status: "blocked", blockedReasonCode: "question_pending" });
-
-    await ctx.services.interactions.respond(companyId, asked!.id, { answers: [{ questionId: "answer", optionIds: [], otherText: "That one." }] }, { kind: "user", id: ctx.operator.id });
-    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]).toMatchObject({ status: "todo", blockedReasonCode: null });
-  });
-
-  it("the answer Every makes the note a rule, through the answer's own route", async () => {
-    answer("rule", 0.5);
+  it("goes to the team lead when the call of D1 fails", async () => {
+    const { warnings, log } = recordingLog();
+    const decide: Pick<DecideService, "decide"> = {
+      decide: async () => {
+        throw new Error("The context is gone.");
+      },
+    };
     const task = await aTask();
     const sourceId = await comment(task.id, "Note ten.");
-    await router().route({ companyId, sourceId });
-    const [card] = await cardsOn(task.id);
-    await ctx.services.interactions.respond(companyId, card!.id, { answers: [{ questionId: NOTE_QUESTION_ID, optionIds: [EVERY] }] }, { kind: "user", id: ctx.operator.id });
-    expect((await until(() => hitsOf(sourceId), (list) => list.length > 0)).length).toBeGreaterThan(0);
-    expect(await hitsOf(`answer:${card!.id}`)).toEqual([]);
+    await routerWith({ decide, log }).route({ companyId, sourceId });
+    expect((await leadTasks(sourceId)).map((row) => row.description.includes(noAnswer))).toEqual([true]);
+    expect(warnings.map((line) => line.msg)).toEqual(["a note of the person was not sorted"]);
   });
 
-  it("the answer Only this one writes nothing", async () => {
-    answer("rule", 0.5);
+  it("logs a warning and opens no task when the note cannot be read", async () => {
+    const { warnings, log } = recordingLog();
+    answer("general");
     const task = await aTask();
     const sourceId = await comment(task.id, "Note eleven.");
-    await router().route({ companyId, sourceId });
-    const [card] = await cardsOn(task.id);
-    await ctx.services.interactions.respond(companyId, card!.id, { answers: [{ questionId: NOTE_QUESTION_ID, optionIds: [ONLY_THIS] }] }, { kind: "user", id: ctx.operator.id });
-    await router().route({ companyId, sourceId: `answer:${card!.id}` });
-    expect(await hitsOf(sourceId)).toEqual([]);
+    const readNote = async () => {
+      throw new Error("The note is gone.");
+    };
+    await routerWith({ log, readNote }).route({ companyId, sourceId });
+    expect(await leadTasks()).toEqual([]);
+    expect(await decisionsOf(sourceId)).toEqual([]);
+    expect(warnings).toEqual([{ msg: "a note of the person was not routed", meta: { companyId, sourceId, error: "The note is gone." } }]);
   });
 });
 
-describe("the switch and the fallback", () => {
-  it("with the threshold at 1.01, every note goes to fromNote, and the model is not called", async () => {
-    const closed = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: "http://decide.test", decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds: { decisions: {} } });
-    closed.fake.set("d1", { type: "choice", choice: "one-off", confidence: 0.99 });
-    const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide: closed, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks });
+describe("the task for the team lead", () => {
+  it("is not opened when the function has no team lead, and the router logs a warning", async () => {
+    const { warnings, log } = recordingLog();
+    await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, teamId));
+    answer("general");
     const task = await aTask();
-    const sources = [await comment(task.id, "Note twelve."), await comment(task.id, "Note thirteen.")];
-    for (const sourceId of sources) await local.route({ companyId, sourceId });
-    expect(fromNote.mock.calls.map((call) => (call as unknown as [{ sourceId: string }])[0].sourceId)).toEqual(sources);
-    expect(await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId))).toEqual([]);
+    const sourceId = await comment(task.id, "Note twelve.");
+    await routerWith({ log }).route({ companyId, sourceId });
+    expect(await leadTasks()).toEqual([]);
+    expect(await personRules()).toEqual([]);
+    expect(await cards()).toEqual([]);
+    expect(warnings).toEqual([{ msg: "a note of the person has no team lead to go to", meta: { companyId, sourceId, businessFunctionId: functionId } }]);
   });
 
-  it("an unreachable model sends the note to fromNote, opens no card and stores unreachable", async () => {
+  it("is opened 1 time for a note that is routed 2 times, one after the other", async () => {
+    answer("general");
     const task = await aTask();
-    const sourceId = await comment(task.id, "Note fourteen.");
+    const sourceId = await comment(task.id, "Note thirteen.");
     await router().route({ companyId, sourceId });
-    expect((await hitsOf(sourceId)).length).toBeGreaterThan(0);
-    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toEqual([]);
-    const rows = await ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, sourceId)));
-    expect(rows.map((row) => [row.decision, row.outcome])).toEqual([["d1", "unreachable"]]);
+    await router().route({ companyId, sourceId });
+    expect(await leadTasks()).toHaveLength(1);
+    expect(await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "setup_change")))).toHaveLength(1);
   });
 
-  it("with no decision model, the harness sorts the note, and an unsure harness opens a card", async () => {
-    // The real mode with no decision model and no calibration. Only the harness answers. No CLI starts.
-    let reply: HarnessAsk = { backend: "codex_local", answer: { answer: "rule", confidence: 0.7 } };
-    const harness: HarnessDecider = { ask: async () => reply };
-    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, thresholds: { decisions: {} }, harness });
-    const fromNote = vi.fn(async () => true);
-    const local = createFeedbackRouter({ db: ctx.db, log: silentLog, decide, personRules: { readNote: ctx.services.personRules.readNote, fromNote }, interactions: ctx.services.interactions, tasks: ctx.services.tasks });
+  it("is opened 1 time for each of 2 notes on one task, when each note is routed 2 times at the same moment", async () => {
+    answer("general");
     const task = await aTask();
-    const sorted = await comment(task.id, "Note of the harness.");
-    await local.route({ companyId, sourceId: sorted });
-    expect(fromNote.mock.calls.map((call) => (call as unknown as [{ sourceId: string }])[0].sourceId)).toEqual([sorted]);
-    const [row] = await ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, sorted)));
-    expect(row).toMatchObject({ decision: "d1", outcome: "decided", answer: "rule", backend: "codex_local" });
+    const sources = [await comment(task.id, "Note fourteen."), await comment(task.id, "Note fifteen.")];
+    await Promise.all([...sources, ...sources].map((sourceId) => router().route({ companyId, sourceId })));
+    expect((await leadTasks()).map((row) => row.noteSourceId).sort()).toEqual([...sources].sort());
+  });
+});
 
-    reply = { backend: "codex_local", answer: { unsure: true } };
-    const unsure = await comment(task.id, "Another note.");
-    await local.route({ companyId, sourceId: unsure });
-    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
-    expect(fromNote).toHaveBeenCalledTimes(1);
+describe("the brief of a task that the person opens", () => {
+  /** A task that the person wrote, with no trigger, so the test routes its brief. Answers the source of the brief. */
+  async function aBrief(title: string): Promise<string> {
+    const input = TaskCreate.parse({ title, assignee: { kind: "agent", id: writer.id }, businessFunctionId: functionId });
+    const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, input, { kind: "user", id: ctx.operator.id }, { silentAssign: true, fromPerson: true }));
+    return `brief:${task.id}`;
+  }
+  const nothingMore = async () => {
+    expect(await leadTasks()).toEqual([]);
+    expect(await personRules()).toEqual([]);
+    expect(await cards()).toEqual([]);
+  };
+
+  it("goes to the team lead when D1 sorts it as how the team works with a confidence of 0.80", async () => {
+    answer("general", 0.8);
+    const sourceId = await aBrief("Brief one.");
+    await router().route({ companyId, sourceId });
+    const opened = await leadTasks(sourceId);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id });
+    expect(opened[0]!.description).toContain("- Note of the person: Brief one.");
+    expect(opened[0]!.description).toContain("- Confidence of the answer: 0.80");
+    expect(await personRules()).toEqual([]);
   });
 
+  it("does nothing more when D1 sorts it as how the team works with a confidence under 0.80", async () => {
+    answer("general", 0.79);
+    const sourceId = await aBrief("Brief two.");
+    await router().route({ companyId, sourceId });
+    await nothingMore();
+    expect((await decisionsOf(sourceId)).map((row) => [row.answer, row.outcome])).toEqual([["general", "asked"]]);
+  });
+
+  it("does nothing more when D1 sorts it as only this piece of work, with a high or a low confidence", async () => {
+    answer("this-work", 0.95);
+    const sure = await aBrief("Brief three.");
+    await router().route({ companyId, sourceId: sure });
+    answer("this-work", 0.3);
+    const unsure = await aBrief("Brief four.");
+    await router().route({ companyId, sourceId: unsure });
+    await nothingMore();
+    expect((await decisionsOf(sure)).map((row) => row.outcome)).toEqual(["decided"]);
+    expect((await decisionsOf(unsure)).map((row) => row.outcome)).toEqual(["asked"]);
+  });
+
+  it("does nothing more when no backend can decide", async () => {
+    const sourceId = await aBrief("Brief five.");
+    await router().route({ companyId, sourceId });
+    await nothingMore();
+    expect((await decisionsOf(sourceId)).map((row) => row.outcome)).toEqual(["unreachable"]);
+  });
+
+  it("does nothing more when the model cannot be reached", async () => {
+    const decide = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: "http://127.0.0.1:9", decideApiKey: "test-key", decideMode: "real", decideThresholdsFile: undefined } });
+    const sourceId = await aBrief("Brief six.");
+    await routerWith({ decide }).route({ companyId, sourceId });
+    await nothingMore();
+    expect((await decisionsOf(sourceId)).map((row) => row.outcome)).toEqual(["unreachable"]);
+  });
+
+  it("does nothing more when the harness gives no answer, or the call of D1 fails", async () => {
+    const harness: HarnessDecider = { ask: async (): Promise<HarnessAsk> => ({ backend: "codex_local", answer: { unsure: true } }) };
+    const unsure = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: HOSTED_DECIDE_URL, decideApiKey: undefined, decideMode: "real", decideThresholdsFile: undefined }, harness });
+    await routerWith({ decide: unsure }).route({ companyId, sourceId: await aBrief("Brief seven.") });
+    const failing: Pick<DecideService, "decide"> = {
+      decide: async () => {
+        throw new Error("The context is gone.");
+      },
+    };
+    await routerWith({ decide: failing }).route({ companyId, sourceId: await aBrief("Brief eight.") });
+    await nothingMore();
+  });
+
+  it("goes through route when the person opens the task", async () => {
+    answer("general");
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Brief nine.", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } });
+    expect(res.status).toBe(201);
+    const sourceId = `brief:${((await res.json()) as { id: string }).id}`;
+    await router().idle();
+    expect(await leadTasks(sourceId)).toHaveLength(1);
+  });
+});
+
+describe("the places where the person writes", () => {
   it("the note of a review verdict goes through route", async () => {
-    answer("one-off");
+    answer("this-work");
     const task = await aTask();
     const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
-    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Note fifteen." });
+    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Note sixteen." });
     expect(accepted.status).toBe(200);
     const sourceId = `verdict:${task.id}:r1`;
-    const sorted = () => ctx.db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.subjectRef, sourceId)));
-    expect((await until(sorted, (list) => list.length > 0)).map((row) => [row.decision, row.answer])).toEqual([["d1", "one-off"]]);
-    expect(await hitsOf(sourceId)).toEqual([]);
+    expect((await until(() => decisionsOf(sourceId), (list) => list.length > 0)).map((row) => [row.decision, row.answer])).toEqual([["d1", "this-work"]]);
+    await router().idle();
+    expect(await leadTasks()).toEqual([]);
+    expect(await personRules()).toEqual([]);
+  });
+
+  it("an answer with no words of the person is no note: the router sorts nothing and opens nothing", async () => {
+    answer("general");
+    const task = await aTask();
+    const input = InteractionCreate.parse({ kind: "questions", title: "Which one?", payload: { questions: [{ id: "q", prompt: "Which one?", selectionMode: "single", required: true, allowOther: false, options: [{ id: "a", label: "One" }, { id: "b", label: "Two" }] }] } });
+    const asked = await ctx.services.interactions.ask(companyId, writer.id, task.id, null, input);
+    await ctx.services.interactions.respond(companyId, asked.id, { answers: [{ questionId: "q", optionIds: ["a"] }] }, { kind: "user", id: ctx.operator.id });
+    await router().idle();
+    expect(await decisionsOf(`answer:${asked.id}`)).toEqual([]);
+    expect(await leadTasks()).toEqual([]);
   });
 });

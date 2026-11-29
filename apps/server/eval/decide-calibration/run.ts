@@ -2,7 +2,7 @@
  * Task A3: the calibration of the decision model.
  *
  * The runner reads labeled sets, calls `decide` for each case with `record: false`, and prints a table for each
- * decision. Each row gives the accuracy of the answers at or above a confidence, and the share that goes to the person.
+ * decision. Each row gives the accuracy of the answers at or above a confidence, and the share of the answers below it.
  * The last line of each table gives the lowest step where the accuracy is at least 0.95.
  *
  * `HOS_DECIDE_BACKEND` names the backend. `model`, the default, sends each case to the decision model. The hosted model
@@ -124,14 +124,14 @@ async function main(): Promise<number> {
 
   const against = harness ? `the harness ${harness.kind}${harness.model ? ` with the model ${harness.model}` : ""}` : decideUrl;
   console.log(`Run on ${new Date().toISOString().slice(0, 10)} against ${against}: ${cases.length} cases, ${unreachable} unreachable.`);
-  // A harness that says it is unsure gives no confidence. The table counts it as an answer for the person.
+  // A harness that says it is unsure gives no confidence. The table counts it as an answer below each step.
   for (const [decision, answers] of [...byDecision.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const rows = calibrationTable(answers);
     console.log(`\n${decision}: ${answers.length} cases`);
-    console.log("  step   decided  accuracy  to the person");
+    console.log("  step   decided  accuracy  below the step");
     for (const row of rows) console.log(`  ${row.step.toFixed(2)}   ${String(row.decided).padStart(7)}  ${pct(row.accuracy)}    ${pct(row.askedShare)}`);
     const step = lowestPassingStep(rows);
-    console.log(step === null ? `  No step reaches ${TARGET_ACCURACY * 100}% accuracy. Keep the threshold closed.` : `  The lowest step with at least ${TARGET_ACCURACY * 100}% accuracy: ${step.toFixed(2)}.`);
+    console.log(step === null ? `  No step reaches ${TARGET_ACCURACY * 100}% accuracy.` : `  The lowest step with at least ${TARGET_ACCURACY * 100}% accuracy: ${step.toFixed(2)}.`);
   }
   return 0;
 }

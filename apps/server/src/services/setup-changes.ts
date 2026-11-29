@@ -42,7 +42,7 @@ export function createSetupChangeService(deps: SetupChangeDeps) {
             identifier: row.identifier,
             title: row.title,
             change: row.resolution ?? "",
-            quote: note?.sent.note ?? null,
+            quote: note?.text ?? null,
             personName: person?.name ?? null,
             link: noted ? { kind: "task" as const, identifier: noted.identifier } : null,
             saidAt: note?.at.toISOString() ?? null,

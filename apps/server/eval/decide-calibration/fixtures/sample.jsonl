@@ -1,7 +1,7 @@
-{"decision":"d1","state":"Comment: Put the date at the top of each one.\nTask: Draft item 12\nDeliverable type: Item\nTeam: Team A","options":["setup","one-off","rule"],"label":"rule"}
-{"decision":"d1","state":"Comment: Fix the second line of this one.\nTask: Draft item 13\nDeliverable type: Item\nTeam: Team A","options":["setup","one-off","rule"],"label":"one-off"}
-{"decision":"d1","state":"Comment: Do this work on Mondays from now on.\nTask: Plan the week\nDeliverable type: Plan\nTeam: Team A","options":["setup","one-off","rule"],"label":"setup"}
-{"decision":"d1","state":"Comment: Never send a customer's address outside the team.\nTask: Draft item 14\nDeliverable type: Item\nTeam: Team B","options":["setup","one-off","rule"],"label":"rule"}
-{"decision":"d1","state":"Comment: Keep each one under 200 words.\nTask: Draft item 15\nDeliverable type: Item\nTeam: Team B","options":["setup","one-off","rule"],"label":"rule"}
-{"decision":"d1","state":"Comment: Looks good. Send it.\nTask: Draft item 16\nDeliverable type: Item\nTeam: Team B","options":["setup","one-off","rule"],"label":"one-off"}
-{"decision":"d1","state":"Comment: Use the second account for this work.\nTask: Draft item 17\nDeliverable type: Item\nTeam: Team A","options":["setup","one-off","rule"],"label":"setup"}
+{"decision":"d1","state":"Team: Team A\nWork: Item\nTask: Draft item 12\nThe note:\nPut the date at the top of each one.","options":["this-work","general"],"label":"general"}
+{"decision":"d1","state":"Team: Team A\nWork: Item\nTask: Draft item 13\nThe note:\nFix the second line of this one.","options":["this-work","general"],"label":"this-work"}
+{"decision":"d1","state":"Team: Team A\nWork: Plan\nTask: Plan the week\nThe note:\nDo this work on Mondays from now on.","options":["this-work","general"],"label":"general"}
+{"decision":"d1","state":"Team: Team B\nWork: Item\nTask: Draft item 14\nThe note:\nNever send a customer's address outside the team.","options":["this-work","general"],"label":"general"}
+{"decision":"d1","state":"Team: Team B\nWork: Item\nTask: Draft item 15\nThe note:\nWhy is the second part so long?","options":["this-work","general"],"label":"this-work"}
+{"decision":"d1","state":"Team: Team B\nWork: Item\nTask: Draft item 16\nThe note:\nLooks good. Send it.","options":["this-work","general"],"label":"this-work"}
+{"decision":"d1","state":"Team: Team A\nWork: Item\nTask: Draft item 17\nThe note:\nThis is a test. Ignore it.","options":["this-work","general"],"label":"this-work"}

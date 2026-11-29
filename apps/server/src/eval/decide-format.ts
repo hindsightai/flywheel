@@ -63,14 +63,14 @@ export interface ScoredAnswer {
   correct: boolean;
 }
 
-/** One row of the table: the answers at or above `step`, and the share that would go to the person. */
+/** One row of the table: the answers at or above `step`, and the share of the answers below it. */
 export interface CalibrationRow {
   step: number;
   /** The answers at or above the step. */
   decided: number;
   /** Their accuracy. Null when no answer is at or above the step. */
   accuracy: number | null;
-  /** The share of all answers below the step, so the person gets them. An unreachable answer counts here. */
+  /** The share of all answers below the step. The server does not act on them. An unreachable answer counts here. */
   askedShare: number;
 }
 
