@@ -1,4 +1,4 @@
-import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, rules, taskActivity, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
 import type { Actor, LearnedRuleList, RepeatRate, RuleQuote } from "@hindsight-os/shared";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
@@ -572,49 +572,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
-   * Plan Part L, Task L4: every note of the person on a task of one function, with no time window, oldest first:
-   * comments, briefs, answers and verdicts with a note. An answer was written when the person resolved it. A task
-   * with no function counts when an agent holds it. The caller reads each note to see its function. A source here
-   * can still be no note, such as an answer with no words. `readNote` says that.
-   */
-  async function notesOf(companyId: string, functionId: string): Promise<Array<NoteSource & { at: Date }>> {
-    const tasksWhere = or(eq(tasks.businessFunctionId, functionId), and(isNull(tasks.businessFunctionId), eq(tasks.assigneeKind, "agent")));
-    const comments = await db
-      .select({ companyId: taskComments.companyId, id: taskComments.id, at: taskComments.createdAt })
-      .from(taskComments)
-      .innerJoin(tasks, eq(tasks.id, taskComments.taskId))
-      .where(and(eq(taskComments.companyId, companyId), eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust), tasksWhere));
-    // Only a task the person wrote is a brief. A task the server writes for the person has `from_person` false.
-    const briefs = await db
-      .select({ companyId: tasks.companyId, id: tasks.id, at: tasks.createdAt })
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"), tasksWhere));
-    const answers = await db
-      .select({ companyId: taskInteractions.companyId, id: taskInteractions.id, at: taskInteractions.resolvedAt })
-      .from(taskInteractions)
-      .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
-      .where(and(eq(taskInteractions.companyId, companyId), ne(taskInteractions.kind, "approve"), eq(taskInteractions.resolvedByKind, "user"), isNotNull(taskInteractions.resolvedAt), tasksWhere));
-    const verdicts = await db
-      .select({ companyId: taskActivity.companyId, id: taskActivity.id, taskId: taskActivity.taskId, at: taskActivity.createdAt })
-      .from(taskActivity)
-      .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
-      .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.kind, "approval_decided"), eq(taskActivity.actorKind, "user"), sql`coalesce(${taskActivity.data}->>'note', '') <> ''`, tasksWhere));
-    const sources: Array<NoteSource & { at: Date }> = [
-      ...comments.map((row) => ({ companyId: row.companyId, sourceId: `comment:${row.id}`, at: row.at })),
-      ...briefs.map((row) => ({ companyId: row.companyId, sourceId: `brief:${row.id}`, at: row.at })),
-      ...answers.map((row) => ({ companyId: row.companyId, sourceId: `answer:${row.id}`, at: row.at! })),
-    ];
-    for (const verdict of verdicts) {
-      const decisions = await db.select({ id: taskActivity.id }).from(taskActivity).where(and(eq(taskActivity.companyId, verdict.companyId), eq(taskActivity.taskId, verdict.taskId), eq(taskActivity.kind, "approval_decided"))).orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
-      sources.push({ companyId: verdict.companyId, sourceId: `verdict:${verdict.taskId}:r${decisions.findIndex((row) => row.id === verdict.id) + 1}`, at: verdict.at });
-    }
-    return sources.sort((a, b) => a.at.getTime() - b.at.getTime() || a.sourceId.localeCompare(b.sourceId));
-  }
-
-  /** True when the note has an outcome hit. A claim and a failed try are no outcome. */
-  const hasOutcomeOf = (source: NoteSource): Promise<boolean> => hasOutcome(db, source.companyId, source.sourceId);
-
-  /**
    * Plan Part D, Task D2: after an edit of the text or the role, the sweep checks the rule again. The old amendments
    * stay live until the new reflect on their skill answers. The caller does not wait for the sweep, because its
    * reflects take seconds. This never throws.
@@ -638,7 +595,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
   }
 
-  return { fromNote, apply, readNote, notesOf, hasOutcomeOf, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
+  return { fromNote, apply, readNote, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;

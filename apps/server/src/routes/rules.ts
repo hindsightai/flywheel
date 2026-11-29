@@ -1,10 +1,9 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { LearnedRuleList, RepeatRate, ReplayNotesCount, ReplayNotesRequest, ReplayNotesResult, Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
+import { LearnedRuleList, RepeatRate, Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PersonRules } from "../services/person-rules";
-import type { ReplayNotes } from "../services/replay-notes";
 import type { RuleHoldService } from "../services/rule-holds";
 import type { RuleService } from "../services/rules";
 import { errorResponse } from "./responses";
@@ -17,7 +16,6 @@ export interface RuleRouteDeps {
   rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding" | "restore" | "acceptSetsPermission">;
   ruleHolds: Pick<RuleHoldService, "declineOffer" | "acceptAllowTool">;
   personRules: Pick<PersonRules, "learned" | "repeatRate">;
-  replayNotes: Pick<ReplayNotes, "count" | "replay">;
 }
 
 const tags = ["Rules"];
@@ -73,33 +71,6 @@ const repeatRateRoute = createRoute({
       .refine((query) => (query.businessFunctionId === undefined) !== (query.teamId === undefined), { message: "Name a business function or a team, and only one" }),
   },
   responses: { 200: json("The notes and the repeats", RepeatRate), 400: errorResponse("Name a business function or a team, and only one"), 404: errorResponse("Organization, business function or team not found") },
-});
-
-/**
- * Plan Part L, Task L4: how many notes of the person in one function have no outcome hit. A replay calls the
- * distiller once for each. Only a person reads it.
- */
-const replayCountRoute = createRoute({
-  method: "get",
-  path: "/api/v1/companies/{companyId}/business-functions/{id}/replay-notes",
-  tags,
-  summary: "How many notes of the person a replay sends to the distiller",
-  request: { params: RuleParam },
-  responses: { 200: json("The count of notes", ReplayNotesCount), 400: errorResponse("Malformed id"), 401: errorResponse("An agent key cannot replay notes"), 404: errorResponse("Organization or business function not found") },
-});
-
-/**
- * Plan Part L, Task L4: a person replays the notes of one function into rules, oldest first. Each note with no
- * outcome hit goes through the distiller, then the rules, then the sweep. A dry run says what it would do and writes
- * nothing.
- */
-const replayRoute = createRoute({
-  method: "post",
-  path: "/api/v1/companies/{companyId}/business-functions/{id}/replay-notes",
-  tags,
-  summary: "Replay the notes of the person in one function into rules; a dry run writes nothing",
-  request: { params: RuleParam, ...body(ReplayNotesRequest) },
-  responses: { 200: json("What each note made, or would make", ReplayNotesResult), 400: errorResponse("Validation failed"), 401: errorResponse("An agent key cannot replay notes"), 404: errorResponse("Organization or business function not found") },
 });
 
 /**
@@ -250,16 +221,6 @@ export function ruleRoutes(deps: RuleRouteDeps) {
     const { companyId } = c.req.valid("param");
     const { businessFunctionId, teamId, days } = c.req.valid("query");
     return c.json(await deps.personRules.repeatRate(companyId, businessFunctionId ? { businessFunctionId } : { teamId: teamId! }, days), 200);
-  });
-  app.openapi(replayCountRoute, async (c) => {
-    await person(c);
-    const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.replayNotes.count(companyId, id), 200);
-  });
-  app.openapi(replayRoute, async (c) => {
-    await person(c);
-    const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.replayNotes.replay(companyId, id, c.req.valid("json")), 200);
   });
   app.openapi(restoreRoute, async (c) => {
     const actor = await person(c);
