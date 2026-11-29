@@ -287,7 +287,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
-  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
+  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, taskId: string | null = null): Promise<{ versionId: string; versionNumber: number }> {
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
     const versionNumber = (last?.versionNumber ?? 0) + 1;
@@ -301,6 +301,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       authorKind: actor?.kind ?? null,
       authorId: actor?.id ?? null,
       ...reason,
+      taskId,
     });
     await tx.insert(skillFiles).values(files.map((file) => ({ id: newId(), companyId, versionId, path: file.path, body: file.body })));
     await tx
@@ -583,8 +584,10 @@ export function createSkillService(deps: SkillServiceDeps) {
         await writeVersion(tx, companyId, skillId, text, checkFiles(text), COPIED_FROM_THE_ORGANIZATION, null);
       }
     }
+    // The task of the run can be deleted while the request waits. The yes then writes the version with no task.
+    const [task] = write.taskId ? await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, write.taskId))).limit(1) : [];
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
-    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
+    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), task?.id ?? null);
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
@@ -763,9 +766,10 @@ export function createSkillService(deps: SkillServiceDeps) {
      * The checks are the studio's: the frontmatter, the size and a relative path. A slug of another team or of the
      * organization is refused, so an agent never changes what another team reads. With no rule, the version is
      * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
-     * it. A second write while the request waits puts the new files on the same request.
+     * it. A second write while the request waits puts the new files on the same request. The version keeps the task
+     * of the run, also when the yes writes it.
      */
-    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+    async writeByAgent(companyId: string, author: { agentId: string; taskId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
       const teamId = await requireTeamOfAgent(companyId, author.agentId);
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
@@ -783,7 +787,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
       const link = linkOf(input);
       await reasonColumnsOf(db, companyId, link);
-      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...link };
+      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...(author.taskId ? { taskId: author.taskId } : {}), ...link };
 
       const outcome = await db.transaction(async (tx) => {
         // A second ask of the same write keeps the place of the request that waits.

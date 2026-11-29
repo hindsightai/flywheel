@@ -3551,6 +3551,8 @@ export const skillVersions = hos.table(
     reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
     reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
     reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
+    /** The task of the run in which an agent wrote the version. Null for a version that a person or the product wrote. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [unique("skill_versions_skill_number_unique").on(t.skillId, t.versionNumber), check("skill_versions_number_positive", sql`${t.versionNumber} >= 1`), actorPair("skill_versions_author_pair", t.authorKind, t.authorId)],

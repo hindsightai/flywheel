@@ -328,7 +328,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     const { teamId, agent } = await aTeam("Writes");
     const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
-    const { held } = await ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    const { held } = await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
     expect(held).toBe(false);
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
     expect(await ctx.services.skills.get(companyId, copy!.id, null)).toMatchObject({ origin: "catalog", currentVersion: 2, edited: true, agentCount: 0, builtIn: false });
@@ -343,7 +343,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     await ctx.services.skills.write(companyId, own.id, { files: detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nThe person wrote this line.\n` } : file)), summary: "The person asked for it" }, actor());
     const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
-    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
     const written = await ctx.services.skills.get(companyId, copy!.id, null);
     expect(written.versions.map((version) => [version.versionNumber, version.summary])).toEqual([[2, "The person said so"], [1, "Copied from the organization's skill"]]);
@@ -362,7 +362,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
       await tx.insert(skills).values({ id: newId(), companyId, teamId, slug: SLUG, name: SLUG, description: "The copy of the first writer.", origin: "catalog", originRef: SLUG });
       await gate;
     });
-    const second = ctx.services.skills.writeByAgent(companyId, { agentId: agent, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
+    const second = ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
     const refused = expect(second).rejects.toMatchObject({ status: 409, message: `Another write made the skill ${SLUG} of this team at the same time. Read the skill again. Then write the change on that text.` });
     // The second writer waits on the row of the first. Then the first commits.
     for (;;) {

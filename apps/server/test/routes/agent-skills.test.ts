@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { hypotheses, newId, skillVersions, taskInteractions, tasks } from "@hindsight-os/db";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /** Part C: the agent changes its team's skills. */
@@ -73,6 +73,50 @@ describe("the reason link of a skill change (PRD 4.11)", () => {
   it("refuses a reason link to a hypothesis that is not of the organization with 400", async () => {
     const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "Numbers.", hypothesisId: newId() });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("the task of a skill version", () => {
+  const newest = async () => (await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, skillId))).sort((a, b) => b.versionNumber - a.versionNumber)[0]!;
+  const body = (line: string) => ({ slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", line) }], reason: "The person said so." });
+  async function onATask(): Promise<{ taskId: string; key: Record<string, string> }> {
+    const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId });
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    return { taskId: task.id, key: boundAgent(writer.apiKey.token, run.id) };
+  }
+
+  it("write_skill stores the task of the run on the version", async () => {
+    const { taskId, key } = await onATask();
+    expect((await ctx.request("POST", "/api/v1/agents/me/skills", body("Open with the number."), key)).status).toBe(201);
+    expect(await newest()).toMatchObject({ versionNumber: 2, taskId });
+  });
+
+  it("write_skill with no run stores no task", async () => {
+    expect((await write(writer, body("Open with the number."))).status).toBe(201);
+    expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
+  });
+
+  it("a held write keeps the task of the run when the person says yes", async () => {
+    const { taskId, key } = await onATask();
+    await holdSkillChanges();
+    const held = (await (await ctx.request("POST", "/api/v1/agents/me/skills", body("Open with the number."), key)).json()) as { request: { id: string } };
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held.request.id}/accept`, {})).status).toBe(200);
+    expect(await newest()).toMatchObject({ versionNumber: 2, taskId });
+  });
+
+  it("a held write stores no task when the task was deleted while the request waited", async () => {
+    const { taskId, key } = await onATask();
+    await holdSkillChanges();
+    const held = (await (await ctx.request("POST", "/api/v1/agents/me/skills", body("Open with the number."), key)).json()) as { request: { id: string } };
+    await ctx.db.delete(tasks).where(eq(tasks.id, taskId));
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held.request.id}/accept`, {})).status).toBe(200);
+    expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
+  });
+
+  it("an edit by a person stores no task", async () => {
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skillId}`, { files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
   });
 });
 
