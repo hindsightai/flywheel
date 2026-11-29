@@ -1,7 +1,7 @@
 ---
 name: getting-stopped-work-moving-again
 description: "Open this when your run has no task and your prompt lists the open tasks of your team, or when the server wakes you as the lead for tasks that nobody moves. Read here what a lead does with each stopped task, and what a member does."
-version: 1
+version: 2
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -27,8 +27,8 @@ Read each listed task and its thread with `get_task_context` before you act. A b
 
 ## When the system blocks a teammate
 
-A teammate can stop because its own runtime failed: a file write, a shell, a sandbox. That is the system's problem. Neither you nor the person can repair it by hand.
+A teammate can stop because its own runtime failed: a file write, a shell, a sandbox. That is the system's problem. Neither you nor the boss can repair it by hand.
 
-Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the person for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the person on one card. It starts the task again when the fix is in.
+Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the boss for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the boss on one card. It starts the task again when the fix is in.
 
 When no fix is known, the server retries and shows the problem where it shows its own health. Carry on with the work the fault does not touch.

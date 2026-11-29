@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 26
+version: 27
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -28,7 +28,7 @@ The last stage has no next stage. Mark its task done with no new task.
 
 When the refusal says that the next stage has no owner, you cannot write its task. Say so in a comment on your task. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
-A person can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
+The boss can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
 
 The section "What the task of a stage says" gives the content of the task.
 
@@ -129,13 +129,13 @@ Give a project a target date only when something outside the organization fixes 
 
 Read the parent task before the subtask. If the handoff is missing something you need, ask on the subtask's thread and block it. Do not guess. Do not read the whole organization to find out.
 
-## Handing a result to the person
+## Handing a result to the boss
 
-Call `hand_over` when you finish something that the person asked for. Give a title that the person knows. Give the file or the document that is the result. On a task of a work product, that text becomes a new version of the deliverable.
+Call `hand_over` when you finish something that the boss asked for. Give a title that the boss knows. Give the file or the document that is the result. On a task of a work product, that text becomes a new version of the deliverable.
 
 Do not hand over working notes. Keep a result that nobody outside the organization opens as a document on the task.
 
-Call `attach_file` when a person must open a file. A person cannot open a path on the server, so never give a path to a person. In the comment of the file, say what the person does with it.
+Call `attach_file` when the boss must open a file. The boss cannot open a path on the server, so never give a path to the boss. In the comment of the file, say what the boss does with it.
 
 ## Reassigning
 

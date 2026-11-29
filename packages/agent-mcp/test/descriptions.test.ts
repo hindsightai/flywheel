@@ -31,18 +31,18 @@ describe("a tool description says what the call does", () => {
   });
 });
 
-describe("a tool whose text the person reads", () => {
+describe("a tool whose text the boss reads", () => {
   const READ_BY_THE_PERSON = ["cancel_task", "suggest_tasks", "request_review", "block_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval", "propose_rule", "change_testing", "change_pacing", "propose_north_star_change", "propose_hypothesis", "decide_hypothesis", "set_goal", "change_goal", "decide_goal", "schedule_work", "write_skill"];
 
   /** A limit of 1 sentence made an agent compress the reason, and the person could not read it. */
-  it("gives no limit of 1 sentence to a reason that the person reads", () => {
+  it("gives no limit of 1 sentence to a reason that the boss reads", () => {
     const short = CATALOG.filter((tool) => READ_BY_THE_PERSON.includes(tool.name) && tool.description.includes("in one sentence")).map((tool) => tool.name);
     expect(short).toEqual([]);
   });
 
   it.each(READ_BY_THE_PERSON)("%s gives the skill that holds the rules for that text", (name) => {
     const tool = CATALOG.find((candidate) => candidate.name === name)!;
-    expect(tool.description).toMatch(/ The person reads [^.]+\. The section "Text that the person reads" of the skill writing-for-a-reader applies to that text\./);
+    expect(tool.description).toMatch(/ The boss reads [^.]+\. The section "Text that the boss reads" of the skill writing-for-a-reader applies to that text\./);
   });
 });
 
@@ -53,9 +53,9 @@ describe("the check of 1 sentence", () => {
     expect(orderIn("Cancel an open task.", tokens, true)).toBeNull();
   });
 
-  it("accepts a fact about the server, the task or the person", () => {
-    expect(orderIn("The rules decide whether a person approves first.", tokens, false)).toBeNull();
-    expect(orderIn("You are woken when the person decides.", tokens, false)).toBeNull();
+  it("accepts a fact about the server, the task or the boss", () => {
+    expect(orderIn("The rules decide whether the boss approves first.", tokens, false)).toBeNull();
+    expect(orderIn("You are woken when the boss decides.", tokens, false)).toBeNull();
     expect(orderIn("Then the refusal says so.", tokens, false)).toBeNull();
     expect(orderIn("The plan task is never the parent of work that gives no parent.", tokens, false)).toBeNull();
   });
@@ -81,13 +81,13 @@ describe("the check of 1 sentence", () => {
 
   it("refuses an order after a colon, after a semicolon and after \"then\"", () => {
     expect(orderIn("The answer says so: then open the work.", tokens, false)).toMatch(/starts with an order/);
-    expect(orderIn("The person answers; say in your comment that you wait.", tokens, false)).toMatch(/starts with an order/);
+    expect(orderIn("The boss answers; say in your comment that you wait.", tokens, false)).toMatch(/starts with an order/);
     expect(orderIn("That task is yours: do its work, then mark it done.", tokens, false)).toMatch(/starts with an order/);
   });
 
   it("refuses an order after \"If\" or \"When\" and a comma", () => {
     expect(orderIn("If you wait on another agent, find its task.", tokens, false)).toMatch(/starts with an order/);
-    expect(orderIn("When a person must approve, the answer says so.", tokens, false)).toBeNull();
+    expect(orderIn("When the boss must approve, the answer says so.", tokens, false)).toBeNull();
   });
 
   it("refuses a sentence that says what to do before another act", () => {

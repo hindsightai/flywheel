@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
-description: "Open this when you lead a business function and there is a reason to change how the team works: the person said so in a note, the person made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 1
+description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
+version: 2
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -12,8 +12,8 @@ requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 
 A team changes how it works for these reasons:
 
-- The person said so in a note. The server gives you a task with the note.
-- The person made, changed or removed a rule. The server gives you a task with the rule.
+- The boss said so in a note. The server gives you a task with the note.
+- The boss made, changed or removed a rule. The server gives you a task with the rule.
 - A result of the team's own work shows it. A review of the results or of the strategy gives the finding.
 
 The method is the same for each reason. Follow each step in its order.
@@ -26,7 +26,7 @@ Read the task: the note, the rule or the finding, and the work that it is about.
 
 For a note, the server gives the answer of a sorting model. That answer is a hint. You decide what the note changes.
 
-For a note or a rule, read the earlier notes of the person with `list_notes_of_the_person`. When the person says a thing again, the earlier wording failed. Find that wording in step 4.
+For a note or a rule, read the earlier notes of the boss with `list_notes_of_the_person`. When the boss says a thing again, the earlier wording failed. Find that wording in step 4.
 
 For a result, read the result itself and where the team measured it. Judge first whether the finding is real, with the skill `learning-from-results`.
 
@@ -40,7 +40,7 @@ These things change nothing lasting:
 
 Then say so in the resolution, and stop.
 
-When you cannot tell what the person wants, ask the person before you change anything. Follow the skill `asking-the-person-to-answer-or-approve`.
+When you cannot tell what the boss wants, ask the boss before you change anything. Follow the skill `asking-the-person-to-answer-or-approve`.
 
 ## 3. Read the whole setup
 
@@ -69,7 +69,7 @@ Do not stop at the first place that fits.
 
 In each place, find each line that already says the same thing. Find each line that says the opposite. Change those lines. Add no second copy of a line.
 
-When earlier wording failed, replace it. For a note or a rule, use the person's own words for the specific thing that they asked for.
+When earlier wording failed, replace it. For a note or a rule, use the boss's own words for the specific thing the boss asked for.
 
 ## 5. Choose the place by what the change is about
 
@@ -79,7 +79,7 @@ When earlier wording failed, replace it. For a note or a rule, use the person's 
 - How 1 stage is done goes in the description or the skill of that stage.
 - How more than 1 stage does a kind of work goes in the skill for that work.
 - When work starts, and in which order, goes in a routine. Change it with `update_routine`.
-- A thing that the person wants enforced, checked or held for approval is a rule. Propose it with `propose_rule`. The person accepts it.
+- A thing that the boss wants enforced, checked or held for approval is a rule. Propose it with `propose_rule`. The boss accepts it.
 - How 1 agent works goes in the charter of that agent. Give that agent a task with `create_task` to change its charter. This is the last choice.
 
 Keep a requirement of 1 stage out of the plan.
@@ -112,25 +112,25 @@ Write each change to a skill as a full new version with `write_skill`. Read the 
 
 Give a reason with each change.
 
-- For a note or a rule, the reason gives the person's words and the task.
+- For a note or a rule, the reason gives the boss's words and the task.
 - For a result, the reason gives the result and where the team measured it. Link the change as the skill `learning-from-results` says.
 
-A rule can hold a change for the person. The answer of the tool says so. You are woken when the person decides.
+A rule can hold a change for the boss. The answer of the tool says so. You are woken when the boss decides.
 
-## 8. A rule that the person made, changed or removed
+## 8. A rule that the boss made, changed or removed
 
-For a rule that the person made or changed, the task gives its text, its stage and its role. Check the plan, the stages and the skills for a line that says otherwise. Change each such line.
+For a rule that the boss made or changed, the task gives its text, its stage and its role. Check the plan, the stages and the skills for a line that says otherwise. Change each such line.
 
-For a rule that the person removed, the task gives the text of the rule. Read what the team changed for that rule. `list_skills` gives the reason of the last change of each skill. `get_skill` with `version` gives an earlier version. `list_document_revisions` gives the earlier versions of a document. Decide which of those changes to take back.
+For a rule that the boss removed, the task gives the text of the rule. Read what the team changed for that rule. `list_skills` gives the reason of the last change of each skill. `get_skill` with `version` gives an earlier version. `list_document_revisions` gives the earlier versions of a document. Decide which of those changes to take back.
 
 ## 9. Close the task
 
-Mark the task done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The person reads the resolution.
+Mark the task done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The boss reads the resolution.
 
 A result can come with no task from the server. Then write that list on the task of the review.
 
 ## What you do not do
 
-- Do not change a tool setting. The person does that on the Tools page.
-- Do not write a rule yourself. You propose it, and only the accept of the person makes it a rule.
+- Do not change a tool setting. The boss does that on the Tools page.
+- Do not write a rule yourself. You propose it, and only the accept of the boss makes it a rule.
 - Do not change the charter of another agent directly. Give that agent a task.

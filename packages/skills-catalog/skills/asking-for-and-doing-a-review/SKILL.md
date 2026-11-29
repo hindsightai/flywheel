@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 15
+version: 16
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -11,11 +11,11 @@ requires: [starting-and-ending-a-task]
 
 ## Asking for review
 
-Use `request_review` when the task is done as you understand it and a rule or the person asks to see it before it closes. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. The task of the review stage starts then. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
+Use `request_review` when the task is done as you understand it and a rule or the boss asks to see it before it closes. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. The task of the review stage starts then. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
 
 Ask when the task is done as you understand it. Do not ask because you are tired of it. In the comment, say what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
 
-A check that found nothing to do needs no review. A routine's run that filed no work and changed nothing gives the person nothing to decide. Say in one comment what you checked and what you found. Then mark the task done with `update_task`.
+A check that found nothing to do needs no review. A routine's run that filed no work and changed nothing gives the boss nothing to decide. Say in one comment what you checked and what you found. Then mark the task done with `update_task`.
 
 ## Doing a review
 
@@ -49,4 +49,4 @@ A work product that comes back three times has the wrong brief. Say so in a comm
 
 ## When an approval is needed
 
-The rules decide which acts wait for a person's yes. When the server holds an act, its answer says so, and you are woken when the person decides. When a rule tells you to ask first and the server does not hold that act, use `request_approval`. Send the thing itself, so the person decides from the card. Then stop that thread of work until the answer arrives. Continue with anything that does not depend on it.
+The rules decide which acts wait for the boss's yes. When the server holds an act, its answer says so, and you are woken when the boss decides. When a rule tells you to ask first and the server does not hold that act, use `request_approval`. Send the thing itself, so the boss decides from the card. Then stop that thread of work until the answer arrives. Continue with anything that does not depend on it.

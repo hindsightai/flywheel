@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule-of-a-goal
 description: "Open this when you lead a business function and work on a \"Plan the schedule\" task, or when a goal ends. Read here how to turn each goal into dated work and leave time for results."
-version: 11
+version: 12
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses]
 ---
@@ -60,7 +60,7 @@ Give each goal of the task one answer.
 
 Put the work the goal needs on the schedule with `schedule_work`. Give each item its title, description, assignee, kind of work, start time and goal.
 
-The person reads the title of each item on the schedule and on a request for approval. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
+The boss reads the title of each item on the schedule and on a request for approval. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
 
 An item with a kind of work creates its work product at once. Give the fields of that kind in `fields`. The title and the description of the item are the first task of the work product. Write the description as numbered steps for the assignee. Give the item to the agent that owns the first stage of that kind of work.
 
@@ -74,7 +74,7 @@ Write in the task what you scheduled or held for each goal, and why. Give 1 sent
 
 Do not copy how-to or rules into a scheduled task. Name the skill that holds it.
 
-The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.
+The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides.
 
 ## 6. Change the schedule when a goal ends
 

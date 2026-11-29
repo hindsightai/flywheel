@@ -8,7 +8,7 @@ describe("tool catalog", () => {
   /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
   it("ask_user_questions says what the call does, and leaves what to ask to the skill", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
-    expect(description).toContain("The task waits until the person answers, and you are woken with the answers.");
+    expect(description).toContain("The task waits until the boss answers, and you are woken with the answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
   });
 
@@ -17,7 +17,7 @@ describe("tool catalog", () => {
   });
 
   /** P18: an agent reads every tool description. None of them calls the person "the Boss". */
-  it("never calls the person the Boss in a tool description", () => {
+  it("never calls the boss the Boss in a tool description", () => {
     for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bBoss\b/);
   });
 
@@ -26,7 +26,7 @@ describe("tool catalog", () => {
     expect(tool.sideEffect).toBe("read");
     expect(tool.claims).toEqual(["tools:read"]);
     expect(tool.description).not.toMatch(/YouTube|Stripe|Slack|Notion/);
-    expect(tool.description).toContain("To ask the person to connect a tool, use request_access.");
+    expect(tool.description).toContain("To ask the boss to connect a tool, use request_access.");
     expect(tool.description).not.toContain("Use it to pick where the work is delivered.");
     const calls: { method: string; path: string }[] = [];
     const api = (async (method: string, path: string) => {
@@ -244,9 +244,9 @@ describe("tool catalog", () => {
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
-    expect(ask.description).toContain("The rules decide whether a person accepts the plan.");
-    expect(ask.description).not.toMatch(/Ask the person to accept/);
-    expect(ask.description).toContain("Nobody is hired before the person accepts the plan.");
+    expect(ask.description).toContain("The rules decide whether the boss accepts the plan.");
+    expect(ask.description).not.toMatch(/Ask the boss to accept/);
+    expect(ask.description).toContain("Nobody is hired before the boss accepts the plan.");
     expect(ask.description).not.toMatch(/Write the plan first|Then hire/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
@@ -270,7 +270,7 @@ describe("tool catalog", () => {
     }) as Parameters<typeof cancel.call>[1];
     expect(cancel.claims).toEqual([]);
     expect(cancel.sideEffect).toBe("write");
-    expect(cancel.description).toContain("The rules decide whether a person approves first.");
+    expect(cancel.description).toContain("The rules decide whether the boss approves first.");
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof cancel.call>[2];
     await cancel.call({ taskId: "t2", reason: "A duplicate of t3." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t2/cancel", body: { reason: "A duplicate of t3." } }]);
@@ -284,7 +284,7 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof change.call>[1];
     expect(change.sideEffect).toBe("write");
-    expect(change.description).toContain("The rules decide whether a person approves first.");
+    expect(change.description).toContain("The rules decide whether the boss approves first.");
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", tests: true, reason: "Compare two openings." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/testing", body: { businessFunctionId: "f1", tests: true, reason: "Compare two openings." } }]);
@@ -298,7 +298,7 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof change.call>[1];
     expect(change.sideEffect).toBe("write");
-    expect(change.description).toContain("The rules decide whether a person approves first.");
+    expect(change.description).toContain("The rules decide whether the boss approves first.");
     expect(change.description).not.toContain("Only the team lead");
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." }, api, env);
@@ -315,7 +315,7 @@ describe("tool catalog", () => {
     }) as Parameters<typeof read.call>[1];
     expect(read.sideEffect).toBe("read");
     expect(propose.sideEffect).toBe("write");
-    expect(propose.description).toContain("The rules decide whether a person approves first.");
+    expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
@@ -341,7 +341,7 @@ describe("tool catalog", () => {
     expect(list.sideEffect).toBe("read");
     expect(propose.sideEffect).toBe("write");
     expect(decide.sideEffect).toBe("write");
-    expect(decide.description).toContain("The rules decide whether a person approves first.");
+    expect(decide.description).toContain("The rules decide whether the boss approves first.");
     for (const tool of [propose, decide]) expect(tool.description).not.toContain("Only the team lead");
     for (const name of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis"]) expect(describeToolCall(name).known).toBe(true);
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
@@ -369,7 +369,7 @@ describe("tool catalog", () => {
     expect(list.sideEffect).toBe("read");
     for (const write of [set, change, decide]) {
       expect(write.sideEffect).toBe("write");
-      expect(write.description).toContain("The rules decide whether a person approves first.");
+      expect(write.description).toContain("The rules decide whether the boss approves first.");
       expect(write.description).not.toContain("Only the team lead");
     }
     for (const name of ["list_goals", "set_goal", "change_goal", "decide_goal"]) expect(describeToolCall(name).known).toBe(true);
@@ -467,7 +467,7 @@ describe("tool catalog", () => {
     }) as Parameters<typeof put.call>[1];
     for (const write of [put, change]) {
       expect(write.sideEffect).toBe("write");
-      expect(write.description).toContain("The rules decide whether a person approves first.");
+      expect(write.description).toContain("The rules decide whether the boss approves first.");
       expect(write.description).not.toContain("Only the team lead");
       expect(describeToolCall(write.name).known).toBe(true);
     }
@@ -493,7 +493,7 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof retire.call>[1];
     expect(retire.sideEffect).toBe("write");
-    expect(retire.description).toContain("The rules decide whether a person approves first.");
+    expect(retire.description).toContain("The rules decide whether the boss approves first.");
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof retire.call>[2];
     await retire.call({ agentId: "a2", reason: "The plan no longer needs a writer." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/agents/a2/retire", body: { reason: "The plan no longer needs a writer." } }]);
@@ -509,7 +509,7 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<(typeof tools)[number]["call"]>[2];
     for (const tool of tools) {
       expect(tool.sideEffect).toBe("write");
-      expect(tool.description).toContain("The rules decide whether a person approves first.");
+      expect(tool.description).toContain("The rules decide whether the boss approves first.");
     }
     await tools[0]!.call({ name: "Research", slug: "research", reason: "No team does research." }, api, env);
     await tools[1]!.call({ teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." }, api, env);
@@ -526,7 +526,7 @@ describe("tool catalog", () => {
     const tool = CATALOG.find((t) => t.name === "suggest_connection")!;
     expect(tool.sideEffect).toBe("write");
     expect(tool.claims).toEqual([]);
-    expect(tool.description).toBe("Tell the person that a tool would make this work better. The suggestion blocks no task.");
+    expect(tool.description).toBe("Tell the boss that a tool would make this work better. The suggestion blocks no task.");
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     expect(z.object(tool.input).safeParse({ businessFunctionId: fn, slotKey: "keyword-data", why: "", cost: "x" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -540,10 +540,10 @@ describe("tool catalog", () => {
   });
 
   /** Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. */
-  it("propose_rule proposes a rule with a reason and an effect, and says only the person makes it a rule", async () => {
+  it("propose_rule proposes a rule with a reason and an effect, and says only the boss makes it a rule", async () => {
     const propose = CATALOG.find((t) => t.name === "propose_rule")!;
     expect(propose.sideEffect).toBe("write");
-    expect(propose.description).toContain("Only the person makes it a rule.");
+    expect(propose.description).toContain("Only the boss makes it a rule.");
     expect(propose.description).toContain("Give text: the rule as 1 sentence.");
     expect(propose.description).not.toMatch(/guardrail/);
     expect(propose.description).toContain("Give effect: allow when the rule lets the team act without asking, or hold when the team asks first.");
@@ -551,23 +551,23 @@ describe("tool catalog", () => {
     const shape = z.object(propose.input);
     // The reason and the effect are required, and the act is one of the act kinds the server holds.
     expect(shape.safeParse({ text: "Send nothing before 09:00." }).success).toBe(false);
-    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so." }).success).toBe(false);
-    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "maybe" }).success).toBe(false);
-    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "not_an_act" }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The boss said so." }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The boss said so.", effect: "maybe" }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The boss said so.", effect: "hold", act: "not_an_act" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof propose.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
+    await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The boss said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
     // An allow rule names its tool. A null connection or tool name widens the rule.
     const tool = { applicationKey: "composio", connectionId: null, toolName: "run_code" };
-    await propose.call(shape.parse({ text: "The team may run code that only reads data.", reason: "The person said so.", effect: "allow", tool }), api, env);
+    await propose.call(shape.parse({ text: "The team may run code that only reads data.", reason: "The boss said so.", effect: "allow", tool }), api, env);
     expect(shape.safeParse({ text: "x", reason: "y", effect: "allow", tool: { applicationKey: "composio" } }).success).toBe(false);
     expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" } },
-      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "The team may run code that only reads data.", reason: "The person said so.", effect: "allow", tool } },
+      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "Send nothing before 09:00.", reason: "The boss said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" } },
+      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "The team may run code that only reads data.", reason: "The boss said so.", effect: "allow", tool } },
     ]);
   });
 
@@ -579,7 +579,7 @@ describe("tool catalog", () => {
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.stub).toBeUndefined();
     expect(liveTools().map((t) => t.name)).toContain("hire_agent");
-    expect(hire.description).toMatch(/rule from the person holds hires/i);
+    expect(hire.description).toMatch(/rule from the boss holds hires/i);
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
@@ -765,7 +765,7 @@ describe("work products and their tasks", () => {
     expect(tool("hand_over").description).not.toContain("working notes");
     expect(tool("hand_over").description).toContain("Give exactly 1 of path, documentId or body.");
     expect(tool("attach_file").description).not.toContain("Never");
-    expect(tool("attach_file").description).toContain("A person cannot open a path on the server.");
+    expect(tool("attach_file").description).toContain("The boss cannot open a path on the server.");
   });
 
   it("names no tool after a case", () => {
@@ -878,7 +878,7 @@ describe("work products and their tasks", () => {
   it("says that done on a deliverable sends it out, and that a rule may hold it", () => {
     const description = tool("update_task").description;
     expect(description).toContain("Done on the last open task of a work product's stage moves the work product to its next stage.");
-    expect(description).toContain("A rule may hold that done for the person first.");
+    expect(description).toContain("A rule may hold that done for the boss first.");
     expect(description).not.toContain("Do not block");
     expect(description).not.toContain("and stop");
   });
@@ -889,24 +889,24 @@ describe("work products and their tasks", () => {
   });
 
   /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
-  it("says request_review and request_approval ask the person to approve, and a change asked wakes the agent", () => {
+  it("says request_review and request_approval ask the boss to approve, and a change asked wakes the agent", () => {
     for (const name of ["request_review", "request_approval"]) {
       const description = tool(name).description;
       expect(description, name).toContain("Waiting on you");
-      expect(description, name).toContain("If they ask for a change, you are woken with their note.");
+      expect(description, name).toContain("If the boss asks for a change, you are woken with the note.");
     }
-    expect(tool("request_review").description).toContain("Their yes marks the task done.");
+    expect(tool("request_review").description).toContain("The yes of the boss marks the task done.");
   });
 
   /** Task 3.16: agents may hire unless a rule forbids it. */
   it("says a hire starts at once unless a rule holds hires", () => {
-    expect(tool("hire_agent").description).toContain("The hire starts at once, unless a rule from the person holds hires.");
+    expect(tool("hire_agent").description).toContain("The hire starts at once, unless a rule from the boss holds hires.");
     expect(tool("hire_agent").description).not.toContain("inbox");
   });
 
   it("block_task takes needsPerson and sends it to the server, false by default", async () => {
     const block = tool("block_task");
-    expect(block.description).toContain("Set needsPerson to true only when the work cannot go on until the person answers.");
+    expect(block.description).toContain("Set needsPerson to true only when the work cannot go on until the boss answers.");
     expect(block.description).toContain("Any other block wakes the lead of the task's business function, who clears it.");
     const { calls, api } = record();
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
@@ -1008,8 +1008,8 @@ describe("update_task", () => {
   }) as unknown as Parameters<(typeof CATALOG)[number]["call"]>[1];
 
   it("a held done throws the server's sentence", async () => {
-    const held = new ApiCallError(409, { error: { code: "held", message: "Send out the battlecard waits for a person.", requestId: "r" } });
-    await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for a person.");
+    const held = new ApiCallError(409, { error: { code: "held", message: "Send out the battlecard waits for the boss.", requestId: "r" } });
+    await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for the boss.");
   });
 
   /** Spec 2026-11-03: the wait on an outside party moved from move_task to update_task. An empty text ends it. */
@@ -1092,7 +1092,7 @@ describe("the tools a team's lead shapes its work with", () => {
       key: "summary",
       label: "Summary",
       fields: [{ name: "subject", kind: "text", required: true, identity: true }, { name: "angle", choice: true }],
-      reason: "The person asked for one summary a week.",
+      reason: "The boss asked for one summary a week.",
     });
     expect(calls).toEqual([
       {
@@ -1106,7 +1106,7 @@ describe("the tools a team's lead shapes its work with", () => {
             { name: "angle", kind: "text", required: false, identity: false, choice: true },
           ],
           completedBy: null,
-          reason: "The person asked for one summary a week.",
+          reason: "The boss asked for one summary a week.",
         },
       },
     ]);
@@ -1119,7 +1119,7 @@ describe("the tools a team's lead shapes its work with", () => {
       instructions: "Write this week's summary.",
       schedule: { cron: "0 9 * * 1", timezone: "America/Chicago" },
       assignTo: "a2",
-      reason: "The person asked for it every Monday.",
+      reason: "The boss asked for it every Monday.",
     });
     expect(calls).toEqual([
       {
@@ -1132,14 +1132,14 @@ describe("the tools a team's lead shapes its work with", () => {
           agentId: "a2",
           businessFunctionId: "f1",
           trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "America/Chicago" }, enabled: true },
-          reason: "The person asked for it every Monday.",
+          reason: "The boss asked for it every Monday.",
         },
       },
     ]);
   });
 
   it("create_routine and update_routine post documentIds when the agent gives them", async () => {
-    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The person asked for it." };
+    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The boss asked for it." };
     const [created] = await callOf("create_routine", { ...base, documentIds: ["d1", "d2"] });
     expect(created?.body).toMatchObject({ documentIds: ["d1", "d2"] });
     const [plain] = await callOf("create_routine", base);
@@ -1155,7 +1155,7 @@ describe("the tools a team's lead shapes its work with", () => {
   });
 
   it("create_routine and update_routine post skills when the agent gives them (plan 2026-11-24, Part B)", async () => {
-    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The person asked for it." };
+    const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The boss asked for it." };
     const [created] = await callOf("create_routine", { ...base, skills: ["writing-summaries"] });
     expect(created?.body).toMatchObject({ skills: ["writing-summaries"] });
     const [plain] = await callOf("create_routine", base);
@@ -1171,22 +1171,22 @@ describe("the tools a team's lead shapes its work with", () => {
   });
 
   it("declare_measure posts a number read by an agent or on one page", async () => {
-    expect(await callOf("declare_measure", { businessFunctionId: "f1", key: "summaries-read", name: "Summaries read", source: "agent", reason: "The person wants to know who reads them." })).toEqual([
+    expect(await callOf("declare_measure", { businessFunctionId: "f1", key: "summaries-read", name: "Summaries read", source: "agent", reason: "The boss wants to know who reads them." })).toEqual([
       {
         method: "POST",
         path: "/api/v1/companies/c1/business-functions/f1/measures",
-        body: { key: "summaries-read", name: "Summaries read", unit: "count", source: "agent", from: "An agent of the team", origin: null, reason: "The person wants to know who reads them." },
+        body: { key: "summaries-read", name: "Summaries read", unit: "count", source: "agent", from: "An agent of the team", origin: null, reason: "The boss wants to know who reads them." },
       },
     ]);
-    const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The person reads it there." });
+    const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The boss reads it there." });
     expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
     expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", reason: "r" }).success).toBe(false);
   });
 
   it("declare_measure sends settleDays, and declare_deliverable_type sends resultAfterHours, when the agent gives them (PRD 4.5)", async () => {
-    const [measure] = await callOf("declare_measure", { businessFunctionId: "f1", key: "signups", name: "Sign-ups", source: "agent", settleDays: 2, reason: "The person counts sign-ups each week." });
+    const [measure] = await callOf("declare_measure", { businessFunctionId: "f1", key: "signups", name: "Sign-ups", source: "agent", settleDays: 2, reason: "The boss counts sign-ups each week." });
     expect(measure?.body).toMatchObject({ settleDays: 2 });
-    const [type] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 48, reason: "The person asked for one summary a week." });
+    const [type] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 48, reason: "The boss asked for one summary a week." });
     expect(type?.body).toMatchObject({ resultAfterHours: 48 });
     expect(tool("declare_measure").description).toContain("settleDays");
     expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
@@ -1276,13 +1276,13 @@ describe("set_cadence", () => {
       return {};
     }) as never;
     const tool = CATALOG.find((t) => t.name === "set_cadence")!;
-    const input = { businessFunctionId: "f1", kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3, reason: "The person's answer" };
+    const input = { businessFunctionId: "f1", kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3, reason: "The boss's answer" };
     await tool.call(z.object(tool.input).parse(input), api, {} as never);
     expect(calls).toEqual([
       {
         method: "PUT",
         path: "/api/v1/agents/me/commitment",
-        body: { businessFunctionId: "f1", commitment: { kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", count: null, periodMinutes: null, withinMinutes: null, wipCap: 3 }, reason: "The person's answer" },
+        body: { businessFunctionId: "f1", commitment: { kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", count: null, periodMinutes: null, withinMinutes: null, wipCap: 3 }, reason: "The boss's answer" },
       },
     ]);
     expect(z.object(tool.input).safeParse({ ...input, times: ["evening"] }).success).toBe(false);

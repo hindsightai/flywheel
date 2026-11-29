@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "Open this when your team acts on a belief about what moves a measure. Open it also when you decide a hypothesis or a team test. Read here how to write the belief down, test it and decide it from the evidence. Read here also why to keep every result."
-version: 9
+version: 10
 tags: [doctrine, numbers, plan]
 requires: [starting-and-ending-a-task, learning-from-results]
 ---
@@ -28,7 +28,7 @@ Propose it with `propose_hypothesis`. Give one measure the function declares. Gi
 
 Write the statement in two parts. Say what the team believes. Then say why it believes it, with the facts behind it.
 
-The person reads the title, the statement, and later each decision with its reason. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
+The boss reads the title, the statement, and later each decision with its reason. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
 
 The function keeps a limited number of open hypotheses. An open hypothesis is `proposed` or `testing`. When the limit stops you, decide or drop an open hypothesis first.
 
@@ -70,7 +70,7 @@ Decide with `decide_hypothesis`. Give one of three statuses. A hypothesis is `he
 
 Write the decision with its numbers. Give the value before, the value after, the noise and the days you compared. Give the reason in one sentence.
 
-The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.
+The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides.
 
 ## 6. Keep the failed ones
 

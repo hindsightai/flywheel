@@ -62,7 +62,7 @@ describe("the shipped skills", () => {
 
   it("teach the reviewer to read the deliverable document itself, with no copy", () => {
     const review = shippedSkills().find((skill) => skill.slug === "asking-for-and-doing-a-review")!;
-    expect(String(review.frontmatter.version)).toBe("15");
+    expect(String(review.frontmatter.version)).toBe("16");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
@@ -89,7 +89,7 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!;
-    expect(String(skill.frontmatter.version)).toBe("15");
+    expect(String(skill.frontmatter.version)).toBe("16");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -97,14 +97,14 @@ describe("the shipped skills", () => {
   it("teach a lead to read a teammate's runtime fault and leave the fix to the server", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "getting-stopped-work-moving-again")!.files[0]!.body;
     expect(body).toContain("## When the system blocks a teammate");
-    expect(body).toContain("Do not ask the person for a different setup.");
-    expect(body).toContain("The server brings the fix to the person on one card");
+    expect(body).toContain("Do not ask the boss for a different setup.");
+    expect(body).toContain("The server brings the fix to the boss on one card");
   });
 
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("26");
+    expect(String(skill.frontmatter.version)).toBe("27");
     const body = skill.files[0]!.body;
     expect(body).toContain("For each document, decide whether the assignee needs it to do this task.");
     expect(body).toContain("The prompt holds no text of a listed document.");
@@ -151,7 +151,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("23");
+    expect(String(skill.frontmatter.version)).toBe("24");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");
@@ -163,7 +163,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("When you change 1 part of a document that exists, call `edit_document`.");
     expect(body).toContain("Send the whole text with `upsert_document` only for a new document, or when you write the document again from its start.");
     expect(body).not.toContain("list_documents");
-    expect(body).toContain("Read the rules and the person's answers about what the work may contain.");
+    expect(body).toContain("Read the rules and the boss's answers about what the work may contain.");
     expect(body).toContain("When the task has no steps, post the steps in the thread before you do any other work:");
     expect(body).toContain("Post the changed steps in the thread, and write what made you change them.");
     expect(body).not.toContain("suggest_improvement");
@@ -173,12 +173,12 @@ describe("the shipped skills", () => {
    * 2026-11-18: a video team asked the person how a finished cut should be rendered. The person hired the team
    * because they do not know how. The team finds its own way and asks only about money, accounts and taste.
    */
-  it("teach an agent never to ask a person how to do the work, and name what a person decides", () => {
+  it("teach an agent never to ask the boss how to do the work, and name what the boss decides", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!.files[0]!.body;
     const section = body.slice(body.indexOf("## Choices you make yourself"), body.indexOf("## Before your run ends"));
-    expect(section).toContain("which tool to use, how to build a thing, and how to do a step. Do not ask the person about these choices.");
+    expect(section).toContain("which tool to use, how to build a thing, and how to do a step. Do not ask the boss about these choices.");
     expect(section).toContain("money above the budget;");
-    expect(section).toContain("a matter of the person's own taste or business.");
+    expect(section).toContain("a matter of the boss's own taste or business.");
     expect(section).not.toMatch(/video|render|channel|subscriber/i);
   });
 
@@ -188,16 +188,16 @@ describe("the shipped skills", () => {
     const section = () => body().slice(body().indexOf("## 1. The measure"), body().indexOf("## 2."));
 
     it("names the north star, asks how the team moves its measure, and asks for the first goals with a hypothesis each", () => {
-      expect(section()).toContain("With a north star, write the north star in the person's words. Add its measure and its done value.");
+      expect(section()).toContain("With a north star, write the north star in the boss's words. Add its measure and its done value.");
       expect(body()).toContain("Write the measure as the product of 2 or 3 measures.");
       expect(body()).toContain("Set 1 goal for each hypothesis with `set_goal`.");
       for (const tool of ["propose_north_star_change", "propose_hypothesis", "set_goal", "list_hypotheses", "schedule_work"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
     /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
-    it("says who reads the plan, and asks for a first part from which the person can decide", () => {
+    it("says who reads the plan, and asks for a first part from which the boss can decide", () => {
       const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
-      expect(String(skill.frontmatter.version)).toBe("7");
+      expect(String(skill.frontmatter.version)).toBe("8");
       const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
       expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
       expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");
@@ -205,11 +205,11 @@ describe("the shipped skills", () => {
       expect(body()).toContain("Write no name of a tool, no key of a document and no name of a field. Write no identifier of a task.");
       // The web app reads the agents to hire from a main heading, so each main heading has the same level.
       expect(body()).toContain("Give each main heading of the plan the same level.");
-      expect(first).toContain("The person must be able to decide from this part alone.");
+      expect(first).toContain("The boss must be able to decide from this part alone.");
       expect(first.match(/^- .+\?/gm)).toHaveLength(5);
       const change = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!.files[0]!.body;
       expect(change).toContain("Write again each sentence of it that is no longer true.");
-      expect(change).toContain("The person reads the reason.");
+      expect(change).toContain("The boss reads the reason.");
     });
 
     it("names no domain and supplies no answer an agent can copy", () => {
@@ -270,7 +270,7 @@ describe("the shipped skills", () => {
       expect(body()).toContain("Keep the schedule inside the commitment of the function.");
       expect(body()).toContain("Give each goal of the task one answer.");
       expect(body()).toContain("When a goal ends or is dropped, move or cancel its work.");
-      expect(body()).toContain("The rules decide whether a person approves first.");
+      expect(body()).toContain("The rules decide whether the boss approves first.");
     });
 
     it("supplies no answer an agent can copy, and names no domain", () => {
@@ -296,7 +296,7 @@ describe("the shipped skills", () => {
       expect(body()).toContain("The evidence is enough when the change is larger than the noise of the measure.");
       expect(body()).toContain("The lead decides.");
       expect(body()).toContain("Record a failed hypothesis with the same care as a held one.");
-      expect(body()).toContain("The rules decide whether a person approves first.");
+      expect(body()).toContain("The rules decide whether the boss approves first.");
     });
 
     it("supplies no answer an agent can copy, and names no domain", () => {
@@ -327,7 +327,7 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("12");
+    expect(String(skill.frontmatter.version)).toBe("13");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
     expect(body).toContain("For each routine, decide which documents each of its runs needs.");
@@ -378,16 +378,16 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring-an-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("9");
+    expect(String(skill.frontmatter.version)).toBe("10");
     const body = skill.files[0]!.body;
     // Part F: the plan lists the agents the team does not have yet under one heading.
     expect(body).toContain("Hire the agents the plan lists under Agents to hire.");
     expect(body).not.toContain("The team");
     expect(body).toContain("the hire starts at once");
-    expect(body).toContain("a rule from the person holds hires");
+    expect(body).toContain("a rule from the boss holds hires");
     expect(body).toContain("Write the charter for this job");
     expect(body).toContain("While a rule holds the plan, nobody is hired before the plan is accepted.");
-    expect(body).not.toContain("Nobody is hired before the person accepts the plan.");
+    expect(body).not.toContain("Nobody is hired before the boss accepts the plan.");
     expect(body).not.toMatch(/work that repeats|single piece of work|Do not write a charter/i);
     expect(body).not.toMatch(/waits for the operator|approval/i);
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
@@ -400,7 +400,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("12");
+    expect(String(asking.frontmatter.version)).toBe("13");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
@@ -423,28 +423,28 @@ describe("the shipped skills", () => {
   });
 
   /** A person read a request for a goal and did not understand the terms of the team in it. */
-  it("teach how to write text that the person reads, with no sample to copy", () => {
+  it("teach how to write text that the boss reads, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
-    expect(String(skill.frontmatter.version)).toBe("3");
+    expect(String(skill.frontmatter.version)).toBe("4");
     const body = skill.files[0]!.body;
-    const section = body.slice(body.indexOf("## Text that the person reads"), body.indexOf("## Words to leave out"));
-    expect(section).toContain("The person did not read your plan, your notes or the output of your tools.");
+    const section = body.slice(body.indexOf("## Text that the boss reads"), body.indexOf("## Words to leave out"));
+    expect(section).toContain("The boss did not read your plan, your notes or the output of your tools.");
     expect(section).toContain("Do not use a key, a slug or the name of a field.");
-    expect(section).toContain("add 1 concrete example of what the person will see");
+    expect(section).toContain("add 1 concrete example of what the boss will see");
     expect(section).toContain("Give each number its unit, and say what the number counts.");
     expect(section).toContain("Do not point to another document for a fact that the decision needs.");
-    expect(section).toContain("Say what the team does when the person approves, and what the team does when the person declines.");
+    expect(section).toContain("Say what the team does when the boss approves, and what the team does when the boss declines.");
     expect(section).toContain("Do not use a word of statistics or of a trade when an everyday word fits.");
-    expect(section).toContain("In a comment, write what you did in plain words, because the person can read it.");
+    expect(section).toContain("In a comment, write what you did in plain words, because the boss can read it.");
     // The buttons say Approve and Decline. An agent copies the words of the rule into its text.
     expect(section).not.toMatch(/\ba (yes|no)\b/i);
     expect(section).toContain("read it as a person who knows nothing of the work of the team");
     expect(section).not.toMatch(/```|"|for instance|such as|e\.g\./i);
   });
 
-  it.each(["writing-the-first-plan", "reviewing-the-strategy", "keeping-hypotheses", "asking-the-person-to-answer-or-approve", "planning-the-schedule-of-a-goal", "testing-two-values-of-a-choice"])("%s sends the agent to the rules for text that the person reads", (slug) => {
+  it.each(["writing-the-first-plan", "reviewing-the-strategy", "keeping-hypotheses", "asking-the-person-to-answer-or-approve", "planning-the-schedule-of-a-goal", "testing-two-values-of-a-choice"])("%s sends the agent to the rules for text that the boss reads", (slug) => {
     const body = shippedSkills().find((candidate) => candidate.slug === slug)!.files[0]!.body;
-    expect(body).toContain('Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.');
+    expect(body).toContain('Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.');
   });
 
   /**
@@ -453,7 +453,7 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-two-values-of-a-choice")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `kept` with `value`: the value that won.");
     for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule", "start_experiment", "list_experiments", "decide_experiment"]) expect(body, tool).toContain(tool);
@@ -501,7 +501,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("17");
+      expect(String(skill().frontmatter.version)).toBe("18");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -540,7 +540,7 @@ describe("the shipped skills", () => {
     });
 
     it("gives each reason for a change: a note, a rule, and a result of the team's own work", () => {
-      expect(String(skill().frontmatter.description)).toContain("the person said so in a note, the person made, changed or removed a rule, or a result of the team's own work shows it");
+      expect(String(skill().frontmatter.description)).toContain("the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it");
       expect(text()).toContain("The method is the same for each reason.");
       expect(text()).toContain("For a result, the reason gives the result and where the team measured it.");
     });
@@ -550,7 +550,7 @@ describe("the shipped skills", () => {
     });
 
     it("teaches each step in its order", () => {
-      const steps = ["## 1. Read the reason", "## 2. Decide whether anything lasting changes", "## 3. Read the whole setup", "## 4. Find every place that the change affects", "## 5. Choose the place by what the change is about", "## 6. When a change is right for 1 function and wrong for another", "## 7. Write each change", "## 8. A rule that the person made, changed or removed", "## 9. Close the task", "## What you do not do"];
+      const steps = ["## 1. Read the reason", "## 2. Decide whether anything lasting changes", "## 3. Read the whole setup", "## 4. Find every place that the change affects", "## 5. Choose the place by what the change is about", "## 6. When a change is right for 1 function and wrong for another", "## 7. Write each change", "## 8. A rule that the boss made, changed or removed", "## 9. Close the task", "## What you do not do"];
       const places = steps.map((step) => text().indexOf(step));
       expect(places.every((place) => place >= 0), steps[places.findIndex((place) => place < 0)]).toBe(true);
       expect(places).toEqual([...places].sort((a, b) => a - b));
@@ -714,7 +714,7 @@ describe("a solution's own skills", () => {
 });
 
 /** Memory that learns, L1: on 2026-11-19 to 11-21 the person gave rules that some catalog lines contradicted. A new organization must not get those lines. */
-describe("the catalog lines the person's rules replaced", () => {
+describe("the catalog lines the boss's rules replaced", () => {
   const everyFile = () => readdirSync(new URL("../solutions", import.meta.url)).flatMap((key) => solutionSkills(key).flatMap((skill) => skill.files.map((file) => ({ where: `${key}/${skill.slug}/${file.path}`, body: file.body }))));
 
   it("never tell a writer to say where a competitor or another option is stronger", () => {

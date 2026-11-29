@@ -1,7 +1,7 @@
 ---
 name: testing-two-values-of-a-choice
 description: "Open this when your team must find out which of 2 values of 1 choice moves a measure more. Read here how to run both values at once, compare the medians, and record the result on the hypothesis."
-version: 8
+version: 9
 tags: [doctrine, numbers, plan]
 builtIn: true
 requires: [starting-and-ending-a-task, metrics-and-ledger]
@@ -70,7 +70,7 @@ On the review day, the server opens a task that starts with "Decide the test". T
 - Give `kept` when one value won. Give `kept` with `value`: the value that won. Give `dropped` when neither value won, and keep the work as it was. Give `extended` with a new review day when a side has too few deliverables.
 - Write the two medians, the two sample sizes and the dates in the result.
 - Call `decide_hypothesis` for the hypothesis the test tests. Give `held` when the value it expected won. Give `failed` when it did not. Give the decision with its numbers. An extended test decides no hypothesis yet.
-- The person reads the decision and its reason. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
+- The boss reads the decision and its reason. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
 - Change the routine or the skill that sets the choice, so the team uses the value that won. Remove the value that lost.
 - When the plan names the test as a thing nobody has confirmed, revise the plan with `write_plan`.
 - Start the next test when there is one.
@@ -81,8 +81,8 @@ When you are not the lead, write the medians and the sample sizes on the review 
 
 Read the number again after the change. If it gets worse, change the routine or the skill back to the earlier value. Give that reason.
 
-## 8. Propose a rule only when the person must decide
+## 8. Propose a rule only when the boss must decide
 
 The result of a test goes on the hypothesis and into the work. It is a method. Do not propose it as a rule.
 
-Propose a rule only when the value that won needs an act that only the person can allow. Use `propose_rule`. Give the medians and the sample sizes as the reason.
+Propose a rule only when the value that won needs an act that only the boss can allow. Use `propose_rule`. Give the medians and the sample sizes as the reason.

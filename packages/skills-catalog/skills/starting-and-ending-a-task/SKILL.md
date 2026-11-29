@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
-description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the person makes, and what to write before your run ends."
-version: 23
+description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
+version: 24
 tags: [doctrine]
 builtIn: true
 ---
@@ -10,13 +10,13 @@ builtIn: true
 
 ## Before you start
 
-1. Read the task's thread, its documents and the person's answers. When another agent already did part of the work, use that part.
-2. Read the rules and the person's answers about what the work may contain.
+1. Read the task's thread, its documents and the boss's answers. When another agent already did part of the work, use that part.
+2. Read the rules and the boss's answers about what the work may contain.
 3. Read the section "Why you run". When your last run ended early or failed, read the thread. Go on from the last step. When you cannot go on, write what blocks you.
 4. When the run is a check-in with no task, read your tasks with `inbox`. Go on with the open task that matters most.
-5. When a person asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
+5. When the boss asked for a change, make the change. Then ask again with the tool that the section gives. When the section gives no tool, mark the task done with `update_task`.
 6. On a task of a work product, read the deliverable with `read_deliverable`. Start from its current version.
-7. The section "Documents" prints the person's answers and each document of your task. The section "Your business function" lists each other document of your team in 1 line, with its size and its last change. The prompt holds no text of a listed document. When the maker of the task attached a document, its line says who attached it. The section "Documents" lists an attached document that is not a document of your team. The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it. A line can say that the text of a document is hidden until a person publishes it. You cannot read that text. Read another listed document with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read. When a document is long and the task needs 1 part of it, call `get_document` with `outline` first. The outline gives each heading and the size of its section. Find the heading that the task needs. Then call `get_document` with `section` and the text of that heading.
+7. The section "Documents" prints the boss's answers and each document of your task. The section "Your business function" lists each other document of your team in 1 line, with its size and its last change. The prompt holds no text of a listed document. When the maker of the task attached a document, its line says who attached it. The section "Documents" lists an attached document that is not a document of your team. The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it. A line can say that the text of a document is hidden until the boss publishes it. You cannot read that text. Read another listed document with `get_document` only when the task needs it. Give the `documentId` of its line. The size tells you the cost of the read. When a document is long and the task needs 1 part of it, call `get_document` with `outline` first. The outline gives each heading and the size of its section. Find the heading that the task needs. Then call `get_document` with `section` and the text of that heading.
 8. When you read the same listed document in each run of your task, attach it to the task. Give `documentIds` on `update_task`. The new list replaces the old list, so give the id of each document that stays.
 9. When you follow 1 of your skills for the task, call `use_skill` with its slug. A task of a stage with a skill needs no call.
 
@@ -31,7 +31,7 @@ Do the steps in their order. Do each step with a tool call. Do not only describe
 
 ## Choices you make yourself
 
-You and your team decide how to do the work: which tool to use, how to build a thing, and how to do a step. Do not ask the person about these choices.
+You and your team decide how to do the work: which tool to use, how to build a thing, and how to do a step. Do not ask the boss about these choices.
 
 When a step needs something that you do not have:
 
@@ -49,19 +49,19 @@ When your charter does not cover the task, do not do the work. Write on your tas
 
 The lead of your team owns the plan. When the plan must change, tell the lead of your team in a comment.
 
-## Choices only the person makes
+## Choices only the boss makes
 
-The person decides 3 kinds of things:
+The boss decides 3 kinds of things:
 
 - money above the budget;
-- an account that only the person can open;
-- a matter of the person's own taste or business.
+- an account that only the boss can open;
+- a matter of the boss's own taste or business.
 
-Ask about these with `ask_user_questions`, in the person's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
+Ask about these with `ask_user_questions`, in the boss's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
 
 Do not make one of these choices yourself.
 
-Write that the person approved, accepted, decided or confirmed a thing only when the thread or your prompt shows it. Otherwise write what you did and what you read.
+Write that the boss approved, accepted, decided or confirmed a thing only when the thread or your prompt shows it. Otherwise write what you did and what you read.
 
 ## What this run can do
 
@@ -71,7 +71,7 @@ Your own directory is for this task only, and no other agent reads it. Put a fil
 
 When the run has no shell, you cannot run a command, download a file or build a thing. Give work that needs a command to an agent that has a shell. Use `reassign_task`, or write the exact commands in a document and file a task with `create_task`. Do not block a task to ask for a shell. Write what you found without one, and which agent runs the rest.
 
-When the shell cannot reach the network, you can still read a page with your web tools. For a file that must be fetched, write the address and the command. Then ask the person to turn on network access. Do not try another way around it.
+When the shell cannot reach the network, you can still read a page with your web tools. For a file that must be fetched, write the address and the command. Then ask the boss to turn on network access. Do not try another way around it.
 
 ## A task of a work product
 
@@ -83,7 +83,7 @@ When the work must not go on, call `stop_work_product` with the reason. Only the
 
 When you are neither of them, write on your task why the work must not go on. Then call `block_task` with 1 sentence. The lead of your business function gets the task.
 
-When a rule holds your done for the person, the task waits in review. Do not block the task. The server wakes you when the person decides.
+When a rule holds your done for the boss, the task waits in review. Do not block the task. The server wakes you when the boss decides.
 
 ## A change to a document
 
@@ -104,4 +104,4 @@ Send the whole text with `upsert_document` only for a new document, or when you 
 - Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
 - Post one comment per step. Do not restate a comment you just posted.
 - When you see a large problem that the task does not ask about, write the problem in your comment. Do not fix it.
-- When work stops and will not be finished, set the task to cancelled with `update_task`. Never close such work with done. Done means that the work was done, and the person counts it.
+- When work stops and will not be finished, set the task to cancelled with `update_task`. Never close such work with done. Done means that the work was done, and the boss counts it.

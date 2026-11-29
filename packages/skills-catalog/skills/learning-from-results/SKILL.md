@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 17
+version: 18
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -95,7 +95,7 @@ Give the reason with each change. Cite the deliverables and the figures.
 
 Link each change to the hypothesis, the goal or the test it comes from. `write_skill`, `update_routine`, `write_plan` and `hire_agent` each take `hypothesisId`, `goalId` and `experimentId`. Give the id of each one that is a reason for the change.
 
-The person sees each linked change under "Decisions from results". The change of the north star's measure after it shows there too.
+The boss sees each linked change under "Decisions from results". The change of the north star's measure after it shows there too.
 
 When no hypothesis states the belief behind a change, propose one with `propose_hypothesis` first. Then link the change to it.
 

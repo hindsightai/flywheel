@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
-version: 9
+version: 10
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -54,17 +54,17 @@ Choose a smaller change when the gap is small and the trend moves toward the don
 
 Record each chosen option as a hypothesis with `propose_hypothesis`. Set a goal that tests it with `set_goal`.
 
-The person reads the hypothesis, the goal and each reason that you give. Follow the section "Text that the person reads" of the skill `writing-for-a-reader`.
+The boss reads the hypothesis, the goal and each reason that you give. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
 
 Change what the option needs. Change the plan with `write_plan`. Put the work on the schedule with `schedule_work`. Change a routine, a skill or the team when the option needs it.
 
-Each act follows its own rule. The rules decide whether a person approves first. The answer says so, and you are woken when the person decides.
+Each act follows its own rule. The rules decide whether the boss approves first. The answer says so, and you are woken when the boss decides.
 
-## 6. Tell the person
+## 6. Tell the boss
 
 Write in the task what changed and why. Give the numbers: the value now, the gap, the measure you chose and the effect you expect.
 
-When no option you can find can reach the done value, say so to the person. Give the evidence: the options you checked, their expected effects and the results so far.
+When no option you can find can reach the done value, say so to the boss. Give the evidence: the options you checked, their expected effects and the results so far.
 
 ## When a goal reaches its end day
 
@@ -78,4 +78,4 @@ The server opens "Review the goal" for the lead on the end day of a goal. The ta
 
 The server opens a task for the lead on the day the north star reaches its done value. The task gives the value now and the done value.
 
-Report to the person in the task, with the numbers. The person decides what comes next. The person can keep the north star, raise the done value or set a new north star. The person can also end the work of the function.
+Report to the boss in the task, with the numbers. The boss decides what comes next. The boss can keep the north star, raise the done value or set a new north star. The boss can also end the work of the function.
