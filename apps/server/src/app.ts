@@ -154,7 +154,6 @@ import { createSetupChangeService } from "./services/setup-changes";
 import { createTaskSkillService } from "./services/task-skill";
 import { createFeedbackRouter, type NoteRouter } from "./services/feedback-router";
 import { createReviewService } from "./services/reviews";
-import { createRuleSweep } from "./services/rule-sweep";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
 import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
@@ -630,9 +629,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part C, Task C4: an edit, a remove and a restore of a person rule reach Hindsight through the person rules, built below.
   const personRuleHooksRef: { current: PersonRuleHooks | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, personRules: personRuleHooksRef });
-  // Plan Part D, Task D2: a new rule amends the skill lines that conflict with it, and asks the lead to change the plan.
-  const ruleSweep = createRuleSweep({ db: deps.db, log: deps.log, banks, tasks, skillCatalog });
-  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, sweep: ruleSweep });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks });
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personRules });
   personRuleHooksRef.current = personRules;
   // Plan Part C, Task C3: a new team bank gets the directives. The caller does not wait, and an error is only logged.
@@ -744,7 +741,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     log: deps.log,
     git: skillGit,
     secrets,
-    tasks: { createWithin: tasks.createWithin, openTriggered: tasks.openTriggered, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
+    tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
     catalog: skillCatalog,
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,

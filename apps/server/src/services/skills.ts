@@ -7,7 +7,6 @@ import {
   pipelineStages,
   routineSkills,
   runs,
-  skillAmendments,
   skillComments,
   skillFiles,
   skillPolicies,
@@ -64,10 +63,6 @@ import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } f
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
-import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
-import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, removeOfRulesNotActive, settlePlanOf, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
-import type { TaskService } from "./tasks";
-import type { Fact } from "./triggered-tasks";
 import type { SkillGit } from "./skill-git";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 
@@ -80,8 +75,8 @@ export interface SkillServiceDeps {
   git: SkillGit;
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
-  /** The task service's own transactional create, for test runs. And its function for a task that the server starts. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; openTriggered: TaskService["openTriggered"]; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  /** The task service's own transactional create, for test runs. */
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
   catalog: SkillCatalog;
   /** The skills every solution ships. A team's copy of one is updated from here. A test passes its own. */
@@ -291,11 +286,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
-  async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, readStageKey: string | null = null): Promise<{ versionId: string; versionNumber: number }> {
-    const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
-    // Part D: a version never holds the note of an amendment, or the line of a function amendment. The server adds
-    // them when an agent reads the skill.
-    const files = await stripNotesWithin(tx, companyId, skillId, written);
+  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
     const versionNumber = (last?.versionNumber ?? 0) + 1;
@@ -315,8 +306,6 @@ export function createSkillService(deps: SkillServiceDeps) {
       .update(skills)
       .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
       .where(eq(skills.id, skillId));
-    // Part D: every save after the first settles the amendments: an update, an agent's edit and the person's edit.
-    if (previous?.versionId) await settleAfterSaveWithin(tx, companyId, skillId, previous.versionId, files, summary, actor, readStageKey);
     return { versionId, versionNumber };
   }
 
@@ -324,26 +313,6 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (!versionId) return [];
     const rows = await db.select({ path: skillFiles.path, body: skillFiles.body }).from(skillFiles).where(eq(skillFiles.versionId, versionId)).orderBy(asc(skillFiles.path));
     return rows.sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
-  }
-
-  /** The functions the agent works for. An amendment of another function does not reach the agent. */
-  async function functionsOfAgent(exec: Executor, companyId: string, agentId: string): Promise<Set<string>> {
-    return (await functionsOfAgents(exec, companyId, [agentId])).get(agentId) ?? new Set();
-  }
-
-  /**
-   * Plan Part E, Task E1: the functions and the role of the agent, and the stage of the run's task, as `reachesRead`
-   * reads them. A read with no task has no stage.
-   */
-  async function readerOf(exec: Executor, companyId: string, agentId: string, stageKey: string | null): Promise<{ functionIds: Set<string>; roleKey: string | null; stageKey: string | null }> {
-    const [functionIds, [row]] = await Promise.all([functionsOfAgent(exec, companyId, agentId), exec.select({ roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1)]);
-    return { functionIds, roleKey: row?.roleKey ?? null, stageKey };
-  }
-
-  /** Part D: the files of a skill's current version, with the amendments that reach the agent in SKILL.md. */
-  async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[], agentId: string, stageKey: string | null): Promise<SkillFile[]> {
-    const reader = await readerOf(db, companyId, agentId, stageKey);
-    return amendFiles(files, ((await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader)));
   }
 
   async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
@@ -399,132 +368,6 @@ export function createSkillService(deps: SkillServiceDeps) {
       .from(skillVersions)
       .where(and(eq(skillVersions.skillId, skillId), inArray(skillVersions.summary, UPSTREAM_SUMMARIES)));
     return (current?.n ?? 0) > Number(upstream?.n ?? 0);
-  }
-
-  /**
-   * Plan Part D, Task D1: after a save, on the save's transaction. An amendment whose replacement the saved SKILL.md
-   * holds becomes `applied`. An amendment whose quote and replacement are both gone becomes `stale`, and a lead gets
-   * one task to check the new line against the rule. The stale mark and the task happen in one savepoint. With no
-   * lead, or when the task fails to open, the amendment stays `active`: with no quote it changes nothing, and the next
-   * save tries again. The save itself always goes on.
-   */
-  async function settleAfterSaveWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, files: SkillFile[], summary: string | null, actor: RequestActor | null, readStageKey: string | null): Promise<void> {
-    const saved = files.find((file) => file.path === "SKILL.md")?.body ?? "";
-    const plan = await settlePlanOf(tx, companyId, skillId, saved, actor?.kind === "agent" ? await readByAgentWithin(tx, companyId, skillId, previousVersionId, actor.id, readStageKey) : undefined);
-    await markWithin(tx, plan.applied, "applied");
-    await markWithin(tx, plan.back, "active");
-    if (plan.gone.length === 0) return;
-    const [skill] = await tx.select().from(skills).where(eq(skills.id, skillId)).limit(1);
-    if (skill) await staleWithin(tx, companyId, skill, plan.gone, (inner) => causeOf(inner, skill, summary, actor));
-  }
-
-  /**
-   * The amendments whose line is gone become `stale`, and each lead gets one task to check the new text. The stale
-   * mark and the tasks happen in one savepoint. An amendment with no lead stays `active`, also when a task fails to
-   * open: with no quote it changes nothing.
-   */
-  async function staleWithin(tx: Executor, companyId: string, skill: SkillRow, gone: AmendmentRow[], cause: (inner: Executor) => Promise<StaleCause>): Promise<void> {
-    const leads = await leadsOfSkill(tx, companyId, skill, gone);
-    if (leads.length === 0) {
-      log.warn("no task to check a stale skill amendment: no team of the skill has a lead", { companyId, skillId: skill.id });
-      return;
-    }
-    try {
-      await tx.transaction(async (inner) => {
-        await markWithin(inner, gone.filter((row) => leads.some((lead) => lead.gone.includes(row))).map((row) => row.id), "stale");
-        await openStaleChecksWithin(inner, companyId, skill, leads, await cause(inner));
-      });
-    } catch (err) {
-      log.warn("the task to check a stale skill amendment did not open", { companyId, skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  /**
-   * The amendments an agent's save settles: each active amendment that the agent's read of the previous version
-   * applied, and each applied amendment that reaches the agent. An amendment of another function stays as it is.
-   */
-  async function readByAgentWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, agentId: string, stageKey: string | null): Promise<(row: AmendmentRow) => boolean> {
-    const reader = await readerOf(tx, companyId, agentId, stageKey);
-    const functionIds = reader.functionIds;
-    const [previous] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, previousVersionId), eq(skillFiles.path, "SKILL.md"))).limit(1);
-    const live = ((await liveAmendmentsOf(tx, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader));
-    const read = new Set(keptIn(previous?.body ?? "", live).map((match) => match.amendment.id));
-    return (row) => (row.status === "active" ? read.has(row.id) : reaches(row, functionIds));
-  }
-
-  /** What made the save: an update from the catalog or a source, an agent, or the person. */
-  async function causeOf(exec: Executor, skill: SkillRow, summary: string | null, actor: RequestActor | null): Promise<StaleCause> {
-    if (UPSTREAM_SUMMARIES.includes(summary ?? "")) {
-      if (skill.origin !== "source") return { kind: "catalog" };
-      const [source] = skill.sourceId ? await exec.select({ name: skillSources.name }).from(skillSources).where(eq(skillSources.id, skill.sourceId)).limit(1) : [];
-      return { kind: "source", name: source?.name ?? null };
-    }
-    if (actor?.kind === "agent") {
-      const [agent] = await exec.select({ name: agents.name }).from(agents).where(eq(agents.id, actor.id)).limit(1);
-      return { kind: "agent", name: agent?.name ?? null };
-    }
-    return { kind: "person" };
-  }
-
-  /** A lead that checks a skill, and the amendments with no line that the lead checks. */
-  type StaleCheck = { agentId: string; teamId: string; gone: AmendmentRow[] };
-
-  /**
-   * The lead of the skill's team. For an organization skill, the lead of each team that has an agent with the skill.
-   * Each of them checks every amendment given.
-   *
-   * No agent holds a built-in skill. Its leads are the leads of the teams that read the organization's row. A team
-   * with its own copy of the slug does not read that row. Each lead checks the amendments of an organization rule
-   * and of a rule of a function of its team.
-   */
-  async function leadsOfSkill(exec: Executor, companyId: string, skill: SkillRow, gone: AmendmentRow[]): Promise<StaleCheck[]> {
-    const out = new Map<string, StaleCheck>();
-    if (isBuiltIn(skill)) {
-      const scoped = [...new Set(gone.map((row) => row.businessFunctionId).filter((id): id is string => id !== null))];
-      const fns = scoped.length === 0 ? [] : await exec.select({ id: businessFunctions.id, teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), inArray(businessFunctions.id, scoped)));
-      for (const team of await exec.select({ agentId: teams.leadAgentId, teamId: teams.id }).from(teams).where(eq(teams.companyId, companyId)).orderBy(asc(teams.id))) {
-        const ofTeam = gone.filter((row) => row.businessFunctionId === null || fns.some((fn) => fn.id === row.businessFunctionId && fn.teamId === team.teamId));
-        if (!team.agentId || ofTeam.length === 0) continue;
-        if ((await skillsOfEveryAgent(exec, companyId, team.teamId, catalog, log)).some((row) => row.id === skill.id)) out.set(team.agentId, { agentId: team.agentId, teamId: team.teamId, gone: ofTeam });
-      }
-      return [...out.values()];
-    }
-    const rows = skill.teamId
-      ? await exec.select({ agentId: teams.leadAgentId, teamId: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, skill.teamId)))
-      : await exec
-          .selectDistinct({ agentId: teams.leadAgentId, teamId: teams.id })
-          .from(agentSkills)
-          .innerJoin(agents, eq(agents.id, agentSkills.agentId))
-          .innerJoin(teams, eq(teams.id, agents.teamId))
-          .where(and(eq(agentSkills.skillId, skill.id), eq(teams.companyId, companyId)));
-    for (const row of rows) if (row.agentId) out.set(row.agentId, { agentId: row.agentId, teamId: row.teamId, gone });
-    return [...out.values()];
-  }
-
-  /** One task for each lead. The task lists the amendments that the lead checks. */
-  async function openStaleChecksWithin(tx: Executor, companyId: string, skill: SkillRow, leads: StaleCheck[], cause: StaleCause): Promise<void> {
-    for (const lead of leads) {
-      const ruled = await Promise.all(lead.gone.map(async (row) => ({ row, rule: (await findCurrentOfKey(tx, companyId, row.ruleKey))?.row ?? null })));
-      const by = cause.kind === "catalog" ? "the catalog" : cause.kind === "source" ? `the source ${cause.name ?? "of the skill"}` : cause.kind === "agent" ? `the agent ${cause.name ?? "of the team"}` : "the person";
-      const facts: Fact[] = [
-        ["Changed skill", skill.slug],
-        ["Changed by", by],
-        ["The skill belongs to", skill.teamId === null ? "the organization" : "your team"],
-        ...ruled.flatMap(({ row, rule }): Fact[] => [["Rule", rule?.text ?? "gone"], ["Line that is gone", row.quote], ["Line that the rule put in its place", row.replacement]]),
-      ];
-      const functionIds = new Set(ruled.map(({ rule }) => rule?.businessFunctionId).filter((id): id is string => !!id));
-      // The task goes to the function of a rule when that function is in the lead's team.
-      const [fn] = functionIds.size > 0 ? await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, lead.teamId), inArray(businessFunctions.id, [...functionIds]))).limit(1) : [];
-      await deps.tasks.openTriggered(tx, {
-        companyId,
-        businessFunctionId: fn?.id ?? null,
-        agentId: lead.agentId,
-        title: `Check the skill ${skill.slug} against the person's rules`.slice(0, 200),
-        start: { wake: "assigned" },
-        facts,
-        skill: "changing-the-plan",
-      });
-    }
   }
 
   /** Install or update from a catalog entry, on the caller's transaction: a new version on an existing row, or a new row. */
@@ -708,8 +551,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
-    // Plan Part E, Task E1: the save settles the amendments that the agent's read showed, on the stage of its task.
-    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), write.stageKey ?? null);
+    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
@@ -727,15 +569,10 @@ export function createSkillService(deps: SkillServiceDeps) {
    * the organization's skill did not reach that team.
    *
    * A changed copy stays: an agent or a person wrote a version after the install, or the team wrote the skill itself.
-   * An unchanged copy that a stage points at stays too, because a stage cannot take a built-in skill. An unchanged
-   * copy with an amendment of an organization rule stays: on the organization's skill, that amendment would change
-   * the line for every team.
+   * An unchanged copy that a stage points at stays too, because a stage cannot take a built-in skill.
    *
-   * Each other amendment of the copy moves to the organization's skill. It is an amendment of a rule of a function,
-   * so it reaches the same agents there. One that the organization's skill already has goes with the copy. A moved
-   * amendment whose line the organization's skill does not have becomes `stale`, and the lead of the team gets the
-   * task to check it. Each task and each routine that points at the copy then points at the organization's skill.
-   * The log line gives the counts.
+   * Each task and each routine that points at the copy then points at the organization's skill. The log line gives
+   * the counts.
    *
    * `ensureBuiltIn` and the update to the shipped version run first, so the organization's row is there, is on, and
    * has the text that the team reads from now on.
@@ -751,27 +588,15 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (copy.origin !== "catalog" || (await editedNow(tx, copy.id))) return { kind: "changed" as const };
         const stages = Number((await tx.select({ n: count() }).from(pipelineStages).where(eq(pipelineStages.skillId, copy.id)))[0]?.n ?? 0);
         if (stages > 0) return { kind: "used" as const, stages };
-        const amendments = await tx.select().from(skillAmendments).where(eq(skillAmendments.skillId, copy.id));
-        // A stale amendment changes no line again, so it does not count.
-        const ofOrganization = amendments.filter((row) => row.businessFunctionId === null && row.status !== "stale").length;
-        if (ofOrganization > 0) return { kind: "organization rule" as const, amendments: ofOrganization };
         const [own] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, copy.slug))).limit(1);
         if (!own) throw new Error(`The organization has no row of the built-in skill ${copy.slug}.`);
-        const there = await tx.select().from(skillAmendments).where(eq(skillAmendments.skillId, own.id));
-        const moved = amendments.filter((row) => !there.some((other) => other.ruleKey === row.ruleKey && other.quote === row.quote && other.businessFunctionId === row.businessFunctionId && other.status === row.status));
-        if (moved.length > 0) await tx.update(skillAmendments).set({ skillId: own.id }).where(inArray(skillAmendments.id, moved.map((row) => row.id)));
         const tasksMoved = (await tx.update(tasks).set({ skillId: own.id }).where(eq(tasks.skillId, copy.id)).returning({ id: tasks.id })).length;
         const routinesMoved = (await tx.update(routineSkills).set({ skillId: own.id }).where(eq(routineSkills.skillId, copy.id)).returning({ id: routineSkills.routineId })).length;
         await tx.delete(skills).where(eq(skills.id, copy.id));
-        const [saved] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, own.currentVersionId!), eq(skillFiles.path, "SKILL.md"))).limit(1);
-        const plan = await settlePlanOf(tx, companyId, own.id, saved?.body ?? "", (row) => moved.some((one) => one.id === row.id));
-        // The organization's text differs from the copy's text when a person changed it, or when it has another shipped version.
-        if (plan.gone.length > 0) await staleWithin(tx, companyId, own, plan.gone, async (inner) => (own.origin === "catalog" && !(await editedNow(inner, own.id)) ? { kind: "catalog" } : { kind: "person" }));
-        return { kind: "deleted" as const, counts: { amendmentsMoved: moved.length, amendmentsAlreadyThere: amendments.length - moved.length, routinesMoved, tasksMoved } };
+        return { kind: "deleted" as const, counts: { routinesMoved, tasksMoved } };
       });
       if (outcome.kind === "changed") log.warn(CHANGED_COPY_KEEPS_ITS_TEXT, { ...meta, origin: copy.origin });
       else if (outcome.kind === "used") log.warn("a team's unchanged copy of a built-in skill stays, because a stage uses it", { ...meta, stages: outcome.stages });
-      else if (outcome.kind === "organization rule") log.warn("a team's unchanged copy of a built-in skill stays, because a rule of the organization changes a line of it for this team only", { ...meta, amendments: outcome.amendments });
       else log.info("the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill", { ...meta, ...outcome.counts });
     }
   }
@@ -787,7 +612,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -824,10 +649,6 @@ export function createSkillService(deps: SkillServiceDeps) {
       // A skill of the stage's team can require another skill of that team. The agent's own team wins on a slug that both have.
       if (ofStage?.teamId && ofStage.teamId !== teamId) all.push(...(await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), eq(skills.teamId, ofStage.teamId)))).filter((row) => !all.some((have) => have.slug === row.slug && have.teamId !== null)));
       const bySlug = bySlugFor(all);
-      // Part D: the lines that the person's rules changed. An amendment of another function does not reach this agent.
-      // Plan Part E, Task E1: the run's stage too, so a note names only a rule that the run's Rules section shows.
-      const reader = await readerOf(db, companyId, agentId, run?.stageKey ?? null);
-      const amendments = new Map([...(await liveAmendmentsOf(db, companyId, all.map((row) => row.id)))].map(([id, list]) => [id, list.filter((amendment) => reachesRead(amendment, reader))]));
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
       const bodies = new Map<string, { body: string; requires: string[] }>();
@@ -839,9 +660,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (main) {
           try {
             const result = parseSkillMarkdown(main.body);
-            parsed = { body: withAmendments(result.body, amendments.get(row.id) ?? []).trim(), requires: result.frontmatter.requires };
+            parsed = { body: result.body.trim(), requires: result.frontmatter.requires };
           } catch {
-            parsed = { body: withAmendments(main.body, amendments.get(row.id) ?? []).trim(), requires: [] };
+            parsed = { body: main.body.trim(), requires: [] };
           }
         }
         bodies.set(row.id, parsed);
@@ -894,15 +715,12 @@ export function createSkillService(deps: SkillServiceDeps) {
      * no skill of the team, the organization skill of that slug that every agent reads. An agent on no team reads
      * only such an organization skill.
      */
-    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId: string | null = null): Promise<TeamSkillRead> {
+    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number): Promise<TeamSkillRead> {
       const teamId = await teamOfKnownAgent(companyId, agentId);
       const row = (teamId ? await teamRow(db, companyId, teamId, slug) : null) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
       if (!row) throw new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
       const detail = await service.get(companyId, row.id, null);
-      // Part D: the current version has the amended lines. An earlier version is as it was written.
-      // Plan Part E, Task E1: the stage of the calling run's task, as the run prompt reads it.
-      const stageKey = taskId ? await stageKeyOfTask(db, companyId, taskId) : null;
-      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, files: await amendedFilesOf(companyId, row.id, detail.files, agentId, stageKey), versionNumber: detail.currentVersion };
+      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, versionNumber: detail.currentVersion };
       return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
     },
 
@@ -914,7 +732,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
      * it. A second write while the request waits puts the new files on the same request.
      */
-    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null; taskId?: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
       const teamId = await requireTeamOfAgent(companyId, author.agentId);
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
@@ -932,9 +750,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
       const link = linkOf(input);
       await reasonColumnsOf(db, companyId, link);
-      // Plan Part E, Task E1: the edit starts from the agent's read on the stage of its task. A held write keeps it.
-      const stageKey = author.taskId ? await stageKeyOfTask(db, companyId, author.taskId) : null;
-      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, stageKey, ...link };
+      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...link };
 
       const outcome = await db.transaction(async (tx) => {
         // A second ask of the same write keeps the place of the request that waits.
@@ -945,8 +761,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const who = agent?.name ?? "An agent";
         const title = (base ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
         const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
-        // The agent's edit starts from the amended SKILL.md, so the diff starts from it too.
-        const previousBody = base ? filesAsText(await amendedFilesOf(companyId, base.id, await filesOf(base.currentVersionId), author.agentId, stageKey)) : null;
+        const previousBody = base ? filesAsText(await filesOf(base.currentVersionId)) : null;
         const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
         const open = waiting;
         let request: TaskInteraction;
@@ -1379,11 +1194,10 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /**
-     * The start of the server, for every organization. First the built-in rows. Then each active amendment of a rule
-     * that is not active becomes removed. Then each catalog copy that nobody
+     * The start of the server, for every organization. First the built-in rows. Then each catalog copy that nobody
      * changed takes the shipped version, for the organization and for each team: the same function as "Update all
-     * unedited". Then each team's unchanged copy of a built-in slug goes. The update runs first, so an amendment of
-     * such a copy moves to the text that the team reads from now on. The log gets 1 line for each row written and
+     * unedited". Then each team's unchanged copy of a built-in slug goes. The update runs first, so the organization's
+     * row has the text that the team reads from now on. The log gets 1 line for each row written and
      * for each copy turned on, deleted or updated. It gets 1 line for each changed copy of a built-in slug too. That
      * copy keeps its text, so it does not get what a new version adds. 1 organization that fails does not stop the
      * others.
@@ -1393,9 +1207,6 @@ export function createSkillService(deps: SkillServiceDeps) {
         try {
           const { written } = await service.ensureBuiltIn(companyId);
           for (const slug of written) log.info("the start wrote a built-in skill that the organization did not have", { companyId, slug });
-          // Before the update, so a new shipped text opens no task for a rule that is dropped.
-          const removed = await removeOfRulesNotActive(db, companyId);
-          if (removed > 0) log.info("the start removed the skill amendments of rules that are not active", { companyId, amendments: removed });
           const { updated, failed } = await service.updateUnedited(companyId, null);
           for (const skill of updated) log.info("a skill took the shipped version", { companyId, teamId: skill.teamId, skillId: skill.id, slug: skill.slug, declaredVersion: skill.declaredVersion });
           for (const { skill, reason } of failed) log.warn("a skill could not take the shipped version", { companyId, skillId: skill.id, slug: skill.slug, reason });

@@ -381,8 +381,6 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     },
     async reset() {
       await settle();
-      // A sweep after a rule edit runs in the background. It must end before the tables go.
-      await services.personRules.idle();
       // A note routes after the response of its trigger, such as a person's answer. It must end before the tables go.
       await services.feedbackRouter.idle();
       sortNotesOntoTheirTask();

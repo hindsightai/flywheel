@@ -16,16 +16,16 @@ describe("writeSkillFiles", () => {
     expect(written).toEqual([{ slug: "counting-words", path: join(dir, "counting-words/SKILL.md") }]);
   });
 
-  it("keeps the amended SKILL.md when another file names it again", () => {
+  it("keeps the main SKILL.md when another file names it again", () => {
     const dir = newDir();
     const files = [
-      { path: "./SKILL.md", body: "RAW VERSION" },
-      { path: "skill.md", body: "RAW VERSION" },
+      { path: "./SKILL.md", body: "OTHER FILE" },
+      { path: "skill.md", body: "OTHER FILE" },
     ];
-    writeSkillFiles(dir, [{ slug: "s1", description: "Use when a test runs.", body: "AMENDED BODY", files }]);
+    writeSkillFiles(dir, [{ slug: "s1", description: "Use when a test runs.", body: "MAIN BODY", files }]);
     const main = readFileSync(join(dir, "s1/SKILL.md"), "utf8");
-    expect(main).toContain("AMENDED BODY");
-    expect(main).not.toContain("RAW VERSION");
+    expect(main).toContain("MAIN BODY");
+    expect(main).not.toContain("OTHER FILE");
   });
 
   it("refuses a path that leaves the skill's directory", () => {

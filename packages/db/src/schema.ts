@@ -5262,8 +5262,8 @@ export const rules = hos.table(
  */
 /**
  * A task that a person rule opened for a team's lead. One task for each rule, team and kind. An organization rule has
- * one for each team. `kind` is `plan` (Plan Part D, Task D2: change the plan for the rule) or `method` (Plan Part F,
- * Task F2: change the method, because the rule's check failed twice).
+ * one for each team. The server writes the kind `method`: change the method, because the rule's check failed twice.
+ * An older row can hold the kind `plan`.
  */
 export const ruleTasks = hos.table(
   "rule_tasks",
@@ -5319,35 +5319,6 @@ export const reviewChecks = hos.table(
     createdAt: createdAt(),
   },
   (t) => [index("review_checks_wp_rev_idx").on(t.companyId, t.workProductId, t.revisionId)],
-);
-
-/**
- * Part D: one line of a skill that a person rule changes, for one organization. The server reads the current
- * SKILL.md and puts `replacement` where `quote` is. The skill's versions stay as they are, so a catalog update still
- * installs.
- *
- * `status`: `active` changes the line. `applied`: an agent's edit put the change into a version. `stale`: a catalog
- * update removed the line. `removed`: the person removed the rule.
- */
-export const skillAmendments = hos.table(
-  "skill_amendments",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    skillId: uuid("skill_id")
-      .notNull()
-      .references(() => skills.id, { onDelete: "cascade" }),
-    /** The key of the person rule: the id of the first row of its chain. */
-    ruleKey: uuid("rule_key").notNull(),
-    /** The function of the rule. An agent of another function reads the line as it was. Null: an organization rule, for every agent. */
-    businessFunctionId: uuid("business_function_id"),
-    /** The exact line in SKILL.md that conflicts with the rule. */
-    quote: text("quote").notNull(),
-    replacement: text("replacement").notNull(),
-    status: text("status").notNull().default("active"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("skill_amendments_skill_idx").on(t.companyId, t.skillId), index("skill_amendments_rule_idx").on(t.companyId, t.ruleKey)],
 );
 
 /** The decisions of the decision model. D1 sorts a note of the person. */

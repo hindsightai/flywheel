@@ -79,7 +79,7 @@ export interface ExecutorDeps {
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null; routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -483,7 +483,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const inputResults = task ? await resultsOf(await listDoneBlockersForTask(db, run.companyId, task.id)) : null;
     const kind = agent.harness?.kind ?? "process";
     // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
-    // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
+    // product and the role of its agent. A check-in has no stage. The rules of the run use it.
     const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
     // The skill of the task. The run loads it as the stage's skill only when the stage gives it.
     const skillOfRun = task ? await skillOfTask(db, run.companyId, task.id) : null;
@@ -497,7 +497,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey, routineId, stageSkillId }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { routineId, stageSkillId }).catch((err) => {
             throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],

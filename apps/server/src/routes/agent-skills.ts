@@ -58,11 +58,11 @@ export function agentSkillRoutes(deps: AgentSkillRouteDeps) {
   });
   app.openapi(r.get, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, c.req.valid("param").slug, c.req.valid("query").version, p.taskId), 200);
+    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, c.req.valid("param").slug, c.req.valid("query").version), 200);
   });
   app.openapi(r.write, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    const { held, result } = await deps.skills.writeByAgent(p.companyId, { agentId: p.agentId, runId: p.runId, taskId: p.taskId }, c.req.valid("json"));
+    const { held, result } = await deps.skills.writeByAgent(p.companyId, { agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
     return held ? c.json(result, 202) : c.json(result, 201);
   });
   return app;

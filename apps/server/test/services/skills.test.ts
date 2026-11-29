@@ -402,7 +402,7 @@ describe("the skills a routine gives to the run of its task (plan 2026-11-24, Pa
   };
   const aRoutine = async (businessFunctionId: string, slugs: string[]) =>
     (await ctx.services.routines.create(companyId, RoutineCreate.parse({ name: "Weekly summary", taskTitle: "Summary", businessFunctionId, skills: slugs }), actor())).routine.id;
-  const slugsOf = async (agentId: string, routineId?: string) => (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: null, routineId: routineId ?? null })).map((skill) => skill.slug);
+  const slugsOf = async (agentId: string, routineId?: string) => (await ctx.services.skills.forAgent(companyId, agentId, { routineId: routineId ?? null })).map((skill) => skill.slug);
 
   it("a run of a routine's task reads the routine's skills, and the agent's", async () => {
     const one = await newTeam("Team one");
@@ -459,7 +459,7 @@ describe("the skill of the task's stage", () => {
     (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\nrequires: [${requires.join(", ")}]\n---\n\n# ${slug}\n\nThe method.\n` }] }, actor(), { teamId })).id;
   /** The skills of a run of the agent, each as its slug. The skill of the stage has a mark. */
   const skillsOf = async (agentId: string, stageSkillId: string | null) =>
-    (await ctx.services.skills.forAgent(companyId, agentId, { stageKey: "draft", stageSkillId })).filter((skill) => !skill.builtIn).map((skill) => (skill.ofStage ? `${skill.slug} (of the stage)` : skill.slug));
+    (await ctx.services.skills.forAgent(companyId, agentId, { stageSkillId })).filter((skill) => !skill.builtIn).map((skill) => (skill.ofStage ? `${skill.slug} (of the stage)` : skill.slug));
   /** An installed function with stages. Answers its team, its lead with no skill, its pipeline and its first stage. */
   const aFunctionWithStages = async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch", variables: {} }, actor());
@@ -508,7 +508,7 @@ describe("the skill of the task's stage", () => {
     await ctx.db.insert(agentSkills).values({ agentId: lead, skillId: own });
     const stageSkill = await aSkillWithFiles((await aLeadWithNoSkill("The stage's team")).teamId, "one-slug");
     await ctx.db.update(skills).set({ description: "The skill of the stage." }).where(eq(skills.id, stageSkill));
-    const got = await ctx.services.skills.forAgent(companyId, lead, { stageKey: "draft", stageSkillId: stageSkill });
+    const got = await ctx.services.skills.forAgent(companyId, lead, { stageSkillId: stageSkill });
     expect(got.filter((skill) => !skill.builtIn).map((skill) => [skill.slug, skill.description, skill.ofStage])).toEqual([["one-slug", "The skill of the stage.", true]]);
   });
 

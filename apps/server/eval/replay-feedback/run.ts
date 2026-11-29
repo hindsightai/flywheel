@@ -2,16 +2,15 @@
  * Plan Part K, Task K2: the replay eval.
  *
  * The runner replays streams of feedback through the learning loop on a real Hindsight. For each note of the person,
- * it runs `distill` and `personRules.apply`, through `personRules.fromNote`. A new rule then runs the sweep against
- * the skills of the fixture. Each fixture prints 4 numbers. The runner exits 1 when a number is under 0.8.
+ * it runs `distill` and `personRules.apply`, through `personRules.fromNote`. Each fixture prints 3 numbers. The runner exits 1 when a number is under 0.8.
  *
  * It needs `HOS_HINDSIGHT_URL` and the Postgres of the server tests. CI does not run it. See README.md.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { agents, newId, ruleHits, rules, skillAmendments, taskComments, teams } from "@hindsight-os/db";
+import { and, eq, sql } from "drizzle-orm";
+import { agents, newId, ruleHits, rules, taskComments, teams } from "@hindsight-os/db";
 import { createRealHindsight, health, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import { TaskCreate } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -42,7 +41,7 @@ export interface Fixture {
   roles: Array<{ key: string; name: string }>;
   /** The skills of the team. Each is installed for the agent of its role. */
   skills: Array<{ slug: string; description: string; role: string; body: string }>;
-  /** The skill lines that a rule of the stream contradicts. The sweep must find each one. */
+  /** The skill lines that a rule of the stream contradicts. */
   contradicted: Array<{ skill: string; line: string; event: number }>;
   events: FixtureEvent[];
 }
@@ -86,16 +85,8 @@ export function checkFixture(fixture: Fixture): void {
   }
 }
 
-/** The text with each run of white space as one space. A quote can span a line break of the body. */
+/** The text with each run of white space as one space. A line of a fixture can span a line break of the body. */
 const normal = (text: string) => text.replace(/\s+/g, " ").trim();
-/** The shortest quote that counts as a match of a contradicted line. A shorter quote can match by chance. */
-const MIN_QUOTE = 12;
-/** True when the quote of an amendment and the contradicted line overlap: one holds the other. */
-export function quoteMatches(quote: string, line: string): boolean {
-  const q = normal(quote);
-  const l = normal(line);
-  return q.length >= MIN_QUOTE && (q.includes(l) || l.includes(q));
-}
 
 /** A share, or null when the set is empty. */
 interface Share {
@@ -161,7 +152,6 @@ interface FixtureResult {
   repeats: Share;
   news: Share;
   nones: Share;
-  sweep: Share;
   failed: boolean;
 }
 
@@ -180,10 +170,8 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
   await ctx.db.update(teams).set({ leadAgentId: owner }).where(eq(teams.id, team.id));
   const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: fixture.function.name, slug: fixture.function.slug, deliverableTypes: [{ key: "work", label: "Work", isDeliverable: true }] });
   await stagesForType(ctx, companyId, made.deliverableTypes[0]!.id, fixture.stages.map((stage) => ({ ...stage, ownerAgentId: owner })));
-  const skillIds = new Map<string, string>();
   for (const skill of fixture.skills) {
-    const id = await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, team.id, catalogSkill(skill), [roleAgents.get(skill.role)!], null));
-    skillIds.set(skill.slug, id);
+    await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, team.id, catalogSkill(skill), [roleAgents.get(skill.role)!], null));
   }
   const [teamRow] = await ctx.db.select({ bankId: teams.hindsightBankId }).from(teams).where(eq(teams.id, team.id));
   const bankId = teamRow?.bankId;
@@ -256,17 +244,6 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
   }
 
   if (failedNotes.size > 0) console.log(`  The reflect failed on ${failedNotes.size} note(s). The server log says why.`);
-  const amendments = skillIds.size === 0 ? [] : await ctx.db.select({ skillId: skillAmendments.skillId, quote: skillAmendments.quote }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), inArray(skillAmendments.skillId, [...skillIds.values()])));
-  const sweep: Share = { hit: 0, of: fixture.contradicted.length };
-  for (const line of fixture.contradicted) {
-    const skillId = skillIds.get(line.skill);
-    const found = amendments.some((a) => a.skillId === skillId && quoteMatches(a.quote, line.line));
-    if (found) sweep.hit += 1;
-    console.log(`  ${found ? "ok  " : "MISS"} sweep: ${line.skill}: "${line.line.slice(0, 70)}"`);
-  }
-  const extra = amendments.filter((a) => !fixture.contradicted.some((line) => skillIds.get(line.skill) === a.skillId && quoteMatches(a.quote, line.line)));
-  if (extra.length > 0) console.log(`  The sweep also amended ${extra.length} line(s) that the fixture does not mark.`);
-
   const after = await llmCalls(url);
   const used = difference(after, before);
   const ops = new Map<string, number>();
@@ -274,8 +251,8 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
   console.log(`  Hindsight calls by the server: ${listed(ops)}`);
   console.log(`  LLM calls in Hindsight: ${used ? `${total(used)} (${listed(used)})` : "unknown: the server has no /metrics page"}`);
 
-  const result: FixtureResult = { name: fixture.name, repeats, news, nones, sweep, failed: false };
-  result.failed = [repeats, news, nones, sweep].some((share) => {
+  const result: FixtureResult = { name: fixture.name, repeats, news, nones, failed: false };
+  result.failed = [repeats, news, nones].some((share) => {
     const v = value(share);
     return v !== null && v < PASS_MARK;
   });
@@ -327,9 +304,9 @@ async function main(): Promise<number> {
     await ctx.close();
   }
 
-  console.log("\n| Fixture | Repeats matched | New made a rule | None made no rule | Sweep found |");
-  console.log("| --- | --- | --- | --- | --- |");
-  for (const r of results) console.log(`| ${r.name} | ${shown(r.repeats)} | ${shown(r.news)} | ${shown(r.nones)} | ${shown(r.sweep)} |`);
+  console.log("\n| Fixture | Repeats matched | New made a rule | None made no rule |");
+  console.log("| --- | --- | --- | --- |");
+  for (const r of results) console.log(`| ${r.name} | ${shown(r.repeats)} | ${shown(r.news)} | ${shown(r.nones)} |`);
   const failed = results.filter((r) => r.failed);
   if (failed.length > 0) console.log(`\nUnder ${PASS_MARK} on at least one number: ${failed.map((r) => r.name).join(", ")}.`);
   return failed.length > 0 ? 1 : 0;

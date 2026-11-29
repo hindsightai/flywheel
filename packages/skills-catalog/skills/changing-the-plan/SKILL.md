@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
-description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, a reading comes in on a day that the plan set, or a task says that a skill lost a line that a rule changed. Read here which events change the plan, how to change the plan, how to change the routines with the plan, and what to do with a rule whose line is gone from a skill."
-version: 9
+description: "Open this when you lead a business function and the person tells the team something new, the person adds a rule, the person asks for a change to how the team works, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
+version: 10
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -35,8 +35,6 @@ A revision of an accepted plan needs no approval. Give the reason for each revis
 
 The prompt shows the first 20,000 characters of the plan. When the prompt cuts the plan, make it shorter.
 
-The server can give you a task for a plan that conflicts with a rule of the person. The task gives the rule and each line in conflict. Change each of those lines. Give the rule as the reason.
-
 ## Changing the routines
 
 At each weekly review, decide on each routine of your function. Read the routines with `list_routines`. Keep each routine, change it or stop it.
@@ -67,23 +65,3 @@ The person can ask in a note for a change to how the team works. The server then
 1. Make the change in the setup of the team: a routine, a connector or a deliverable type.
 2. When you close the task, give a resolution that says what you changed. The person reads the resolution.
 3. When no setting fits, say so in the resolution. The person can then add the line in the settings of the team, under Instructions.
-
-## A rule's line is gone from a skill
-
-A rule of the person can change 1 line of a skill. Later the skill gets a new text, and that line is gone. The server then gives the lead of the team a task. The task gives the rule, the skill, the line that is gone, and what the rule put there.
-
-This event is expected. Rules and skills change over time. Nothing is broken, and the rule still prints in the prompt of each agent.
-
-1. Read the rule. Read the current text of the skill with `get_skill`.
-2. Find the part of the current text that does the work of the line that is gone.
-3. Decide whether the rule still applies to that part.
-
-Then do 1 of these:
-
-- The current text already does what the rule asks. Change nothing.
-- The rule still applies, and the current text does not do what the rule asks. Write what the rule asks into the text that the skill has now. Change only the lines that the rule is about. Use `write_skill` for a skill of your team. For a skill of the organization, ask the person to make the change.
-- The rule no longer applies, because the work that it was about changed. Then ask the person to remove the rule. Give the rule and your reason.
-
-Do not put the old line back word for word. The new text has a reason, and the old line can conflict with it.
-
-Say in the task which of the 3 you did, and why.

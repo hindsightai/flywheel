@@ -897,7 +897,7 @@ describe("the rules a pick writes", () => {
       expect(stages.map((stage) => stage.skillId)).toEqual([skill!.id, ...WATCH_COMPETITORS.steps.slice(1).map(() => null)]);
       expect(await ctx.db.select().from(agentSkills).where(eq(agentSkills.skillId, skill!.id))).toEqual([]);
       // The lead reads it in a run of a task of that stage, and in no other run.
-      const slugs = async (stageSkillId: string | null) => (await ctx.services.skills.forAgent(companyId, made.agentIds[0]!, { stageKey: stages[0]!.key, stageSkillId })).map((one) => one.slug);
+      const slugs = async (stageSkillId: string | null) => (await ctx.services.skills.forAgent(companyId, made.agentIds[0]!, { stageSkillId })).map((one) => one.slug);
       expect(await slugs(null)).not.toContain(STEP_SKILL);
       expect(await slugs(skill!.id)).toContain(STEP_SKILL);
     } finally {

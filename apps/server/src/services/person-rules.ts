@@ -15,8 +15,6 @@ import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { answerInWords } from "./interactions";
 import { withOffers } from "./rule-holds";
 import { REPLACED_BY_NOTE } from "./rules";
-import type { RuleSweep } from "./rule-sweep";
-import { restoreForRule } from "./skill-amendments";
 import { speakerOf } from "./speaker";
 import { PERSON_OUTRANKS } from "./bank-template";
 import { createTeamBanks } from "./team-banks";
@@ -44,8 +42,6 @@ export interface PersonRuleDeps {
   db: Database;
   log: Logger;
   banks: OrganizationBanks;
-  /** Plan Part D, Task D2: checks the skills and the plan against a rule. */
-  sweep?: Pick<RuleSweep, "sweepRule"> | undefined;
 }
 
 /** The reason on a rule that a later note replaced. */
@@ -337,18 +333,6 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   /**
-   * Plan Part D: a person restored the rule. Each `removed` skill amendment of the rule becomes `active` again when its
-   * quote is still in the skill's current SKILL.md. This never throws.
-   */
-  async function restoreSkillAmendments(companyId: string, key: string): Promise<void> {
-    try {
-      await restoreForRule(db, companyId, key);
-    } catch (err) {
-      log.warn("the skill amendments of a restored rule were not made active", { companyId, ruleKey: key, error: errorOf(err) });
-    }
-  }
-
-  /**
    * The person rules of the team that the person removed in the last 30 days. Each one quotes a note. A rule that a
    * later note replaced is left out. The rules of the team's functions and the organization rules count. The rule
    * whose chain started last comes first.
@@ -403,31 +387,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return { days, notes: row?.notes ?? 0, repeated: row?.repeated ?? 0 };
   }
 
-  /**
-   * Plan Part D, Task D2: after an edit of the text or the role, the sweep checks the rule again. The old amendments
-   * stay live until the new reflect on their skill answers. The caller does not wait for the sweep, because its
-   * reflects take seconds. This never throws.
-   */
-  async function resweepRule(companyId: string, key: string): Promise<void> {
-    if (!deps.sweep) return;
-    const running = deps.sweep.sweepRule(companyId, key, { edit: true });
-    background.add(running);
-    void running.finally(() => background.delete(running));
-  }
-
-  /** The sweeps that run in the background now. */
-  const background = new Set<Promise<unknown>>();
-  /** Waits for each sweep that runs in the background, so a test does not reset the tables under one. */
-  async function idle(): Promise<void> {
-    while (background.size > 0) await Promise.allSettled([...background]);
-  }
-
-  /** Plan Part D, Task D2: checks one rule against the skills and the plan. This never throws. */
-  async function sweepRule(companyId: string, key: string, options: { edit?: boolean } = {}) {
-    return deps.sweep ? deps.sweep.sweepRule(companyId, key, options) : { amendments: 0, planTasks: 0, failed: 0 };
-  }
-
-  return { readNote, sweepRule, resweepRule, idle, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, restoreSkillAmendments, learned, repeatRate };
+  return { readNote, syncDirective, syncTeamBank, syncAllDirectives, ruleKeyOf, learned, repeatRate };
 }
 
 export type PersonRules = ReturnType<typeof createPersonRules>;
