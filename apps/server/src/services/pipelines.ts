@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
+import { agents, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
 import type {
   Actor,
   IntakeField,
@@ -17,6 +17,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
+import { functionOfPipeline } from "../repos/function-of-task";
 import { isBuiltInSlug, type SkillCatalog } from "../repos/skill-scope";
 
 /**
@@ -124,14 +125,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    * organization skill fits.
    */
   async function requireStageSkill(companyId: string, pipelineId: string, skillId: string): Promise<void> {
-    const [pipeline] = await db.select({ businessFunctionId: pipelines.businessFunctionId }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
-    const [fn] = await db
-      .select({ teamId: businessFunctions.teamId })
-      .from(businessFunctions)
-      .where(and(eq(businessFunctions.companyId, companyId), pipeline?.businessFunctionId ? eq(businessFunctions.id, pipeline.businessFunctionId) : eq(businessFunctions.pipelineId, pipelineId)))
-      // Two functions can name one pipeline. The oldest one gives the team, so the answer is the same each time.
-      .orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id))
-      .limit(1);
+    const fn = await functionOfPipeline(db, companyId, pipelineId);
     const teamId = fn?.teamId ?? null;
     const [skill] = await db
       .select({ id: skills.id, slug: skills.slug, enabled: skills.enabled })

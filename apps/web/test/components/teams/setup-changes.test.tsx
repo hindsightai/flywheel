@@ -5,14 +5,15 @@ import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { SetupChanges } from "../../../src/components/teams/setup-changes";
 
-/** Plan Task C5: the setup changes the lead made after a note of the person. The texts are placeholders. */
+/** The setup changes the lead made after a note or a rule of the person. The texts are placeholders. */
 const TEAM = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01";
 const path = api(`/companies/${ids.company}/teams/${TEAM}/setup-changes`);
 
 const list = (): SetupChangeList => ({
   items: [
-    { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c01", identifier: "ACME-40", title: "Title one", change: "The change of the lead", quote: "The words of the person", personName: "Local Operator", link: { kind: "task", identifier: "ACME-12" }, saidAt: "2026-11-20T10:00:00.000Z", doneAt: "2026-11-21T10:00:00.000Z" },
-    { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c02", identifier: "ACME-41", title: "Title two", change: "The second change", quote: null, personName: null, link: null, saidAt: null, doneAt: "2026-11-22T10:00:00.000Z" },
+    { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c01", identifier: "ACME-40", title: "Title one", kind: "note", change: "The change of the lead", quote: "The words of the person", personName: "Local Operator", link: { kind: "task", identifier: "ACME-12" }, saidAt: "2026-11-20T10:00:00.000Z", doneAt: "2026-11-21T10:00:00.000Z" },
+    { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c03", identifier: "ACME-42", title: "Title three", kind: "rule_changed", change: "The third change", quote: "The words of the rule", personName: null, link: null, saidAt: "2026-11-22T09:00:00.000Z", doneAt: "2026-11-23T10:00:00.000Z" },
+    { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c02", identifier: "ACME-41", title: "Title two", kind: "note", change: "The second change", quote: null, personName: null, link: null, saidAt: null, doneAt: "2026-11-22T10:00:00.000Z" },
   ],
 });
 
@@ -31,7 +32,8 @@ describe("SetupChanges", () => {
     // The task shows by its title, as a link. The bare identifier does not show.
     expect(within(one).getByRole("link", { name: "Title one" })).toHaveAttribute("href", "/c/acme/tasks/ACME-40");
     expect(within(one).queryByText("ACME-40")).toBeNull();
-    expect(screen.getByText("Each change came from a note of a person on a task. The team lead made it.")).toBeInTheDocument();
+    expect(within(one).getByText("From a note")).toBeInTheDocument();
+    expect(screen.getByText("Each change came from a note or a rule of a person. The team lead made it.")).toBeInTheDocument();
     expect(screen.getByText("Changes people asked for")).toBeInTheDocument();
   });
 
@@ -40,6 +42,15 @@ describe("SetupChanges", () => {
     const two = (await screen.findByRole("link", { name: "Title two" })).closest("li")!;
     expect(within(two).getByText("The lead made the change on Nov 22, 2026.")).toBeInTheDocument();
     expect(within(two).queryByText(/said it/)).toBeNull();
+  });
+
+  it("shows a change from a rule with its kind and the text of the rule, with no writer", async () => {
+    render();
+    const three = (await screen.findByRole("link", { name: "Title three" })).closest("li")!;
+    expect(within(three).getByText("From a changed rule")).toBeInTheDocument();
+    expect(within(three).getByText("“The words of the rule”")).toBeInTheDocument();
+    expect(within(three).getByText("The lead made the change on Nov 23, 2026.")).toBeInTheDocument();
+    expect(within(three).queryByText(/said it/)).toBeNull();
   });
 
   it("shows nothing for a team with no setup change", async () => {

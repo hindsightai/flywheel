@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
+import { eq, inArray } from "drizzle-orm";
+import { tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type SetupChangeList, type Task } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -19,8 +19,8 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 /**
- * Plan Task C5: a setup change that the lead closed shows in the team's settings, with the person's words and the
- * date. An open one, a cancelled one and one of another team do not show.
+ * A setup change that the lead closed shows in the team's settings, with its kind, the person's words and the date.
+ * An open one, a cancelled one and one of another team do not show.
  */
 describe("the setup changes from the person's words", () => {
   const changes = async (team = teamId) => {
@@ -51,9 +51,31 @@ describe("the setup changes from the person's words", () => {
 
     const items = await changes();
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: done.id, identifier: done.identifier, title: "Setup change one", change: "The routine now runs on the first day.", quote: "The words of the person", personName: ctx.operator.displayName, link: { kind: "task", identifier: noted.identifier } });
+    expect(items[0]).toMatchObject({ id: done.id, identifier: done.identifier, title: "Setup change one", kind: "note", change: "The routine now runs on the first day.", quote: "The words of the person", personName: ctx.operator.displayName, link: { kind: "task", identifier: noted.identifier } });
     expect(Date.parse(items[0]!.saidAt!)).toBeGreaterThan(Date.now() - 60_000);
     expect(Date.parse(items[0]!.doneAt)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it("shows the task of each rule that the person made, changed and removed, with the kind and the text of the rule", async () => {
+    const lead = (await hireAgent(ctx, companyId, { name: "Lead" })) as { id: string };
+    await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work" });
+    const person = { kind: "user" as const, id: ctx.operator.id };
+    const rule = await ctx.services.rules.create(companyId, { text: "Rule one.", businessFunctionId: fn.id }, person);
+    await ctx.services.rules.change(companyId, rule.id, { text: "Rule one, changed." }, person);
+    const [current] = (await ctx.services.rules.list(companyId)).filter((row) => row.text === "Rule one, changed.");
+    await ctx.services.rules.drop(companyId, current!.id, person);
+    const opened = await ctx.db.select().from(tasks).where(inArray(tasks.openedWith, ["rule_made", "rule_changed", "rule_removed"])).orderBy(tasks.createdAt, tasks.identifier);
+    expect(opened).toHaveLength(3);
+    for (const [at, task] of opened.entries()) await ctx.db.update(tasks).set({ status: "done", resolution: `Change ${at + 1}.`, completedAt: new Date(Date.UTC(2026, 10, 1 + at)) }).where(eq(tasks.id, task.id));
+
+    const items = await changes();
+    expect(items.map((item) => [item.kind, item.change, item.quote, item.personName, item.link])).toEqual([
+      ["rule_removed", "Change 3.", "Rule one, changed.", null, null],
+      ["rule_changed", "Change 2.", "Rule one, changed.", null, null],
+      ["rule_made", "Change 1.", "Rule one.", null, null],
+    ]);
+    expect(items[2]).toMatchObject({ id: opened[0]!.id, saidAt: opened[0]!.createdAt.toISOString() });
   });
 
   it("is empty for a team with no setup change, and not found for an unknown team", async () => {

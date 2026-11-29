@@ -12,9 +12,9 @@ import { companyHref } from "@/components/nav-items";
 import { formatDay } from "@/lib/format";
 
 /**
- * Plan Task C5: the changes to the team's setup that the lead made after a note of the person, on the Rules page
- * of Team settings. Each row shows what the lead changed, the lead's task by its title, the person's words and
- * the dates. The panel shows nothing until the lead closed one with a resolution.
+ * The changes to the team's setup that the lead made after a note or a rule of the person, on the Rules page of
+ * Team settings. Each row shows what the lead changed, the lead's task by its title, the kind of the reason, the
+ * person's words and the dates. The panel shows nothing until the lead closed one with a resolution.
  */
 export function SetupChanges({ teamId }: { teamId: string }) {
   const company = useCompany();
@@ -61,6 +61,7 @@ function ChangeRow({ item }: { item: SetupChange }) {
       <Link href={companyHref(company.slug, `tasks/${item.identifier}`)} className="self-start text-[13px] text-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-foreground hover:underline">
         {item.title}
       </Link>
+      <p className="text-[12px] text-muted-foreground">{t(`kind.${item.kind}`)}</p>
       {item.quote ? (
         item.link ? (
           <Link href={companyHref(company.slug, `tasks/${item.link.identifier}`)} className="self-start text-[13px] italic text-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-foreground hover:underline">

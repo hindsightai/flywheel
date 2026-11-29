@@ -435,6 +435,21 @@ export async function pipelineOfFunction(db: Executor, companyId: string, functi
   return row?.pipelineId ?? null;
 }
 
+/**
+ * The function whose stages a pipeline holds: the function that the pipeline points at, else the function that
+ * points at the pipeline. 2 functions can point at 1 pipeline. The oldest one is the answer, so it is the same each time.
+ */
+export async function functionOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<{ id: string; name: string; teamId: string } | null> {
+  const [pipeline] = await db.select({ businessFunctionId: pipelines.businessFunctionId }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
+  const [fn] = await db
+    .select({ id: businessFunctions.id, name: businessFunctions.name, teamId: businessFunctions.teamId })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), pipeline?.businessFunctionId ? eq(businessFunctions.id, pipeline.businessFunctionId) : eq(businessFunctions.pipelineId, pipelineId)))
+    .orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id))
+    .limit(1);
+  return fn ?? null;
+}
+
 /** Each pipeline of a function: the one it points at, and any that points at it. A type's own stages point at it too. */
 export async function pipelineIdsOfFunction(db: Executor, companyId: string, fn: { id: string; pipelineId: string | null }): Promise<string[]> {
   const rows = await db

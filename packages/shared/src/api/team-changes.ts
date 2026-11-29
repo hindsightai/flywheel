@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+import { ChangeReason } from "./change-reasons";
+import { TaskStatus } from "./tasks";
+
+/**
+ * Who made a change to how a team works. `product` is Hindsight OS: an install or an update of a skill. `id` and
+ * `name` are null for the product. `name` is also null for a person or an agent that is gone.
+ */
+export const ChangeWriter = z.object({ kind: z.enum(["person", "agent", "product"]), id: Id.nullable(), name: z.string().nullable() }).meta({ id: "ChangeWriter" });
+export type ChangeWriter = z.infer<typeof ChangeWriter>;
+
+/**
+ * How many parts of `SKILL.md` a version adds, changes and removes against the version before. A part is a heading
+ * of level 1 to 4 with the text under it. `partsBefore` is the count of parts in the version before.
+ */
+export const PartCounts = z.object({ added: z.number().int(), changed: z.number().int(), removed: z.number().int(), partsBefore: z.number().int() }).meta({ id: "PartCounts" });
+export type PartCounts = z.infer<typeof PartCounts>;
+
+/** A stage that uses a skill, with the function of the stage. */
+export const StageOfSkill = z.object({ id: Id, key: z.string(), name: z.string(), businessFunction: z.object({ id: Id, name: z.string() }).nullable() }).meta({ id: "StageOfSkill" });
+export type StageOfSkill = z.infer<typeof StageOfSkill>;
+
+/**
+ * One version of a skill. `versionBefore` is null for version 1. `reasonText` is the reason that the writer gave.
+ * `stages` lists each stage that uses the skill now.
+ */
+const SkillVersionFields = {
+  at: z.iso.datetime(),
+  skill: z.object({ id: Id, slug: z.string(), name: z.string() }),
+  versionNumber: z.number().int(),
+  versionBefore: z.number().int().nullable(),
+  writer: ChangeWriter,
+  reasonText: z.string().nullable(),
+  parts: PartCounts,
+};
+
+/**
+ * One change to a stage. `earlier` and `now` are the values in words: the text of a description, the name of an
+ * owner or the name of a skill. Null means that the stage had none.
+ */
+const StageChangeFields = {
+  at: z.iso.datetime(),
+  field: z.enum(["description", "owner", "skill"]),
+  earlier: z.string().nullable(),
+  now: z.string().nullable(),
+  writer: ChangeWriter,
+};
+
+/**
+ * One change that a team made for a reason. A rule that an agent proposed is `proposed` until the person accepts or
+ * drops it. A subtask is a task under the lead's task that another agent has.
+ */
+export const TeamChange = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("skill_version"), ...SkillVersionFields, stages: z.array(StageOfSkill) }),
+    z.object({ kind: z.literal("stage_change"), ...StageChangeFields, stage: z.object({ id: Id, key: z.string(), name: z.string() }) }),
+    z.object({ kind: z.literal("document_revision"), at: z.iso.datetime(), document: z.object({ id: Id, title: z.string(), key: z.string(), ownerKind: z.string() }), revisionNumber: z.number().int(), note: z.string().nullable() }),
+    z.object({ kind: z.literal("proposed_rule"), at: z.iso.datetime(), ruleId: Id, text: z.string(), status: z.enum(["proposed", "accepted", "dropped"]) }),
+    z.object({ kind: z.literal("subtask"), at: z.iso.datetime(), task: z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus }), assignee: z.object({ id: Id, name: z.string().nullable() }).nullable() }),
+  ])
+  .meta({ id: "TeamChange" });
+export type TeamChange = z.infer<typeof TeamChange>;
+
+/** The answer of the sorting model to a note: `this-work` or `general`, and the confidence of the answer. */
+export const NoteSorting = z.object({ answer: z.string().nullable(), confidence: z.number().nullable() }).meta({ id: "NoteSorting" });
+export type NoteSorting = z.infer<typeof NoteSorting>;
+
+/**
+ * What the team did for 1 reason. `sorting` is null for a rule, and for a note that the model did not sort.
+ * `stayedOnItsTask` is true for a note that opened no task for the lead. Then `leadTask` is null and `changes` is
+ * empty. The `resolution` of the lead's task is null until the task is done. `changes` is oldest first.
+ */
+export const ReasonChanges = z
+  .object({
+    reason: ChangeReason,
+    sorting: NoteSorting.nullable(),
+    stayedOnItsTask: z.boolean(),
+    leadTask: z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, resolution: z.string().nullable() }).nullable(),
+    changes: z.array(TeamChange),
+  })
+  .meta({ id: "ReasonChanges" });
+export type ReasonChanges = z.infer<typeof ReasonChanges>;
+
+/** The reason by the id of a task of the reason, or by the source id of a note, such as `comment:<id>`. Give 1 of the 2. */
+export const ReasonChangesQuery = z
+  .object({ taskId: Id.optional(), noteSourceId: z.string().min(1).max(200).optional() })
+  .refine((query) => (query.taskId === undefined) !== (query.noteSourceId === undefined), { message: "Give taskId or noteSourceId, and only 1 of them." });
+export type ReasonChangesQuery = z.infer<typeof ReasonChangesQuery>;

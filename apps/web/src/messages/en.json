@@ -3859,8 +3859,14 @@
     "seeAllInProgressCount": "{count, plural, one {# more in progress} other {# more in progress}}",
     "setupChanges": {
       "title": "Changes people asked for",
-      "note": "Each change came from a note of a person on a task. The team lead made it.",
+      "note": "Each change came from a note or a rule of a person. The team lead made it.",
       "loadFailed": "The setup changes did not load: {reason}",
+      "kind": {
+        "note": "From a note",
+        "rule_made": "From a new rule",
+        "rule_changed": "From a changed rule",
+        "rule_removed": "From a removed rule"
+      },
       "quote": "“{quote}”",
       "saidBy": "{name} said it on {date}.",
       "doneOn": "The lead made the change on {date}."
