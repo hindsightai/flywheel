@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { AgentStageUpdate, FunctionOfCallQuery, StageDefinition, StageDefinitionList } from "@hindsight-os/shared";
+import { AgentStageUpdate, FunctionOfCallQuery, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TeamSetupService } from "../services/team-setup";
@@ -13,7 +13,7 @@ export interface AgentTeamSetupRouteDeps {
 const tags = ["Agent (team setup)"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 
-/** An agent reads how its team works, and the team lead changes it. `list_stages` and `update_stage` reach these routes. */
+/** An agent reads how its team works, and the team lead changes it. `list_stages`, `update_stage` and `list_rules` reach these routes. */
 const r = {
   stages: createRoute({
     method: "get",
@@ -38,11 +38,19 @@ const r = {
       409: errorResponse("A built-in skill"),
     },
   }),
+  rules: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/rules",
+    tags,
+    summary: "list_rules: each active rule of the organization and of each function of the agent's team",
+    responses: { 200: json("Rules", TeamRuleList), 401: errorResponse("No agent key") },
+  }),
 };
 
 export function agentTeamSetupRoutes(deps: AgentTeamSetupRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.stages, async (c) => c.json(await deps.teamSetup.listStages(await requireAgentPrincipal(deps.principal, c), c.req.valid("query").businessFunctionId), 200));
   app.openapi(r.updateStage, async (c) => c.json(await deps.teamSetup.updateStage(requireRun(await requireAgentPrincipal(deps.principal, c)), c.req.valid("json")), 200));
+  app.openapi(r.rules, async (c) => c.json(await deps.teamSetup.listRules(await requireAgentPrincipal(deps.principal, c)), 200));
   return app;
 }

@@ -1,15 +1,16 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
-import { agents, deliverableTypes, skillVersions, skills, type Database } from "@hindsight-os/db";
-import type { AgentStageUpdate, PipelineStagePatch, StageDefinition, StageDefinitionList } from "@hindsight-os/shared";
+import { agents, businessFunctions, deliverableTypes, skillVersions, skills, type Database } from "@hindsight-os/db";
+import type { AgentStageUpdate, PipelineStagePatch, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { functionsOfItsTeam, leadOfFunction, pipelineIdsOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listActiveRules } from "../repos/rules";
 import { forwardOf, graphOfPipeline, isTerminal } from "../repos/work-products";
 import type { PipelineService } from "./pipelines";
 
-/** How a team works, as its agents read it and as its lead changes it: the stages of a function in full. */
+/** How a team works, as its agents read it and as its lead changes it: the stages of a function and the rules of the team. */
 export interface TeamSetupDeps {
   db: Database;
   pipelines: Pick<PipelineService, "patchStage">;
@@ -134,6 +135,29 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       };
       await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
       return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stage.stageId)!.definition;
+    },
+
+    /**
+     * `list_rules`: each active rule that binds the team of the agent, oldest first. The list has the rules of the
+     * organization and the rules of each function of the team. An agent on no team gets the rules of the organization.
+     */
+    async listRules(p: AgentPrincipal): Promise<TeamRuleList> {
+      const agent = await findAgent(db, p.companyId, p.agentId);
+      const functions = agent?.teamId ? await db.select({ id: businessFunctions.id, name: businessFunctions.name }).from(businessFunctions).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.teamId, agent.teamId))) : [];
+      const rows = await listActiveRules(db, p.companyId, functions.map((fn) => fn.id));
+      return {
+        items: rows.map((row) => ({
+          text: row.text,
+          businessFunction: functions.find((fn) => fn.id === row.businessFunctionId) ?? null,
+          stageKey: row.stageKey,
+          roleKey: row.roleKey,
+          checkQuestion: row.checkQuestion,
+          source: row.source,
+          act: row.act,
+          effect: row.act || row.tool ? row.effect : null,
+          createdAt: row.createdAt.toISOString(),
+        })),
+      };
     },
   };
 }

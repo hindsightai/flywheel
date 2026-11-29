@@ -1106,6 +1106,8 @@ describe("OpenAPI document", () => {
       "TeamCreate",
       "TeamList",
       "TeamPatch",
+      "TeamRule",
+      "TeamRuleList",
       "TeamSkillList",
       "TeamSkillRead",
       "RemovalPreview",

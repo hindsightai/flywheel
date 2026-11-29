@@ -238,3 +238,25 @@ export const RepeatRate = z
   })
   .meta({ id: "RepeatRate" });
 export type RepeatRate = z.infer<typeof RepeatRate>;
+
+/**
+ * One active rule as `list_rules` gives it to an agent. A null function is a rule of the organization. `effect` is
+ * null for a rule that the server does not act on: each agent obeys its text.
+ */
+export const TeamRule = z
+  .object({
+    text: z.string(),
+    businessFunction: z.object({ id: Id, name: z.string() }).nullable(),
+    stageKey: z.string().nullable(),
+    roleKey: z.string().nullable(),
+    checkQuestion: z.string().nullable(),
+    source: RuleSource,
+    act: ActKind.nullable(),
+    effect: RuleEffect.nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "TeamRule" });
+export type TeamRule = z.infer<typeof TeamRule>;
+
+export const TeamRuleList = z.object({ items: z.array(TeamRule) }).meta({ id: "TeamRuleList" });
+export type TeamRuleList = z.infer<typeof TeamRuleList>;

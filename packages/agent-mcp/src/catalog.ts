@@ -940,6 +940,16 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("PATCH", "/api/v1/agents/me/stages", setOnly(a)),
   }),
+  define({
+    name: "list_rules",
+    title: "List the rules",
+    description:
+      "Each active rule of your team: the rules of the organization and of each function of the team. Each rule gives its text, function, stage, role, check question, source and date. The list shows which rules a change to the work of the team must fit.",
+    input: {},
+    claims: [],
+    sideEffect: "read",
+    call: (_a, api) => api("GET", "/api/v1/agents/me/rules"),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

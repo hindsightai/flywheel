@@ -86,6 +86,7 @@ describe("tool catalog", () => {
       "write_skill",
       "list_stages",
       "update_stage",
+      "list_rules",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -1416,5 +1417,10 @@ describe("the tools of the team setup", () => {
     expect(await callOf("update_stage", { stageKey: "draft", description: "Write the draft.", ownerAgentId: null, skillSlug: null, typeKey: null, businessFunctionId: null })).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/stages", body: { stageKey: "draft", description: "Write the draft." } }]);
     expect(await callOf("update_stage", { stageKey: "draft", typeKey: "piece", ownerAgentId: "a2", skillSlug: "writing-a-draft" })).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/stages", body: { stageKey: "draft", typeKey: "piece", ownerAgentId: "a2", skillSlug: "writing-a-draft" } }]);
     expect(z.object(tool("update_stage").input).safeParse({ description: "Write the draft." }).success).toBe(false);
+  });
+
+  it("list_rules reads the rules of the team at the agent door", async () => {
+    expect(tool("list_rules").sideEffect).toBe("read");
+    expect(await callOf("list_rules", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/rules", body: undefined }]);
   });
 });

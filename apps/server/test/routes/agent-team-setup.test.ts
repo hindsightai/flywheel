@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { businessFunctions, newId, pipelineStages, pipelines, rules, stageChanges, tasks, teams } from "@hindsight-os/db";
-import type { StageDefinition, StageDefinitionList } from "@hindsight-os/shared";
+import type { StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -232,5 +232,53 @@ describe("update_stage", () => {
     const clear = await change(lead, { stageKey: "done", typeKey: "piece", description: "The work is out." });
     expect(clear.status, await clear.clone().text()).toBe(200);
     expect((await stageRow("done")).description).toBe("The work is out.");
+  });
+});
+
+describe("list_rules", () => {
+  const read = async (agent: Hired) => {
+    const res = await ctx.request("GET", "/api/v1/agents/me/rules", undefined, asAgent(agent.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(200);
+    return ((await res.json()) as TeamRuleList).items;
+  };
+
+  it("gives the active rules of the organization and of each function of the team, and no removed rule", async () => {
+    const second = await createBusinessFunction(ctx, companyId, { teamId, name: "More work", slug: "more-work" });
+    await rule({ text: "Each claim has a source.", stageKey: "review", roleKey: "reviewer", checkQuestion: "Does each claim have a source?" });
+    await rule({ text: "Ask me before a piece goes out.", act: "send_out_deliverable", source: "entry" });
+    await rule({ text: "A rule of the second function.", businessFunctionId: second.id });
+    await rule({ text: "A rule of the organization.", businessFunctionId: null });
+    await rule({ text: "A removed rule.", retiredAt: new Date() });
+    await rule({ text: "A dropped rule.", status: "dropped" });
+    await rule({ text: "A proposed rule.", status: "proposed", source: "proposed" });
+    await rule({ text: "A rule of another team.", businessFunctionId: otherFunctionId });
+    const items = await read(writer);
+    const mine = (text: string) => items.find((item) => item.text === text);
+    expect(mine("Each claim has a source.")).toEqual({
+      text: "Each claim has a source.",
+      businessFunction: { id: functionId, name: "Work" },
+      stageKey: "review",
+      roleKey: "reviewer",
+      checkQuestion: "Does each claim have a source?",
+      source: "person",
+      act: null,
+      effect: null,
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+    expect(mine("Ask me before a piece goes out.")).toMatchObject({ source: "entry", act: "send_out_deliverable", effect: "hold", stageKey: null });
+    expect(mine("A rule of the second function.")).toMatchObject({ businessFunction: { id: second.id, name: "More work" } });
+    expect(mine("A rule of the organization.")).toMatchObject({ businessFunction: null });
+    for (const gone of ["A removed rule.", "A dropped rule.", "A proposed rule.", "A rule of another team."]) expect(mine(gone), gone).toBeUndefined();
+    // Each function made by hand starts with the guardrails, and the list has them too.
+    expect(items.some((item) => item.source === "guardrail")).toBe(true);
+  });
+
+  it("gives an agent of another team the rules of its own team and of the organization", async () => {
+    await rule({ text: "A rule of team one." });
+    await rule({ text: "A rule of team two.", businessFunctionId: otherFunctionId });
+    await rule({ text: "A rule of the organization.", businessFunctionId: null });
+    const texts = (await read(outsider)).map((item) => item.text);
+    expect(texts).toEqual(expect.arrayContaining(["A rule of team two.", "A rule of the organization."]));
+    expect(texts).not.toContain("A rule of team one.");
   });
 });
