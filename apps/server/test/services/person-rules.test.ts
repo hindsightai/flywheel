@@ -1,8 +1,9 @@
 import { eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, rules, taskComments, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type RuleQuote, type Task } from "@hindsight-os/shared";
+import { agents, businessFunctions, documentAnnotations, newId, rules, taskComments, tasks, teams } from "@hindsight-os/db";
+import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type RuleQuote, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findCompanyById } from "../../src/repos/companies";
+import { findDocumentByOwnerKey } from "../../src/repos/documents";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createTeamBanks } from "../../src/services/team-banks";
 
@@ -68,6 +69,34 @@ describe("a note of the person", () => {
     expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the price in each script." })).status).toBe(200);
     expect(await readNote(`verdict:${task!.id}:r1`)).toMatchObject({ taskId: task!.id, personId: ctx.operator.id, businessFunctionId: functionId, text: "Name the price in each script." });
     expect(await readNote(`verdict:${task!.id}:r2`)).toBeNull();
+  });
+
+  it("in a send-back is read with the version of the work product and the passage that the person marked", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every script for my approval before it goes out.", act: "send_out_deliverable" }, by());
+    const { task, workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: writer.id }).where(eq(tasks.id, task!.id));
+    const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
+    for (const body of ["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "A version." }, asWriter)).status).toBe(200);
+    const held = async () => String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
+    const sendBack = async (note: string) => expect((await ctx.request("POST", `${base()}/interactions/${await held()}/request-change`, { note })).status).toBe(200);
+
+    await sendBack("Make it shorter.");
+    expect((await readNote(`verdict:${task!.id}:r1`))?.version).toEqual({ workProductTitle: "Mem0 video", revisionNumber: 2, marked: null });
+
+    const doc = (await findDocumentByOwnerKey(ctx.db, companyId, "work_product", workProduct.id, WORK_PRODUCT_DELIVERABLE_KEY))!;
+    const mark = (quote: string, createdById: string, resolved: boolean) =>
+      ctx.db.insert(documentAnnotations).values({ id: newId(), companyId, documentId: doc.id, revisionId: doc.currentRevisionId, quote, createdByKind: "user", createdById, ...(resolved ? { resolvedAt: new Date(), resolvedByUserId: ctx.operator.id } : {}) });
+    // A passage of another person and a resolved passage do not count.
+    await mark("Mem0 is a memory layer.", crypto.randomUUID(), false);
+    await mark("Mem0 is a memory layer.", ctx.operator.id, true);
+    await ctx.services.annotations.create(companyId, doc.id, { quote: "Pricing: call us.", body: "Say the price." }, by());
+    await sendBack("Name the price in each script.");
+    expect(await readNote(`verdict:${task!.id}:r2`)).toMatchObject({ text: "Name the price in each script.", version: { workProductTitle: "Mem0 video", revisionNumber: 2, marked: "Pricing: call us." } });
+  });
+
+  it("in a comment has no version", async () => {
+    const task = await aTask();
+    expect((await readNote(await comment(task.id, "Open each video with a number.")))?.version).toBeNull();
   });
 
   it("in a task the person creates is read with the title and the description", async () => {

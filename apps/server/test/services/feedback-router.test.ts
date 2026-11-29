@@ -223,6 +223,37 @@ describe("a note that D1 gives no answer to", () => {
 });
 
 describe("the task for the team lead", () => {
+  it("shows the version of the work product and the marked passage of a send-back note, between the note and the answer", async () => {
+    answer("general", 0.95);
+    const task = await aTask();
+    const withVersion = (marked: string | null) => async (source: { companyId: string; sourceId: string }) => {
+      const note = await ctx.services.personRules.readNote(source);
+      return note && { ...note, version: { workProductTitle: "Piece one", revisionNumber: 3, marked } };
+    };
+    const marked = await comment(task.id, "Note twenty.");
+    await routerWith({ readNote: withVersion("Line one.\nLine two.") }).route({ companyId, sourceId: marked });
+    const [first] = await leadTasks(marked);
+    expectFactLines(first!.description, "changing-the-plan");
+    expect(first!.description.split("\n")).toEqual([
+      "- From: " + ctx.operator.displayName,
+      `- Written on: ${task.identifier} (A task)`,
+      "- Note of the person: Note twenty.",
+      "- Version of the work product: Piece one, version 3",
+      "- Passage that the person marked:",
+      "  > Line one.",
+      "  > Line two.",
+      "- Answer of the sorting model: The note says how the team works in general.",
+      "- Confidence of the answer: 0.95",
+      "- Skill: changing-the-plan",
+    ]);
+
+    const unmarked = await comment(task.id, "Note twenty-one.");
+    await routerWith({ readNote: withVersion(null) }).route({ companyId, sourceId: unmarked });
+    const [second] = await leadTasks(unmarked);
+    expect(second!.description).toContain("- Version of the work product: Piece one, version 3");
+    expect(second!.description).not.toContain("Passage that the person marked");
+  });
+
   it("is not opened when the function has no team lead, and the router logs a warning", async () => {
     const { warnings, log } = recordingLog();
     await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, teamId));

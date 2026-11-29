@@ -1,16 +1,18 @@
-import { businessFunctions, deliverableTypes, pipelineStages, ruleHits, rules, taskActivity, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, documentAnnotations, pipelineStages, ruleHits, rules, taskActivity, taskComments, teams, type Database, type Executor } from "@hindsight-os/db";
 import type { Directive } from "@hindsight-os/hindsight-client";
-import type { LearnedRuleList, RepeatRate } from "@hindsight-os/shared";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject, type LearnedRuleList, type RepeatRate } from "@hindsight-os/shared";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { NotFoundError } from "../errors";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { findInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
 import { findTask } from "../repos/tasks";
 import { findTeam } from "../repos/teams";
+import { findWorkProduct } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { answerInWords } from "./interactions";
 import { withOffers } from "./rule-holds";
@@ -36,6 +38,16 @@ export interface ReadNote extends NoteSource {
   /** The name of the person who wrote the note. */
   speaker: string;
   text: string;
+  /** The version of the work product that a send-back note is about. Null for each other note. */
+  version: NoteVersion | null;
+}
+
+/** One version of the deliverable of a work product, and the passage that the person marked on it. */
+export interface NoteVersion {
+  workProductTitle: string;
+  revisionNumber: number;
+  /** The newest open passage that the person marked on the version. Null when the person marked none. */
+  marked: string | null;
 }
 
 export interface PersonRuleDeps {
@@ -131,12 +143,34 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return led ? findFunction(db, companyId, led.id) : null;
   }
 
+  /**
+   * The version that a decided request is about: the current version of the deliverable of the task's work product.
+   * A held send-out is about it, and so is a request with no subject. Null for each other request. The read runs
+   * after the commit of the decision, so it can give a version that an agent wrote in between.
+   */
+  async function versionOf(companyId: string, request: { taskId: string; payload: unknown }, personId: string): Promise<NoteVersion | null> {
+    const payload = request.payload as { subject?: ApprovalSubject; effect?: { kind: string } | null } | null;
+    if (payload?.effect?.kind !== "send_out" && payload?.subject && payload.subject.kind !== "unrenderable") return null;
+    const task = await findTask(db, companyId, request.taskId);
+    const workProduct = task?.workProductId ? await findWorkProduct(db, companyId, task.workProductId) : null;
+    const doc = workProduct ? await findDocumentByOwnerKey(db, companyId, "work_product", workProduct.id, WORK_PRODUCT_DELIVERABLE_KEY) : null;
+    const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
+    if (!workProduct || !revision) return null;
+    const [mark] = await db
+      .select({ quote: documentAnnotations.quote })
+      .from(documentAnnotations)
+      .where(and(eq(documentAnnotations.companyId, companyId), eq(documentAnnotations.revisionId, revision.id), eq(documentAnnotations.createdByKind, "user"), eq(documentAnnotations.createdById, personId), isNull(documentAnnotations.resolvedAt)))
+      .orderBy(desc(documentAnnotations.createdAt))
+      .limit(1);
+    return { workProductTitle: workProduct.title, revisionNumber: revision.revisionNumber, marked: mark?.quote ?? null };
+  }
+
   /** The note behind a source id, or null when it is no note of the person on a task of a function. */
   async function readNote(source: NoteSource): Promise<ReadNote | null> {
     const { companyId, sourceId } = source;
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
-    let found: { taskId: string; personId: string; text: string; at: Date } | null = null;
+    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null } | null = null;
     if (prefix === "comment") {
       const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
       if (!row || row.authorKind !== "user" || !row.authorId || row.sourceTrust || !row.body.trim()) return null;
@@ -158,14 +192,15 @@ export function createPersonRules(deps: PersonRuleDeps) {
       const decision = Number.isInteger(n) && n > 0 ? decisions[n - 1] : undefined;
       const note = str(decision?.data.note).trim();
       if (!decision || decision.actorKind !== "user" || !decision.actorId || !note) return null;
-      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt };
+      const request = await findInteraction(db, companyId, str(decision.data.interactionId));
+      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null };
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
     const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
-    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text };
+    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null };
   }
 
   /** The name of the stage with this key in the pipelines of the function, or of the organization. Null when none has it. */

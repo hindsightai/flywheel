@@ -7,6 +7,7 @@ import type { DecideResult, DecideService } from "./decide";
 import { D1_INSTRUCTIONS, D1_OPTIONS, type NoteSort } from "./decide-instructions";
 import type { NoteSource, ReadNote } from "./person-rules";
 import type { TaskService } from "./tasks";
+import type { Fact } from "./triggered-tasks";
 
 /**
  * Each note of the person stays on its task or goes to the team lead. The decision D1 sorts the note.
@@ -74,7 +75,8 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   }
 
   /**
-   * A task for the lead of the note's function, with the words of the person and the answer of D1. One note opens
+   * A task for the lead of the note's function, with the words of the person and the answer of D1. A send-back note
+   * also gives the version of the work product, and the passage that the person marked on it. One note opens
    * at most 1 task: a second route of the note finds the task of the first and opens nothing.
    */
   async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null): Promise<void> {
@@ -90,6 +92,9 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
             ["Confidence of the answer", d1.confidence.toFixed(2)],
           ] as const)
         : ([["Answer of the sorting model", "The model gave no answer."]] as const);
+    const about: Fact[] = note.version
+      ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the person marked", note.version.marked] as const] : [])]
+      : [];
     await db.transaction(async (tx) => {
       // The lock of the note makes two routes of one note take turns, so the second finds the task of the first.
       // It locks no row, so it never waits on a transaction that holds the note's task.
@@ -102,7 +107,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         agentId: lead,
         title: cut(`Decide what this note changes: ${note.text.replace(/\s+/g, " ")}`, 200),
         start: { wake: "setup_change" },
-        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...answer],
+        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...about, ...answer],
         skill: "changing-the-plan",
         links: { noteSourceId: note.sourceId },
       });
