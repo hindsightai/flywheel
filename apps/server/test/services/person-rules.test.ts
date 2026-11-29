@@ -20,11 +20,6 @@ let writer: { id: string; apiKey: { token: string } };
 let typeId: string;
 
 const BANK = "hos-acme-videos-team";
-const ELEVEN_MINUTES = 11 * 60_000;
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-/** A sweep at this many milliseconds from now. */
-const sweepIn = (ms: number) => ctx.services.personRules.sweep(new Date(Date.now() + ms));
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "personrules" });
@@ -186,33 +181,15 @@ describe("a person's note", () => {
     expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
   });
 
-  it("whose reflect fails writes no rule, and the sweep distils it on its next pass", async () => {
+  it("whose reflect fails writes one try and no rule", async () => {
     ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
     const task = await aTask();
     const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
     // The call after the commit reads the error and writes one try. Wait until it has.
     const deadline = Date.now() + 5000;
     while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    // The claim stays, so the sweep tries again only when it is stale and an hour has passed. The error is one try.
     expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
     expect(await personRules()).toEqual([]);
-    answerFor("Never praise Mem0");
-    await sweepIn(HOUR + MINUTE);
-    expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new", "tried"]);
-    expect(await personRules()).toHaveLength(1);
-  });
-
-  it("with a claim older than 10 minutes and no outcome is claimed again by the sweep", async () => {
-    answerFor("Hook video");
-    const task = await aTask();
-    await ctx.db.update(tasks).set({ fromPerson: true }).where(eq(tasks.id, task.id));
-    const sourceId = `brief:${task.id}`;
-    const claimId = newId();
-    await ctx.db.insert(ruleHits).values({ id: claimId, companyId, businessFunctionId: functionId, ruleKey: null, sourceId, kind: "claimed" });
-    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
-    const hits = await hitsOf(sourceId);
-    expect(hits.map((hit) => hit.kind).sort()).toEqual(["claimed", "new"]);
-    expect(hits.some((hit) => hit.id === claimId)).toBe(false);
   });
 
   it("in a verdict is distilled with the work product and its version", async () => {
@@ -235,39 +212,8 @@ describe("a person's note", () => {
     expect(task).toBeTruthy();
     const before = reflectCalls().length;
     await ctx.services.personRules.fromNote({ companyId, sourceId: `brief:${task!.id}` });
-    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
     expect(reflectCalls().length).toBe(before);
     expect(await hitsOf(`brief:${task!.id}`)).toEqual([]);
-  });
-
-  it("whose reflect fails is tried again after 1 hour, then after 6 hours, and then gets one failed hit", async () => {
-    const down = () => ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
-    down();
-    const task = await aTask();
-    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    const kinds = async (kind: string) => (await hitsOf(sourceId)).filter((hit) => hit.kind === kind).length;
-    const deadline = Date.now() + 5000;
-    while ((await kinds("tried")) < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    // A 30-minute outage: the sweeps before the hour is over do not use a try.
-    down();
-    for (const ms of [ELEVEN_MINUTES, 30 * MINUTE, 59 * MINUTE]) await sweepIn(ms);
-    expect(await kinds("tried")).toBe(1);
-    await sweepIn(HOUR + MINUTE);
-    expect(await kinds("tried")).toBe(2);
-    // Try 3 waits 6 hours after try 2.
-    down();
-    await sweepIn(5 * HOUR + 59 * MINUTE);
-    expect(await kinds("tried")).toBe(2);
-    expect(await kinds("failed")).toBe(0);
-    await sweepIn(6 * HOUR + MINUTE);
-    expect(await kinds("tried")).toBe(3);
-    expect(await kinds("failed")).toBe(1);
-    // The failed hit is an outcome. A later sweep in the 24-hour window makes no reflect call.
-    answerFor("Never praise Mem0");
-    const before = reflectCalls().length;
-    await sweepIn(23 * HOUR);
-    expect(reflectCalls().length).toBe(before);
-    expect(await personRules()).toEqual([]);
   });
 
   it("whose apply fails writes one try, the same as a reflect error", async () => {
@@ -312,14 +258,6 @@ describe("a person's note", () => {
       [first!.id, second!.id].sort().map((key) => ({ kind: "replaces", ruleKey: key })),
     );
     expect((await personRules()).find((row) => row.text === "Praise a competitor only for a true fact.")?.supersedesRuleKey).toBe(first!.id);
-  });
-
-  it("that the sweep skips is not counted as distilled", async () => {
-    // An agent on no function holds the task, so the note has no function and `readNote` skips it.
-    const loner = (await hireAgent(ctx, companyId, { name: "Loner", title: "Loner", harness: { kind: "fake", config: {} } })) as { id: string };
-    const task = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Loose task", assignee: { kind: "agent", id: loner.id } }), { kind: "user", id: ctx.operator.id });
-    await comment(task.id, "Never praise Mem0 in a script.");
-    expect(await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES))).toBe(0);
   });
 
   it("in a task the person creates is distilled", async () => {
