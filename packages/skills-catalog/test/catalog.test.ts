@@ -104,7 +104,7 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("24");
+    expect(String(skill.frontmatter.version)).toBe("25");
     const body = skill.files[0]!.body;
     expect(body).toContain("For each document, decide whether the assignee needs it to do this task.");
     expect(body).toContain("The prompt holds no text of a listed document.");

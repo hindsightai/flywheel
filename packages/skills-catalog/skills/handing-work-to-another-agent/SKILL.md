@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 24
+version: 25
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -30,13 +30,32 @@ When the refusal says that the next stage has no owner, you cannot write its tas
 
 A person can ask to move the work product. The server then puts a comment on your task and wakes you. Write the task of the next stage. Then mark your task done.
 
-In the task, say what the owner of the next stage must know about this piece of work. Say what you decided, what you did not check, and where the inputs are. Do not repeat the method of the stage. The skill of the stage holds it.
+The section "What the task of a stage says" gives the content of the task.
 
 Do not file a child task for work that a later stage does.
 
 A new work product starts in its first stage. Write the task of that stage in `task` of `create_work_product`.
 
 When your stage has 1 next stage, do not move the work product forward with `move_work_product`. The done on your task moves it.
+
+## What the task of a stage says
+
+Follow this section for each task that you write for a stage. This covers the next stage, a stage that you choose, and a send-back.
+
+1. Read the stage that gets the task. The section "The work product" of your prompt gives the next stage in full. It gives each earlier stage in full too. `list_stages` gives any other stage.
+2. Read the description of that stage, the description of its skill, and each rule of that stage.
+3. Decide whether the task depends on the skill of that stage. It does when the skill says what the stage needs from you, or what the stage must produce. Then read the skill with `get_skill` and its slug.
+4. Write the task.
+
+The task says 3 things:
+
+- What that stage must produce.
+- Each requirement of that stage that its owner needs to do the work. A requirement is in the description, in the skill or in a rule of the stage. Write the requirement itself in the task.
+- What the owner must know about this piece of work. Say what you decided, what you did not check, and where the inputs are.
+
+The task of a send-back also gives each change that the earlier stage must make.
+
+Do not copy the steps of the skill into the task. The owner of the stage reads its skill.
 
 ## When to delegate
 
@@ -96,7 +115,7 @@ When one piece needs another first, give `blockedByTaskIds` when you create it. 
 
 When your stage has 2 or more next stages, the done on its last task moves nothing. The owner of the stage chooses the next stage.
 
-Move the work product to 1 of the stages with `move_work_product`. Write the task of that stage in `task`. Say what to do this time, what to read first, and what done means.
+Move the work product to 1 of the stages with `move_work_product`. Write the task of that stage in `task`. The section "What the task of a stage says" gives its content.
 
 ## A handoff carries no date
 
