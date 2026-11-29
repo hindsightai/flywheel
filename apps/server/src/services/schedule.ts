@@ -71,8 +71,16 @@ export function endsBeforeResults(goal: { id: string; endOn: string }, items: re
   return items.some((item) => item.goalId === goal.id && item.startsAt.getTime() + (item.typeId ? (typesById.get(item.typeId)?.resultAfterHours ?? 0) : 0) * HOUR_MS > end);
 }
 
-/** A time in words, such as "2026-11-21 09:00 UTC". */
-export const startWords = (at: Date): string => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/**
+ * A time in words, in the timezone of the function: "Nov 21, 2026, 09:00 MT". The web app writes a day, a 24 hour
+ * clock and the short name of a zone in these forms. A function with no timezone reads in UTC, and the words say UTC.
+ */
+export function startWords(at: Date, timezone: string): string {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: timezone, dateStyle: "medium" }).format(at);
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  const zone = timezone === "UTC" ? "UTC" : (new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "shortGeneric" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? timezone);
+  return `${day}, ${clock} ${zone}`;
+}
 
 /** The open work of a goal that has a start time, the earliest first. */
 export async function plannedOfGoal(db: Executor, companyId: string, goalId: string): Promise<TaskRow[]> {
@@ -107,7 +115,8 @@ export async function scheduleWarningsOf(db: Executor, companyId: string, goal: 
 export async function goalScheduleInWords(db: Executor, companyId: string, goalId: string): Promise<string> {
   const planned = (await plannedOfGoal(db, companyId, goalId)).filter((row) => row.status === "scheduled");
   if (planned.length === 0) return "No work is on the schedule for this goal yet.";
-  return [`Work on the schedule for this goal:`, ...planned.map((row) => `- ${row.title}, starts ${startWords(row.startsAt!)}`)].join("\n");
+  const zone = planned[0]!.businessFunctionId ? await zoneOf(db, planned[0]!.businessFunctionId) : "UTC";
+  return [`Work on the schedule for this goal:`, ...planned.map((row) => `- ${row.title}, starts ${startWords(row.startsAt!, zone)}`)].join("\n");
 }
 
 /** A 400 when a start time is not after now. */

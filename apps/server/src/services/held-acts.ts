@@ -21,6 +21,7 @@ import {
   type GoalWarning,
   type HeldActResult,
   type HypothesisDecide,
+  type MeasureUnit,
   type NorthStarChange,
   type PacingChangeByAgent,
   type RequestEffect,
@@ -35,6 +36,7 @@ import {
 } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findAgent, type AgentRow } from "../repos/agents";
+import { measuresByKeys } from "../repos/facts";
 import { findFunction, findFunctionForUpdate, functionSlugsTaken, type BusinessFunctionRow } from "../repos/business-functions";
 import { findTeam, findTeamBySlug } from "../repos/teams";
 import { findCompanyById, lockCompany } from "../repos/companies";
@@ -52,9 +54,10 @@ import type { PreparedPick, SolutionService } from "./solutions";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
+import { hasCompoundLine, valueWords } from "./pace";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
-import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords } from "./schedule";
+import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords, zoneOf } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
@@ -218,31 +221,51 @@ async function asksInWords(tx: Executor, companyId: string, functionName: string
   return `Agents of the team ask to change the pacing of ${functionName}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
+/** A measure as a person reads it: its name and the unit of its values. Null when the function no longer declares it. */
+type MeasureInWords = { name: string; unit: MeasureUnit } | null;
+async function measureInWords(tx: Executor, businessFunctionId: string, measureKey: string): Promise<MeasureInWords> {
+  const [measure] = await measuresByKeys(tx, businessFunctionId, [measureKey]);
+  return measure ? { name: measure.name, unit: measure.unit } : null;
+}
+
 const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
 const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
 
-/** The north star in words, such as "More sign-ups, read on sign-ups, done at 300". */
-const northStarWords = (fields: NorthStarFields) => `"${fields.statement}", read on ${fields.measureKey}${fields.doneValue === null ? ", with no done value" : `, done at ${fields.doneValue}`}`;
+/** The north star in words: the statement, the name of the measure, and the done value with the unit of the measure. */
+const northStarWords = (fields: NorthStarFields, measure: MeasureInWords) =>
+  `"${fields.statement}". ${measure ? `The measure is "${measure.name}".` : "The measure no longer exists."} ${fields.doneValue === null ? "The north star has no value at which it is done." : `The north star is done at ${valueWords(fields.doneValue, measure?.unit ?? "count")}.`}`;
 
-/** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. */
-async function northStarAsksInWords(tx: Executor, companyId: string, functionName: string, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
+/** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. The card says what each answer does. */
+async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
-  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change)}. The reason: ${ask.reason}`);
-  return `Agents of the team ask to change the north star of ${functionName}. A yes sets the last ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
+  const lines: string[] = [];
+  for (const ask of asks) lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, await measureInWords(tx, fn.id, ask.change.measureKey))} The reason: ${ask.reason}`);
+  return `Agents of the team ask to change the north star of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
 const HYPOTHESIS_SAME = "The hypothesis has these values already. Nothing changed.";
 
-/** A decision in words, such as "held, with the decision: ...". */
-const decisionWords = (change: HypothesisChange) =>
-  `${change.status}${change.decision ? `, with the decision: ${change.decision}` : ""}${change.evidence.length > 0 ? `, with ${change.evidence.length} new ${change.evidence.length === 1 ? "link" : "links"} of evidence` : ""}`;
+/** Each status of a hypothesis as the product shows it, with what it means for a person who does not know the statuses. */
+const STATUS_WORDS: Record<HypothesisChange["status"], string> = {
+  proposed: '"Proposed", which means that no goal or test of the hypothesis runs yet',
+  testing: '"Testing", which means that a goal or a test of the hypothesis runs',
+  held: '"Held", which means that the evidence supports the hypothesis',
+  failed: '"Failed", which means that the evidence speaks against the hypothesis',
+  dropped: '"Dropped", which means that the team stops the test with no answer',
+};
 
-/** The detail of a held decision on a hypothesis: each ask that waits, with the agent's name, the decision and the reason. */
+/** A text of an agent as a sentence: it ends with a period when the agent gave no end mark. */
+const asSentence = (text: string) => (/[.!?]$/u.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** A decision in words: the status with its meaning, and the decision that the agent wrote. A count of evidence gives the person nothing to act on, so it is left out. */
+const decisionWords = (name: string, change: HypothesisChange) => `${STATUS_WORDS[change.status]}.${change.decision ? ` ${name} wrote this decision: ${asSentence(change.decision)}` : ""}`;
+
+/** The detail of a held decision on a hypothesis: each ask that waits, with the agent's name, the decision and the reason. The card says what each answer does. */
 async function hypothesisAsksInWords(tx: Executor, companyId: string, title: string, asks: ReadonlyArray<{ agentId: string; change: HypothesisChange; reason: string }>): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
-  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the hypothesis to ${decisionWords(ask.change)}. The reason: ${ask.reason}`);
-  return `Agents of the team ask to decide the hypothesis "${title}". A yes writes the last ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
+  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the status of the hypothesis to ${decisionWords(names.get(ask.agentId)!, ask.change)} The reason: ${ask.reason}`);
+  return `Agents of the team ask to decide the hypothesis "${title}".\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const GOAL_SET = "The goal is active. No rule holds it.";
@@ -253,41 +276,48 @@ const NOT_OPEN_GOAL = (status: string) => `The goal is ${status}. Only a propose
 /** The sentence of the warning, in the request and for the agent (PRD 4.2). */
 export const ENDS_BEFORE_RESULTS = GOAL_WARNING_WORDS["ends-before-results"];
 
-/** A goal in words: the approach, the line from the start to the target, and the hypothesis it tests. */
-async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "id" | "measureKey" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">): Promise<string> {
+/** A goal in words: the approach, the measure with the start and the target, and the hypothesis it tests. */
+async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "id" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">, measure: MeasureInWords): Promise<string> {
   const hypothesis = await findHypothesis(tx, companyId, goal.hypothesisId);
+  const unit = measure?.unit ?? "count";
   return [
     `The goal: ${goal.approach}`,
-    `The measure ${goal.measureKey} goes from ${goal.startValue} on ${goal.startOn} to ${goal.target} on ${goal.endOn}, on a ${goal.shape} line.`,
+    [
+      measure ? `The team measures the goal with "${measure.name}".` : "The measure of the goal no longer exists.",
+      `The start is ${valueWords(goal.startValue, unit)} on ${goal.startOn}.`,
+      `The target is ${valueWords(goal.target, unit)} on ${goal.endOn}.`,
+      ...(hasCompoundLine(goal) ? ["The team expects a change of the same percent each day."] : []),
+    ].join(" "),
     `It tests the hypothesis "${hypothesis?.title ?? "that no longer exists"}".`,
     await goalScheduleInWords(tx, companyId, goal.id),
   ].join("\n\n");
 }
 
 /** A change of a goal in words, such as "the target to 300 and the end day to 2026-12-31". */
-const fieldsInWords = (fields: GoalFields | null) => {
-  const parts = [fields?.target !== undefined ? `the target to ${fields.target}` : null, fields?.endOn !== undefined ? `the end day to ${fields.endOn}` : null, fields?.approach !== undefined ? `the approach to "${fields.approach}"` : null].filter((part): part is string => part !== null);
+const fieldsInWords = (fields: GoalFields | null, unit: MeasureUnit) => {
+  const parts = [fields?.target !== undefined ? `the target to ${valueWords(fields.target, unit)}` : null, fields?.endOn !== undefined ? `the end day to ${fields.endOn}` : null, fields?.approach !== undefined ? `the text of the goal to "${fields.approach}"` : null].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" and ") : null;
 };
 
-/** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. */
+/** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. The card says what each answer does. */
 async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[]): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
+  const measure = await measureInWords(tx, goal.businessFunctionId, goal.measureKey);
   const lines = asks.map((ask) => {
-    const change = fieldsInWords(ask.change);
+    const change = fieldsInWords(ask.change, measure?.unit ?? "count");
     return `- ${names.get(ask.agentId)} asks to ${change ? `change ${change}` : "set this goal"}. The reason: ${ask.reason}`;
   });
-  const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal. A yes makes it active, and a no declines it." : "Agents of the team ask to change an active goal. The goal keeps its values until the yes.";
+  const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal." : "Agents of the team ask to change an active goal.";
   const warned = warnings.includes("ends-before-results") ? [`Warning: ${ENDS_BEFORE_RESULTS}`] : [];
   // A blank line between the parts, so the card shows each part as its own paragraph.
-  return [lead, await goalInWords(tx, companyId, goal), ...warned, lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  return [lead, await goalInWords(tx, companyId, goal, measure), ...warned, lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
 }
 
-/** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. */
+/** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. The card says what each answer does. */
 async function goalEndAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; status: GoalEnd; reason: string }>): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
-  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to mark the goal ${ask.status}. The reason: ${ask.reason}`);
-  return ["Agents of the team ask to end a goal. A yes writes the last ask.", await goalInWords(tx, companyId, goal), lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to end the goal as ${ask.status}. The reason: ${ask.reason}`);
+  return ["Agents of the team ask to end a goal.", await goalInWords(tx, companyId, goal, await measureInWords(tx, goal.businessFunctionId, goal.measureKey)), lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
 }
 
 const SCHEDULED = (count: number) => `${count === 1 ? "The task is" : `The ${count} tasks are`} on the schedule. No rule holds the change. Each one starts at its time.`;
@@ -298,7 +328,8 @@ const CANCELLED_ON_SCHEDULE = "The task is cancelled. No rule holds the change."
 type ScheduleAsk = Extract<RequestEffect, { kind: "schedule_work" }>["asks"][number];
 
 /** The detail of a held change of the schedule: each ask that waits, with the agent's name, each item with its start, and each move. */
-async function scheduleAsksInWords(tx: Executor, companyId: string, functionName: string, asks: readonly ScheduleAsk[]): Promise<string> {
+async function scheduleAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: readonly ScheduleAsk[]): Promise<string> {
+  const zone = await zoneOf(tx, fn.id);
   const names = new Map<string, string>();
   const nameOf = async (id: string) => {
     if (!names.has(id)) names.set(id, (await findAgent(tx, companyId, id))?.name ?? LEFT_THE_TEAM);
@@ -311,15 +342,15 @@ async function scheduleAsksInWords(tx: Executor, companyId: string, functionName
       lines.push(`- ${asker} asks to put ${ask.items.length === 1 ? "this work" : `these ${ask.items.length} items`} on the schedule:`);
       for (const item of ask.items) {
         const who = item.assignee.kind === "agent" ? await nameOf(item.assignee.id) : "a person";
-        lines.push(`  - ${item.title}, for ${who}, starts ${startWords(new Date(item.startsAt))}`);
+        lines.push(`  - ${item.title}, for ${who}, starts ${startWords(new Date(item.startsAt), zone)}`);
       }
     } else {
       const task = await findTask(tx, companyId, ask.taskId);
       const title = task?.title ?? "a task that no longer exists";
-      lines.push(ask.startsAt === null ? `- ${asker} asks to cancel "${title}".` : `- ${asker} asks to move "${title}" to start ${startWords(new Date(ask.startsAt))}.`);
+      lines.push(ask.startsAt === null ? `- ${asker} asks to cancel "${title}".` : `- ${asker} asks to move "${title}" to start ${startWords(new Date(ask.startsAt), zone)}.`);
     }
   }
-  return `Agents of the team ask to change the schedule of ${functionName}. A yes does each ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
+  return `Agents of the team ask to change the schedule of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -773,7 +804,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         const waiting = waitingEffectOf(open, "change_north_star");
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
@@ -971,7 +1002,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const waiting = waitingEffectOf(open, "schedule_work")?.asks ?? [];
         await requireNoHeldIdentity(tx, companyId, fn, waiting.flatMap((ask) => ("items" in ask ? ask.items : [])), items);
         const asks = [...waiting, { agentId, items }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "done") {
@@ -1006,7 +1037,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return { kind: "done" as const, task: toTask((await findTask(tx, companyId, taskId))!) };
         }
         const asks = [...(waitingEffectOf(open, "schedule_work")?.asks ?? []), { agentId, taskId, startsAt }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "done") {

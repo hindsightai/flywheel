@@ -1,4 +1,4 @@
-import { expectedAt, paceOf, type GoalLine, type Point } from "../../src/services/pace";
+import { expectedAt, hasCompoundLine, paceOf, valueWords, type GoalLine, type Point } from "../../src/services/pace";
 
 /** The pace of a goal, PRD 4.3 and decision 7 of the plan. The far-behind rule compares the projection with the gap. */
 const g: GoalLine = { startValue: 100, target: 200, startOn: "2026-11-01", endOn: "2026-12-01", shape: "linear" };
@@ -74,5 +74,24 @@ describe("paceOf", () => {
     expect(pace.actualRate?.kind).toBe("compound");
     expect(pace.projected).toBeCloseTo(150 * 1.5, 5);
     expect(pace.status).toBe("on-pace");
+  });
+});
+
+describe("valueWords", () => {
+  it("gives each value the unit of its measure", () => {
+    expect(valueWords(50, "percent")).toBe("50%");
+    expect(valueWords(12.345, "percent")).toBe("12.35%");
+    expect(valueWords(125_000, "money_cents")).toBe("$1,250.00");
+    expect(valueWords(90, "seconds")).toBe("90 seconds");
+    expect(valueWords(1, "seconds")).toBe("1 second");
+    expect(valueWords(22_140, "count")).toBe("22,140");
+  });
+});
+
+describe("hasCompoundLine", () => {
+  it("is true only for a compound goal with 2 values over 0", () => {
+    expect(hasCompoundLine({ ...g, shape: "compound" })).toBe(true);
+    expect(hasCompoundLine({ ...g, shape: "compound", startValue: 0 })).toBe(false);
+    expect(hasCompoundLine(g)).toBe(false);
   });
 });

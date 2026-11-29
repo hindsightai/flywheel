@@ -5,7 +5,7 @@ import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCom
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";
-import { createScheduleService, endsBeforeResults } from "../../src/services/schedule";
+import { createScheduleService, endsBeforeResults, startWords } from "../../src/services/schedule";
 
 /** PRD 4.4, 4.5, 5.1 and AC 5, 6 and 9: the lead puts dated work on the schedule with `schedule_work`. */
 
@@ -116,8 +116,11 @@ describe("POST /agents/me/schedule", () => {
     const detail = (held[0]!.payload as { detail: string }).detail;
     for (const [n, startsAt] of starts.entries()) {
       expect(detail).toContain(`Long page ${n + 1}`);
-      expect(detail).toContain(startsAt.slice(0, 10));
+      // The function has no timezone, so the time reads in UTC and the words say UTC.
+      expect(detail).toContain(`starts ${startWords(new Date(startsAt), "UTC")}`);
     }
+    expect(detail).toMatch(/starts [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} UTC/u);
+    expect(detail).not.toContain("A yes");
     expect((await accept(held[0]!.id)).status).toBe(200);
     const made = await ctx.db.select().from(tasks).where(eq(tasks.status, "scheduled"));
     expect(made.map((row) => row.title).sort()).toEqual(["Long page 1", "Long page 2"]);
@@ -151,8 +154,7 @@ describe("POST /agents/me/schedule", () => {
     await schedule([item({ title: "Long page on reading time", startsAt: at(4), goalId: goal.id })]);
     const [held] = await pendingOf("set_goal");
     const detail = (held!.payload as { detail: string }).detail;
-    expect(detail).toContain("Long page on reading time");
-    expect(detail).toContain(at(4).slice(0, 10));
+    expect(detail).toContain(`- Long page on reading time, starts ${startWords(new Date(at(4)), "UTC")}`);
     expect(detail).not.toContain("No work is on the schedule for this goal yet.");
   });
 
@@ -209,6 +211,17 @@ describe("the fields of an item", () => {
     const res = await schedule([item({ deliverableType: null, fields: { "search-term": "x" } })]);
     expect(res.status).toBe(400);
     expect(await refusalOf(res)).toMatchObject({ message: "An item with no deliverable type takes no fields.", details: { field: "items.0.fields" } });
+  });
+
+  it("the held request gives each start in the timezone of the function", async () => {
+    await aCommitment({ timezone: "America/Denver" });
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+    const startsAt = at(3);
+    expect((await schedule([item({ title: "Long page 1", startsAt })], writer)).status).toBe(202);
+    const [held] = await pendingOf("schedule_work");
+    const detail = (held!.payload as { detail: string }).detail;
+    expect(detail).toContain(`Long page 1, for Writer, starts ${startWords(new Date(startsAt), "America/Denver")}`);
+    expect(detail).toMatch(/starts [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} MT/u);
   });
 
   it("with a person's rule on schedule_work, the held request keeps the fields of each item", async () => {
@@ -474,6 +487,14 @@ describe("endsBeforeResults", () => {
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById)).toBe(true);
     expect(endsBeforeResults(goal, [{ goalId: "g2", startsAt: new Date("2027-01-10T09:00:00Z"), typeId: "t-article" }], typesById)).toBe(false);
   });
+  it("writes a start time as the day, the clock and the zone of the function", () => {
+    const at = new Date("2026-11-21T16:00:00Z");
+    expect(startWords(at, "America/Denver")).toBe("Nov 21, 2026, 09:00 MT");
+    expect(startWords(at, "UTC")).toBe("Nov 21, 2026, 16:00 UTC");
+    // The day is the day of the zone: 01:00 UTC is the evening before in Denver.
+    expect(startWords(new Date("2026-11-22T01:00:00Z"), "America/Denver")).toBe("Nov 21, 2026, 18:00 MT");
+  });
+
   it("ends the goal at the end of its end day in the function's timezone", () => {
     // 2026-12-02 01:00 UTC is 2026-12-01 19:00 in Chicago, so the goal has not ended there yet.
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById, "America/Chicago")).toBe(false);

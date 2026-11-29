@@ -65,9 +65,9 @@ describe("a held tool call", () => {
     // The kind of rule first, then the rule in the person's words, then why this call matched it.
     expect(screen.getByTestId("held-rule-words")).toHaveTextContent('A rule holds every call of a tool that can delete or overwrite data. It says: "Ask me before you delete or overwrite anything outside Hindsight OS."');
     expect(screen.getByTestId("held-rule-words").nextElementSibling).toHaveTextContent("This tool can run any code. Code can delete or overwrite data.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: Editor runs this call one time, with the values below. The rule asks you again before the next call.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking: Editor runs this call. Hindsight OS adds a rule that lets the team run code in Composio without asking. You can remove it in the team's rules.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: the call does not run. Editor is told, and this task closes.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: the call runs one time. The rule asks you again before the next call.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking for this tool: the call runs. Hindsight OS adds a rule that lets the team run code in Composio without asking. You can remove it in the team's rules.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: the call does not run.");
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can run any code");
     expect(screen.getByTestId("held-code").textContent).toBe(CODE);
     // A code runner is not said to be beyond undo, and it does not say it deletes.
@@ -222,7 +222,7 @@ describe("a held tool call", () => {
     expect(await screen.findByRole("heading", { name: "Editor wants to send email in Gmail" })).toBeInTheDocument();
     expect(screen.getByTestId("held-why")).toHaveTextContent("A rule asks you the first time the team uses each tool.");
     expect(screen.getByTestId("held-why")).toHaveTextContent("This is the first time the team uses this tool, so the rule asks you once.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Editor runs this call one time, with the values below. After this, the team uses this tool without asking you.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: the call runs one time. After this, the team uses this tool without asking you.");
     // The yes already stops the asking, so the card offers no second answer that does the same.
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
@@ -304,7 +304,7 @@ describe("a call that the tool's setting held", () => {
   it("says what Approve and allow this tool does, and offers Decline, Approve and allow this tool and Approve once", async () => {
     const calls = open(asked(), [], teamRoutes);
     expect(await screen.findByTestId("held-allow")).toHaveTextContent('Approve and allow this tool: the call runs. "delete page" is set to Allow for Video Production. You can change it in Tools.');
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: Editor runs this call one time, with the values below.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: the call runs one time.");
     expect(screen.getByTestId("held-answer")).not.toHaveTextContent("The rule asks you again");
     const buttons = within(screen.getByTestId("form-actions")).getAllByRole("button").map((button) => button.textContent);
     expect(buttons).toEqual(["Decline", "Approve and allow this tool", "Approve once"]);
@@ -371,8 +371,8 @@ describe("a held hire", () => {
     expect(await screen.findByRole("heading", { name: "Editor wants to hire Ana as Writer" })).toBeInTheDocument();
     expect(screen.getByTestId("held-reason")).toHaveTextContent('With the hire, Editor wrote: "The plan needs a second writer."');
     expect(screen.getByTestId("held-why")).toHaveTextContent('A rule holds every hire by an agent. It says: "Ask me before you hire."');
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Ana joins the team and starts work at once.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: Ana is not hired. Editor is told, and this task closes.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Ana joins the team and starts work.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: Ana is not hired.");
     expect(screen.getByText("Ana writes the articles.")).toBeInTheDocument();
   });
 

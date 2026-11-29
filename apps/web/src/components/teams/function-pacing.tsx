@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { PACING_DEFAULTS, PACING_LABELS, PacingSettings, type Agent, type BusinessFunction, type BusinessFunctionPatch, type PacingChange } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, PACING_LABELS, PACING_SHARES, PacingSettings, type Agent, type BusinessFunction, type BusinessFunctionPatch, type PacingChange } from "@hindsight-os/shared";
 import { Button, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { useChangeFunctionPacing } from "@/lib/api/teams";
@@ -14,13 +14,11 @@ import { Field, fieldControlProps } from "@/components/field";
 
 type PacingKey = keyof typeof PACING_LABELS;
 const PACING_KEYS = Object.keys(PACING_LABELS) as PacingKey[];
-/** The settings that are a share. The screen shows them as a percent. */
-const PERCENT_KEYS: ReadonlySet<PacingKey> = new Set(["farBehindShare"]);
 /** The value of "Who reads results" that means the lead. An agent id is a UUID, so it never matches. */
 const THE_LEAD = "lead";
 
 const toPercent = (share: number) => Math.round(share * 10_000) / 100;
-const shown = (key: PacingKey, value: number) => (PERCENT_KEYS.has(key) ? toPercent(value) : value);
+const shown = (key: PacingKey, value: number) => (PACING_SHARES.has(key) ? toPercent(value) : value);
 
 /**
  * The value a draft stands for, in the unit of the setting. Null when the draft is not a number. A percent goes back
@@ -30,7 +28,7 @@ function valueOf(key: PacingKey, draft: string): number | null {
   if (draft.trim() === "") return null;
   const value = Number(draft);
   if (!Number.isFinite(value)) return null;
-  return PERCENT_KEYS.has(key) ? Math.round(value * 100) / 10_000 : value;
+  return PACING_SHARES.has(key) ? Math.round(value * 100) / 10_000 : value;
 }
 
 /** Whether a draft differs from the stored value, compared in the unit the screen shows. */
@@ -88,7 +86,7 @@ export function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunct
     const range = rangeOf(key);
     if (value === null || !PacingSettings.shape[key].safeParse(value).success) {
       const { suffix, values } = boundsMessage(range.min, range.max);
-      errors[key] = t(`${PERCENT_KEYS.has(key) ? "pacingPercentRange" : "pacingRange"}${suffix}`, values);
+      errors[key] = t(`${PACING_SHARES.has(key) ? "pacingPercentRange" : "pacingRange"}${suffix}`, values);
     } else if (changed(key, drafts[key], fn.pacing[key])) {
       pacing[key] = value;
     }
@@ -148,7 +146,7 @@ export function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunct
             const id = `${headingId}-${key}`;
             const range = rangeOf(key);
             const value = formatCount(shown(key, PACING_DEFAULTS[key]));
-            const hint = t(PERCENT_KEYS.has(key) ? "pacingDefaultPercent" : "pacingDefault", { value });
+            const hint = t(PACING_SHARES.has(key) ? "pacingDefaultPercent" : "pacingDefault", { value });
             return (
               <Field key={key} id={id} label={t(`pacing.${key}`)} hint={hint} error={errors[key]}>
                 <Input
@@ -157,7 +155,7 @@ export function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunct
                   inputMode={range.whole ? "numeric" : "decimal"}
                   min={inputBound(range.min)}
                   max={inputBound(range.max)}
-                  step={PERCENT_KEYS.has(key) ? "any" : 1}
+                  step={PACING_SHARES.has(key) ? "any" : 1}
                   value={drafts[key]}
                   onChange={(e) => setDrafts((current) => ({ ...current, [key]: e.target.value }))}
                   {...fieldControlProps(id, { error: errors[key], hint })}

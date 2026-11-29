@@ -40,11 +40,14 @@ export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string
   outcomePromptChars: "Most characters of the north star and the goals in a prompt",
 };
 
-/** A change in words, such as "Days the team plans ahead to 21". The keys keep the order of `PACING_LABELS`. */
+/** The settings whose value is a share from 0 to 1. A person reads a share as a percent, as the settings of the function show it. */
+export const PACING_SHARES: ReadonlySet<keyof typeof PACING_DEFAULTS> = new Set(["farBehindShare"]);
+
+/** A change in words, such as "Days the team plans ahead to 21". A share reads as a percent. The keys keep the order of `PACING_LABELS`. */
 export function pacingWords(change: Partial<Record<string, number>>): string {
   return (Object.keys(PACING_LABELS) as Array<keyof typeof PACING_LABELS>)
     .filter((key) => change[key] !== undefined)
-    .map((key) => `${PACING_LABELS[key]} to ${change[key]}`)
+    .map((key) => `${PACING_LABELS[key]} to ${PACING_SHARES.has(key) ? `${Number((change[key]! * 100).toFixed(2))}%` : change[key]}`)
     .join(", ");
 }
 

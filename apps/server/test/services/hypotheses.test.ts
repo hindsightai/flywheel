@@ -163,6 +163,11 @@ describe("PATCH /agents/me/hypotheses/{id}", () => {
       ruleId: rule.id,
       effect: { kind: "decide_hypothesis", hypothesisId: made.id, businessFunctionId: functionId, change: { status: "failed" }, asks: [{ agentId: writer.id, change: { status: "held" } }, { agentId: lead.id, change: { status: "failed" } }] },
     });
+    // The person reads each status with its meaning. The card says what each answer does, in the words of its buttons.
+    const detail = (held[0]!.payload as { detail: string }).detail;
+    expect(detail).toContain('- Writer asks to set the status of the hypothesis to "Held", which means that the evidence supports the hypothesis. Writer wrote this decision: Readers rose 14 percent. The reason: Above the spread.');
+    expect(detail).toContain('- Editor asks to set the status of the hypothesis to "Failed", which means that the evidence speaks against the hypothesis. Editor wrote this decision: The rise came from one page. The reason: One page made all of it.');
+    expect(detail).not.toContain("A yes");
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held[0]!.id}/accept`, {})).status).toBe(200);
     expect(await rowOf(made.id)).toMatchObject({ status: "failed", decision: "The rise came from one page." });
   });

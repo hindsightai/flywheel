@@ -1,4 +1,4 @@
-import type { GoalShape, PacingSettings, PaceRate, PaceStatus } from "@hindsight-os/shared";
+import type { GoalShape, MeasureUnit, PacingSettings, PaceRate, PaceStatus } from "@hindsight-os/shared";
 
 /**
  * The pace of a goal, PRD 4.3. The functions here are pure. The caller passes the settled points of the last
@@ -60,6 +60,16 @@ export function paceOf(g: GoalLine, points: readonly Point[], today: string, s: 
 
 /** A number as a person or an agent reads it: at most two decimals. */
 export const numberWords = (value: number): string => String(Number(value.toFixed(2)));
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const amount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+/** A value of a measure with its unit, as a person reads it: "50%", "$10.00", "90 seconds" or "22,140". A count has no unit. */
+export const valueWords = (value: number, unit: MeasureUnit): string =>
+  unit === "percent" ? `${amount.format(value)}%` : unit === "money_cents" ? money.format(value / 100) : unit === "seconds" ? `${amount.format(value)} ${value === 1 ? "second" : "seconds"}` : amount.format(value);
+
+/** True when the line of the goal is the fixed-rate curve. A compound goal through 0 or a negative value has a linear line. */
+export const hasCompoundLine = (g: Pick<GoalLine, "startValue" | "target" | "shape">): boolean => g.shape === "compound" && compoundOk(g.startValue, g.target);
 
 /** A rate in words. Linear: the change a day. Compound: the growth a day in percent. */
 export const rateWords = (rate: Rate | null): string => (rate === null ? "not known" : rate.kind === "compound" ? `${numberWords(rate.rate * 100)}% growth a day` : `${numberWords(rate.rate)} a day`);

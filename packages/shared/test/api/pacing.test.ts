@@ -57,4 +57,9 @@ describe("the words of the settings", () => {
     expect(Object.keys(PACING_LABELS).sort()).toEqual(Object.keys(PACING_DEFAULTS).sort());
     expect(pacingWords({ reviewEveryDays: 14, planAheadDays: 21 })).toBe("Days the team plans ahead to 21, Days between strategy reviews to 14");
   });
+
+  it("give a share as a percent, as the settings of the function show it", () => {
+    expect(pacingWords({ farBehindShare: 0.5 })).toBe("Share of the gap under which a goal is far behind to 50%");
+    expect(pacingWords({ farBehindShare: 0.125 })).toBe("Share of the gap under which a goal is far behind to 12.5%");
+  });
 });

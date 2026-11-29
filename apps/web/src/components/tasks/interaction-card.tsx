@@ -14,7 +14,7 @@ import { AskOnce } from "@/components/teams/ask-once";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
-import { HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
+import { ActAnswers, HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { StopAskingConfirm, TrustOffer, stoppedAskingKey, type OfferedRule } from "@/components/teams/stop-asking";
 import { BlockedRequest } from "@/components/tasks/blocked-request";
@@ -149,6 +149,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
       {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
+      {effect && !held ? <ActAnswers effect={effect} /> : null}
       {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">

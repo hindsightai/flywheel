@@ -109,6 +109,11 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(await active()).toMatchObject({ measureKey: "readers" });
     const [request] = await requests();
     expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_north_star", businessFunctionId: functionId, change: { statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 }, agentId: lead.id } } });
+    // The person reads the name of the measure. The card says what each answer does, in the words of its buttons.
+    const detail = (request!.payload as { detail: string }).detail;
+    expect(detail).toContain("Agents of the team ask to change the north star of Site.");
+    expect(detail).toContain('- Editor asks to set the north star to "More sign-ups". The measure is "Sign-ups". The north star is done at 300. The reason: ');
+    for (const words of ["read on sign-ups", "A yes"]) expect(detail, words).not.toContain(words);
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
     expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 });
   });

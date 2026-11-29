@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, heldRequestFacts, heldSettingWords, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type Rule, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, heldSettingWords, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type RequestEffect, type Rule, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCan } from "@/lib/api/me";
@@ -228,8 +228,8 @@ function AllowSettingWords({ facts, answers, team }: { facts: Extract<HeldReques
   );
 }
 
-/** The words of "Approve and stop asking for this tool": who runs the call, the rules Hindsight OS adds, and where they go. */
-function AllowWords({ agent, facts, answers, slug }: { agent: string; facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; answers: ToolCallAnswers; slug: string | null }) {
+/** The words of "Approve and stop asking for this tool": the call runs, the rules Hindsight OS adds, and where they go. */
+function AllowWords({ facts, answers, slug }: { facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; answers: ToolCallAnswers; slug: string | null }) {
   const t = useTranslations("interactions.held");
   const where = { tool: facts.tool, connection: facts.connectionName, count: answers.ruleCount };
   // A team scope writes one rule for each function of the team. A call that runs several tools writes one for each tool.
@@ -242,7 +242,7 @@ function AllowWords({ agent, facts, answers, slug }: { agent: string; facts: Ext
         : t(facts.runsCode ? "allowOneCode" : "allowOne", where);
   return (
     <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-allow">
-      {t("approveAllow", { agent })} {lead}{" "}
+      {t(answers.everyTool ? "approveAllowConnection" : "approveAllow")} {lead}{" "}
       {answers.scope === "organization" ? (
         <>
           {t("allowWhereOrganization", { count: answers.ruleCount })}{" "}
@@ -303,6 +303,49 @@ export function RuleSection({ act, text, href, yours }: { act: ActKind; text: st
     <section className="flex flex-col gap-1.5" data-testid="held-rule">
       <Heading>{t("whyHeldHeading")}</Heading>
       <RuleWords act={act} text={text} href={href} yours={yours} />
+    </section>
+  );
+}
+
+/** The held acts whose card says what each answer does, with the 2 lines of each one. A goal has 2 pairs. */
+const ACT_ANSWERS = {
+  set_goal: ["approveNewGoal", "declineNewGoal"],
+  change_goal: ["approveGoalChange", "declineGoalChange"],
+  decide_goal: ["approveGoalEnd", "declineGoalEnd"],
+  change_north_star: ["approveNorthStar", "declineNorthStar"],
+  decide_hypothesis: ["approveHypothesis", "declineHypothesis"],
+  change_pacing: ["approvePacing", "declinePacing"],
+  schedule_work: ["approveSchedule", "declineSchedule"],
+} as const;
+
+/**
+ * The 2 lines of a held act, or null for an act with none. A request for a new goal holds the ask that set the goal,
+ * and that ask has no change. A request with changes only is a change of an active goal.
+ */
+function answerLinesOf(effect: RequestEffect): readonly [approve: string, decline: string] | null {
+  if (effect.kind === "set_goal") return ACT_ANSWERS[effect.asks.some((ask) => ask.change === null) ? "set_goal" : "change_goal"];
+  return effect.kind in ACT_ANSWERS ? ACT_ANSWERS[effect.kind as keyof typeof ACT_ANSWERS] : null;
+}
+
+/**
+ * What each answer does to an act that a rule holds: a goal, the north star, a hypothesis, the pacing or the schedule.
+ * Each line starts with the word on its button. The words of the server say only what the agents ask.
+ *
+ * An approve of the end of a goal, of the north star or of a hypothesis writes the last ask, and the effect holds that
+ * ask. The line gives the value of that ask. An approve of a goal, of the pacing or of the schedule writes every ask.
+ */
+export function ActAnswers({ effect }: { effect: RequestEffect }) {
+  const t = useTranslations("interactions.held");
+  const status = useTranslations("outcome.hypotheses.status");
+  const lines = answerLinesOf(effect);
+  if (!lines) return null;
+  const written =
+    effect.kind === "decide_goal" ? { status: effect.status } : effect.kind === "change_north_star" ? { statement: effect.change.statement } : effect.kind === "decide_hypothesis" ? { status: status(effect.change.status) } : {};
+  return (
+    <section className="flex flex-col gap-1.5" data-testid="held-answer">
+      <Heading>{t("answerHeading")}</Heading>
+      <p className="text-[13px] leading-[19px] text-foreground">{t(lines[0], written)}</p>
+      <p className="text-[13px] leading-[19px] text-foreground">{t(lines[1])}</p>
     </section>
   );
 }
@@ -369,9 +412,9 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
         <Heading>{t("answerHeading")}</Heading>
         {facts.kind === "tool_call" ? (
           <>
-            <p className="text-[13px] leading-[19px] text-foreground">{t(facts.remembers ? "approveRemembers" : facts.ruleAct === "delete_outside" ? "approveOnce" : "approveOnceOnly", { agent })}</p>
-            {answers.canAllow ? answers.setting ? <AllowSettingWords facts={facts} answers={answers} team={team} /> : <AllowWords agent={agent} facts={facts} answers={answers} slug={slug} /> : null}
-            <p className="text-[13px] leading-[19px] text-foreground">{t("declineTool", { agent })}</p>
+            <p className="text-[13px] leading-[19px] text-foreground">{t(facts.remembers ? "approveRemembers" : facts.ruleAct === "delete_outside" ? "approveOnce" : "approveOnceOnly")}</p>
+            {answers.canAllow ? answers.setting ? <AllowSettingWords facts={facts} answers={answers} team={team} /> : <AllowWords facts={facts} answers={answers} slug={slug} /> : null}
+            <p className="text-[13px] leading-[19px] text-foreground">{t("declineTool")}</p>
             {answers.settingAsks ? (
               <p className="text-[13px] leading-[19px] text-muted-foreground">
                 {t("toolSettingAsks")}{" "}
@@ -387,7 +430,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
         ) : (
           <>
             <p className="text-[13px] leading-[19px] text-foreground">{t("approveHire", { name: facts.name })}</p>
-            <p className="text-[13px] leading-[19px] text-foreground">{t("declineHire", { name: facts.name, agent })}</p>
+            <p className="text-[13px] leading-[19px] text-foreground">{t("declineHire", { name: facts.name })}</p>
           </>
         )}
       </section>

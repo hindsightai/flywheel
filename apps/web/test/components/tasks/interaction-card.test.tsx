@@ -177,8 +177,9 @@ describe("InteractionCard", () => {
   /** PRD 4.2: the request of a proposed goal shows the goal, its hypothesis, its scheduled work and the warning. A no declines it. */
   it("shows a held goal with its hypothesis, its scheduled work and the warning, and offers a decline in place of a change", async () => {
     const detail = [
-      "Agents of the team ask to set a goal. A yes makes it active, and a no declines it.",
+      "Agents of the team ask to set a goal.",
       "The goal: Two long pages each week.",
+      'The team measures the goal with "Readers". The start is 100 on 2026-11-01. The target is 200 on 2026-12-01.',
       'It tests the hypothesis "Longer pages keep readers".',
       "No work is on the schedule for this goal yet.",
       "Warning: This goal ends before the results of its work can be read.",
@@ -190,9 +191,57 @@ describe("InteractionCard", () => {
     });
     const calls = open(goal);
     for (const words of ["The goal: Two long pages each week.", 'It tests the hypothesis "Longer pages keep readers".', "No work is on the schedule for this goal yet.", "Warning: This goal ends before the results of its work can be read."]) expect(screen.getByTestId("markdown")).toHaveTextContent(words);
+    expect(screen.getByTestId("markdown")).toHaveTextContent('The team measures the goal with "Readers". The start is 100 on 2026-11-01. The target is 200 on 2026-12-01.');
+    // The card says what each button does. The words of the server say only what the agents ask.
+    const answers = screen.getByTestId("held-answer");
+    expect(answers).toHaveTextContent("What your answer does");
+    expect(answers).toHaveTextContent("Approve: the team starts work on this goal.");
+    expect(answers).toHaveTextContent("Decline: the team does not work on this goal.");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
+  });
+
+  it("says what each answer does to a change of an active goal", () => {
+    const detail = ["Agents of the team ask to change an active goal.", "The goal: Two long pages each week.", "- Writer asks to change the target to 300. The reason: Readers rose faster."].join("\n\n");
+    const fields = { target: 300 };
+    open(interaction({ kind: "approve", title: "Change a goal: Site", payload: { title: "Change a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.project, goalId: ids.task1, change: fields, agentId: ids.writer, reason: "Readers rose faster.", asks: [{ agentId: ids.writer, change: fields, reason: "Readers rose faster." }] } } }));
+    const answers = screen.getByTestId("held-answer");
+    expect(answers).toHaveTextContent("Approve: the goal changes as shown above.");
+    expect(answers).toHaveTextContent("Decline: the goal stays as it is.");
+    expect(answers).not.toHaveTextContent("starts work on this goal");
+  });
+
+  /** The card of each of these held acts says what Approve and Decline do. The words of the server say only what the agents ask. */
+  it.each([
+    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }, "Approve: the settings change as shown above.", "Decline: the settings stay as they are."],
+    ["change_north_star", { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", measureKey: "readers", doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", measureKey: "readers", doneValue: null }, reason: "Readers matter more." }] }, 'Approve: the team works toward "More readers".', "Decline: the north star stays as it is."],
+    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }, "Approve: the hypothesis is marked Held.", "Decline: the hypothesis stays as it is."],
+    ["decide_goal", { kind: "decide_goal", businessFunctionId: ids.project, goalId: ids.task1, status: "met", agentId: ids.writer, reason: "Readers reached 200.", asks: [{ agentId: ids.writer, status: "met", reason: "Readers reached 200." }] }, "Approve: the goal ends as met.", "Decline: the team keeps working on this goal."],
+    ["schedule_work", { kind: "schedule_work", businessFunctionId: ids.project, agentId: ids.writer, asks: [{ agentId: ids.writer, taskId: ids.task1, startsAt: null }] }, "Approve: the schedule changes as shown above.", "Decline: the schedule stays as it is."],
+  ])("says what each answer does on a held %s", (_kind, effect, approve, decline) => {
+    open(interaction({ kind: "approve", title: "A held act", payload: { title: "A held act", detail: "The lead asks.", effect } }));
+    const answers = screen.getByTestId("held-answer");
+    expect(answers).toHaveTextContent("What your answer does");
+    expect(answers).toHaveTextContent(approve);
+    expect(answers).toHaveTextContent(decline);
+    // The person does not need the inner workings of the team: who is told, which task closes, whose ask it is.
+    expect(answers).not.toHaveTextContent(/is told|task closes|the ask of/u);
+  });
+
+  it("with 2 asks, the approve line gives the value of the ask that an approve writes", () => {
+    const asks = [
+      { agentId: ids.writer, status: "met", reason: "Readers reached 200." },
+      { agentId: ids.cmo, status: "dropped", reason: "The site moved." },
+    ];
+    open(interaction({ kind: "approve", title: "End a goal: Site", payload: { title: "End a goal: Site", detail: "Agents of the team ask to end a goal.", effect: { kind: "decide_goal", businessFunctionId: ids.project, goalId: ids.task1, status: "dropped", agentId: ids.cmo, reason: "The site moved.", asks } } }));
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: the goal ends as dropped.");
+  });
+
+  it("gives no answer section to a held act with no lines for it", () => {
+    open(interaction({ kind: "approve", title: "Turn testing on: Site", payload: { title: "Turn testing on: Site", detail: "The lead asks to turn testing on for Site.", effect: { kind: "change_testing", businessFunctionId: ids.project, tests: true, agentId: ids.writer, reason: "The team has 2 openings to compare." } } }));
+    expect(screen.queryByTestId("held-answer")).toBeNull();
   });
 
   /** The server refuses a change on these held acts with 409. The card offers a decline in its place. */
