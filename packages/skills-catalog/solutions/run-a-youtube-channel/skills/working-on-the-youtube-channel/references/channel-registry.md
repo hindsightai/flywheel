@@ -15,8 +15,8 @@ One channel, one entry. The registry is the `targets` document of the team. The 
 - The work in progress cap: how many finished videos may wait before the team stops starting new ones.
 - The status: being set up, running, or paused.
 - The budget the channel may spend in a period, and on what.
-- The payout steps that need the person (the AdSense payment link, other payout details), each with its status.
-- Why: the person's answer, or the numbers behind the last change.
+- The payout steps that need the boss (the AdSense payment link, other payout details), each with its status.
+- Why: the boss's answer, or the numbers behind the last change.
 
 An entry that cannot answer one of these is not finished. Say which line is missing. Do not guess it.
 
@@ -30,7 +30,7 @@ An entry that cannot answer one of these is not finished. Say which line is miss
 
 The team lead writes the registry. Nobody else changes a line of it.
 
-The subject, the format and the cadence come from the person who owns the channel. The team lead records what that person decided. When the person gave no answer, the team lead proposes one in the plan, and records it when the plan is accepted.
+The subject, the format and the cadence come from the boss, who owns the channel. The team lead records what the boss decided. When the boss gave no answer, the team lead proposes one in the plan, and records it when the plan is accepted.
 
 A change the work needs is asked for, with the reason and what the change would let the team do.
 

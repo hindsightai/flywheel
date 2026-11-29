@@ -220,7 +220,7 @@ const definition: SolutionInput = {
         role: "editor",
         reason: "Makes the video, from script to render, so the cadence holds.",
         charter:
-          "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the person how to make a video. Read references/role-editor.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
+          "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the boss how to make a video. Read references/role-editor.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       },
       {
         role: "reviewer",
@@ -232,11 +232,11 @@ const definition: SolutionInput = {
         role: "publisher",
         reason: "Gets each video out at its slot and reads what it did.",
         charter:
-          "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the person. Read references/role-publisher.md of working-on-the-youtube-channel with get_skill, and follow it.",
+          "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the boss. Read references/role-publisher.md of working-on-the-youtube-channel with get_skill, and follow it.",
       },
     ],
     unknowns: [
-      "Which subject and format the person wants. The first answer names them.",
+      "Which subject and format the boss wants. The first answer names them.",
       "Which hooks, lengths and topics hold viewers on this channel. A test of one choice at a time shows it.",
       "How many slots a day the team fills at this quality. The first two weeks show it.",
       "Which tools the organization already pays for. The Producer reads the connectors before it asks for new ones.",
@@ -245,7 +245,7 @@ const definition: SolutionInput = {
       "Every slot the channel set has an approved video, or a written reason.",
       "Every claim in a video is on its fact sheet.",
       "Views a day grow week on week for 4 weeks.",
-      "The person approves at least 2 of 3 videos with no change.",
+      "The boss approves at least 2 of 3 videos with no change.",
     ],
   },
   roles: [
@@ -261,7 +261,7 @@ const definition: SolutionInput = {
       job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
-        "The person's answers in \"What the person told the team\" name its handle, its subject, its format and its goal.",
+        "The boss's answers in \"What the boss told the team\" name its handle, its subject, its format and its goal.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
@@ -270,9 +270,9 @@ const definition: SolutionInput = {
         "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
-        "The person's answer to \"How often should the channel publish, and when?\" sets the cadence. Before you",
+        "The boss's answer to \"How often should the channel publish, and when?\" sets the cadence. Before you",
         "call request_plan_approval, set the promise with set_cadence from that answer. Then set the",
-        "schedule of each routine with update_routine, so that each routine fits the cadence. When the person gave",
+        "schedule of each routine with update_routine, so that each routine fits the cadence. When the boss gave",
         "no cadence, propose one in the plan and set it the same way.",
         "",
         "Read references/role-producer.md of working-on-the-youtube-channel with get_skill before your first task, and",
@@ -285,8 +285,8 @@ const definition: SolutionInput = {
         "",
         "The team makes every video on this machine with the media tools. The local voice narrates at no cost. A",
         "paid voice is optional: suggest one with suggest_connection and the kind voice only when the numbers say",
-        "the voice holds the channel back. Never ask the person how to make, render or narrate a video. Only the",
-        "Google sign-in and the payout details need the person.",
+        "the voice holds the channel back. Never ask the boss how to make, render or narrate a video. Only the",
+        "Google sign-in and the payout details need the boss.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -528,7 +528,7 @@ const definition: SolutionInput = {
         title: "What does your business sell?",
         detail: "A link to the site, the product or the service.",
         field: { kind: "text" },
-        default: "The lead finds the offer on the organization's site. It asks a person only when it finds none.",
+        default: "The lead finds the offer on the organization's site. It asks the boss only when it finds none.",
         leadDecides: true,
       },
       {

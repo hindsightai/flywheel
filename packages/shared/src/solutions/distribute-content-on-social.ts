@@ -96,7 +96,7 @@ const definition: SolutionInput = {
   plan: {
     firstLook: "Read the place where the organization publishes its work. Say what it published in the last month and who it is for.",
     achieve: [
-      "Each piece the organization publishes reaches people on each channel the person named.",
+      "Each piece the organization publishes reaches people on each channel the boss named.",
       "The measure: engagement on our posts each week, read on each channel.",
     ],
     measures: [
@@ -144,15 +144,15 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Where the organization publishes its work. The person's answer names it.",
-      "Which channels the person wants each piece on. The person's answer names them.",
+      "Where the organization publishes its work. The boss's answer names it.",
+      "Which channels the boss wants each piece on. The boss's answer names them.",
       "Which points of a piece draw engagement on each channel. The first four weekly reviews show it.",
       "Which hour of the day reaches the most people. The post record shows it after a month.",
     ],
     good: [
       "Each new published piece has a version for each channel within one week.",
       "No more than 1 slot in 10 is skipped.",
-      "The person approves at least 8 of 10 versions with no change.",
+      "The boss approves at least 8 of 10 versions with no change.",
       "Engagement per post rises for four weeks in a row.",
     ],
   },
@@ -170,13 +170,13 @@ const definition: SolutionInput = {
       job: "Owns the schedule: which published piece goes to which channel and in which slot, the sign-off and the posting.",
       charter: [
         "You are the Distribution lead of the {{team_name}} team. You get the organization's published work seen.",
-        "The person's answers in \"What the person told the team\" name the published work and the channels.",
+        "The boss's answers in \"What the boss told the team\" name the published work and the channels.",
         "",
         "You post only versions of work the organization already published.",
         "You pick no subject of your own. You do not answer replies or comments on our posts.",
         "",
         "You keep the schedule. Read the published work named in the answers each day.",
-        "Add each new piece to the schedule, with one version for each channel the person named.",
+        "Add each new piece to the schedule, with one version for each channel the boss named.",
         "Give each version its slot. A copy of one version on another channel reads as copied.",
         "",
         "You pick the next version. File one Social post task for it.",
@@ -324,7 +324,7 @@ const definition: SolutionInput = {
         title: "Where does the organization publish its work?",
         detail: "The site, the feed or the account where each new piece appears.",
         field: { kind: "text" },
-        default: "The lead finds the organization's site and its feed. It asks a person only when it finds none.",
+        default: "The lead finds the organization's site and its feed. It asks the boss only when it finds none.",
         leadDecides: true,
       },
       {

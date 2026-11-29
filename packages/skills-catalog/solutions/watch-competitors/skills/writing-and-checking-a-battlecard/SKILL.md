@@ -1,7 +1,7 @@
 ---
 name: writing-and-checking-a-battlecard
 description: "Open this when you research, write or review a battlecard. Read here which parts the card holds and in which order, how to source every claim, and what stays off the card."
-version: 4
+version: 5
 tags: [solution, sales, writing]
 ---
 
@@ -17,7 +17,7 @@ Rewrite only what changed. A rewrite of the whole card hides from the reviewer w
 
 ## What to research
 
-Read what the person said a seller may claim before you choose what to read. Do not research a subject the card may not carry.
+Read what the boss said a seller may claim before you choose what to read. Do not research a subject the card may not carry.
 
 Read the documentation of both products on the capabilities the buyer chooses between. Read ours first, then theirs, on the same points. A home page and a pricing page say what a product costs and how it is sold. The documentation says what it does.
 
@@ -107,7 +107,7 @@ A comparison with a feature we have not shipped.
 
 The card holds only what a seller reads to a customer. Every line on it is a line a seller may say.
 
-The team's notes stay off the card. Who signed it off, what waits on a review, what the draft changed, which source is still to check, and what the person still has to approve are notes for the team. Put each one in a comment or a document on the card task.
+The team's notes stay off the card. Who signed it off, what waits on a review, what the draft changed, which source is still to check, and what the boss still has to approve are notes for the team. Put each one in a comment or a document on the card task.
 
 Read the card once more before you hand it on. Delete every line that speaks to the team and not to the seller.
 

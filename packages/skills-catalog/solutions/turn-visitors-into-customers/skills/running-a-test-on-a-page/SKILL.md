@@ -1,7 +1,7 @@
 ---
 name: running-a-test-on-a-page
 description: "Open this when you design a test of 2 versions with 1 number that decides. Read here how long to run the test, and when a result is a result."
-version: 2
+version: 3
 tags: [solution, experiment]
 ---
 
@@ -49,7 +49,7 @@ A test that could not be read, because the window was too short or the arms reco
 
 ## Who decides
 
-You say which arm won, how strongly, and what you recommend. The rules say whether a person decides what stays on the site.
+You say which arm won, how strongly, and what you recommend. The rules say whether the boss decides what stays on the site.
 
 ## The record
 

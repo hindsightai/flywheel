@@ -77,10 +77,10 @@ const definition: SolutionInput = {
    * person's answer, and the person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
    */
   plan: {
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the person names.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the boss names.",
     achieve: [
       "Sellers answer each competitor question in a call with a claim that holds up.",
-      "The measure: cards the person approves with no change, as a share of the cards published.",
+      "The measure: cards the boss approves with no change, as a share of the cards published.",
     ],
     measures: [
       "Cards a seller trusts = competitors covered × claims that hold up on each card.",
@@ -92,7 +92,7 @@ const definition: SolutionInput = {
         measure: "Claims that hold up",
         delivers: "A sourced check on each card: what the competitor and we document on the points a buyer chooses between.",
         ownerRole: "watcher",
-        how: "Start from the person's limits on what a seller may claim. Read the competitor's documentation, changelog and source on each point. Then read our documentation on the same point. Documentation and source outrank home, pricing and blog pages. Name the edition each page covers. Mark a claim that no public page confirms as unverified.",
+        how: "Start from the boss's limits on what a seller may claim. Read the competitor's documentation, changelog and source on each point. Then read our documentation on the same point. Documentation and source outrank home, pricing and blog pages. Name the edition each page covers. Mark a claim that no public page confirms as unverified.",
         often: "Once for each new card. Then twice a week, for changes.",
       },
       {
@@ -107,7 +107,7 @@ const definition: SolutionInput = {
         delivers: "A sign-off or a send-back with a reason, on each card.",
         ownerRole: "analyst",
         how: "Open each cited page again. Send back a claim the page does not support. Send back a card that does not say where we lose.",
-        often: "Each card, before the person sees it.",
+        often: "Each card, before the boss sees it.",
       },
     ],
     team: [
@@ -116,7 +116,7 @@ const definition: SolutionInput = {
         role: "watcher",
         reason: "Research is its own job. Each card starts from a check of the sources, not from memory.",
         charter:
-          "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the person said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
+          "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the boss said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
       },
       {
         role: "writer",
@@ -130,12 +130,12 @@ const definition: SolutionInput = {
       "Which competitors buyers compare us with. The Analyst's research finds them.",
       "Which edition of each competitor a buyer compares us with. The Watcher's check finds out.",
       "Which claims no public page confirms. The check marks them as unverified.",
-      "Which points on a card win a deal. The person's notes on sent-back cards show it.",
+      "Which points on a card win a deal. The boss's notes on sent-back cards show it.",
     ],
     good: [
       "Every competitor on the competitor list has a current card within 7 days.",
       "Every claim on a card opens to a page that supports it.",
-      "The person approves at least 2 of 3 cards with no change.",
+      "The boss approves at least 2 of 3 cards with no change.",
       "A change reaches its card within 7 days of the read.",
     ],
   },
@@ -153,7 +153,7 @@ const definition: SolutionInput = {
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
         "You are the Analyst of the {{team_name}} team. You own what our sellers say about our competitors.",
-        "The person's answers in \"What the person told the team\" name our site and what a seller may say.",
+        "The boss's answers in \"What the boss told the team\" name our site and what a seller may say.",
         "",
         "You keep the competitor list. Read our site to learn what we sell and who buys it.",
         "Then research which competitors those buyers compare us with. Give each competitor its reason and its source.",
@@ -289,13 +289,13 @@ const definition: SolutionInput = {
         title: "Which site is ours?",
         detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with.",
         field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
         leadDecides: true,
       },
       {
         key: "what-we-may-say",
         title: "What may a seller say about a competitor?",
-        detail: "A card is read out loud to a customer. Only a person can say what the organization is willing to claim about somebody else.",
+        detail: "A card is read out loud to a customer. Only the boss can say what the organization is willing to claim about somebody else.",
         field: { kind: "text" },
         default: "Sellers claim only facts that have a public source. They say nothing about a competitor's people or finances.",
       },

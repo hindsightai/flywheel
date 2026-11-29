@@ -516,7 +516,7 @@ export const PLAN_HEADINGS = [
 export const PLAN_DOCUMENT = { key: "plan", title: "Plan" } as const;
 
 /** The key and the title of the business function's document that holds each answer of the person. */
-export const ANSWERS_DOCUMENT = { key: "answers", title: "What the person told the team" } as const;
+export const ANSWERS_DOCUMENT = { key: "answers", title: "What the boss told the team" } as const;
 
 /** The longest plan the lead may write. The prompt shows at most this much of one. */
 export const PLAN_MAX_CHARS = 20_000;

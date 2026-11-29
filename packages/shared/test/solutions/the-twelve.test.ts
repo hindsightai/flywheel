@@ -306,7 +306,7 @@ describe("the twelve solutions", () => {
    * customer stories the person forbids, and read no documentation. Its suggested charter and its process in the
    * draft plan start from the person's limits and rank documentation and source above marketing pages.
    */
-  it("watch-competitors sends the Watcher to the person's limits first, then to both products' documentation", () => {
+  it("watch-competitors sends the Watcher to the boss's limits first, then to both products' documentation", () => {
     const entry = findSolution("watch-competitors")!;
     const watcher = charterOfRole(entry, "watcher");
     const process = entry.plan!.processes.find((candidate) => candidate.ownerRole === "watcher")!.how;
@@ -354,7 +354,7 @@ describe("the twelve solutions", () => {
     expect(entry.tracks!.fields.filter((field) => field.choice)).toEqual([]);
   });
 
-  it("each ask a person at least one question, and at most one of them is required", () => {
+  it("each ask the boss at least one question, and at most one of them is required", () => {
     for (const solution of twelve()) {
       const { asks, connections, begins } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
@@ -634,7 +634,7 @@ describe("the entry that starts from nothing", () => {
     expect(entry().rules).toEqual([]);
   });
 
-  it("asks one question, in the person's own words", () => {
+  it("asks one question, in the boss's own words", () => {
     const { asks, connections, begins } = entry().startingWork;
     expect(asks).toHaveLength(1);
     expect(asks[0]!.title).toBe("What do you want this team to do first?");
@@ -663,13 +663,13 @@ describe("the entry that starts from nothing", () => {
   /** The charter teaches a method. It names no domain and holds nothing an agent could copy. */
   it("teaches the lead to write the plan first, propose rules, hire the team the plan names and shape the work", () => {
     const charter = entry().roles[0]!.charter;
-    expect(charter).toContain("What the person told the team");
+    expect(charter).toContain("What the boss told the team");
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "declare_deliverable_type", "create_routine", "declare_measure", "record_reading"]) expect(charter, tool).toContain(tool);
     // Part 9, Task 9.2: the plan decides who the work needs. The charter no longer forbids a team for one job.
     expect(charter).not.toMatch(/work that repeats|single piece of work|Do the work yourself when you can|Do not wait for a/i);
-    expect(charter).toContain("The rules decide whether a person accepts the plan.");
+    expect(charter).toContain("The rules decide whether the boss accepts the plan.");
     expect(charter).toContain("While a rule holds the plan, nobody is hired before the plan is accepted.");
-    expect(charter).not.toMatch(/ask the person to accept/i);
+    expect(charter).not.toMatch(/ask the boss to accept/i);
     expect(charter).not.toMatch(/\bmission\b/i);
     expect(charter).toMatch(/moves/);
     expect(charter).toMatch(/reason/);
@@ -840,7 +840,7 @@ describe("the sourcing rule", () => {
     }
   });
 
-  it("gives each style guide and voice guide a heading the person fills, Claims and sources", () => {
+  it("gives each style guide and voice guide a heading the boss fills, Claims and sources", () => {
     for (const key of ["automate-seo-strategy", "publish-long-form-content", "run-social-media"]) {
       const guide = SOLUTIONS[key]!.documents.find((doc) => doc.key === "style-guide" || doc.key === "voice-guide")!;
       expect(guide.template, key).toMatch(/\n## Claims and sources\n/);
@@ -936,7 +936,7 @@ describe("the level of each slot", () => {
   it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published" && step.skill === null)).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
     const lead = entry.roles.find((role) => role.lead)!;
     expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
-    expect(lead.charter).toContain("Do not ask the person which tool they use.");
+    expect(lead.charter).toContain("Do not ask the boss which tool the boss uses.");
     expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Live on the site, or handed over to paste. In the publish record either way.");
   });
 

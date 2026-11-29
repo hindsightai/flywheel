@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when you design, animate or add sound to a video that code draws. Read here the formats, the steps from brief to handoff, and the reference files on looks, motion and sound."
-version: 5
+version: 6
 tags: [solution, youtube, build]
 ---
 
@@ -20,7 +20,7 @@ The video engine is on this machine. `$VIDEO_ENGINE` names its folder. Its comma
 
 Build from `$VIDEO_ENGINE/build.sh`. Never copy the engine into a project folder. A copy keeps old faults, and `build.sh` warns when it runs from one. The two example channels in `$VIDEO_ENGINE/examples/channels.json` are for the examples and the tests. They are never this channel.
 
-You cannot watch or listen. Each "look" step in this skill is a still, a contact sheet or a `qc` check. Each "hear" step is a measurement. Say in each handoff what a person must still listen to.
+You cannot watch or listen. Each "look" step in this skill is a still, a contact sheet or a `qc` check. Each "hear" step is a measurement. Say in each handoff what the boss must still listen to.
 
 ## The reference files
 
@@ -32,7 +32,7 @@ Read the files the job needs with `get_skill` and the slug `designing-and-animat
 | `motion-and-camera.md` | Easing, springs, anticipation, squash, idle motion, the camera, parallax, framing for each aspect ratio, and pace |
 | `transitions.md` | Changing scenes with no crossfade: covered switches, scans, irises, whips, match cuts, shape handoffs |
 | `characters-and-gags.md` | Rigs, faces and expressions, the job of a mascot, visual jokes and their timing |
-| `sound-and-music.md` | Sound effects on motion, the video's own score on its beats, the mix, and what a person must hear |
+| `sound-and-music.md` | Sound effects on motion, the video's own score on its beats, the mix, and what the boss must hear |
 | `review-and-checks.md` | The measurements, the critique and the handoff note |
 
 ## What every good video has
@@ -83,6 +83,6 @@ Lay out with fractions of `W` and `H`, and with `pick(landscape, portrait)`, so 
 5. The hardest moments first: transitions, impacts and close-ups. Then fill in the rest, beat by beat.
 6. A silent draft (`$VIDEO_ENGINE/build.sh <project> --no-voice`), then the narrated build. Cues move with the real voice, so check the stills at the cue times again after the narration.
 7. Measure and critique (`review-and-checks.md`). Fix the three worst problems, and do it again. Do at least two rounds before the handoff. The Reviewer runs its own.
-8. Hand off the final files, the contact sheets, the measurements, and the list of what a person must still judge (listening, taste).
+8. Hand off the final files, the contact sheets, the measurements, and the list of what the boss must still judge (listening, taste).
 
 Work beat by beat. Post a progress comment with `report_progress` after each beat, and keep `<project>/handoff.md` current. A run that stops can then go on from where it stopped.

@@ -69,7 +69,7 @@ const definition: SolutionInput = {
   steps: [
     { key: "designed", name: "Designed", ownerRole: "analyst", description: "The question, the arms, the number that decides and how long it runs.", next: ["running"] },
     { key: "running", name: "Running", ownerRole: "builder", description: "Both arms are live and the split is even.", next: ["decided"] },
-    { key: "decided", name: "Decided", ownerRole: "analyst", description: "The window closed, a person read the result, and one arm stays.", next: [] },
+    { key: "decided", name: "Decided", ownerRole: "analyst", description: "The window closed, the boss read the result, and one arm stays.", next: [] },
   ],
   /** Fourteen days from starting a test to deciding it, and two tests at once at most. */
   promises: { kind: "response_window", withinMinutes: 20_160, wipCap: 2 },
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "analyst", reason: "Owns every test, the numbers and the recommendation to the person." },
+      { role: "analyst", reason: "Owns every test, the numbers and the recommendation to the boss." },
       {
         role: "builder",
         reason: "Puts the arms live. The agent that designs a test does not build it.",
@@ -178,7 +178,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix",
         "at a time.",
-        "The person's answer in \"What the person told the team\" names the site.",
+        "The boss's answer in \"What the boss told the team\" names the site.",
         "",
         "Read the site and the funnel to find the step that counts as becoming a customer.",
         "Name that step and its event in the plan. It is accepted with the plan, before any test starts.",
@@ -193,7 +193,7 @@ const definition: SolutionInput = {
         "learned in the test record, including the tests that changed nothing, because a test that changed nothing",
         "is the cheapest thing this function can tell you.",
         "",
-        "You say which arm won and what you recommend. The rules say whether a person decides what stays on the site.",
+        "You say which arm won and what you recommend. The rules say whether the boss decides what stays on the site.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -292,7 +292,7 @@ const definition: SolutionInput = {
         title: "Which site do we test on?",
         detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan.",
         field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
         leadDecides: true,
       },
     ],

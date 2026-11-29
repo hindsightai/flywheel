@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-search-page
 description: "Open this when your task is the Review stage of a page for a search term. Read here what to read the page against, and what a pass or a send-back must say."
-version: 2
+version: 3
 tags: [solution, search, stage]
 requires: [checking-a-search-page-before-it-goes-out, asking-for-and-doing-a-review]
 ---
@@ -27,7 +27,7 @@ checks. Answer for the current version only.
 ## A pass
 
 Write the task of the next stage before you mark your own task done. The skill `handing-work-to-another-agent`
-says how. Then mark your task done with a resolution. A rule can hold the done until the person approves the page.
+says how. Then mark your task done with a resolution. A rule can hold the done until the boss approves the page.
 
 ## A send-back
 
@@ -43,7 +43,7 @@ each line that you gave. Then read the whole page again, because a change can br
 
 ## What the next reader needs to know
 
-- For a pass, the owner of Published and the person read your words. Say what the person must look at before the
+- For a pass, the owner of Published and the boss read your words. Say what the boss must look at before the
   approval: each claim with a weak source, and each place where the page leaves the outline.
 - For a send-back, the owner of the earlier stage reads your words. Give each line to change, and nothing that needs
   a question back.

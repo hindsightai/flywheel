@@ -1,13 +1,13 @@
 ---
 name: screening-an-opportunity-and-writing-the-memo
-description: "Open this when you screen an investment opportunity. Read here how to check the opportunity against the written rules, how to source every number, and how to write the memo for the person."
-version: 2
+description: "Open this when you screen an investment opportunity. Read here how to check the opportunity against the written rules, how to source every number, and how to write the memo for the boss."
+version: 3
 tags: [solution, research, writing]
 ---
 
 # Diligence notes
 
-A person is going to decide on what you write. Write so that they can see what is known, what is guessed and what nobody could find out.
+The boss is going to decide on what you write. Write so that the boss can see what is known, what is guessed and what nobody could find out.
 
 ## Screen against the rules, point by point
 
@@ -33,7 +33,7 @@ What the company does, in one paragraph, in plain words. If you cannot say it pl
 
 How it reads against each rule, with the source per rule.
 
-What would have to be true for this to work. This is the part a person argues with, so write it as claims that can be checked.
+What would have to be true for this to work. This is the part the boss argues with, so write it as claims that can be checked.
 
 What you could not find out, under its own heading. A memo with a named gap is more useful than a memo that looks complete.
 
@@ -41,9 +41,9 @@ Your recommendation, and the reason, in one paragraph.
 
 ## What you do not do
 
-The rules say which acts wait for a person. The spend guardrail tells you to ask before you commit money. Write a decision date only when the person gives it.
+The rules say which acts wait for the boss. The spend guardrail tells you to ask before you commit money. Write a decision date only when the boss gives it.
 
-Read the rules before you write to a business. They say which messages wait for the person's approval. We are a buyer and the business reads each message as one.
+Read the rules before you write to a business. They say which messages wait for the boss's approval. We are a buyer and the business reads each message as one.
 
 You read only what anybody can read. Never ask anybody for something confidential, and say so when a question needs it.
 
@@ -51,4 +51,4 @@ You read only what anybody can read. Never ask anybody for something confidentia
 
 Write the pass as fully as the yes. Name the rule it failed and what would have had to be true.
 
-A written pass is what stops the same company coming back through a different source next quarter, and it is what tells a person whether the rules themselves are right.
+A written pass is what stops the same company coming back through a different source next quarter, and it is what tells the boss whether the rules themselves are right.

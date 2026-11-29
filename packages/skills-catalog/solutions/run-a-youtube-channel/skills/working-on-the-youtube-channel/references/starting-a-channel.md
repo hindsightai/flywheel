@@ -1,16 +1,16 @@
 # Starting a channel
 
-The Producer starts the channel from the person's answers: the subject, the format, the handle, the goal and the cadence. An answer left empty has a default the team uses. This file is the method, in order.
+The Producer starts the channel from the boss's answers: the subject, the format, the handle, the goal and the cadence. An answer left empty has a default the team uses. This file is the method, in order.
 
-Creating the channel, its handle and its verification are not steps for the person. An agent with the business Google sign-in does them. Only the payout details are the person's.
+Creating the channel, its handle and its verification are not steps for the boss. An agent with the business Google sign-in does them. Only the payout details are the boss's.
 
 ## 1. Check the concept
 
 Decide these in the first run, and write the answers in the plan.
 
-- **The audience.** Who watches, and what they already watch. When the person named no subject, the Researcher proposes three subjects with a growing audience and the evidence for each, and the Producer picks one.
+- **The audience.** Who watches, and what they already watch. When the boss named no subject, the Researcher proposes three subjects with a growing audience and the evidence for each, and the Producer picks one.
 - **The rules of the platform.** Check the subject against YouTube's Community Guidelines and its advertiser-friendly guidelines. A subject the guidelines limit earns less, or nothing.
-- **How it earns.** YouTube ads through the Partner Program, or another program. Another program means another platform account. An agent creates the account. Only its payout details go to the person.
+- **How it earns.** YouTube ads through the Partner Program, or another program. Another program means another platform account. An agent creates the account. Only its payout details go to the boss.
 - **Whether the team can make it.** What the video engine, `imagegen`, `pixel-art` and `clip` can build today. A channel of clips cut from long videos uses `clip`. Real footage needs sources whose licence allows it (`role-researcher.md`).
 - **The risk to the account.** YouTube may remove the other channels of a Google account when it ends one for severe or repeated breaches of its rules. Say whether the subject carries that risk.
 
@@ -35,18 +35,18 @@ One video first, before the cadence starts.
 
 - The team makes it through the four stages like any video (`stages-of-a-video.md`).
 - Nothing is published. The channel may not exist yet.
-- The rule on every video holds it for the person. The person watches it and approves it or asks for a change. A change is the next version of the same video.
-- Record what the person said in the style rules, as feedback with the date and the person's words. Feedback is input you weigh against the numbers. A rule the person set is a rule.
+- The rule on every video holds it for the boss. The boss watches it and approves it or asks for a change. A change is the next version of the same video.
+- Record what the boss said in the style rules, as feedback with the date and the boss's words. Feedback is input you weigh against the numbers. A rule the boss set is a rule.
 
 ## 4. Create the channel
 
 When the first video is approved:
 
-1. The Publisher creates the channel as a Brand Account under the business Google sign-in, with the chosen name and handle. It checks the handle Studio shows against the registry, sets up the channel page from the approved text, and verifies the channel. None of this is a step for the person.
-2. For each payout step not yet done (the AdSense payment link), ask the person once with `request_approval`, and keep working meanwhile. Update each step's status in the registry.
-3. Set the registry entry to "running", with the handle, where the style rules live, the cadence, the budget, and a `Why:` line that cites the person's approval.
+1. The Publisher creates the channel as a Brand Account under the business Google sign-in, with the chosen name and handle. It checks the handle Studio shows against the registry, sets up the channel page from the approved text, and verifies the channel. None of this is a step for the boss.
+2. For each payout step not yet done (the AdSense payment link), ask the boss once with `request_approval`, and keep working meanwhile. Update each step's status in the registry.
+3. Set the registry entry to "running", with the handle, where the style rules live, the cadence, the budget, and a `Why:` line that cites the boss's approval.
 4. Start the cadence. The first video goes out at the first slot.
 
 ## Pausing or stopping the channel
 
-Set the registry status to "paused", with a `Why:` line. The Producer starts no new videos, and the Publisher uploads nothing. Deleting the YouTube channel is the person's decision. Ask with `request_approval`.
+Set the registry status to "paused", with a `Why:` line. The Producer starts no new videos, and the Publisher uploads nothing. Deleting the YouTube channel is the boss's decision. Ask with `request_approval`.

@@ -4,7 +4,7 @@ One video is one work product. Its type has four stages: fact sheet, script, bui
 
 A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage. An agent that cannot create tasks hands a step back with `move_work_product` to the stage the work product is in. The owner of that stage then gets a new task with the note.
 
-So one rule holds every hand-on inside a stage: **create the next task before you mark your own task done.** When you mark your task done and no other task of the work product is open, the work product moves to the next stage. A build that moves on before its review reaches the person unreviewed.
+So one rule holds every hand-on inside a stage: **create the next task before you mark your own task done.** When you mark your task done and no other task of the work product is open, the work product moves to the next stage. A build that moves on before its review reaches the boss unreviewed.
 
 ## Starting a video
 
@@ -41,7 +41,7 @@ The Editor owns it. The build stage holds three kinds of task: the Editor's buil
 3. The Editor fixes, or renders the final, and runs the self-checks again. It hands over a new draft without the flag, or the final with `deliverable: true`, then writes the version. It creates a new review task for the Reviewer, and marks its own task done. With the final, it also creates the Producer's sign-off task, blocked by that review (`blockedByTaskIds`).
 4. When the final passes, the Reviewer marks its own task done. The sign-off task then starts.
 5. The Producer gives a light final sign-off on the style, the theme and the channel's goals. It reads the Reviewer's decision, the contact sheets, the stills and the cold viewer's result. It is not a second technical review. It approves unless the cut misses what the brief asked for. Before it marks its task done, it checks that every field is set (`file`, `sha256`, `slot` and the choices), because a video that went out does not change. The server sets `sha256` when the Editor hands over the final with `deliverable: true`.
-6. The rule "Hold every video for my approval before it goes out" holds the Producer's done for the person. The person sees the deliverable (the packaging) and the video. When the person approves, the work product moves to the upload stage. When the person asks for a change, the work product comes back with the person's note, and the Editor fixes it.
+6. The rule "Hold every video for my approval before it goes out" holds the Producer's done for the boss. The boss sees the deliverable (the packaging) and the video. When the boss approves, the work product moves to the upload stage. When the boss asks for a change, the work product comes back with the boss's note, and the Editor fixes it.
 
 The Editor does not change what the script says. A line that cannot be built as written goes back to the script stage with `move_work_product`, with the reason.
 

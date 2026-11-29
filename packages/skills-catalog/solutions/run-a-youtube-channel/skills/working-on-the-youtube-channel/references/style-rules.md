@@ -48,4 +48,4 @@ A rule changes when the numbers say the old one was wrong. The change goes in th
 
 One change at a time. Change the opening and the pace in the same week, and nobody can say which one moved the number.
 
-The person's feedback on a video is input the Producer weighs against the numbers. A rule the person set is a rule. Record each one with the person's date and words.
+The boss's feedback on a video is input the Producer weighs against the numbers. A rule the boss set is a rule. Record each one with the boss's date and words.

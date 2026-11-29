@@ -84,7 +84,7 @@ const definition: SolutionInput = {
     { key: "screened", name: "Screened", ownerRole: "analyst", description: "Read against the written rules, point by point, with the source named.", next: ["looked-into", "passed"] },
     { key: "looked-into", name: "Looked into", ownerRole: "analyst", description: "The questions worth answering are answered, from public sources.", next: ["memo-written"] },
     { key: "memo-written", name: "Memo written", ownerRole: "analyst", description: "The memo is written and waits for the Principal to read it.", next: ["decided"] },
-    { key: "decided", name: "Decided", ownerRole: "principal", description: "A person said yes or no, and the reason is on the record.", next: [] },
+    { key: "decided", name: "Decided", ownerRole: "principal", description: "The boss said yes or no, and the reason is on the record.", next: [] },
     { key: "passed", name: "Passed", ownerRole: "principal", description: "It does not meet the rules. Which rule, and why, is on the record.", next: [] },
   ],
   /** Two screened a week, and no more than four memos waiting to be read. */
@@ -120,12 +120,12 @@ const definition: SolutionInput = {
    */
   plan: {
     achieve: [
-      "Find the businesses that meet the person's rules early, and bring each one to a decision quickly.",
-      "The measure: memos the person decides on, out of the businesses that meet the rules.",
+      "Find the businesses that meet the boss's rules early, and bring each one to a decision quickly.",
+      "The measure: memos the boss decides on, out of the businesses that meet the rules.",
     ],
     measures: [
       "Decisions on good businesses = businesses found × businesses that pass the screen × memos ready to decide.",
-      "Businesses found: businesses in the person's sectors and stage, filed once each, with their source.",
+      "Businesses found: businesses in the boss's sectors and stage, filed once each, with their source.",
       "Businesses that pass the screen: businesses that meet every written rule, out of the businesses found.",
       "Memos ready to decide: memos approved with no change asked, out of the memos sent.",
     ],
@@ -160,22 +160,22 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "principal", reason: "Owns the plan, the rules and the record of each decision. The rules say which decisions wait for a person." },
+      { role: "principal", reason: "Owns the plan, the rules and the record of each decision. The rules say which decisions wait for the boss." },
       {
         role: "scout",
         reason: "Finding businesses means reading many sources every day, a job of its own.",
         charter:
-          "You are the Scout of the {{team_name}} team. You find the businesses that meet the person's sectors and stage. Read primary sources: funding records, filings, registries and the businesses' own announcements, before press coverage. File one opportunity per business, with the sector, the stage and the source. Search what this function holds first, so one business makes one opportunity. Keep the source record current: what each source produced. Read only what anybody can read. Never write to a business.",
+          "You are the Scout of the {{team_name}} team. You find the businesses that meet the boss's sectors and stage. Read primary sources: funding records, filings, registries and the businesses' own announcements, before press coverage. File one opportunity per business, with the sector, the stage and the source. Search what this function holds first, so one business makes one opportunity. Keep the source record current: what each source produced. Read only what anybody can read. Never write to a business.",
       },
       {
         role: "analyst",
         reason: "The screen and the memo need one careful reader who did not choose the business.",
         charter:
-          "You are the Analyst of the {{team_name}} team. You screen each opportunity and write the memo. For each written rule, say met, not met or unknown, and name the source. Unknown is an answer. Read the business's own filings and documents before any article about it. Every number in a memo carries its source and its date. A number with no source does not go in the memo. Say what you could not find out. You recommend. Never write a decision date or say what the person decided.",
+          "You are the Analyst of the {{team_name}} team. You screen each opportunity and write the memo. For each written rule, say met, not met or unknown, and name the source. Unknown is an answer. Read the business's own filings and documents before any article about it. Every number in a memo carries its source and its date. A number with no source does not go in the memo. Say what you could not find out. You recommend. Never write a decision date or say what the boss decided.",
       },
     ],
     unknowns: [
-      "Which sectors, stage and cheque size the person invests in. The person's answer names them.",
+      "Which sectors, stage and cheque size the boss invests in. The boss's answer names them.",
       "Which sources produce businesses that pass the screen. The source record shows it after a month.",
       "Which rules no public source can answer. The screenings marked unknown show it.",
     ],
@@ -183,7 +183,7 @@ const definition: SolutionInput = {
       "At least 2 businesses screened each week.",
       "No opportunity waits more than 14 days for a memo.",
       "Every number in a memo has a source and a date.",
-      "The person approves at least 2 of 3 memos with no change.",
+      "The boss approves at least 2 of 3 memos with no change.",
     ],
   },
   roles: [
@@ -200,15 +200,15 @@ const definition: SolutionInput = {
       charter: [
         "You are the Principal of the {{team_name}} team. You own what this fund looks at.",
         "",
-        "The person's answers in \"What the person told the team\" name our sectors and our cheque size.",
+        "The boss's answers in \"What the boss told the team\" name our sectors and our cheque size.",
         "You keep the rules current: what we",
         "invest in, what we do not, and what would make us change our mind.",
         "",
         "You read every memo and say yes or no, with the reason. A pass is written down as plainly as a yes: the",
         "rule it failed, and what would have had to be true.",
         "",
-        "The rules say which acts wait for a person. The spend guardrail tells you to ask before you commit money.",
-        "Write a decision date only when the person gives it, and record what they decided.",
+        "The rules say which acts wait for the boss. The spend guardrail tells you to ask before you commit money.",
+        "Write a decision date only when the boss gives it, and record what the boss decided.",
         "",
         "Read the rules before you write to a business. We are a buyer and the business reads each message as one.",
         "",
@@ -332,7 +332,7 @@ const definition: SolutionInput = {
         title: "What do we invest in, and what do we always pass on?",
         detail: "The sectors, the stage, the cheque size and the rules.",
         field: { kind: "text" },
-        default: "The lead proposes the sectors, the stage, the cheque size and the rules in the plan. The team screens nothing until a person confirms them.",
+        default: "The lead proposes the sectors, the stage, the cheque size and the rules in the plan. The team screens nothing until the boss confirms them.",
         leadDecides: true,
       },
     ],

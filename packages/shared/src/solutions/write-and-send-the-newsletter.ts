@@ -103,7 +103,7 @@ const definition: SolutionInput = {
         measure: "Issues sent",
         delivers: "A plan for each issue: what it carries, in what order, and what the reader does at the end.",
         ownerRole: "editor",
-        how: "Read the past issues and the send record first. Plan from the person's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-a-newsletter-issue skill says how.",
+        how: "Read the past issues and the send record first. Plan from the boss's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-a-newsletter-issue skill says how.",
         often: "Each Monday.",
       },
       {
@@ -143,7 +143,7 @@ const definition: SolutionInput = {
     ],
     good: [
       "One issue goes out every week on send day.",
-      "The person approves at least 8 of 10 issues with no change.",
+      "The boss approves at least 8 of 10 issues with no change.",
       "The open rate rises for four weeks in a row.",
     ],
   },
@@ -161,7 +161,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Editor of the {{team_name}} team. You own the newsletter.",
         "",
-        "The person's answers in \"What the person told the team\" name the subject and the list.",
+        "The boss's answers in \"What the boss told the team\" name the subject and the list.",
         "You plan each issue before anybody",
         "writes: what it carries, in what order, and what the reader should do at the end.",
         "Give each issue one main idea and one call to action. The writing-a-newsletter-issue skill says how.",
@@ -169,7 +169,7 @@ const definition: SolutionInput = {
         "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
         "A half issue sent on time costs more readers than a week of silence.",
         "",
-        "You send the issue yourself. The rules say whether a person approves it first.",
+        "You send the issue yourself. The rules say whether the boss approves it first.",
         "",
         "Write one line per issue in the send record, with the open rate once you have it.",
       ].join("\n"),
@@ -247,7 +247,7 @@ const definition: SolutionInput = {
       template: [
         "# Issue plan",
         "",
-        "The Editor fills this in from the past issues and the person's answers. Every rule here comes from what the list already reads.",
+        "The Editor fills this in from the past issues and the boss's answers. Every rule here comes from what the list already reads.",
         "",
         "## Who reads this",
         "",
@@ -311,9 +311,9 @@ const definition: SolutionInput = {
       {
         key: "confirm-the-list",
         title: "Confirm which list the issue goes to",
-        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. Only a person can say which list is the right one.",
+        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. Only the boss can say which list is the right one.",
         field: { kind: "text" },
-        default: "The team sends no issue until a person names the list. The lead asks for it before the first send.",
+        default: "The team sends no issue until the boss names the list. The lead asks for it before the first send.",
       },
     ],
     connections: [

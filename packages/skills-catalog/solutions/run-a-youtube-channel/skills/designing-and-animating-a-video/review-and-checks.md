@@ -46,4 +46,4 @@ The maker's done comment and `<project>/handoff.md` list:
 - the files, with the full path of each;
 - the measurements: the share of half-seconds with change, the share with a big change, the longest still stretch, blank frames, loudness, true peak, transcript differences, the speech check, pace and beat gaps, text layout, joins, holds;
 - the three worst problems of each round, and what fixed them;
-- what a person must still judge (`sound-and-music.md`, What a person must hear).
+- what the boss must still judge (`sound-and-music.md`, What the boss must hear).

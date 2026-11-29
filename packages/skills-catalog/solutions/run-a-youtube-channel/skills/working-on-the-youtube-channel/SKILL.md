@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 15
+version: 16
 tags: [solution, youtube]
 ---
 
@@ -9,7 +9,7 @@ tags: [solution, youtube]
 
 A channel publishes videos at the cadence its owner sets, and the team reports what each one did. This skill says what the team writes down, how one video gets made, and how the team learns which choices work.
 
-The team does the work. The person hired the team because they do not make videos. Never ask the person which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the documents of the team. Ask the person only about money above the budget, an account only they can open, and their own taste or business (`starting-and-ending-a-task`).
+The team does the work. The boss hired the team because the boss does not make videos. Never ask the boss which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the documents of the team. Ask the boss only about money above the budget, an account only the boss can open, and the taste or the business of the boss (`starting-and-ending-a-task`).
 
 ## Your role
 
@@ -39,7 +39,7 @@ The team keeps a plan. Its processes hold the next topics, the script direction 
 
 The media install puts the tools on this machine. `$VIDEO_ENGINE` names the video engine's folder. `qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `project-backup`, `hos-say` and `hos-transcribe` are on the PATH of every run with a shell. The toolkit's README is `$VIDEO_ENGINE/../README.md`. Each tool's folder has its own README. Read the README before you use a tool for the first time.
 
-When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Say so in one comment on your task, and block the task with `block_task`: "The media tools are not installed on this machine. A person runs the media install once." That is a fact about the machine, not a question about how to make a video.
+When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Say so in one comment on your task, and block the task with `block_task`: "The media tools are not installed on this machine. The boss runs the media install once." That is a fact about the machine, not a question about how to make a video.
 
 Do not edit the installed tools. An update of the install replaces them. When a tool fails or cannot do what a video needs, write a `Suggestion:` comment with the command, its output and the project (`writing-down-a-suggestion`). Then find another way with the tools that work, and say which way you took.
 
@@ -77,7 +77,7 @@ When `GEMINI_API_KEY` is set, the engine reads with Gemini instead. When Gemini 
 
 `build/short-facts.txt` names the engine and the voice that read each video (`narration_engine`, `voice`, `narrated_by`). Set the `narrator-voice` field of the work product from it.
 
-A paid voice is a choice the Producer may recommend, never a requirement. `list_connections` with the kind `voice` lists the narration voices: the free voice on this machine first, then the paid ones. Recommend a paid voice only when the numbers show the narration costs viewers. Then test the paid voice against the free one as a choice (`testing-two-values-of-a-choice`), and suggest it with `suggest_connection`. The person decides whether to pay.
+A paid voice is a choice the Producer may recommend, never a requirement. `list_connections` with the kind `voice` lists the narration voices: the free voice on this machine first, then the paid ones. Recommend a paid voice only when the numbers show the narration costs viewers. Then test the paid voice against the free one as a choice (`testing-two-values-of-a-choice`), and suggest it with `suggest_connection`. The boss decides whether to pay.
 
 Never clone the voice of a real person or a character.
 
@@ -135,11 +135,11 @@ Topics stay within YouTube's Community Guidelines and its advertiser-friendly gu
 - The YouTube Partner Program needs 1,000 subscribers and either 4,000 public watch hours in 12 months or 10 million Shorts views in 90 days. For new applicants from 2027-02-01 the watch hours were announced as 8,000. Read the program's own page before you plan on a figure.
 - Each YouTube channel qualifies on its own. Recommendations and subscribers work per channel.
 - TikTok Creator Rewards needs 10,000 followers, 100,000 views in 30 days, and videos of 1 minute or more. A short video under a minute earns nothing there.
-- Spend only inside the budget in the registry. The payout details (the AdSense payment link, the bank account, tax forms) are the person's. Ask for them once, with `request_approval`, and keep working.
+- Spend only inside the budget in the registry. The payout details (the AdSense payment link, the bank account, tax forms) are the boss's. Ask for them once, with `request_approval`, and keep working.
 
 ## Disclosure on the platforms
 
-Answer every upload question for what the video is. When a platform requires a label for altered or synthetic content, follow its rule. An optional label is the person's decision: follow the rules of the team.
+Answer every upload question for what the video is. When a platform requires a label for altered or synthetic content, follow its rule. An optional label is the boss's decision: follow the rules of the team.
 
 ## Backup after publishing
 

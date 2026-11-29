@@ -1,7 +1,7 @@
 # Sound and music
 
 Sound is half of what makes a drawn video feel produced. You cannot listen,
-so you design by rule and measurement and list what a person still has to
+so you design by rule and measurement and list what the boss still has to
 hear.
 
 Engine: `sfx(name, time, opts)` in a scene's build function records a cue;
@@ -77,7 +77,7 @@ scores); the format sets the final loudness. See the engine README.
 - Only music we make or own: written scores, played by the engine from its
   SoundFont (free for commercial music) and its own synthesizers. No
   copyrighted tracks. No library music that needs a credit, unless the
-  person approved it.
+  boss approved it.
 
 ## The mix
 
@@ -96,7 +96,7 @@ scores); the format sets the final loudness. See the engine README.
   gaps with each take's room tone); `qc seams` reports a join that drops
   out, cuts hard or jumps in level between takes.
 
-## What a person must hear
+## What the boss must hear
 
 List these in your handoff every time: the narration read (pronunciation,
 pacing, any added or dropped word), the music against the voice, the

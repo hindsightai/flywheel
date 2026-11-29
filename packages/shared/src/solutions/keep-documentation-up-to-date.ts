@@ -163,7 +163,7 @@ const definition: SolutionInput = {
       job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
       charter: [
         "You are the Documentation lead of the {{team_name}} team. You own what the documentation says.",
-        "The person's answers in \"What the person told the team\" name the product and where the pages live.",
+        "The boss's answers in \"What the boss told the team\" name the product and where the pages live.",
         "",
         "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
         "before a page three levels down, because a wrong first page loses the reader entirely.",
@@ -303,7 +303,7 @@ const definition: SolutionInput = {
         title: "Where does the documentation live, and who reads it?",
         detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is.",
         field: { kind: "text" },
-        default: "The lead finds the pages in the connected repository and on the organization's site. It asks a person only when it finds none.",
+        default: "The lead finds the pages in the connected repository and on the organization's site. It asks the boss only when it finds none.",
         leadDecides: true,
       },
     ],

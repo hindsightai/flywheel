@@ -130,7 +130,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["outlining-a-search-page", "Plan in it the hook, each short story and each call to action."],
   ["drafting-a-search-page", "Never show a competitor ahead of ours."],
   ["reviewing-a-search-page", "Send back a page that does not sound like the examples in the style guide."],
-  ["publishing-a-search-page", "Do not ask the person which tool they use."],
+  ["publishing-a-search-page", "Do not ask the boss which tool the boss uses."],
   ["publishing-a-search-page", "Add the line with `edit_document`."],
   ["choosing-search-terms-from-evidence", "Write the list as the next revision of the document `ranked-terms`."],
   ["content-strategy", "The next pages come from the calendar and from the last revision of the document `ranked-terms`."],

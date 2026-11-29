@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("15");
+    expect(String(playbook.frontmatter.version)).toBe("16");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -723,7 +723,7 @@ describe("the catalog lines the boss's rules replaced", () => {
 
   it("set no fixed cap on the narration pace, and let the story set the length", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("5");
+    expect(String(script.frontmatter.version)).toBe("6");
     const body = script.files[0]!.body;
     expect(body).not.toContain("2.6 is the cap");
     expect(body).not.toContain("Count the words from the planned length");
@@ -771,8 +771,8 @@ describe("choosing-search-terms-from-evidence", () => {
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 4 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("4");
+  it("is version 5 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("5");
     const body = skill().files[0]!.body;
     for (const heading of ["Do the research first", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Name the content type", "Score each topic", "Write the strategy", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -1060,8 +1060,8 @@ describe("writing-and-checking-a-battlecard", () => {
     expect(body()).toMatch(/comment or a document/);
   });
 
-  it("is version 4", () => {
-    expect(String(solutionSkills("watch-competitors").find((skill) => skill.slug === "writing-and-checking-a-battlecard")!.frontmatter.version)).toBe("4");
+  it("is version 5", () => {
+    expect(String(solutionSkills("watch-competitors").find((skill) => skill.slug === "writing-and-checking-a-battlecard")!.frontmatter.version)).toBe("5");
   });
 
   /** Run seven, fault N6: the Zep and Letta objections were unlabelled "Buyer:" lines that read as recorded statements. */

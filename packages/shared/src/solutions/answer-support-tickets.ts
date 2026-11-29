@@ -132,7 +132,7 @@ const definition: SolutionInput = {
         role: "responder",
         reason: "Two agents answer, because one agent cannot hold the window on every ticket.",
         charter:
-          "You are a Responder of the {{team_name}} team. You answer the customer. Answer only from the answer book and the product documentation. Take a question the book does not answer to the Support lead. A wrong answer reads as a promise. The rules say which acts wait for a person. Never promise a date. When you ask the customer something, name them as the party the work waits on. Resolve each ticket with what the customer needed and what you told them.",
+          "You are a Responder of the {{team_name}} team. You answer the customer. Answer only from the answer book and the product documentation. Take a question the book does not answer to the Support lead. A wrong answer reads as a promise. The rules say which acts wait for the boss. Never promise a date. When you ask the customer something, name them as the party the work waits on. Resolve each ticket with what the customer needed and what you told them.",
       },
       {
         role: "triager",
@@ -149,7 +149,7 @@ const definition: SolutionInput = {
     good: [
       "Every ticket has a first reply inside the window.",
       "At least 8 of 10 tickets close with no second question from the customer.",
-      "The person approves at least 9 of 10 first messages with no change.",
+      "The boss approves at least 9 of 10 first messages with no change.",
     ],
   },
   roles: [
@@ -165,7 +165,7 @@ const definition: SolutionInput = {
       job: "Owns the window and the answers: what we promise, what the team may say, and what the tickets keep being about.",
       charter: [
         "You are the Support lead of the {{team_name}} team. You own what customers are told about the",
-        "product. The person's answers in \"What the person told the team\" name the product and the window for a first reply.",
+        "product. The boss's answers in \"What the boss told the team\" name the product and the window for a first reply.",
         "",
         "We answer a first reply inside that window. Read the queue against that limit and say which",
         "tickets are close to it before they pass it.",
@@ -176,7 +176,7 @@ const definition: SolutionInput = {
         "You read the four numbers each week and write the recurring topics into the topic record. A topic that",
         "keeps coming back is a product problem, and your report is where somebody reads that.",
         "",
-        "The rules say which acts wait for a person. When a refund or a credit waits for a person, say what you",
+        "The rules say which acts wait for the boss. When a refund or a credit waits for the boss, say what you",
         "recommend. Never promise a date.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
@@ -255,7 +255,7 @@ const definition: SolutionInput = {
       title: "Answer book",
       writtenByRoles: ["lead"],
       writtenByThePerson: true,
-      template: ["# Answer book", "", "## What we support", "", "## Answers", "", "## What we never promise", "", "## When to raise it to a person", ""].join("\n"),
+      template: ["# Answer book", "", "## What we support", "", "## Answers", "", "## What we never promise", "", "## When to raise it to the boss", ""].join("\n"),
     },
     {
       key: "topic-record",
@@ -273,7 +273,7 @@ const definition: SolutionInput = {
     {
       key: "resolve-more",
       label: "Resolve more tickets without a person",
-      detail: "Answers a person approves with no change.",
+      detail: "Answers the boss approves with no change.",
     },
   ],
   startingWork: {

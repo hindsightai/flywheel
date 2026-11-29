@@ -108,14 +108,14 @@ const definition: SolutionInput = {
         measure: "Leads that match",
         delivers: "One lead per organization, with the contact and one sourced reason to buy now.",
         ownerRole: "researcher",
-        how: "Start from who we sell to in the plan the person accepted. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
+        how: "Start from who we sell to in the plan the boss accepted. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
         often: "Each working day.",
       },
       {
         measure: "Leads that reply",
         delivers: "A first message to each lead, about the reason the Researcher found.",
         ownerRole: "representative",
-        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. The rules say which acts wait for a person.",
+        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. The rules say which acts wait for the boss.",
         often: "Each working day.",
       },
       {
@@ -144,7 +144,7 @@ const definition: SolutionInput = {
     good: [
       "At least 1 in 10 leads written to replies.",
       "Every reply gets an answer inside one business day.",
-      "The person approves at least 9 of 10 messages with no change.",
+      "The boss approves at least 9 of 10 messages with no change.",
     ],
   },
   roles: [
@@ -162,7 +162,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Representative of the {{team_name}} team. You turn a list of names into meetings.",
         "",
-        "The person's answer in \"What the person told the team\" names our site.",
+        "The boss's answer in \"What the boss told the team\" names our site.",
         "Read the site to learn what we sell and who we sell it to. Propose both in the plan.",
         "After the plan is accepted, write them into the \"Who we sell to\" document.",
         "",
@@ -170,7 +170,7 @@ const definition: SolutionInput = {
         "Researcher gave for that organization. A message that would read the same to any organization is a message that",
         "gets no reply.",
         "",
-        "The rules say which acts wait for a person. Read them before you send the first message or a chase.",
+        "The rules say which acts wait for the boss. Read them before you send the first message or a chase.",
         "",
         "Say who holds each lead. Name the party whenever the work waits on somebody outside this organization, and the",
         "queue shows how long they have had it. Block a lead only for something this organization has not done.",
@@ -286,7 +286,7 @@ const definition: SolutionInput = {
         title: "Which site is ours?",
         detail: "The team reads our site to learn what we sell and who we sell it to. It proposes both in the plan.",
         field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
         leadDecides: true,
       },
     ],

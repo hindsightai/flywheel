@@ -1,7 +1,7 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when you write the narration of a video or review a script. Read here how to write the hook, the turn and the ending for a synthetic voice, and how to review line by line."
-version: 5
+version: 6
 tags: [solution, youtube, writing]
 ---
 
@@ -140,7 +140,7 @@ This is the one list of endings. Choose one for each video and write the choice 
 
 - `closed`: the last line is the payoff, or a one-line joke that follows from it. Then the video ends. This is the default when the payoff is the best line, because it ends on the strongest moment.
 - `visual loop`: the last sentence is complete, and the last frame matches the first, so a replay flows on.
-- `open loop`: the last sentence is unfinished, and the first line completes it. Use it only when the two lines read as one sentence. A synthetic voice often drops its pitch on the last word, or finishes the sentence itself. A cut that sounds like a fault costs more than the replay it might earn. Check the seam with `qc transcribe`: the last word is the script's, and it ends 0.15 seconds or more before the file ends. List the seam in what a person must hear.
+- `open loop`: the last sentence is unfinished, and the first line completes it. Use it only when the two lines read as one sentence. A synthetic voice often drops its pitch on the last word, or finishes the sentence itself. A cut that sounds like a fault costs more than the replay it might earn. Check the seam with `qc transcribe`: the last word is the script's, and it ends 0.15 seconds or more before the file ends. List the seam in what the boss must hear.
 - `question`: the last line asks one question that the video gave the viewer enough to answer. It starts a discussion without asking for one. It never says "comment", "like" or "subscribe".
 - `twist`: the last line turns the premise over. The turn is true and has a source.
 

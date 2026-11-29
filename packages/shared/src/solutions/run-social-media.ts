@@ -87,7 +87,7 @@ const definition: SolutionInput = {
    */
   plan: {
     achieve: [
-      "The accounts reach the people we want, with posts the person is glad to see go out.",
+      "The accounts reach the people we want, with posts the boss is glad to see go out.",
       "The measure: engagement on our posts each week.",
     ],
     measures: [
@@ -100,7 +100,7 @@ const definition: SolutionInput = {
         measure: "Posts published",
         delivers: "A week of ideas, each with its subject, network and slot.",
         ownerRole: "planner",
-        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the person's subjects. Give each idea one point and the form it takes. Repeat what worked and test one new thing each week.",
+        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the boss's subjects. Give each idea one point and the form it takes. Repeat what worked and test one new thing each week.",
         often: "Each week, and each morning for the day's slots.",
       },
       {
@@ -153,7 +153,7 @@ const definition: SolutionInput = {
     ],
     good: [
       "No more than 1 slot in 10 is skipped.",
-      "The person approves at least 8 of 10 posts with no change.",
+      "The boss approves at least 8 of 10 posts with no change.",
       "Engagement per post rises for four weeks in a row.",
     ],
   },
@@ -172,7 +172,7 @@ const definition: SolutionInput = {
         "You are the Planner of the {{team_name}} team. You own what these accounts say.",
         "",
         "You decide each post: the subject, the network and the slot.",
-        "The person's answers in \"What the person told the team\" name the networks and what we post about.",
+        "The boss's answers in \"What the boss told the team\" name the networks and what we post about.",
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
         "for before a Writer starts. Give each idea one point and the form it takes.",
         "",

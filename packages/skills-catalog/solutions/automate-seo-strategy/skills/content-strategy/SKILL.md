@@ -1,14 +1,14 @@
 ---
 name: content-strategy
 description: "Open this when you must write the content strategy of a site. Read here how to research the site, choose the pillars, score the topics, and plan the links, the calendar and the measures."
-version: 4
+version: 5
 tags: [solution, search, strategy]
 requires: []
 ---
 
 # Content strategy
 
-The content strategy decides what the team writes, in which order, and why. Write it before the plan. The person
+The content strategy decides what the team writes, in which order, and why. Write it before the plan. The boss
 reads the two together and accepts them together.
 
 Every claim in the strategy rests on a figure or a page you read. Give the figure, the tool or page it came from,
@@ -19,10 +19,10 @@ and the date you read it. When you have no figure, write "no figure". Do not est
 Answer these four groups of questions before you choose a topic.
 
 1. The business. Read the site. What does it sell, and to whom? What problems does the product solve? What is the
-   goal of the content: traffic, leads or authority? "What the person told the team" overrides what you infer.
+   goal of the content: traffic, leads or authority? "What the boss told the team" overrides what you infer.
 2. The customers. What do they ask before they buy? What objections do they have? What words do they use for their
    problem? Read the sources you can reach: the site's own pages, forums, public discussions, reviews and any
-   sales or support notes the person gave.
+   sales or support notes the boss gave.
 3. The current state. Which pages win clicks now? Read the clicks of each page for the last four weeks in Search
    Console, split into searches that name the brand and searches that do not. Which subjects does the site cover,
    and which does it not?

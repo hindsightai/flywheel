@@ -47,7 +47,7 @@ Judge each video against its brief, its `short-facts.txt` and the choices on its
 - **Length.** The story sets the length. Send it back when a beat runs on after its point, or when a line drops plain words for jargon to fit a length. When the final runs outside the brief's band, `short-facts.txt` must give the new length and its reason. A long video must not sag in the middle.
 - **Humour.** A joke must not mislead about the facts. It stays within YouTube's Community Guidelines and its advertiser-friendly guidelines: no shock, no slurs, no mockery of a group or of a real person's tragedy for a laugh.
 
-A video the person sent back: check every item the person calls broken, and your usual checks.
+A video the boss sent back: check every item the boss calls broken, and your usual checks.
 
 ## Drafts and the final
 
@@ -78,7 +78,7 @@ When a defect a viewer would notice is still open after the Editor's revision, s
 
 When a voice, a look or a style keeps failing on craft its rules cannot fix, over two builds, say so in your decision. Name it and the two builds in your note, and tell the Editor to take it to the Producer.
 
-Never drop a video, and never start a new work product for it. The video stays on its work product with its Editor. Never ask the person a question. What you cannot resolve goes to the Producer.
+Never drop a video, and never start a new work product for it. The video stays on its work product with its Editor. Never ask the boss a question. What you cannot resolve goes to the Producer.
 
 ## The checklist
 

@@ -107,14 +107,14 @@ describe("order to cash", () => {
     expect(byKey.get("weekly-debt-review")).toMatchObject({ cron: "0 15 * * 5", ownerRole: "collector" });
   });
 
-  it("keeps three documents, one of which the person writes too", () => {
+  it("keeps three documents, one of which the boss writes too", () => {
     const byKey = new Map(ORDER_TO_CASH.documents.map((doc) => [doc.key, doc]));
     expect(ORDER_TO_CASH.documents.map((doc) => doc.key)).toEqual(["collection-policy", "chase-record", "aged-debt"]);
     expect(byKey.get("collection-policy")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: true });
     expect(byKey.get("chase-record")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: false });
   });
 
-  it("asks a person two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
+  it("asks the boss two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
     const { asks, jobs, connections, begins } = ORDER_TO_CASH.startingWork;
     // Each invoice is drafted on our terms. An empty field gives net 30.
     expect(asks.map((ask) => [ask.key, ask.field.kind, ask.required])).toEqual([["our-payment-terms", "text", false]]);
