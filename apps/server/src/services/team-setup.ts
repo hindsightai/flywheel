@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, decisions, deliverableTypes, skillVersions, skills, tasks, type Database } from "@hindsight-os/db";
+import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { businessFunctions, decisions, deliverableTypes, skills, tasks, type Database } from "@hindsight-os/db";
 import { PERSON_NOTES_PAGE, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -7,8 +7,8 @@ import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { functionsOfItsTeam, leadOfFunction, pipelineIdsOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listActiveRules } from "../repos/rules";
+import { stagesInFullOf } from "../repos/stage-definitions";
 import { findTask } from "../repos/tasks";
-import { forwardOf, graphOfPipeline, isTerminal } from "../repos/work-products";
 import type { PersonNotes } from "./person-notes";
 import type { PipelineService } from "./pipelines";
 
@@ -52,43 +52,8 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
     const stages: Array<{ pipelineId: string; stageId: string; definition: StageDefinition }> = [];
     const pipelineIds = new Set([...(await pipelineIdsOfFunction(db, companyId, fn)), ...types.flatMap((type) => (type.pipelineId ? [type.pipelineId] : []))]);
     for (const pipelineId of pipelineIds) {
-      const graph = await graphOfPipeline(db, pipelineId);
-      if (!graph) continue;
-      const ownerIds = graph.stages.flatMap((stage) => (stage.ownerAgentId ? [stage.ownerAgentId] : []));
-      const skillIds = graph.stages.flatMap((stage) => (stage.skillId ? [stage.skillId] : []));
-      const owners = ownerIds.length > 0 ? await db.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, ownerIds)) : [];
-      const stageSkills =
-        skillIds.length > 0
-          ? await db
-              .select({ id: skills.id, slug: skills.slug, name: skills.name, description: skills.description, version: skillVersions.versionNumber })
-              .from(skills)
-              .leftJoin(skillVersions, eq(skillVersions.id, skills.currentVersionId))
-              .where(inArray(skills.id, skillIds))
-          : [];
       const typeKeys = types.filter((type) => type.pipelineId === pipelineId).map((type) => type.key).sort();
-      graph.stages.forEach((stage, at) => {
-        const owner = owners.find((agent) => agent.id === stage.ownerAgentId);
-        const skill = stageSkills.find((row) => row.id === stage.skillId);
-        const targets = new Set(graph.edges.filter((edge) => edge.fromStageId === stage.id).map((edge) => edge.toStageId));
-        const back = graph.stages.slice(0, at).reverse().find((earlier) => targets.has(earlier.id));
-        stages.push({
-          pipelineId,
-          stageId: stage.id,
-          definition: {
-            key: stage.key,
-            name: stage.name,
-            position: stage.position,
-            isLast: isTerminal(graph, stage),
-            typeKeys,
-            owner: owner ? { id: owner.id, name: owner.name } : null,
-            description: stage.description,
-            skill: skill ? { slug: skill.slug, name: skill.name, description: skill.description, version: skill.version } : null,
-            nextStageKeys: forwardOf(graph, stage.id).map((next) => next.key),
-            goesBackTo: back?.key ?? null,
-            rules: rules.filter((rule) => rule.stageKey === stage.key).map((rule) => ({ text: rule.text, roleKey: rule.roleKey, checkQuestion: rule.checkQuestion })),
-          },
-        });
-      });
+      for (const { stageId, stage } of await stagesInFullOf(db, pipelineId, rules)) stages.push({ pipelineId, stageId, definition: { ...stage, typeKeys } });
     }
     return stages;
   }

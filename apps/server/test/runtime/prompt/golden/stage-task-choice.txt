@@ -59,6 +59,12 @@ Each task is done.
 - Fields: search-term "vector database pricing"; page-kind "comparison"
 - Deliverable: version 2, written by Wren on 2026-11-25. Its note: "Outline".
 - When this task is done: it does not move by itself. Editor chooses the next stage: Draft or Dropped.
+- Next stage: "Draft", key "draft", owner Writer.
+- Description of "Draft": The draft of the page, as the team wants it.
+- Skill of "Draft": doing-the-draft. Open this when you do the draft of a page.
+- Rule of "Draft": Each draft gives its sources. Check: Does the draft give each source?
+- Next stage: "Dropped", key "dropped", no owner.
+- Description of "Dropped": Nobody works on the page.
 
 ## Your stage
 - Stage: "Brief", key "brief". Owner: Researcher.
@@ -113,4 +119,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:e6590e94a92b8a75
 === metrics
-{"chars":3395,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":392,"Your stage":65,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3789,"sections":{"Rules":144,"Why you run":162,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":786,"Your stage":65,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

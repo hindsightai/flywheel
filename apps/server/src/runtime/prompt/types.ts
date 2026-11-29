@@ -1,17 +1,20 @@
 import type { ActKind, AgentAbilities, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
+import type { StageInFull } from "../../repos/stage-definitions";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
   | { kind: "waits"; open: number }
   /**
    * `toKey`, `owner` and `nextStages` say whether the server accepts a task written for
-   * the next stage. `written` names the open task an agent already wrote for it.
+   * the next stage. `written` gives the open task that an agent wrote for it. `stage` is the next stage in full, while
+   * the agent must write its task.
    */
-  | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; nextStages?: number | undefined; written?: string | null | undefined }
+  | { kind: "moves"; to: string; toKey?: string | undefined; owner?: string | null | undefined; nextStages?: number | undefined; written?: string | null | undefined; stage?: StageInFull | null | undefined }
   | { kind: "sends_out" }
   | { kind: "closes" }
-  | { kind: "choice"; owner: string | null; options: string[] }
+  /** `stages` holds each stage that the owner can choose, in full. */
+  | { kind: "choice"; owner: string | null; options: string[]; stages?: StageInFull[] | undefined }
   | { kind: "out" }
   | { kind: "nothing" };
 
@@ -29,6 +32,8 @@ export interface TaskWorkProduct {
   /** The stage this task was opened for. Null for a task with no stage. */
   taskStage: TaskStage | null;
   stages: Array<{ name: string; owner: string | null }>;
+  /** Each stage before the stage it is in, in full, first stage first. A send-back goes to 1 of them. */
+  earlier?: StageInFull[] | undefined;
   done: TaskDone;
   resolution: string | null;
   /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */

@@ -1,3 +1,4 @@
+import type { StageInFull } from "../../../src/repos/stage-definitions";
 import { buildRunPrompt, type TaskWorkProduct } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 
@@ -72,7 +73,7 @@ describe("the work product of a task in the prompt", () => {
 });
 
 describe("the work product section", () => {
-  const wp = { id: "wp-1", title: "Vector database pricing", typeId: "type-1", label: "Article", sendsOut: true, fields: { "search-term": "vector database pricing" }, stage: "Draft", taskStage: null, stages: [{ name: "Draft", owner: "Writer" }, { name: "Review", owner: "Reviewer" }], done: { kind: "moves" as const, to: "Review", toKey: "review", owner: "Reviewer" as string | null, nextStages: 1, written: null as string | null }, resolution: null, deliverable: { version: 2, note: "Outline", writer: "Writer", writtenOn: "2026-11-20" } };
+  const wp = { id: "wp-1", title: "Vector database pricing", typeId: "type-1", label: "Article", sendsOut: true, fields: { "search-term": "vector database pricing" }, stage: "Draft", taskStage: null, stages: [{ name: "Draft", owner: "Writer" }, { name: "Review", owner: "Reviewer" }], done: { kind: "moves" as const, to: "Review", toKey: "review", owner: "Reviewer" as string | null, nextStages: 1, written: null as string | null, stage: null as StageInFull | null }, resolution: null, deliverable: { version: 2, note: "Outline", writer: "Writer", writtenOn: "2026-11-20" } };
   const built = (workProduct: object) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct as never } }).prompt;
   const section = (done: Partial<typeof wp.done> = {}) => sectionNamed(built({ ...wp, done: { ...wp.done, ...done } }), "## The work product").trimEnd().split("\n");
 
@@ -117,6 +118,51 @@ describe("the work product section", () => {
   it("gives the stages of a choice as a fact", () => {
     const text = sectionNamed(built({ ...wp, done: { kind: "choice", owner: "Editor", options: ["Draft", "Dropped"] } }), "## The work product");
     expect(text.trimEnd().split("\n").at(-1)).toBe("- When this task is done: it does not move by itself. Editor chooses the next stage: Draft or Dropped.");
+  });
+
+  /** The agent that ends a stage writes the task of the next stage. The requirement of that stage is in these lines. */
+  const stage = (key: string, name: string, owner: string | null, more: Partial<StageInFull> = {}): StageInFull => ({ key, name, position: 0, isLast: false, owner: owner ? { id: `agent-${key}`, name: owner } : null, description: "", skill: null, nextStageKeys: [], goesBackTo: null, rules: [], ...more });
+  const review = stage("review", "Review", "Reviewer", {
+    description: "Each number in the page has a source.",
+    skill: { slug: "checking-a-page", name: "Checking a page", description: "Open this when you check a page before it goes out.", version: 3 },
+    rules: [{ text: "Each page has 1 table.", roleKey: null, checkQuestion: "Does the page have 1 table?" }, { text: "No page gives a price.", roleKey: "reviewer", checkQuestion: null }],
+  });
+  const inFull = ['- Description of "Review": Each number in the page has a source.', '- Skill of "Review": checking-a-page. Open this when you check a page before it goes out.', '- Rule of "Review": Each page has 1 table. Check: Does the page have 1 table?', '- Rule of "Review": No page gives a price.'];
+
+  it("gives the description, the skill and each rule of the next stage, while its task is not written", () => {
+    expect(section({ stage: review }).slice(-5)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', ...inFull]);
+  });
+
+  it("gives no part of a next stage whose task is written, and no next stage on a task of the last stage", () => {
+    expect(section({ written: "ACME-12", stage: null }).at(-1)).toBe('- Next stage: "Review", key "review", owner Reviewer. Its task is written: ACME-12.');
+    for (const done of [{ kind: "closes" }, { kind: "sends_out" }] as const) expect(sectionNamed(built({ ...wp, done }), "## The work product")).not.toMatch(/Next stage|Description of|Skill of|Rule of/);
+  });
+
+  it("prints no line and no label for a part that the next stage does not have", () => {
+    expect(section({ stage: stage("review", "Review", "Reviewer") })).toEqual(section());
+    expect(section({ stage: stage("review", "Review", "Reviewer", { skill: { slug: "checking-a-page", name: "Checking a page", description: "", version: 1 }, rules: [{ text: " ", roleKey: null, checkQuestion: null }] }) }).slice(-2)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', '- Skill of "Review": checking-a-page.']);
+  });
+
+  it("gives the slug only, for a skill whose description is in the Skills section", () => {
+    const held = { slug: "checking-a-page", description: review.skill!.description, body: "The method." };
+    const text = sectionNamed(buildRunPrompt({ ...base, skills: [held], task: { ...base.task, workProduct: { ...wp, done: { ...wp.done, stage: review } } } }).prompt, "## The work product");
+    expect(text).toContain('- Skill of "Review": checking-a-page.\n');
+  });
+
+  it("gives each stage of a choice in full", () => {
+    const text = sectionNamed(built({ ...wp, done: { kind: "choice", owner: "Editor", options: ["Review", "Dropped"], stages: [review, stage("dropped", "Dropped", null, { description: "Nobody works on the page." })] } }), "## The work product").trimEnd().split("\n");
+    expect(text.slice(-7)).toEqual(['- Next stage: "Review", key "review", owner Reviewer.', ...inFull, '- Next stage: "Dropped", key "dropped", no owner.', '- Description of "Dropped": Nobody works on the page.']);
+  });
+
+  it("gives each earlier stage in full, after the next stage", () => {
+    const text = sectionNamed(built({ ...wp, earlier: [stage("brief", "Brief", "Researcher", { description: "The facts\nthat the page needs." }), stage("outline", "Outline", null)] }), "## The work product").trimEnd().split("\n");
+    expect(text.slice(-4)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', '- Earlier stage: "Brief", key "brief", owner Researcher.', '- Description of "Brief": The facts that the page needs.', '- Earlier stage: "Outline", key "outline", no owner.']);
+  });
+
+  it("gives no part of the stage of the task, because the section Your stage has it", () => {
+    const own = { key: "review", name: "Review", owner: "Reviewer", description: "Each number in the page has a source.", skill: "checking-a-page" };
+    const text = sectionNamed(built({ ...wp, taskStage: own, earlier: [review], done: { ...wp.done, stage: review } }), "## The work product").trimEnd().split("\n");
+    expect(text.slice(-2)).toEqual(['- Next stage: "Review", key "review", owner Reviewer. Its task: not written.', '- Earlier stage: "Review", key "review", owner Reviewer.']);
   });
 
   it("holds no method", () => {

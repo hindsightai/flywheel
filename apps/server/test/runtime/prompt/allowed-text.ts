@@ -167,6 +167,10 @@ export const FACTS: RegExp[] = [
   fixed("- When this task is done: it closes."),
   line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),
   fixed("- It is out. Done on this task does not move it."),
+  line(`- (?:Next|Earlier) stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\.`),
+  line(`- Description of ${V}: ${M}`),
+  line(`- Skill of ${V}: ${V}\\.(?: ${M})?`),
+  line(`- Rule of ${V}: ${M}(?: Check: ${M})?`),
   // stage.ts
   line(`- Stage: ${V}, key ${V}\\. (?:Owner: ${V}\\.|No owner\\.)`),
   line(`- Description: ${M}`),

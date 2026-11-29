@@ -241,7 +241,7 @@ describe("the work product a task is a step of", () => {
     const [first] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
     const [drafted] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, first!.pipelineId), eq(pipelineStages.name, "Drafted")));
     const [owner] = drafted!.ownerAgentId ? await ctx.db.select().from(agents).where(eq(agents.id, drafted!.ownerAgentId)) : [];
-    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "moves", to: "Drafted", toKey: drafted!.key, owner: owner?.name ?? null, nextStages: 1, written: null });
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", to: "Drafted", toKey: drafted!.key, owner: owner?.name ?? null, nextStages: 1, written: null });
 
     // A marked open task of that stage is the written task. A cancelled one is not.
     const written = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft the Mem0 card", status: "backlog", workProductId: workProduct.id }), operator);
@@ -249,6 +249,42 @@ describe("the work product a task is a step of", () => {
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", written: written.identifier });
     await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, written.id));
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", written: null });
+  });
+
+  /** The agent that ends a stage writes the task of the next stage. The agent that sends work back writes the task of an earlier stage. */
+  it("gives the next stage in full while its task is not written, and each earlier stage in full", async () => {
+    type Hired = { id: string };
+    const writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as Hired;
+    const reviewer = (await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } })) as Hired;
+    const teamId = (await createTeam(ctx, companyId, { name: "Pages", slug: "pages-team", agentIds: [writer.id, reviewer.id] })).id;
+    const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Pages", slug: "pages", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+    const typeId = made.deliverableTypes[0]!.id;
+    const stageIds = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id, description: "The page is written." }, { key: "review", name: "Review", ownerAgentId: reviewer.id, description: "Each number has a source." }, { key: "published", name: "Published" }]);
+    const skillMd = "---\nname: checking-a-page\ndescription: Open this when you check a page.\n---\n\n# Checking a page\n\nCheck each number.\n";
+    const skillId = (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd }] }, { kind: "user", id: ctx.operator.id }, { teamId })).id;
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, stageIds.get("review")!));
+    const rule = { id: newId(), companyId, businessFunctionId: made.id, effect: "hold", source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id } as const;
+    await ctx.db.insert(rules).values([{ ...rule, text: "Each page has 1 table.", stageKey: "review", checkQuestion: "Does the page have 1 table?" }, { ...rule, id: newId(), text: "Write in plain words." }]);
+    const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId: made.id, typeId, title: "Prices" });
+
+    const review = { key: "review", name: "Review", owner: { id: reviewer.id, name: "Reviewer" }, description: "Each number has a source.", skill: { slug: "checking-a-page", description: "Open this when you check a page.", version: 1 }, rules: [{ text: "Each page has 1 table.", roleKey: null, checkQuestion: "Does the page have 1 table?" }] };
+    const inDraft = (await workProductOfTask(ctx.db, companyId, draft!.id))!;
+    expect(inDraft.done).toMatchObject({ kind: "moves", toKey: "review", written: null, stage: review });
+    expect(inDraft.earlier).toEqual([]);
+
+    // The task of the next stage is written, so the prompt does not need that stage.
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
+    expect((await workProductOfTask(ctx.db, companyId, draft!.id))!.done).toMatchObject({ kind: "moves", toKey: "review", stage: null });
+
+    // In the stage before the last stage, the done sends the work out. A send-back goes to Draft.
+    await ctx.db.update(workProducts).set({ stageId: stageIds.get("review")! }).where(eq(workProducts.id, workProduct.id));
+    const inReview = (await workProductOfTask(ctx.db, companyId, draft!.id))!;
+    expect(inReview.done).toEqual({ kind: "sends_out" });
+    expect(inReview.earlier).toMatchObject([{ key: "draft", owner: { name: "Writer" }, description: "The page is written.", skill: null, rules: [] }]);
+
+    // A work product that is out takes no send-back.
+    await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, workProduct.id));
+    expect((await workProductOfTask(ctx.db, companyId, draft!.id))!.earlier).toEqual([]);
   });
 
   /** A last stage with an owner is work: the server moves the work product into it and opens a task for its owner. */

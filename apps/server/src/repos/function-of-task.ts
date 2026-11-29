@@ -3,6 +3,8 @@ import { agents, businessFunctions, deliverableTypes, documentRevisions, documen
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { COUNTS } from "./facts";
+import { listActiveRules } from "./rules";
+import { stagesInFullOf, type StageInFull } from "./stage-definitions";
 import { waitingToGoOut } from "./work-product-reads";
 
 export interface FunctionOfTask {
@@ -124,13 +126,18 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
 }
 
-/** What done on a task does to its work product, as the prompt says it. */
+/**
+ * What done on a task does to its work product, as the prompt says it.
+ *
+ * `stage` of `moves` is the next stage in full, while the agent must write its task. It is null when the task is
+ * written, and when the stage has no owner. `stages` of `choice` holds each stage that the owner can choose, in full.
+ */
 export type DoneOnTask =
   | { kind: "waits"; open: number }
-  | { kind: "moves"; to: string; toKey: string; owner: string | null; nextStages: number; written: string | null }
+  | { kind: "moves"; to: string; toKey: string; owner: string | null; nextStages: number; written: string | null; stage: StageInFull | null }
   | { kind: "sends_out" }
   | { kind: "closes" }
-  | { kind: "choice"; owner: string | null; options: string[] }
+  | { kind: "choice"; owner: string | null; options: string[]; stages: StageInFull[] }
   | { kind: "out" }
   | { kind: "nothing" };
 
@@ -192,6 +199,8 @@ export interface WorkProductOfTask {
   taskStage: TaskStage | null;
   /** The type's stages in order, each with its owner's name. */
   stages: Array<{ name: string; owner: string | null }>;
+  /** Each stage before the stage it is in, in full, first stage first. A send-back goes to 1 of them. Empty when it is out. */
+  earlier: StageInFull[];
   done: DoneOnTask;
   resolution: string | null;
   /** The deliverable document: its current version, the note of that version, who wrote it and the day. Null before the first write. */
@@ -216,7 +225,7 @@ const dayOf = (at: Date) => at.toISOString().slice(0, 10);
  */
 export async function workProductOfTask(db: Executor, companyId: string, taskId: string): Promise<WorkProductOfTask | null> {
   const [row] = await db
-    .select({ id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
+    .select({ id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, functionId: deliverableTypes.businessFunctionId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
     .from(tasks)
     .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
@@ -233,6 +242,9 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     return stages.filter((stage, later) => later > index && targets.has(stage.id));
   };
   const isTerminal = (index: number) => (edges.length === 0 ? stages[index]?.isTerminal === true : forwardOf(index).length === 0);
+  // The agent writes the task of a next stage, and the task of an earlier stage on a send-back. `list_stages` reads the same rows.
+  const all = row.pipelineId && !row.out && at >= 0 ? await stagesInFullOf(db, row.pipelineId, await listActiveRules(db, companyId, [row.functionId])) : [];
+  const inFull = (wanted: ReadonlyArray<{ id: string }>): StageInFull[] => wanted.flatMap((stage) => all.filter((one) => one.stageId === stage.id).map((one) => one.stage));
   let done: DoneOnTask = { kind: "nothing" };
   if (row.out) done = { kind: "out" };
   else if (at >= 0) {
@@ -244,7 +256,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const forward = forwardOf(at);
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
-    else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name) };
+    else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name), stages: inFull(forward) };
     // A last stage with an owner is work. The server moves the work product into it, and its owner gets the written task.
     else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
     else if (next) {
@@ -254,7 +266,8 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
         .from(tasks)
         .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), eq(tasks.workProductStageId, next.id), eq(tasks.waitsForStage, true), sql`${tasks.status} not in ('done', 'cancelled')`))
         .limit(1);
-      done = { kind: "moves", to: next.name, toKey: next.key, owner: next.owner ?? null, nextStages: forward.length, written: written?.identifier ?? null };
+      const [stage] = next.owner && !written ? inFull([next]) : [];
+      done = { kind: "moves", to: next.name, toKey: next.key, owner: next.owner ?? null, nextStages: forward.length, written: written?.identifier ?? null, stage: stage ?? null };
     }
   }
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
@@ -299,6 +312,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     stage: nameOf(row.stageId),
     taskStage: taskStage ? { key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
+    earlier: inFull(stages.slice(0, Math.max(at, 0))),
     done,
     resolution: row.resolution,
     deliverable: deliverable ? { version: deliverable.version, note: deliverable.note, writer: actorName(deliverable.authorKind, deliverable.authorId), writtenOn: dayOf(deliverable.createdAt) } : null,
