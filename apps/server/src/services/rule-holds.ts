@@ -473,7 +473,7 @@ export function quoteRule(detail: string, text: string): string {
 const actWords = (label: string | null) => (label ? `Send out the ${label.toLowerCase()}` : "Send out the deliverable");
 
 /** What the agent reads when a person must answer. It names no request id: an agent copied the id into its task, and a person cannot use one. */
-const refusalOf = (sentence: string) => `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
+const refusalOf = (sentence: string) => `${sentence} The task stays in review and shows the boss this request. You are woken when the boss approves. Do not block the task for it. Go on with your other work.`;
 
 /**
  * The hold a rule puts on a deliverable.
@@ -556,7 +556,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       .from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, task.workProductId!), inArray(artifacts.taskId, tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, task.workProductId!))))))
       .limit(1);
-    if (!shown) throw new ConflictError(`${actWords(label)} needs a person's approval, and the person sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
+    if (!shown) throw new ConflictError(`${actWords(label)} needs the boss's approval, and the boss sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
@@ -567,7 +567,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // The person reads what an approval starts: the stage it goes to and who works it there.
     const next = await nextStageOf(tx, task);
     const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
-    const sentence = `${act} waits for a person.${starts} The rule says: ${rule.text}`;
+    const sentence = `${act} waits for the boss.${starts} The rule says: ${rule.text}`;
     const refusal = refusalOf(sentence);
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.

@@ -87,7 +87,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
           ] as const)
         : ([["Answer of the sorting model", "The model gave no answer."]] as const);
     const about: Fact[] = note.version
-      ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the person marked", note.version.marked] as const] : [])]
+      ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the boss marked", note.version.marked] as const] : [])]
       : [];
     await db.transaction(async (tx) => {
       // The lock of the note makes two routes of one note take turns, so the second finds the task of the first.
@@ -100,7 +100,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         businessFunctionId: note.businessFunctionId,
         title: `Decide what this note changes: ${note.text}`,
         wake: "setup_change",
-        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the person", note.text], ...about, ...answer],
+        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the boss", note.text], ...about, ...answer],
         noteSourceId: note.sourceId,
       });
       if (!opened) log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });

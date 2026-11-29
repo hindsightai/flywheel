@@ -175,7 +175,7 @@ describe("edit_document has the trust rules of upsert_document", () => {
     for (const change of [{ append: "x" }, { replace: { find: "| Home | 3 |", with: "x" } }, { replace: { find: "not in the text", with: "x" } }]) {
       const res = await edit(doc.id, { note: "A line.", ...change });
       expect(res.status).toBe(403);
-      expect(await messageOf(res)).toBe("This document is hidden from you until the person publishes it. You cannot change 1 part of a text that you cannot read.");
+      expect(await messageOf(res)).toBe("This document is hidden from you until the boss publishes it. You cannot change 1 part of a text that you cannot read.");
     }
     expect(await revisionCount(doc.id)).toBe(1);
     expect(await stampOf(doc.id)).toMatchObject({ state: "quarantined", sourceAgentId: intern.id });

@@ -14,14 +14,14 @@ timer: This is your scheduled check-in.
 manual: Someone woke you by hand.
 retry: Your previous run failed. This run is a retry.
 recovery: A restart interrupted your previous run.
-question_answered: The person answered your request.
+question_answered: The boss answered your request.
 supervision: The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.
 task_closed_by_other: Someone else closed this task.
 scheduled_start: Planned work starts now.
 plan_ahead: The schedule of your function is due for its plan.
 goal_ended: A goal reached its end day.
 strategy_review: The review of the strategy is due.
-setup_change: The person asked for a change to how the team works.
-rule_made: The person made a rule for your function.
-rule_changed: The person changed a rule of your function.
-rule_removed: The person removed a rule of your function.
+setup_change: The boss asked for a change to how the team works.
+rule_made: The boss made a rule for your function.
+rule_changed: The boss changed a rule of your function.
+rule_removed: The boss removed a rule of your function.

@@ -46,8 +46,8 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
   async function approvalOf(companyId: string, workProductId: string) {
     const approved = await approvedVersionOf(deps.db, companyId, workProductId);
     const named = approved?.assetId
-      ? `The person approved version ${approved.number}. Read approved.assetId with get_work_product, and give it as assetId.`
-      : "The person has not approved a version of this work product with a file. Do not upload it. Say so in a comment, and block the task for the agent that asked you.";
+      ? `The boss approved version ${approved.number}. Read approved.assetId with get_work_product, and give it as assetId.`
+      : "The boss has not approved a version of this work product with a file. Do not upload it. Say so in a comment, and block the task for the agent that asked you.";
     return { approved, named };
   }
 
@@ -63,7 +63,7 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
         const owner = await workProductOfMedia(deps.db, companyId, hashOf(file.bytes));
         if (!owner) continue;
         const { approved, named } = await approvalOf(companyId, owner);
-        if (approved?.sha256 !== hashOf(file.bytes)) throw new ValidationError(`That file belongs to a work product, and it is not the file the person approved. ${named}`, { field: "paths" });
+        if (approved?.sha256 !== hashOf(file.bytes)) throw new ValidationError(`That file belongs to a work product, and it is not the file the boss approved. ${named}`, { field: "paths" });
       }
       return [...input.paths];
     }
@@ -71,10 +71,10 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
     for (const file of files) {
       // A missing file is said by the browser step, with its path.
       if (!file.bytes || isPicture(file.bytes)) continue;
-      if (!approved?.sha256 || hashOf(file.bytes) !== approved.sha256) throw new ValidationError(`That file is not the file the person approved. ${named}`, { field: "paths" });
+      if (!approved?.sha256 || hashOf(file.bytes) !== approved.sha256) throw new ValidationError(`That file is not the file the boss approved. ${named}`, { field: "paths" });
     }
     if (!input.assetId) return [...input.paths];
-    if (!approved?.assetId || input.assetId !== approved.assetId) throw new ValidationError(`That asset is not the file the person approved. ${named}`, { field: "assetId" });
+    if (!approved?.assetId || input.assetId !== approved.assetId) throw new ValidationError(`That asset is not the file the boss approved. ${named}`, { field: "assetId" });
     const file = await deps.attachments.content(approved.assetId);
     const dir = join(agentWorkDir({ instanceDir: deps.instanceDir, companyId, taskId: caller.taskId }), "approved");
     await mkdir(dir, { recursive: true });

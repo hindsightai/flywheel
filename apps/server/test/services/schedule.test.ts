@@ -104,7 +104,7 @@ describe("POST /agents/me/schedule", () => {
     expect((await schedule([item()], outsider)).status).toBe(403);
   });
 
-  it("with a person's rule on schedule_work, answers 202 with one request for the whole list, and the yes puts it on the schedule", async () => {
+  it("with the boss's rule on schedule_work, answers 202 with one request for the whole list, and the yes puts it on the schedule", async () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
     const starts = [at(3), at(10)];
     const res = await schedule(starts.map((startsAt, n) => item({ title: `Long page ${n + 1}`, startsAt })), writer);
@@ -224,7 +224,7 @@ describe("the fields of an item", () => {
     expect(detail).toMatch(/starts [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} MT/u);
   });
 
-  it("with a person's rule on schedule_work, the held request keeps the fields of each item", async () => {
+  it("with the boss's rule on schedule_work, the held request keeps the fields of each item", async () => {
     await anArticleType();
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
     expect((await schedule([item({ fields: { "search-term": "agent memory" } })])).status).toBe(202);
@@ -311,7 +311,7 @@ describe("an item with a type creates its work product", () => {
     expect(await wakesOf(task.id)).toHaveLength(0);
   });
 
-  it("with a person's rule on schedule_work, no work product exists while the request waits, and the yes creates 1 for each item with a type", async () => {
+  it("with the boss's rule on schedule_work, no work product exists while the request waits, and the yes creates 1 for each item with a type", async () => {
     const { typeId } = await anArticleType();
     await holdTheSchedule();
     expect((await schedule([article("agent memory"), article("vector database pricing", { startsAt: at(9) }), item({ deliverableType: null, title: "Read the numbers" })])).status).toBe(202);
@@ -334,13 +334,13 @@ describe("an item with a type creates its work product", () => {
     expect(await workProductsOf(typeId)).toHaveLength(1);
   });
 
-  it("refuses an item with the identity of an item that waits for a person", async () => {
+  it("refuses an item with the identity of an item that waits for the boss", async () => {
     await anArticleType();
     await holdTheSchedule();
     expect((await schedule([article("agent memory")])).status).toBe(202);
     const res = await schedule([article("vector database pricing"), article("agent memory", { startsAt: at(9) })], writer);
     expect(res.status).toBe(400);
-    expect(await refusalOf(res)).toMatchObject({ message: 'Item 2 has the same search-term as an item that waits for a person: "agent memory".', details: { field: "items.1.fields" } });
+    expect(await refusalOf(res)).toMatchObject({ message: 'Item 2 has the same search-term as an item that waits for the boss: "agent memory".', details: { field: "items.1.fields" } });
   });
 
   it("the result check of a scheduled work product gets the goal of the item", async () => {
@@ -440,7 +440,7 @@ describe("an agent and a scheduled task", () => {
   });
 });
 
-describe("a person's PATCH /tasks/{id}", () => {
+describe("the boss's PATCH /tasks/{id}", () => {
   it("moves a scheduled task with startsAt, and cancels it with the status", async () => {
     const [first, second] = ((await (await schedule([item(), item({ title: "Second page" })])).json()) as ScheduleResult).items;
     const later = at(6);

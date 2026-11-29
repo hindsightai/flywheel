@@ -352,7 +352,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
         title: changeTheMethodTitle(rule.checkQuestion),
         start: { wake: "assigned" },
         facts: [
-          ["Rule of the person", rule.text],
+          ["Rule of the boss", rule.text],
           ["Check of the rule", rule.checkQuestion],
           ["Failures since the rule last changed", failures.map((failure) => failure.line)],
         ],

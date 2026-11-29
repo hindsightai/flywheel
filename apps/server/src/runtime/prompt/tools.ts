@@ -18,9 +18,9 @@ export function toolsSection(input: PromptInput): string[] {
   for (const slot of input.emptySlots ?? []) lines.push(`- No tool for: ${JSON.stringify(oneLine(slot.label))} (kind ${slot.kind}). ${slot.fallback.trim() ? `Until then: ${oneLine(slot.fallback)}` : "The function needs it."}`);
   lines.push(
     "",
-    "The person sets each tool to Allow, Ask me first or Off.",
+    "The boss sets each tool to Allow, Ask me first or Off.",
     "A call of a tool set to Allow runs, unless a rule holds it.",
-    "A call of a tool set to Ask me first waits for the person's approval.",
+    "A call of a tool set to Ask me first waits for the boss's approval.",
     "A tool set to Off is not in your tool list. The server refuses each call of it.",
   );
   return lines;

@@ -27,7 +27,7 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   manual: "Someone woke you by hand.",
   retry: "Your previous run failed. This run is a retry.",
   recovery: "A restart interrupted your previous run.",
-  question_answered: "The person answered your request.",
+  question_answered: "The boss answered your request.",
   supervision: "The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
@@ -35,10 +35,10 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   plan_ahead: "The schedule of your function is due for its plan.",
   goal_ended: "A goal reached its end day.",
   strategy_review: "The review of the strategy is due.",
-  setup_change: "The person asked for a change to how the team works.",
-  rule_made: "The person made a rule for your function.",
-  rule_changed: "The person changed a rule of your function.",
-  rule_removed: "The person removed a rule of your function.",
+  setup_change: "The boss asked for a change to how the team works.",
+  rule_made: "The boss made a rule for your function.",
+  rule_changed: "The boss changed a rule of your function.",
+  rule_removed: "The boss removed a rule of your function.",
 };
 
 /** What the wake row says about a decision on a held call or a secret, or the note of a wake that the agent booked. */
@@ -49,10 +49,10 @@ function decisionLines(reason: WakeReason, payload: Record<string, unknown>): st
     const tool = JSON.stringify(text(payload.toolName) || "a tool");
     if (payload.status === "rejected") lines.push(`- Refused: the call of ${tool}.`);
     else lines.push(`- Approved: the call of ${tool}. ${payload.status === "failed" ? "The call failed." : "The call ran."}`);
-    if (payload.byRule === true) lines.push("- A change of a rule decided this. No person did.");
+    if (payload.byRule === true) lines.push("- A change of a rule decided this. The boss did not.");
     // The answer of a tool is text from outside the organization. It is data, so it is in a fence.
     if (text(payload.result)) lines.push("The call answered:", fence(text(payload.result)));
-    if (text(payload.note)) lines.push(payload.byRule === true ? "The reason:" : "The person wrote:", fence(text(payload.note)));
+    if (text(payload.note)) lines.push(payload.byRule === true ? "The reason:" : "The boss wrote:", fence(text(payload.note)));
   }
   if (typeof payload.secretProposalId === "string" && text(payload.key)) lines.push(`- ${payload.status === "approved" ? "Approved" : "Refused"}: the secret ${JSON.stringify(text(payload.key))}.`);
   if (reason === "scheduled" && text(payload.note)) lines.push("Your note:", fence(text(payload.note)));
@@ -87,20 +87,20 @@ export function wakeSection(input: PromptInput): string[] {
   return lines;
 }
 
-/** A person asked for a change. */
+/** The boss asked for a change. */
 export function sentBackSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
   const lines: string[] = [];
-  // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
+  // The boss sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   if (sentBack) {
     // The work product goes out when the last task before its last stage is done.
     // A request the agent made itself names the tool that asks again. A deliverable names none.
     const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;
     const identifier = String(sentBack.identifier ?? (again ? "your task" : "a deliverable"));
-    if (again) lines.push("", "## A person asked for a change", `A person asked for a change to ${identifier}.`, `- The tool that asks again: ${again}.`);
-    else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${identifier} before it goes out. Its work product is back in your stage.`);
-    if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
+    if (again) lines.push("", "## The boss asked for a change", `The boss asked for a change to ${identifier}.`, `- The tool that asks again: ${again}.`);
+    else lines.push("", "## The boss sent a deliverable back", `The boss asked for a change to ${identifier} before it goes out. Its work product is back in your stage.`);
+    if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The boss wrote:", fence(sentBack.note));
   }
   return lines;
 }

@@ -14,7 +14,7 @@ Obey every rule. A rule wins over your charter, the plan and anything below.
 - Hold every article for my approval before it goes out.
 
 ## Why you run
-The person answered your request.
+The boss answered your request.
 - Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 "Operator" wrote (2026-11-26T10:00:00.000Z):
@@ -22,15 +22,15 @@ The person answered your request.
 Shorter please
 ```
 
-## What the person answered
-These are the requests you made, and what the person did with each.
+## What the boss answered
+These are the requests you made, and what the boss did with each.
 
 ### "The headlines": answered by "Operator" (2026-11-26T11:00:00.000Z)
 
 You asked: "Which headlines work?"
 - "Prices compared": approved
 - "The cheap one": rejected
-Why they said that about "The cheap one":
+Why the boss said that about "The cheap one":
 ```
 It reads as an insult.
 ```
@@ -41,7 +41,7 @@ It reads as an insult.
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
 - Document: "Style guide", key "style-guide", documentId doc-1, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."
-- Document: "What the person told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
+- Document: "What the boss told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
 
 ## Your task
 - Identifier: ACME-7
@@ -101,9 +101,9 @@ Keep each sentence under 20 words.
 
 You can reach no tool of the organization.
 
-The person sets each tool to Allow, Ask me first or Off.
+The boss sets each tool to Allow, Ask me first or Off.
 A call of a tool set to Allow runs, unless a rule holds it.
-A call of a tool set to Ask me first waits for the person's approval.
+A call of a tool set to Ask me first waits for the boss's approval.
 A tool set to Off is not in your tool list. The server refuses each call of it.
 
 ## This run
@@ -119,14 +119,14 @@ Draft is up
 
 ## Documents
 
-### "What the person told the team" (key: answers, document of the business function)
+### "What the boss told the team" (key: answers, document of the business function)
 ```
-# What the person told the team
+# What the boss told the team
 Plain words.
 ```
 === held
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
-document:e6590e94a92b8a75
+document:30b448fe8c875bfd
 === metrics
-{"chars":3908,"sections":{"Rules":144,"Why you run":165,"What the person answered":336,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3896,"sections":{"Rules":144,"Why you run":163,"What the boss answered":336,"Your business function":692,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

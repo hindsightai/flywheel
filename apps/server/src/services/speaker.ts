@@ -14,6 +14,6 @@ export const SYSTEM_SPEAKER: Speaker = { kind: "system", name: "Hindsight OS" };
 /** The speaker for a person, an agent or the system. A person or an agent the server cannot find keeps its kind. */
 export async function speakerOf(db: Executor, companyId: string, actor: { kind: "user" | "agent" | "system"; id: string | null } | null): Promise<Speaker> {
   if (!actor?.id || actor.kind === "system") return SYSTEM_SPEAKER;
-  if (actor.kind === "user") return { kind: "person", name: (await findUserById(db, actor.id))?.displayName ?? "The person" };
+  if (actor.kind === "user") return { kind: "person", name: (await findUserById(db, actor.id))?.displayName ?? "The boss" };
   return { kind: "agent", name: (await findAgent(db, companyId, actor.id))?.name ?? "An agent" };
 }

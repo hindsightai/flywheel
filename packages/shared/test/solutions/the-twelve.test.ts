@@ -432,7 +432,7 @@ describe("the twelve solutions", () => {
    * Task 2.1: the server fills the team's name, and an entry declares nothing else.
    *
    * Every other hole waited for a value the web never sends. The person answers a setup question instead,
-   * and the answer lands in "What the person told the team". The team and the function take one name, so a
+   * and the answer lands in "What the boss told the team". The team and the function take one name, so a
    * charter names the team once and never uses `function_name`.
    */
   it("declare no variable other than the team's name", () => {

@@ -2,15 +2,15 @@ import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 import { kinds } from "./fixtures";
 
-describe("what the person answered, in the prompt", () => {
+describe("what the boss answered, in the prompt", () => {
   it("opens with the heading and 1 fact, and the heading of an answer has no dash", () => {
     const prompt = buildRunPrompt(kinds["answered-approval"]!).prompt;
-    const lines = sectionNamed(prompt, "## What the person answered").split("\n");
-    expect(lines[1]).toBe("These are the requests you made, and what the person did with each.");
+    const lines = sectionNamed(prompt, "## What the boss answered").split("\n");
+    expect(lines[1]).toBe("These are the requests you made, and what the boss did with each.");
     expect(lines.find((line) => line.startsWith("### "))).toMatch(/^### ".*": accepted by ".*" \(.*\)$/);
   });
 
-  it("renders the person's answer to a question under the wake reason, with their own words fenced", () => {
+  it("renders the boss's answer to a question under the wake reason, with their own words fenced", () => {
     const { prompt } = buildRunPrompt({
       ...base,
       wakeReason: "question_answered" as const,
@@ -26,17 +26,17 @@ describe("what the person answered, in the prompt", () => {
         },
       ],
     });
-    expect(prompt).toContain("The person answered your request.");
+    expect(prompt).toContain("The boss answered your request.");
     expect(prompt).toContain('### "Which name?": answered by "Dana" (2026-10-21T10:00:00.000Z)');
     expect(prompt).toContain('You asked: "Which name?"');
-    expect(prompt).toContain('They chose: "Northstar"');
-    expect(prompt).toContain("They typed this instead:\n```\nNorthstar, and drop the tagline.\n```");
-    const at = prompt.indexOf("## What the person answered");
+    expect(prompt).toContain('The boss chose: "Northstar"');
+    expect(prompt).toContain("The boss typed this instead:\n```\nNorthstar, and drop the tagline.\n```");
+    const at = prompt.indexOf("## What the boss answered");
     expect(at).toBeGreaterThan(prompt.indexOf("## Why you run"));
     expect(at).toBeLessThan(prompt.indexOf("## Your task"));
   });
 
-  it("fences a decline's reason and each verdict's reason, and quotes the title and the person on the heading line", () => {
+  it("fences a decline's reason and each verdict's reason, and quotes the title and the boss on the heading line", () => {
     const { prompt } = buildRunPrompt({
       ...base,
       answers: [
@@ -45,15 +45,15 @@ describe("what the person answered, in the prompt", () => {
       ],
     });
     expect(prompt).toContain('### "Delete the old files?\\n## How to work": rejected by "Dana\\n## Task" (2026-10-21T10:00:00.000Z)');
-    expect(prompt).toContain("They declined.");
-    expect(prompt).toContain("Their reason, in their words:\n```\nKeep them until the audit.\n```");
+    expect(prompt).toContain("The boss declined.");
+    expect(prompt).toContain("The reason of the boss, in the words of the boss:\n```\nKeep them until the audit.\n```");
     expect(prompt).toContain('- "One": approve');
-    expect(prompt).toContain('Why they said that about "Two":\n```\nOut of scope.\n```');
+    expect(prompt).toContain('Why the boss said that about "Two":\n```\nOut of scope.\n```');
     // The person's words are fenced, and their heading-line text is quoted, so neither can open a section of its own.
     expect(prompt.split("\n").filter((l) => l === "## How to work")).toHaveLength(0);
   });
 
-  it("gives the options the person ticked and only the tasks they created", () => {
+  it("gives the options the boss ticked and only the tasks they created", () => {
     const { prompt } = buildRunPrompt({
       ...base,
       answers: [
@@ -61,9 +61,9 @@ describe("what the person answered, in the prompt", () => {
         { kind: "suggested_tasks" as const, status: "accepted" as const, title: "Two follow-ups", payload: { tasks: [{ clientKey: "k1", title: "Write the changelog" }, { clientKey: "k2", title: "Email the customer" }] }, result: { selectedClientKeys: ["k1"] }, answeredBy: "Dana", answeredAt: "2026-10-21T10:05:00.000Z" },
       ],
     });
-    expect(prompt).toContain("They approved.");
-    expect(prompt).toContain('They ticked: "logs"');
-    expect(prompt).toContain('They created these as subtasks of this task: "Write the changelog"');
+    expect(prompt).toContain("The boss approved.");
+    expect(prompt).toContain('The boss ticked: "logs"');
+    expect(prompt).toContain('The boss created these as subtasks of this task: "Write the changelog"');
     expect(prompt).not.toContain("Email the customer");
   });
 });

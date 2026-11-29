@@ -46,7 +46,7 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
       const found = await findLiveKeyByHash(db, hashAgentKey(token));
       if (!found || found.agent.status === "retired") throw new UnauthorizedError("Invalid or revoked agent key");
       // A hire the operator has not approved yet holds a key but may not act with it: approval is what starts it.
-      if (found.agent.status === "pending_approval") throw new UnauthorizedError("This agent is waiting for the operator's approval");
+      if (found.agent.status === "pending_approval") throw new UnauthorizedError("This agent is waiting for the boss's approval");
       await touchAgentApiKey(db, found.key.id);
       const runHeader = c.req.header(RUN_ID_HEADER) ?? null;
       let taskId: string | null = null;
@@ -104,7 +104,7 @@ export async function requireAgentPrincipal(principal: PrincipalResolver, c: Con
 /** The operator's own views (inbox, overview): an agent key is refused with 401. */
 export async function requireUser(principal: PrincipalResolver, c: Context<AppEnv>): Promise<User> {
   const p = await principal(c);
-  if (p.kind !== "user") throw new UnauthorizedError("This route is for the operator; an agent key cannot read it");
+  if (p.kind !== "user") throw new UnauthorizedError("This route is for the boss; an agent key cannot read it");
   return p.user;
 }
 

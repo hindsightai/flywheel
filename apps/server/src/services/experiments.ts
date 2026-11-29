@@ -24,7 +24,7 @@ export interface ExperimentServiceDeps {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
-export const DOES_NOT_TEST = "This function does not test. The person turns testing on in the function's settings.";
+export const DOES_NOT_TEST = "This function does not test. The boss turns testing on in the function's settings.";
 export const NOT_A_CHOICE = "Name a choice field of the deliverable type.";
 export const NOT_A_HYPOTHESIS = "Name a hypothesis of this function, or leave hypothesisId out.";
 

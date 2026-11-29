@@ -26,7 +26,7 @@ describe("the whole prompt", () => {
 
   it("omits empty sections when there is nothing", () => {
     const { prompt } = buildRunPrompt({ ...base, documents: [], thread: [], wakeComments: [], task: { ...base.task, parent: null, children: [] } });
-    for (const absent of ["## Documents", "## Thread", "## Parent", "## Subtasks", "## What the person answered"]) expect(prompt).not.toContain(absent);
+    for (const absent of ["## Documents", "## Thread", "## Parent", "## Subtasks", "## What the boss answered"]) expect(prompt).not.toContain(absent);
   });
 
   it("opens with the agent, its role and its function, and the sources of an instruction", () => {
@@ -47,7 +47,7 @@ describe("the whole prompt", () => {
 
 describe("the words of the whole prompt", () => {
   /** P18: an agent wrote "The Boss writes that field." The person is "the person" in every line an agent reads. */
-  it("never calls the person the Boss, with the tools on MCP or on HTTP, and with a shell that has no network", () => {
+  it("never calls the boss the Boss, with the tools on MCP or on HTTP, and with a shell that has no network", () => {
     // A shell with no network gets the line about network access, which named the Boss.
     const offline = { runsCommands: true, readsWeb: true, fetchesFiles: false };
     for (const tools of ["mcp", "http"] as const) {
@@ -65,10 +65,10 @@ const ORDER = [
   "## What looks stuck",
   "## Your team's open work",
   "## Runtime faults on your team",
-  "## A person asked for a change",
-  "## A person sent a deliverable back",
+  "## The boss asked for a change",
+  "## The boss sent a deliverable back",
   "## A work product waits for you to choose its next stage",
-  "## What the person answered",
+  "## What the boss answered",
   "## Your business function",
   "## Your task",
   "## Parent",

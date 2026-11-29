@@ -18,7 +18,7 @@ This task was assigned to you.
 - Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## Runtime faults on your team
-The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.
+The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the boss for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.
 - Wren on ACME-7: the fix is the setting "Command" set to claude.
 ```
 spawn ENOENT
@@ -35,7 +35,7 @@ Shorter please
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
 - Document: "Style guide", key "style-guide", documentId doc-1, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."
-- Document: "What the person told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
+- Document: "What the boss told the team", key "answers", documentId doc-2, 44 characters, changed 2026-11-18.
 
 ## Your task
 - Identifier: ACME-7
@@ -95,9 +95,9 @@ Keep each sentence under 20 words.
 
 You can reach no tool of the organization.
 
-The person sets each tool to Allow, Ask me first or Off.
+The boss sets each tool to Allow, Ask me first or Off.
 A call of a tool set to Allow runs, unless a rule holds it.
-A call of a tool set to Ask me first waits for the person's approval.
+A call of a tool set to Ask me first waits for the boss's approval.
 A tool set to Off is not in your tool list. The server refuses each call of it.
 
 ## This run
@@ -113,14 +113,14 @@ Draft is up
 
 ## Documents
 
-### "What the person told the team" (key: answers, document of the business function)
+### "What the boss told the team" (key: answers, document of the business function)
 ```
-# What the person told the team
+# What the boss told the team
 Plain words.
 ```
 === held
 skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
-document:e6590e94a92b8a75
+document:30b448fe8c875bfd
 === metrics
-{"chars":3961,"sections":{"Rules":144,"Why you run":93,"Runtime faults on your team":461,"Your business function":694,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":336,"This run":42,"Thread":81,"Documents":152},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3949,"sections":{"Rules":144,"Why you run":93,"Runtime faults on your team":459,"Your business function":692,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

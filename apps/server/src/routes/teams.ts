@@ -67,7 +67,7 @@ const removalRoute = createRoute({
   responses: {
     200: { description: "What the delete removes", content: { "application/json": { schema: RemovalPreview } } },
     400: errorResponse("Malformed id"),
-    403: errorResponse("Only a person can delete a team"),
+    403: errorResponse("Only the boss can delete a team"),
     404: errorResponse("Not found"),
   },
 });
@@ -81,7 +81,7 @@ const removeRoute = createRoute({
   responses: {
     204: { description: "Deleted" },
     400: errorResponse("Malformed id"),
-    403: errorResponse("Only a person can delete a team"),
+    403: errorResponse("Only the boss can delete a team"),
     404: errorResponse("Not found"),
     502: errorResponse("Hindsight unavailable; the team was kept, with its work stopped"),
   },
@@ -106,7 +106,7 @@ export function teamRoutes(deps: TeamRouteDeps) {
   app.openapi(removeRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    if (actor.kind !== "user") throw new ForbiddenError("Only a person can delete a team");
+    if (actor.kind !== "user") throw new ForbiddenError("Only the boss can delete a team");
     await deps.functionRemoval.removeTeam(companyId, id, actor);
     return c.body(null, 204);
   });

@@ -53,7 +53,7 @@ const r = {
   lifecycle: createRoute({ method: "get", path: "/api/v1/instance/lifecycle", tags, summary: "What is in flight, and whether a restart would lose anything", responses: { 200: json("Lifecycle", InstanceLifecycle), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   listBackups: createRoute({ method: "get", path: "/api/v1/instance/database-backups", tags, summary: "Backups taken", responses: { 200: json("Backups", DatabaseBackupList), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   takeBackup: createRoute({ method: "post", path: "/api/v1/instance/database-backups", tags, summary: "Take a backup now", responses: { 201: json("Backup", DatabaseBackup), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
-  acknowledgeVersion: createRoute({ method: "post", path: "/api/v1/instance/acknowledge-version", tags, summary: "The person has seen what the running version changed", responses: { 204: { description: "Acknowledged" }, 401: errorResponse("Agent keys cannot do this"), 500: errorResponse("Unexpected failure") } }),
+  acknowledgeVersion: createRoute({ method: "post", path: "/api/v1/instance/acknowledge-version", tags, summary: "The boss has seen what the running version changed", responses: { 204: { description: "Acknowledged" }, 401: errorResponse("Agent keys cannot do this"), 500: errorResponse("Unexpected failure") } }),
   stacks: createRoute({ method: "get", path: "/api/v1/instance/stacks", tags, summary: "Where this instance could be deployed", responses: { 200: json("Stacks", CloudStackList), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
 };
 

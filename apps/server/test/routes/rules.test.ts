@@ -55,8 +55,8 @@ async function anAgentKey(): Promise<string> {
   return agent.apiKey.token;
 }
 
-describe("a person writes a rule", () => {
-  it("lists it as active, from the person", async () => {
+describe("the boss writes a rule", () => {
+  it("lists it as active, from the boss", async () => {
     const rule = await created({ businessFunctionId: functionId, text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" });
     expect(rule).toMatchObject({ status: "active", source: "person", businessFunctionId: functionId, act: "send_out_deliverable", replacesRuleId: null, retiredAt: null });
     expect((await listed()).map((row) => row.id)).toEqual([rule.id]);
@@ -76,7 +76,7 @@ describe("a person writes a rule", () => {
   });
 });
 
-describe("a person changes a rule", () => {
+describe("the boss changes a rule", () => {
   it("lists only the new sentence, and the history shows both, oldest first", async () => {
     const first = await created({ businessFunctionId: functionId, text: "Hold every video for my approval." });
     const res = await ctx.request("PATCH", `${base()}/${first.id}`, { text: "Hold every video for my approval before it goes out." });
@@ -133,7 +133,7 @@ describe("a person changes a rule", () => {
   });
 });
 
-describe("a person drops a rule", () => {
+describe("the boss drops a rule", () => {
   it("no longer lists it, and the history keeps it as dropped", async () => {
     const rule = await created({ text: "Never post on a Sunday." });
     const res = await ctx.request("POST", `${base()}/${rule.id}/drop`);
@@ -146,7 +146,7 @@ describe("a person drops a rule", () => {
 });
 
 describe("an agent proposes a rule", () => {
-  it("lists it as proposed, and a person accepts it", async () => {
+  it("lists it as proposed, and the boss accepts it", async () => {
     const token = await anAgentKey();
     const res = await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", businessFunctionId: functionId, text: "When two functions want the same slot, my own function keeps it.", reason: "DevRel missed two slots while its requests waited." }, asAgent(token));
     expect(res.status, await res.clone().text()).toBe(201);
@@ -161,7 +161,7 @@ describe("an agent proposes a rule", () => {
     expect((await listed()).map((row) => [row.id, row.status])).toEqual([[rule.id, "active"]]);
   });
 
-  it("lets a person drop a proposal", async () => {
+  it("lets the boss drop a proposal", async () => {
     const token = await anAgentKey();
     const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     const res = await ctx.request("POST", `${base()}/${proposal.id}/drop`);
@@ -185,7 +185,7 @@ describe("an agent proposes a rule", () => {
   });
 
   /** M12: an agent that reads outside text could be steered into filling Waiting with proposals. */
-  it("refuses a sixth open proposal from one agent, and takes one again after the person answers", async () => {
+  it("refuses a sixth open proposal from one agent, and takes one again after the boss answers", async () => {
     const token = await anAgentKey();
     const propose = (n: number, key = token) => ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: `Rule ${n}.`, reason: `Reason ${n}.` }, asAgent(key));
     const first: RuleBody[] = [];
@@ -196,7 +196,7 @@ describe("an agent proposes a rule", () => {
     }
     const sixth = await propose(6);
     expect(sixth.status).toBe(409);
-    expect((await sixth.json()).error.message).toBe("You have 5 rules waiting for the person. Wait for an answer before you propose more.");
+    expect((await sixth.json()).error.message).toBe("You have 5 rules waiting for the boss. Wait for an answer before you propose more.");
     expect(await listed()).toHaveLength(5);
     // The limit is per agent. Another agent still proposes.
     const other = (await hireAgent(ctx, companyId, { role: "general", name: "Bo Reyes" })) as { apiKey: { token: string } };
@@ -206,7 +206,7 @@ describe("an agent proposes a rule", () => {
     expect((await propose(8)).status).toBe(201);
   });
 
-  it("refuses a proposal from a person", async () => {
+  it("refuses a proposal from the boss", async () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day." })).status).toBe(401);
   });
 });
@@ -230,7 +230,7 @@ describe("the reason for each row", () => {
     ]);
   });
 
-  it("is optional when a person writes a rule", async () => {
+  it("is optional when the boss writes a rule", async () => {
     expect((await created({ text: "Never post on a Sunday." })).reason).toBeNull();
     expect((await created({ text: "Never post on a Saturday.", reason: "Nobody reads on a Saturday." })).reason).toBe("Nobody reads on a Saturday.");
   });
@@ -279,7 +279,7 @@ describe("the effect and the tool of a rule", () => {
   const rowsOf = () => ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, companyId));
 
   /** Task A5: accepting an allow proposal sets the tool to Allow, so it needs the hand of the Tools page. */
-  it("refuses a person with approvals:decide and no tools:configure the accept of an allow proposal, and writes no row", async () => {
+  it("refuses the boss with approvals:decide and no tools:configure the accept of an allow proposal, and writes no row", async () => {
     await aConnection(ctx, { companyId, applicationKey: "composio" });
     const proposed = await anOldAllowRule({ source: "proposed", status: "proposed" });
     const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
@@ -329,7 +329,7 @@ describe("the effect and the tool of a rule", () => {
   });
 
   it("takes an agent's limit saved as a hold", async () => {
-    const res = await propose(await anAgentKey(), { text: "Never merge into main without asking me.", effect: "hold", act: "outside_tool_write", reason: "The person said so in the chat." });
+    const res = await propose(await anAgentKey(), { text: "Never merge into main without asking me.", effect: "hold", act: "outside_tool_write", reason: "The boss said so in the chat." });
     expect(res.status, await res.clone().text()).toBe(201);
     expect(await res.json()).toMatchObject({ effect: "hold", act: "outside_tool_write", status: "proposed" });
   });
@@ -384,7 +384,7 @@ describe("the effect and the tool of a rule", () => {
   it("an accepted allow proposal sets the tool to Allow for the rule's team, and the rule is dropped", async () => {
     const { connection } = await aConnection(ctx, { companyId, applicationKey: "composio", connectionName: "Composio" });
     const tool = { applicationKey: "composio", connectionId: connection.id, toolName: "GMAIL_SEND_EMAIL" };
-    const res = await propose(await anAgentKey(), { businessFunctionId: functionId, text: "The team may send mail without asking.", effect: "allow", tool, reason: "The person said so in the chat." });
+    const res = await propose(await anAgentKey(), { businessFunctionId: functionId, text: "The team may send mail without asking.", effect: "allow", tool, reason: "The boss said so in the chat." });
     expect(res.status, await res.clone().text()).toBe(201);
     const proposal = (await res.json()) as RuleBody;
     const accepted = await ctx.request("POST", `${base()}/${proposal.id}/accept`);
@@ -396,7 +396,7 @@ describe("the effect and the tool of a rule", () => {
 
   it("an accepted allow proposal for every tool of an application sets the every-tool row of each of its connections, for every team", async () => {
     const { connection } = await aConnection(ctx, { companyId, applicationKey: "notion", connectionName: "Notion (team)" });
-    const res = await propose(await anAgentKey(), { text: "The team may use Notion without asking.", effect: "allow", tool: { applicationKey: "notion", connectionId: null, toolName: null }, reason: "The person said so in the chat." });
+    const res = await propose(await anAgentKey(), { text: "The team may use Notion without asking.", effect: "allow", tool: { applicationKey: "notion", connectionId: null, toolName: null }, reason: "The boss said so in the chat." });
     expect(res.status, await res.clone().text()).toBe(201);
     const accepted = await ctx.request("POST", `${base()}/${((await res.json()) as RuleBody).id}/accept`);
     expect(accepted.status, await accepted.clone().text()).toBe(200);
@@ -404,7 +404,7 @@ describe("the effect and the tool of a rule", () => {
   });
 
   it("refuses to accept an allow proposal whose application has no connection, and keeps the proposal", async () => {
-    const res = await propose(await anAgentKey(), { text: "The team may run code in Composio that is read-only.", effect: "allow", tool: { ...runCode, connectionId: null }, reason: "The person said so in the chat." });
+    const res = await propose(await anAgentKey(), { text: "The team may run code in Composio that is read-only.", effect: "allow", tool: { ...runCode, connectionId: null }, reason: "The boss said so in the chat." });
     expect(res.status, await res.clone().text()).toBe(201);
     const proposal = (await res.json()) as RuleBody;
     const accepted = await ctx.request("POST", `${base()}/${proposal.id}/accept`);
@@ -415,7 +415,7 @@ describe("the effect and the tool of a rule", () => {
 });
 
 /** Plan Part C, Task C4: the person edits, removes and restores a rule of the person. */
-describe("a person rule", () => {
+describe("the boss rule", () => {
   const person = () => ({ kind: "user" as const, id: ctx.operator.id });
   /** A person rule of the function. */
   async function aPersonRule(text = "Never praise a competitor."): Promise<string> {
@@ -430,7 +430,7 @@ describe("a person rule", () => {
     expect(await res.json()).toMatchObject({ text: "Never praise a rival.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a rival?", status: "active", source: "person", replacesRuleId: key });
   });
 
-  it("keeps its stage, its role and its check when the person edits the text", async () => {
+  it("keeps its stage, its role and its check when the boss edits the text", async () => {
     const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text: "Never praise a competitor.", reason: null, act: null, setting: null, source: "person", status: "active", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?" }, person());
     const edited = await ctx.services.rules.change(companyId, made.id, { text: "Never praise a competitor by name." }, person());
     expect(edited).toMatchObject({ text: "Never praise a competitor by name.", stageKey: "draft", roleKey: "writer", checkQuestion: "Does the work praise a competitor?" });

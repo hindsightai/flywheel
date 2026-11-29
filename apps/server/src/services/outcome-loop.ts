@@ -28,7 +28,7 @@ export const GOAL_REVIEW_TITLE = "Review the goal";
 /** The task the strategy review opens. */
 export const STRATEGY_REVIEW_TITLE = "Review the strategy";
 /** The task the north star opens when it reaches its done value. */
-export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the person.";
+export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the boss.";
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
 const DAY_MS = 86_400_000;
 

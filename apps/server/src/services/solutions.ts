@@ -159,7 +159,7 @@ interface StartingItem {
 export interface StartFields {
   goal: SolutionGoal | null;
   northStar: { fields: SolutionNorthStarDefault; changed: boolean } | null;
-  /** The sections the install writes in "What the person told the team". */
+  /** The sections the install writes in "What the boss told the team". */
   sections: string[];
   /** The required fields the start left empty. Each one becomes a setup task that holds the start. */
   missing: SolutionAsk[];
@@ -194,7 +194,7 @@ export function startFieldsOf(solution: Solution, input: Pick<PickInput, "goal" 
   if (northStar) {
     const { statement, measureKey, doneValue } = northStar.fields;
     const label = solution.reports.find((report, index) => measureKeyOf(report, index) === measureKey)?.name ?? measureKey;
-    const source = northStar.changed ? "The person set it on the Start form." : "The team set it from the goal. The person did not change it.";
+    const source = northStar.changed ? "The boss set it on the Start form." : "The team set it from the goal. The boss did not change it.";
     sections.push(`## The north star\n${sentence(statement)} The measure: ${label}. The done value: ${doneValue === null ? "none" : doneValue}. ${source}`);
   }
   for (const ask of asks) {
@@ -214,7 +214,7 @@ export function startFieldsOf(solution: Solution, input: Pick<PickInput, "goal" 
     }
     const fallback = defaultOfAsk(ask, goal);
     const words = ask.field.kind === "choice" ? (ask.field.options.find((option) => option.key === fallback)?.label ?? fallback) : fillVariables(fallback, values);
-    sections.push(ask.leadDecides ? `## ${title}\nThe person left this empty. The lead decides it in the plan. The default: ${sentence(words)}` : `## ${title}\nThe person left this empty. The team uses the default: ${sentence(words)}`);
+    sections.push(ask.leadDecides ? `## ${title}\nThe boss left this empty. The lead decides it in the plan. The default: ${sentence(words)}` : `## ${title}\nThe boss left this empty. The team uses the default: ${sentence(words)}`);
   }
   return { goal, northStar, sections, missing };
 }
@@ -884,7 +884,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ownerId: pipeline.id,
         key: ANSWERS_DOCUMENT.key,
         title: ANSWERS_DOCUMENT.title,
-        body: [`# ${ANSWERS_DOCUMENT.title}\n\nEach answer the person gave, under the question that asked for it. Newest last.`, ...started.sections].join("\n\n"),
+        body: [`# ${ANSWERS_DOCUMENT.title}\n\nEach answer the boss gave, under the question that asked for it. Newest last.`, ...started.sections].join("\n\n"),
         summary: `Started by ${solution.identity.name}`,
       },
       actor,

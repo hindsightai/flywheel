@@ -196,7 +196,7 @@ const namesNoFile = (media: DeliverableMedia) =>
   [
     `The newest version of the deliverable names no ${mediaWord(media)}.`,
     "Hand over the final file with hand_over, its path and deliverable: true.",
-    "A file you hand over without the flag is a working file, and the person never sees it as the deliverable.",
+    "A file you hand over without the flag is a working file, and the boss never sees it as the deliverable.",
     "Then ask again.",
     "If another agent made the file, send the work product back to its stage with move_work_product.",
   ].join(" ");
@@ -261,7 +261,7 @@ export async function sameFileRefusal(db: Executor, companyId: string, workProdu
     .limit(1);
   if (kept) return null;
   return [
-    `The person asked for a change on version ${sent.number}.`,
+    `The boss asked for a change on version ${sent.number}.`,
     "The newest version names the same file.",
     "Hand over the new file with hand_over, its path and deliverable: true.",
     "If you changed only the text, write the version with write_deliverable and sameFile: true.",

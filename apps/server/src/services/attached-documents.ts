@@ -56,7 +56,7 @@ export async function requireAttachable(tx: Executor, companyId: string, documen
     const document = found.find((row) => row.id === id);
     if (!document || !document.currentRevisionId) throw refused(`The document ${id} is not in this organization.`, id);
     if (!ATTACHABLE_OWNERS.has(document.ownerKind)) throw refused(`A task takes a document of a business function, of the organization or of a task. The document ${id} is none of these.`, id);
-    if (by?.kind === "agent" && hiddenFromAgent(document.sourceTrust ?? null, by.id)) throw refused(`The document ${id} is hidden until a person publishes it. You cannot attach it.`, id);
+    if (by?.kind === "agent" && hiddenFromAgent(document.sourceTrust ?? null, by.id)) throw refused(`The document ${id} is hidden until the boss publishes it. You cannot attach it.`, id);
   }
 }
 

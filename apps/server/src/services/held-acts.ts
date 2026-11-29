@@ -109,15 +109,15 @@ interface ActingAgent {
   runId: string;
 }
 
-const ONLY_THE_LEAD_CANCELS = "Only the lead of the task's function cancels a task another agent or a person created. Ask the lead.";
+const ONLY_THE_LEAD_CANCELS = "Only the lead of the task's function cancels a task another agent or the boss created. Ask the lead.";
 const CANCELLED_NOW = "The task is cancelled. No rule holds the cancel.";
 const TASK_CLOSED = "This task is closed already. Nothing is left to cancel.";
-const WAITS_ON_PERSON = "This task waits on the person. You cannot cancel it.";
+const WAITS_ON_PERSON = "This task waits on the boss. You cannot cancel it.";
 const testingNow = (tests: boolean) => (tests ? "Testing is on now. No rule holds the change." : "Testing is off now. No rule holds the change.");
 const testingAlready = (tests: boolean) => (tests ? "Testing is on already. Nothing changed." : "Testing is off already. Nothing changed.");
 
 /** What the agent reads when a rule holds its act. */
-const heldSentence = (act: string, rule: { text: string }) => `${act} waits for a person. ${RULE_SAYS}${rule.text} You are woken when the person decides. Do not block your task for it. Go on with your other work.`;
+const heldSentence = (act: string, rule: { text: string }) => `${act} waits for the boss. ${RULE_SAYS}${rule.text} You are woken when the boss decides. Do not block your task for it. Go on with your other work.`;
 
 /**
  * The rule that holds this act in these functions now, or null. It is the strictest active rule of the act.

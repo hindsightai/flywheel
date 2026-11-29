@@ -49,7 +49,7 @@ describe("the prompt prints state only", () => {
 
   it("refuses an instruction after a fact line", () => {
     expect(allowed("- Plan: not accepted.")).toBe(true);
-    expect(allowed("- Plan: not accepted. Ask the person to accept it.")).toBe(false);
+    expect(allowed("- Plan: not accepted. Ask the boss to accept it.")).toBe(false);
     expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written.')).toBe(true);
     expect(allowed('- Next stage: "«1»", key "«2»", owner «3». Its task: not written. Write it now.')).toBe(false);
   });
@@ -57,7 +57,7 @@ describe("the prompt prints state only", () => {
 
 describe("the text that the server writes", () => {
   it("an order is an instruction, and a fact is not", () => {
-    for (const text of ["Read the thread.", "This task was assigned to you. Start it now.", "- Do not close it.", "When the plan is empty, write it first.", "You must answer the person.", "The team must wait."]) expect(instruction(text), text).toBe(true);
+    for (const text of ["Read the thread.", "This task was assigned to you. Start it now.", "- Do not close it.", "When the plan is empty, write it first.", "You must answer the boss.", "The team must wait."]) expect(instruction(text), text).toBe(true);
     for (const text of ["This task was assigned to you.", "Planned work starts now.", "The team reads the results in the browser.", "- A new task: POST /api/v1/agents/me/tasks"]) expect(instruction(text), text).toBe(false);
   });
 

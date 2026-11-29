@@ -69,7 +69,7 @@ describe("cancel_task", () => {
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });
   });
 
-  it("under the guardrail the lead's cancel waits for a person, quotes the rule, and a yes cancels the task", async () => {
+  it("under the guardrail the lead's cancel waits for the boss, quotes the rule, and a yes cancels the task", async () => {
     const rule = await guardrail("cancel_task");
     const taskId = await aTaskBy(person());
     const res = await cancel(lead, taskId);
@@ -118,7 +118,7 @@ describe("cancel_task", () => {
     const taskId = await aTaskBy({ kind: "agent", id: lead.id });
     const res = await cancel(writer, taskId);
     expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("Only the lead of the task's function cancels a task another agent or a person created. Ask the lead.");
+    expect((await res.json()).error.message).toBe("Only the lead of the task's function cancels a task another agent or the boss created. Ask the lead.");
     expect(await taskRow(taskId)).toMatchObject({ status: "todo" });
   });
 
@@ -126,7 +126,7 @@ describe("cancel_task", () => {
     const taskId = await aTaskBy(person());
     const res = await ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "cancelled", resolution: "Not needed." }, asAgent(lead.apiKey.token));
     expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("Cancel a task you did not create with cancel_task. The rules decide whether a person approves.");
+    expect((await res.json()).error.message).toBe("Cancel a task you did not create with cancel_task. The rules decide whether the boss approves.");
   });
 
   it("update_task cancels a task the agent created, with the reason in resolution", async () => {
@@ -150,7 +150,7 @@ describe("change_testing", () => {
     expect(await fnRow()).toMatchObject({ hasArms: true, testsAsked: null });
   });
 
-  it("under the guardrail the change waits for a person, quotes the rule, and a yes changes testing", async () => {
+  it("under the guardrail the change waits for the boss, quotes the rule, and a yes changes testing", async () => {
     const rule = await guardrail("change_testing");
     const res = await change(lead, true);
     expect(res.status, await res.clone().text()).toBe(202);
@@ -238,7 +238,7 @@ describe("change_pacing", () => {
   const pacingRow = async () => (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId)))[0]!.pacing;
   const planAhead = async () => pacingOf(await pacingRow()).planAheadDays;
 
-  it("under the guardrail the change waits for a person, and a yes sets the value", async () => {
+  it("under the guardrail the change waits for the boss, and a yes sets the value", async () => {
     const rule = await guardrail("change_pacing");
     const res = await change(lead, { planAheadDays: 21 });
     expect(res.status, await res.clone().text()).toBe(202);
@@ -277,7 +277,7 @@ describe("change_pacing", () => {
     expect(held[0]!.payload).toMatchObject({ effect: { change: { planAheadDays: 21, reviewEveryDays: 14 } } });
   });
 
-  it("the yes keeps a value the person set between the ask and the yes", async () => {
+  it("the yes keeps a value the boss set between the ask and the yes", async () => {
     await guardrail("change_pacing");
     expect((await change(lead, { planAheadDays: 21 })).status).toBe(202);
     expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pacing: { reviewEveryDays: 14 } })).status).toBe(200);
@@ -338,7 +338,7 @@ describe("retire_agent", () => {
     expect(await agentRow(writer.id)).toMatchObject({ status: "retired" });
   });
 
-  it("under the guardrail the retirement waits for a person, quotes the rule, and a yes retires the agent", async () => {
+  it("under the guardrail the retirement waits for the boss, quotes the rule, and a yes retires the agent", async () => {
     await ofFunction(writer.id);
     const rule = await guardrail("retire_agent");
     const res = await retire(lead, writer.id);
@@ -439,7 +439,7 @@ describe("create_function", () => {
     expect(await teamBySlug("research")).toBeUndefined();
   });
 
-  it("the lead creates a team at once after the person removed the guardrail", async () => {
+  it("the lead creates a team at once after the boss removed the guardrail", async () => {
     await noGuardrail();
     const res = await ask(lead, "teams", { name: "Research", slug: "research", reason });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -448,7 +448,7 @@ describe("create_function", () => {
     expect((await orgRules()).filter((row) => row.status === "active" && row.retiredAt === null)).toHaveLength(0);
   });
 
-  it("under the organization guardrail a new team waits for a person, quotes the rule, and a yes creates it", async () => {
+  it("under the organization guardrail a new team waits for the boss, quotes the rule, and a yes creates it", async () => {
     const rule = await orgGuardrail();
     const res = await ask(lead, "teams", { name: "Research", slug: "research", reason });
     expect(res.status, await res.clone().text()).toBe(202);
@@ -557,7 +557,7 @@ describe("create_function", () => {
     expect((await functionsOf()).some((row) => row.name === "Battlecards")).toBe(false);
   });
 
-  it("an install never writes the organization guardrail again after the person removed it", async () => {
+  it("an install never writes the organization guardrail again after the boss removed it", async () => {
     await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, person());
     const [written] = await orgRules();
     await ctx.services.rules.drop(companyId, written!.id, person());

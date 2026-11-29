@@ -28,9 +28,9 @@ function isNewTeamName(name: string): boolean {
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
 /** The refusal of `tests` in write_plan once the plan is accepted. Part C5: change_testing changes it. */
-export const TESTING_IS_SET = "Testing is set. Turn it on or off with change_testing. The rules decide whether a person approves.";
+export const TESTING_IS_SET = "Testing is set. Turn it on or off with change_testing. The rules decide whether the boss approves.";
 /** The refusal of `tests` in write_plan for a function whose catalog entry sets testing. Part C5: change_testing changes it. */
-export const CATALOG_SETS_TESTING = "The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether a person approves.";
+export const CATALOG_SETS_TESTING = "The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether the boss approves.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
 /** Part C4: the refusal of a hire while a rule holds the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;

@@ -229,7 +229,7 @@ export function explainHoldInstruction(task: { id: string; identifier: string },
   const what = act === "call" ? "what the call does, and what it changes or does not change" : "what the new agent will do, and what it costs or changes";
   return [
     `Now post one comment on task ${task.identifier} with hos_add_comment, taskId ${task.id}.`,
-    "The person reads it before they decide, and the person is not technical.",
+    "The boss reads it before the boss decides, and the boss is not technical.",
     `Say what you want to do, why you want it, and which task it serves. Say ${what}.`,
     "Use plain words. Do not name tools or paste code.",
   ].join(" ");

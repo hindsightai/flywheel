@@ -145,12 +145,12 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: 
   });
   app.openapi(cancelRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.runs.requestCancel(companyId, id, "Cancelled by the operator"), 200);
+    return c.json(await deps.runs.requestCancel(companyId, id, "Cancelled by the boss"), 200);
   });
   app.openapi(retryNowRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    if (actor.kind !== "user") throw new ForbiddenError("Only the operator can retry a run");
+    if (actor.kind !== "user") throw new ForbiddenError("Only the boss can retry a run");
     return c.json(await deps.runs.retryNow(companyId, id, actor), 202);
   });
   app.openapi(decisionsRoute, async (c) => {

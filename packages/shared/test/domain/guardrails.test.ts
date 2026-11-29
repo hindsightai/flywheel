@@ -61,8 +61,8 @@ describe("standard guardrails", () => {
     expect(ORGANIZATION_GUARDRAILS).toEqual([{ key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" }]);
   });
 
-  it("has 1 default rule with no act: an agent never writes what a person decided", () => {
-    expect(ORGANIZATION_DEFAULT_RULES).toEqual([{ key: "what-a-person-decided", text: "Never write that a person approved, accepted or decided something. You know only what the person wrote." }]);
+  it("has 1 default rule with no act: an agent never writes what the boss decided", () => {
+    expect(ORGANIZATION_DEFAULT_RULES).toEqual([{ key: "what-a-person-decided", text: "Never write that the boss approved, accepted or decided something. You know only what the boss wrote." }]);
   });
 
   it("holds a retirement of an agent", () => {

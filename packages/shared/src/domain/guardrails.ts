@@ -120,7 +120,7 @@ export interface DefaultRule {
  * list has 1 rule. A second rule needs a key on the row first.
  */
 export const ORGANIZATION_DEFAULT_RULES: readonly DefaultRule[] = [
-  { key: "what-a-person-decided", text: "Never write that a person approved, accepted or decided something. You know only what the person wrote." },
+  { key: "what-a-person-decided", text: "Never write that the boss approved, accepted or decided something. You know only what the boss wrote." },
 ] as const;
 
 /**

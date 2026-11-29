@@ -13,7 +13,7 @@ const list = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/teams/{id}/setup-changes",
   tags: ["Setup changes"],
-  summary: "The setup changes the lead made after a note or a rule of the person, each with its kind and the person's words",
+  summary: "The setup changes the lead made after a note or a rule of the boss, each with its kind and the boss's words",
   request: { params: z.object({ companyId: z.uuid(), id: z.uuid() }) },
   responses: { 200: { description: "Setup changes", content: { "application/json": { schema: SetupChangeList } } }, 404: errorResponse("Organization or team not found") },
 });

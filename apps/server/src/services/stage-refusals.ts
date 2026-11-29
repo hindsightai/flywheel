@@ -63,5 +63,5 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
     .where(and(eq(artifacts.companyId, task.companyId), or(eq(artifacts.workProductId, workProduct.id), inArray(artifacts.taskId, tx.select({ id: taskTable.id }).from(taskTable).where(eq(taskTable.workProductId, workProduct.id))))))
     .limit(1);
   if (shown) return null;
-  return `The server did not mark the task done. No file of the ${type.label.toLowerCase()} is handed over, and the person sees the work product only through a handed-over file. workProductId ${workProduct.id}.`;
+  return `The server did not mark the task done. No file of the ${type.label.toLowerCase()} is handed over, and the boss sees the work product only through a handed-over file. workProductId ${workProduct.id}.`;
 }

@@ -51,7 +51,7 @@ const createDocumentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/documents",
   tags,
-  summary: "Create a document with revision 1, authored by the operator (an agent writes through POST /agents/me/documents)",
+  summary: "Create a document with revision 1, authored by the boss (an agent writes through POST /agents/me/documents)",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: DocumentCreate } } } },
   responses: {
     201: detailJson("Created"),
@@ -141,7 +141,7 @@ const restoreRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore",
   tags,
-  summary: "Put an earlier revision back; the restore is a new revision authored by the person",
+  summary: "Put an earlier revision back; the restore is a new revision authored by the boss",
   request: { params: RevisionParam },
   responses: {
     200: detailJson("Restored"),

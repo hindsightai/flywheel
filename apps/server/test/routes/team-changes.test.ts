@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { decisions, newId, pipelines, rules, skillFiles, skillVersions, stageChanges, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TaskDetail, type TaskThread, type TeamChange, type WakeReason } from "@hindsight-os/shared";
+import { TOOL_SET_TO_ALLOW, TOOL_SET_TO_ALLOW_EARLIER } from "../../src/services/rules";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -119,6 +120,13 @@ describe("what the team did for a note", () => {
     // The note and a task under the lead's task give the same answer.
     expect(await changesFor(`noteSourceId=${encodeURIComponent(sourceId)}`)).toEqual(body);
     expect(await changesFor(`taskId=${given.id}`)).toEqual(body);
+
+    // An accepted allow proposal keeps no rule: its new row is dropped, with a set reason. An earlier version wrote that
+    // reason with "the person", and a row of that version still counts as accepted.
+    await ctx.db.update(rules).set({ reason: TOOL_SET_TO_ALLOW_EARLIER }).where(eq(rules.replacesRuleId, refused.id));
+    expect(ofKind((await changesFor(`taskId=${leadTask.id}`)).changes, "proposed_rule").map((rule) => rule.status)).toEqual(["accepted", "accepted", "proposed"]);
+    await ctx.db.update(rules).set({ reason: TOOL_SET_TO_ALLOW }).where(eq(rules.replacesRuleId, refused.id));
+    expect(ofKind((await changesFor(`taskId=${leadTask.id}`)).changes, "proposed_rule").map((rule) => rule.status)).toEqual(["accepted", "accepted", "proposed"]);
   });
 
   it("says that a note stayed on its task when it opened no task for the lead", async () => {

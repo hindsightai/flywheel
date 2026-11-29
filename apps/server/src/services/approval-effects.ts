@@ -96,7 +96,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
    * A system decision carries its reason in the note, so the timeline says why the act went.
    */
   function resolutionOf(act: string | null, note: string | null, by: Actor): string {
-    const why = by.kind === "system" && note ? note : "A person approved it.";
+    const why = by.kind === "system" && note ? note : "The boss approved it.";
     return act === null ? why : `${act}. ${why}`;
   }
 
@@ -121,7 +121,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
     await count(tx, companyId, request.ruleId, next, by);
     const effect = request.effect;
     if (next === "revision_requested") return { effectState: "pending", effectError: null };
-    const refused = { effectState: "failed" as const, effectError: "A person refused it, so the act did not happen." };
+    const refused = { effectState: "failed" as const, effectError: "The boss refused it, so the act did not happen." };
     // A no is a refusal, also on a request that carries no act.
     if (effect === null) return next === "rejected" ? refused : { effectState: "pending", effectError: null };
     if (next === "rejected") {

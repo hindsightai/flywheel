@@ -65,7 +65,7 @@ describe("trust", () => {
     expect(stamp).toMatchObject({ state: "quarantined", sourceAgentId: agent.id, sourceRunId: null });
     // An agent reading it sees one fixed sentence instead of the body; the operator sees the body.
     expect(trust.redactForAgent({ body: "secret", sourceTrust: stamp }, { kind: "agent", agentId: "other", companyId: company.id, keyId: "k", claims: ["*"], runId: null, taskId: null }).body).toBe(
-      "This was written by an agent under review and is hidden until the operator publishes it.",
+      "This was written by an agent under review and is hidden until the boss publishes it.",
     );
     expect(trust.redactForAgent({ body: "secret", sourceTrust: stamp }, { kind: "user", user: ctx.operator }).body).toBe("secret");
     // A standard agent's output is never stamped.

@@ -23,7 +23,7 @@ export function teamWorkSection(input: PromptInput): string[] {
 }
 
 export const TEAM_RUNTIME_FAULTS_WORDS =
-  "The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.";
+  "The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the boss for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.";
 
 /** The runtime faults of the agent's teammates, each with its fix when one is known. */
 export function teamRuntimeFaultsSection(input: PromptInput): string[] {

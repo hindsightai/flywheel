@@ -9,7 +9,7 @@ afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
 describe("trust routes", () => {
-  it("turns off and on whether an agent may hand out work, and records each change as the person's", async () => {
+  it("turns off and on whether an agent may hand out work, and records each change as the boss's", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Nora" })) as { id: string; apiKey: { token: string } };
     const path = `/api/v1/companies/${company.id}/agents/${agent.id}/trust`;
@@ -124,7 +124,7 @@ describe("trust routes", () => {
       return (thread.items as { type: string; comment?: { body: string } }[]).find((i) => i.type === "comment")!.comment!.body;
     };
     expect(await bodyFor(intern.apiKey.token)).toBe("Findings");
-    expect(await bodyFor(writer.apiKey.token)).toBe("This was written by an agent under review and is hidden until the operator publishes it.");
+    expect(await bodyFor(writer.apiKey.token)).toBe("This was written by an agent under review and is hidden until the boss publishes it.");
     // The promotion list carries the quarantined text itself, so an agent key may not read it.
     expect((await ctx.request("GET", `/api/v1/companies/${company.id}/promotions`, undefined, asAgent(writer.apiKey.token))).status).toBe(403);
   });

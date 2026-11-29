@@ -341,16 +341,16 @@ describe("the agent drives it", () => {
     await withBrowser(async (sessionId) => {
       const unapproved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
       expect(unapproved.status).not.toBe("ok");
-      expect(unapproved.message).toContain("The person has not approved a version");
+      expect(unapproved.message).toContain("The boss has not approved a version");
 
       await short.approve();
       const other = await call("browser_upload", { sessionId, ref: "e1", assetId: short.clip.assetId });
       expect(other.status).not.toBe("ok");
-      expect(other.message).toContain("That asset is not the file the person approved. The person approved version 1. Read approved.assetId with get_work_product");
+      expect(other.message).toContain("That asset is not the file the boss approved. The boss approved version 1. Read approved.assetId with get_work_product");
       // The clip's bytes under a picture's name: the server reads the bytes.
       const disguised = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", "loop-seam-sample-d14.mp4")] });
       expect(disguised.status).not.toBe("ok");
-      expect(disguised.message).toContain("That file is not the file the person approved.");
+      expect(disguised.message).toContain("That file is not the file the boss approved.");
 
       const sameBytes = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("short-6.mp4", "short-6-v4-final.mp4")] });
       expect(sameBytes.status, sameBytes.message).toBe("ok");
@@ -373,7 +373,7 @@ describe("the agent drives it", () => {
     await withBrowser(async (sessionId) => {
       const draft = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "loop-seam-sample-d14.mp4")] });
       expect(draft.status).not.toBe("ok");
-      expect(draft.message).toContain("not the file the person approved");
+      expect(draft.message).toContain("not the file the boss approved");
       const approved = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "short-6-v4-final.mp4")] });
       expect(approved.status, approved.message).toBe("ok");
     });
@@ -386,7 +386,7 @@ describe("the agent drives it", () => {
       const path = await onDisk("anything.bin", "loop-seam-sample-d14.mp4");
       const refused = await call("browser_upload", { sessionId, ref: "e1", paths: [path] });
       expect(refused.status).not.toBe("ok");
-      expect(refused.message).toContain("The person has not approved a version");
+      expect(refused.message).toContain("The boss has not approved a version");
       const unrelated = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("notes.txt", "notes")] });
       expect(unrelated.status, unrelated.message).toBe("ok");
       await short.approve();
@@ -395,7 +395,7 @@ describe("the agent drives it", () => {
     });
   });
 
-  it("opens a browser at a URL, reads the tree, clicks a ref, types into a field, and the person sees it on the task", async () => {
+  it("opens a browser at a URL, reads the tree, clicks a ref, types into a field, and the boss sees it on the task", async () => {
     const started = await call("browser_start", { url: "https://example.com/" });
     expect(started.status, started.message).toBe("ok");
     expect(started.result).toMatchObject({ status: "running", url: "https://example.com/", title: "Example Domain" });
@@ -531,7 +531,7 @@ describe("the company's cap on open browsers", () => {
     expect((await call("browser_start")).status).toBe("ok");
   });
 
-  it("a cap of zero means no self-hosted browsers at all: not the agent's, not the person's sign-in, not a check browser, and not the hourly check either", async () => {
+  it("a cap of zero means no self-hosted browsers at all: not the agent's, not the boss's sign-in, not a check browser, and not the hourly check either", async () => {
     // Made while the cap allows it; the creation's device probe is the one launch.
     const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
     expect(chromium.state.launches).toHaveLength(1);
@@ -563,7 +563,7 @@ describe("saved logins", () => {
   const identities = () => ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`).then((r) => r.json()).then((b) => b.items as Array<Record<string, unknown>>);
   const vaultKey = (id: string, kind: "STATE" | "PROXY") => `BROWSER_IDENTITY_${id.replace(/-/g, "").toUpperCase()}_${kind}`;
 
-  it("a person signs in through the live view and saves it; the agent then opens a browser signed in as that login, and the login is written back when the browser closes", async () => {
+  it("the boss signs in through the live view and saves it; the agent then opens a browser signed in as that login, and the login is written back when the browser closes", async () => {
     // The agent is on the site; the person takes over, signs in (a cookie appears), and presses Save login.
     const { sessionId } = (await call("browser_start", { url: "https://www.youtube.com/" })).result as { sessionId: string };
     chromium.state.cookies = [{ name: "SID", value: "session-secret-1", domain: ".youtube.com", path: "/", httpOnly: true, secure: true, expires: 4102444800 }, { name: "other", value: "x", domain: "example.org", path: "/" }];
@@ -796,7 +796,7 @@ describe("the company's browsers", () => {
     await vi.waitFor(() => expect(sent("Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["popup", "t1"]));
   });
 
-  it("opens the person's browser on the task they open it from, and moves a browser already open there", async () => {
+  it("opens the boss's browser on the task they open it from, and moves a browser already open there", async () => {
     const first = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: task.id })).json();
     expect(first.taskId).toBe(task.id);
     const other = (await createTask(ctx, companyId, { title: "Studio reading" })) as { id: string };
@@ -808,7 +808,7 @@ describe("the company's browsers", () => {
     expect(elsewhere.status).toBe(404);
   });
 
-  it("opens one for the person, on the sign-in task, with no agent behind it", async () => {
+  it("opens one for the boss, on the sign-in task, with no agent behind it", async () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" });
     expect(res.status, await res.clone().text()).toBe(200);
     const where = await res.json();
@@ -818,7 +818,7 @@ describe("the company's browsers", () => {
     expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ agentId: null, agentName: null, status: "running" });
   });
 
-  it("serves the live view over one socket: frames down as bytes, the person's keys back up the same wire", async () => {
+  it("serves the live view over one socket: frames down as bytes, the boss's keys back up the same wire", async () => {
     const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" })).json();
     const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
     const viewer = await (await ctx.request("GET", `${path}/viewer?viewport=fit`)).json();
@@ -904,7 +904,7 @@ describe("the company's browsers", () => {
     await ctx.request("POST", `${path}/control`, { action: "end" });
   });
 
-  it("says where it is and goes where the person sends it, which is what the address bar does", async () => {
+  it("says where it is and goes where the boss sends it, which is what the address bar does", async () => {
     const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).json();
     const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
     const page = await (await ctx.request("GET", `${path}/page`)).json();
@@ -981,7 +981,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * 2026-11-18: a person signed in to Google in the browser and saw no clear Save. The server then restarted, the
    * browser died, and the sign-in was lost. The ask waited on, and the team slept.
    */
-  it("saves the login as the person works and answers the ask when the page is signed in, with no Save pressed", async () => {
+  it("saves the login as the boss works and answers the ask when the page is signed in, with no Save pressed", async () => {
     const ask = await askFor(companyId, "Google", ["https://accounts.google.com"]);
     const where = await (await signIn(companyId, ask.id)).json();
     const statusOf = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id).status;
@@ -1027,7 +1027,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * Before it, the person signed in, the product showed nothing, and the only way to say so was a button on a
    * different task. `judge` already knew the answer; the page endpoint never reported it.
    */
-  it("says whether the person is signed in on the page the browser is showing", async () => {
+  it("says whether the boss is signed in on the page the browser is showing", async () => {
     const ask = await askFor(companyId, "LinkedIn", ["https://www.linkedin.com/feed"]);
     const where = await (await signIn(companyId, ask.id)).json();
     const read = () => ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/page`).then((r) => r.json());
@@ -1051,7 +1051,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * The person typed youtube.com, and the page showed a Sign in button. The login was marked signed in earlier, and
    * the sign-in browser never looked again once it was.
    */
-  it("marks a login signed in no more when the person's sign-in browser shows its site asking for a sign-in", async () => {
+  it("marks a login signed in no more when the boss's sign-in browser shows its site asking for a sign-in", async () => {
     const ask = await askFor(companyId, "YouTube Channel", ["https://studio.youtube.com"]);
     const where = await (await signIn(companyId, ask.id)).json();
     const read = () => ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/page`).then((r) => r.json());
@@ -1402,7 +1402,7 @@ describe("the meter", () => {
     await starting;
   });
 
-  it("books a person's own sign-in browser to nobody: no agent, no responsible user, never the company's id in a user's column", async () => {
+  it("books the boss's own sign-in browser to nobody: no agent, no responsible user, never the company's id in a user's column", async () => {
     await setPrice(5);
     const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
     const go = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/sign-in`)).json();
@@ -1475,7 +1475,7 @@ describe("the scheduled check of saved logins", () => {
   });
 });
 
-describe("the person watches and takes over", () => {
+describe("the boss watches and takes over", () => {
   it("gets the live view as frames from this server, sends their own clicks and keys, and the idle clock follows", async () => {
     const { sessionId } = (await call("browser_start", { url: "https://example.com/" })).result as { sessionId: string };
     const row = (await list())[0]!;
@@ -1572,7 +1572,7 @@ describe("a browser the agents cannot start", () => {
     expect(await isOpen(first.result!.sessionId as string)).toBe("running");
   });
 
-  it("at the limit with a watched browser, says the server starts it when one closes, and the run cannot ask the person", async () => {
+  it("at the limit with a watched browser, says the server starts it when one closes, and the run cannot ask the boss", async () => {
     await setCap(1);
     const first = await call("browser_start", { url: "https://example.com/" });
     const watched = (await list())[0]!;
@@ -1597,7 +1597,7 @@ describe("a browser the agents cannot start", () => {
     expect((await ask()).status).toBe(409);
   });
 
-  it("says the person has the browser open when a person's watched browser holds the profile", async () => {
+  it("says the boss has the browser open when the boss's watched browser holds the profile", async () => {
     // The person's sign-in browser runs on this connection, in a process this server does not hold, and a tab watches it.
     const sessionId = newId();
     await ctx.db.insert(browserSessions).values({ id: sessionId, companyId, taskId: task.id, agentId: null, connectionId: connection.id, identityId: null, provider: "self_hosted", providerSessionId: null, status: "running", idleDeadline: null, nextPollAt: new Date(Date.now() + 3_600_000) });

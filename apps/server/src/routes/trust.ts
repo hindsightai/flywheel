@@ -24,7 +24,7 @@ const patchRoute = createRoute({
   tags,
   summary: "Change the preset, the extra or revoked claims, the boundary, or who may assign to the agent",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: AgentTrustPatch } } } },
-  responses: { 200: trustJson("Trust"), 400: errorResponse("Validation failed; a reviewed agent needs a boundary"), 401: errorResponse("Operator only: trust is the operator's to set"), 404: errorResponse("Agent not found") },
+  responses: { 200: trustJson("Trust"), 400: errorResponse("Validation failed; a reviewed agent needs a boundary"), 401: errorResponse("Only the boss sets trust"), 404: errorResponse("Agent not found") },
 });
 
 const promotionsRoute = createRoute({

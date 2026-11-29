@@ -114,7 +114,7 @@ const r = {
     tags,
     summary: "What a delete of the function removes: its agents, tasks, routines, measures, rules and documents",
     request: { params: CompanyScopedIdParam },
-    responses: { 200: json("What the delete removes", RemovalPreview), 400: errorResponse("Malformed id"), 403: errorResponse("Only a person can delete a function"), 404: notFound },
+    responses: { 200: json("What the delete removes", RemovalPreview), 400: errorResponse("Malformed id"), 403: errorResponse("Only the boss can delete a function"), 404: notFound },
   }),
   remove: createRoute({
     method: "delete",
@@ -125,7 +125,7 @@ const r = {
     responses: {
       204: { description: "Deleted" },
       400: errorResponse("Malformed id"),
-      403: errorResponse("Only a person can delete a function"),
+      403: errorResponse("Only the boss can delete a function"),
       404: notFound,
       502: errorResponse("Hindsight unavailable; the function was kept, with its work stopped"),
     },
@@ -183,7 +183,7 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.remove, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    if (actor.kind !== "user") throw new ForbiddenError("Only a person can delete a function");
+    if (actor.kind !== "user") throw new ForbiddenError("Only the boss can delete a function");
     await deps.functionRemoval.removeFunction(companyId, id, actor);
     return c.body(null, 204);
   });

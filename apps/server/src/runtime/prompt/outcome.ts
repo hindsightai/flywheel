@@ -20,7 +20,7 @@ function outcomeLines(o: OutcomeOfRun): string[] {
     if (goal) lines.push(`Your task serves goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`);
     return lines;
   }
-  lines.push("The person gave the team this outcome. The values come from settled readings.", "");
+  lines.push("The boss gave the team this outcome. The values come from settled readings.", "");
   lines.push(`North star: ${JSON.stringify(ns.statement)}`);
   const definition = ns.measureName ? ` (${ns.measureName}${ns.measureDefinition ? `: ${ns.measureDefinition}` : ""})` : "";
   lines.push(`- Measure: ${ns.measureKey}${definition}`);

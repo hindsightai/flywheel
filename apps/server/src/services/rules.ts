@@ -48,12 +48,12 @@ interface Release {
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
 /** Task A5: the note on a request that the person let go when they set its tool to Allow. */
-export const TOOL_ALLOWED = "The person set this tool to Allow, so the request was approved.";
+export const TOOL_ALLOWED = "The boss set this tool to Allow, so the request was approved.";
 /** The note on a request that the start of the server let go, because the tool's setting allows the call now. */
 export const SETTING_ALLOWS = "The tool's setting allows this call now, so the request was approved.";/** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
-const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
+const TOOL_SETTING_HOLDS = "A tool setting asks the boss before this call runs.";
 /** The reason on a held tool call that a tool setting blocks now, after the rule let it go. */
 export const TOOL_SETTING_BLOCKS = "The rule no longer holds this call, but a tool setting blocks the tool. The call was not made.";
 
@@ -127,7 +127,10 @@ function sameTool(a: RuleTool | null, b: RuleTool | null): boolean {
 }
 
 /** Task A5: the reason on an allow proposal that the person accepted. The yes set the tool to Allow, so no rule is kept. */
-export const TOOL_SET_TO_ALLOW = "The person accepted this. The tool is set to Allow on the Tools page.";
+export const TOOL_SET_TO_ALLOW = "The boss accepted this. The tool is set to Allow on the Tools page.";
+
+/** The same reason as an earlier version wrote it. A row of that version holds it, and it still means accepted. */
+export const TOOL_SET_TO_ALLOW_EARLIER = "The boss accepted this. The tool is set to Allow on the Tools page.";
 
 /** Task A5: the 409 for an allow proposal of an application that has no connection. A permission names a connection. */
 const NO_CONNECTION_TO_ALLOW = "This organization has no connection of that application, so the tool cannot be set to Allow.";
@@ -158,7 +161,7 @@ function groupGuardrailOf(body: RuleCreateInput): (typeof HINDSIGHT_OS_GUARDRAIL
 export const MAX_OPEN_PROPOSALS = 5;
 
 /** The 409 an agent gets on a proposal over the limit. */
-export const TOO_MANY_PROPOSALS = `You have ${MAX_OPEN_PROPOSALS} rules waiting for the person. Wait for an answer before you propose more.`;
+export const TOO_MANY_PROPOSALS = `You have ${MAX_OPEN_PROPOSALS} rules waiting for the boss. Wait for an answer before you propose more.`;
 
 /** A blank reason is no reason. */
 const reasonOf = (reason: string | null | undefined): string | null => (reason?.trim() ? reason.trim() : null);
@@ -295,7 +298,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
     const groupGuardrail = current.source === "guardrail" && current.act !== null && HINDSIGHT_OS_ACTS.has(current.act);
     if (groupGuardrail && current.status === "active") return current;
-    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person or a removed guardrail of Hindsight OS can be restored.", { ruleId: id, status: current.status, source: current.source });
+    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the boss or a removed guardrail of Hindsight OS can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     return replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
   }
@@ -441,7 +444,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   /** After the commit: the system approves each request that no rule holds now, and refuses each request that cannot happen now. */
   async function releaseAfter(companyId: string, ruleId: string | null, release: Release, note: string): Promise<void> {
-    const gone = note === RULE_REMOVED ? "The rule was removed" : note === TOOL_ALLOWED ? "The person set this tool to Allow" : note === SETTING_ALLOWS ? "The tool's setting allows this call now" : "The rule changed";
+    const gone = note === RULE_REMOVED ? "The rule was removed" : note === TOOL_ALLOWED ? "The boss set this tool to Allow" : note === SETTING_ALLOWS ? "The tool's setting allows this call now" : "The rule changed";
     const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map(({ id, reason }) => ({ id, next: "rejected" as const, note: reason }))];
     for (const decision of decisions) {
       try {
@@ -483,9 +486,9 @@ export function createRuleService(deps: RuleServiceDeps) {
     if (!rule.businessFunctionId || rule.source === "guardrail") return;
     const facts: Fact[] =
       event === "rule_removed"
-        ? [["Rule that the person removed", rule.text]]
+        ? [["Rule that the boss removed", rule.text]]
         : [
-            ["Rule of the person", rule.text],
+            ["Rule of the boss", rule.text],
             ["Stage of the rule", rule.stageKey ?? "Each stage"],
             ["Role of the rule", rule.roleKey ?? "Each role"],
             ...(event === "rule_changed" && before
@@ -702,7 +705,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
         // Every act the server holds can stop asking from its card. A rule the server cannot see holds nothing.
         if (row.effect !== "hold" || row.act === null || !SERVER_HELD_ACTS.includes(row.act) || row.status !== "active") throw new ConflictError("This rule holds nothing that waits for you, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
-        const dropped = await dropWithin(tx, companyId, id, actor, "The person asked the team to stop asking.");
+        const dropped = await dropWithin(tx, companyId, id, actor, "The boss asked the team to stop asking.");
         await openRuleTaskWithin(tx, companyId, dropped, "rule_removed");
         log.info("a person stopped a hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
         return { dropped, release: await releaseHeldWithin(tx, companyId, dropped.id) };

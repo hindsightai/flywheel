@@ -19,11 +19,11 @@ import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedul
  * Setup: the requests a new team makes of the person, and what happens when the last one is answered.
  *
  * An install makes one task per setup question and one per connection. Each task carries one request to the
- * person, as a task interaction marked `setup`. The answer goes into "What the person told the team" and closes
+ * person, as a task interaction marked `setup`. The answer goes into "What the boss told the team" and closes
  * the task. When no setup task of the function is still open, the function starts.
  */
 
-export const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
+export const SETUP_DONE = 'Setup is done. Every answer is in "What the boss told the team".';
 
 /** Part 9, Task 9.2: the lead's first task once the person has answered. The method is in the skill writing-the-first-plan. */
 export const PLAN_TASK_TITLE = "Write the plan";
@@ -350,8 +350,8 @@ export function createSetupService(deps: SetupServiceDeps) {
       start: { wake: "assigned" },
       facts: [
         ["businessFunctionId", businessFunctionId],
-        ["Answers document", '"What the person told the team"'],
-        ...(quoted ? [["What the person told the team", quoted] as const] : []),
+        ["Answers document", '"What the boss told the team"'],
+        ...(quoted ? [["What the boss told the team", quoted] as const] : []),
         ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
         ...(strategy ? [["Strategy document", JSON.stringify(strategy.title)] as const, ["Skill of the strategy document", strategy.key] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
@@ -375,7 +375,7 @@ export function createSetupService(deps: SetupServiceDeps) {
   /**
    * The person answered a setup request. It runs on the answer's transaction, before the request is written.
    *
-   * The answer goes into "What the person told the team". The task closes with the answer as its resolution. A
+   * The answer goes into "What the boss told the team". The task closes with the answer as its resolution. A
    * decline on a connect task declines its sign-in too, so nothing reads the account as still owed. Then the
    * function starts, if this was the last thing anybody owed it.
    *

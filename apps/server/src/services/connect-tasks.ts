@@ -245,7 +245,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
           .limit(1);
         if (pending) return toAccessRequest(pending);
         const raised = await raise.raiseWithin(tx, companyId, { account: slot.label, purpose: slot.purpose, origins: [origin] }, by, { taskId: task.id });
-        if (!raised) throw new ConflictError(`Another sign-in for ${slot.label} waits on the person`, { account: slot.label });
+        if (!raised) throw new ConflictError(`Another sign-in for ${slot.label} waits on the boss`, { account: slot.label });
         return raised;
       });
     },

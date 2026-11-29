@@ -30,7 +30,7 @@ const askRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/approvals",
   tags,
-  summary: "Ask the person to approve something; the request waits on your task in Waiting on you",
+  summary: "Ask the boss to approve something; the request waits on your task in Waiting on you",
   request: { body: { required: true, content: { "application/json": { schema: ApproveRequestCreate } } } },
   responses: {
     201: { description: "Requested", content: { "application/json": { schema: TaskInteraction } } },
@@ -59,22 +59,22 @@ const askQuestionRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/tasks/{id}/interactions",
   tags,
-  summary: "Ask the operator a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
+  summary: "Ask the boss a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionCreate } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } },
     401: errorResponse("No agent key"),
     404: errorResponse("Task not found"),
-    409: errorResponse("The run has a runtime fault, or a held call already asks the person"),
+    409: errorResponse("The run has a runtime fault, or a held call already asks the boss"),
   },
 });
 
 /** Part E, Task E3: the answer to a run that asks the person about a fault in its own runtime. */
-export const RUNTIME_FAULT_QUESTION = "The server records this runtime fault and retries the run. Do not ask the person about it. Stop this run.";
+export const RUNTIME_FAULT_QUESTION = "The server records this runtime fault and retries the run. Do not ask the boss about it. Stop this run.";
 /** Part E, Task E5: the answer to a run that asks the person about a browser fault the server handles. */
-export const BROWSER_FAULT_QUESTION = "The server handles this browser fault. Do not ask the person about a browser profile, a lock, a session or the browser limit. Call browser_start again later, or carry on with other work.";
+export const BROWSER_FAULT_QUESTION = "The server handles this browser fault. Do not ask the boss about a browser profile, a lock, a session or the browser limit. Call browser_start again later, or carry on with other work.";
 /** Part E: the answer to a run that asks the person about a call that already waits on its own card. */
-export const HELD_CALL_QUESTION = "This call already waits for the person on its own card. Do not ask about it again. Stop this run.";
+export const HELD_CALL_QUESTION = "This call already waits for the boss on its own card. Do not ask about it again. Stop this run.";
 
 /** The kinds of card that ask the person something. Suggested tasks and verdicts on items are about the work. */
 const ASKING_KINDS: ReadonlySet<string> = new Set(["questions", "confirmation", "checkbox_confirmation"]);
@@ -98,7 +98,7 @@ const raiseProposalRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/secret-proposals",
   tags,
-  summary: "Ask the operator for a credential you need, or for permission to use one the company already has",
+  summary: "Ask the boss for a credential you need, or for permission to use one the company already has",
   request: { body: { required: true, content: { "application/json": { schema: CompanySecretProposalCreate } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: CompanySecretProposal } } },

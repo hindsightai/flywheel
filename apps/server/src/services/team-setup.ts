@@ -22,7 +22,7 @@ export interface TeamSetupDeps {
 type FunctionRow = NonNullable<Awaited<ReturnType<typeof findFunction>>>;
 
 const ONLY_THE_LEAD_CHANGES_A_STAGE = "Only the team lead changes a stage. Tell the lead what should change.";
-const ONLY_THE_LEAD_READS_THE_NOTES = "Only the team lead reads the notes of the person. Ask the lead what the person said.";
+const ONLY_THE_LEAD_READS_THE_NOTES = "Only the team lead reads the notes of the boss. Ask the lead what the boss said.";
 /** How many rows of `decisions` 1 read takes. The notes of other functions are in the rows too. */
 const NOTES_READ_AT_ONCE = 100;
 

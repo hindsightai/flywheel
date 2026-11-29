@@ -89,7 +89,7 @@ describe("result contract", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json()).items).toHaveLength(4);
   });
 
-  it("a person's comment replaces the carry-on, so the run says the person commented", async () => {
+  it("the boss's comment replaces the carry-on, so the run says the boss commented", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Use the second voice." });
@@ -533,14 +533,14 @@ describe("result contract", () => {
    *
    * Before this the answer sat on the closed setup item, and the agent asked the person the question again.
    */
-  it("the prompt of a function's task names the function and the person's answer, and never a case", async () => {
+  it("the prompt of a function's task names the function and the boss's answer, and never a case", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     expect(call!.prompt).toContain("## Your business function");
     expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
-    expect(call!.prompt).toMatch(/- Document: "What the person told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
+    expect(call!.prompt).toMatch(/- Document: "What the boss told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
@@ -606,7 +606,7 @@ describe("result contract", () => {
     // The documents are the last section. A body can hold a heading inside its fence.
     const documents = prompt.slice(prompt.indexOf("\n## Documents\n"));
     expect(documents.startsWith("\n## Documents\n")).toBe(true);
-    expect(documents).toContain("What the person told the team");
+    expect(documents).toContain("What the boss told the team");
     expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("The measures that multiply into it");
   });
@@ -624,7 +624,7 @@ describe("result contract", () => {
       return { made, guide, promptOfTheTask };
     }
 
-    it("lists each document with its size and its last change, and prints only the person's answers in full", async () => {
+    it("lists each document with its size and its last change, and prints only the boss's answers in full", async () => {
       const { made, guide, promptOfTheTask } = await aTeamWithAStyleGuide();
       const answers = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find((doc) => doc.key === "answers")!;
       const answersBody = (await ctx.services.documents.get(companyId, answers.id)).currentRevision.body;
@@ -680,7 +680,7 @@ describe("result contract", () => {
       expect(lines.filter((line) => line.includes('key "fact-sheet"'))).toEqual([lineOf("Title of fact-sheet", "fact-sheet", id("fact-sheet"), "16,000")]);
       expect(lines.filter((line) => line.includes('key "link-map"'))).toEqual([expect.not.stringContaining("Attached by")]);
       expect(documents.split("\n").filter((line) => line.startsWith("- Document: "))).toEqual([lineOf("Brand", "brand", brand.id, "300")]);
-      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the person told the team" (key: answers, document of the business function)']);
+      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the boss told the team" (key: answers, document of the business function)']);
       for (const text of ["Short words. Short words.", "The price is 12.", "c".repeat(100), "Home links to Prices.", "Not printed"]) expect(prompt).not.toContain(text);
     });
 
@@ -691,16 +691,16 @@ describe("result contract", () => {
       const prompt = await promptOfTheTask();
       expect(prompt).not.toContain("The hidden words.");
       expect(documentsOf(prompt)).not.toContain("(key: notes,");
-      expect(documentLines(prompt).filter((line) => line.includes('key "notes"'))).toEqual([expect.stringContaining("Not printed: its text is hidden until a person publishes it.")]);
+      expect(documentLines(prompt).filter((line) => line.includes('key "notes"'))).toEqual([expect.stringContaining("Not printed: its text is hidden until the boss publishes it.")]);
     });
 
-    it("prints the person's answers and a document of the task 1 time when the maker also attached them", async () => {
+    it("prints the boss's answers and a document of the task 1 time when the maker also attached them", async () => {
       const { made, begun, attach, promptOfTheTask } = await aTaskWithDocuments({});
       const answers = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find((doc) => doc.key === "answers")!;
       const own = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: begun.id, key: "draft", title: "Draft", body: "The first line." }, operator());
       await attach([answers.id, own.id]);
       const documents = documentsOf(await promptOfTheTask());
-      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the person told the team" (key: answers, document of the business function)', '"Draft" (key: draft, document of this task)']);
+      expect(documents.split("### ").slice(1).map((part) => part.split("\n")[0])).toEqual(['"What the boss told the team" (key: answers, document of the business function)', '"Draft" (key: draft, document of this task)']);
     });
   });
   it("puts the tools the agent can reach in the prompt", async () => {
@@ -755,7 +755,7 @@ describe("result contract", () => {
    *
    * The answer sets the task back to todo, clears the sentence, and wakes the agent on that task.
    */
-  it("an answer to a block that needs the person sets the task to todo and wakes the agent on it", async () => {
+  it("an answer to a block that needs the boss sets the task to todo and wakes the agent on it", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Card writer", title: "W", harness: { kind: "fake", config: {} } });
     const t = await createTask(ctx, companyId, { title: "Draft the card", assignee: { kind: "agent", id: writer.id }, status: "todo" });
     await run(); // drains the `assigned` wake
@@ -776,7 +776,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
-    expect(call.prompt).toContain("## What the person answered");
+    expect(call.prompt).toContain("## What the boss answered");
     expect(call.prompt).toContain("```\nFile a Battlecard.\n```");
   });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
@@ -795,8 +795,8 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env.HOS_WAKE_REASON).toBe("question_answered");
-    expect(call.prompt).toContain("## What the person answered");
-    expect(call.prompt).toContain('They chose: "Northstar"');
+    expect(call.prompt).toContain("## What the boss answered");
+    expect(call.prompt).toContain('The boss chose: "Northstar"');
     expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");
   });
 });
@@ -893,7 +893,7 @@ describe("rules in the run prompt", () => {
   });
 
   /** Plan Part E, Task E1: a person rule shows for its stage and role, with its count and its check. */
-  describe("a person rule with a scope", () => {
+  describe("the boss rule with a scope", () => {
     async function aScopedTeam() {
       const team = await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards", agentIds: [agentId] });
       const fn = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Battlecards", slug: "battlecards" });

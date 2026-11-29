@@ -8,7 +8,7 @@ export type NoteSort = (typeof D1_OPTIONS)[number];
 
 /** The tests of D1. They hold for any team and any work. */
 export const D1_INSTRUCTIONS = [
-  "Read the note that a person wrote about a piece of the team's work. Choose one option.",
+  "Read the note that the boss wrote about a piece of the team's work. Choose one option.",
   "this-work: the note is only about this piece of work. A question about this piece of work is this-work. A test is this-work. A request to change, correct, do again or stop this piece of work is this-work. A request to make or do one thing is this-work, also when the thing is outside the plan of the team.",
   "general: the note says how the team works in general. It applies to the next piece of work too. It changes what the team does, how it does the work, which tools it uses, where it works, when it works, or who does the work.",
   "When one part of the note is general, choose general.",

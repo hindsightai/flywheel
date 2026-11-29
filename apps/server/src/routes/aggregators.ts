@@ -46,7 +46,7 @@ const oauthStartRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/aggregators/{provider}/oauth/start",
   tags,
-  summary: "Begin a browser sign-in and get the URL to send the operator to",
+  summary: "Begin a browser sign-in and get the URL to send the boss to",
   request: { params: ProviderParam, body: { required: false, content: { "application/json": { schema: AggregatorOAuthStart } } } },
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: AggregatorOAuthStarted } } },

@@ -538,7 +538,7 @@ describe("a written task waits until its stage", () => {
     expect(await statusOf(written.id)).toBe("backlog");
   });
 
-  it("a person's change refuses todo or in_progress, and keeps the title, the description, the assignee and a cancel", async () => {
+  it("the boss's change refuses todo or in_progress, and keeps the title, the description, the assignee and a cancel", async () => {
     const { written } = await aWrittenTask();
     for (const status of ["todo", "in_progress"]) {
       const res = await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status });
@@ -595,7 +595,7 @@ describe("in_review set by hand", () => {
     const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
     const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
     expect(res.status).toBe(409);
-    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the boss to review this task, use request_review.");
   });
 
   it("says the same for a task outside a function", async () => {
@@ -603,7 +603,7 @@ describe("in_review set by hand", () => {
     const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
     const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
     expect(res.status).toBe(409);
-    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the boss to review this task, use request_review.");
   });
 });
 
@@ -754,7 +754,7 @@ describe("stop_work_product", () => {
   });
 });
 
-describe("a person stops a work product", () => {
+describe("the boss stops a work product", () => {
   it("closes it with the reason, and a second stop is refused", async () => {
     const { card, review } = await aCardInReview();
     const res = await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "We dropped Mem0 from the list." });

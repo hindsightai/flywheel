@@ -39,7 +39,7 @@ const connectTaskRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tasks/{id}/connect",
   tags,
-  summary: "A connect task: its slot, the tool the person picked, and the tools of the slot's kind",
+  summary: "A connect task: its slot, the tool the boss picked, and the tools of the slot's kind",
   request: { params: TaskParam },
   responses: { 200: { description: "The connect task", content: { "application/json": { schema: ConnectTaskView } } }, 404: errorResponse("Company or connect task not found") },
 });
@@ -48,7 +48,7 @@ const connectTaskPickRoute = createRoute({
   method: "put",
   path: "/api/v1/companies/{companyId}/tasks/{id}/connect",
   tags,
-  summary: "Pick the tool of the slot's kind that the person will connect",
+  summary: "Pick the tool of the slot's kind that the boss will connect",
   request: { params: TaskParam, body: { required: true, content: { "application/json": { schema: ConnectTaskPick } } } },
   responses: {
     200: { description: "The connect task, with the pick", content: { "application/json": { schema: ConnectTaskView } } },
@@ -81,7 +81,7 @@ const connectTaskSignInRoute = createRoute({
     200: { description: "The sign-in request", content: { "application/json": { schema: AccessRequest } } },
     400: errorResponse("That tool does not do the job of this slot, or it has no sign-in page"),
     404: errorResponse("Company or connect task not found"),
-    409: errorResponse("Another sign-in for the same account waits on the person"),
+    409: errorResponse("Another sign-in for the same account waits on the boss"),
   },
 });
 

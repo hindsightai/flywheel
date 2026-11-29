@@ -14,7 +14,7 @@ export const sentences = {
   /** The reader is an agent, so the sentence gives it the rule. The lead attaches; a teammate reports. */
   notProjectLead: () => "Only the agent that leads this project can attach its deliverable.",
   /** The operator surface: an agent key reached a route that is not on its allowlist. The reader is a machine, so the sentence names exactly what was refused. */
-  operatorOnly: (method: string, path: string) => `${method} ${path} is the operator's: an agent key cannot call it.`,
+  operatorOnly: (method: string, path: string) => `${method} ${path} is the boss's: an agent key cannot call it.`,
   /** 400 from the agent surface guard: the route is on the allowlist, but one slot holds a value it cannot take. */
   badSlot: (slot: string, value: string) =>
     `${value} is not ${slot === "#" ? "a positive whole number" : "an id"}.`,
@@ -28,15 +28,15 @@ export const sentences = {
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
-  toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
+  toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the boss if you need it.`,
   /** The tool's permission is Off for the agent's team. The agent is the reader. */
-  toolTurnedOff: (tool: string) => `The person turned this tool off for your team, so ${tool} was refused. Do the work another way, or ask the person to turn the tool on.`,
+  toolTurnedOff: (tool: string) => `The boss turned this tool off for your team, so ${tool} was refused. Do the work another way, or ask the boss to turn the tool on.`,
   /** §5.3: the person turned the agent off for the tool, the tool is for other teams, or the server cannot tell what the call reaches. */
   connectionOutOfScope: (tool: string, cause: ReachRefusal) =>
     cause === "off"
-      ? `${tool} reaches a tool that the person turned you off for. Ask the person to turn it on for you.`
+      ? `${tool} reaches a tool that the boss turned you off for. Ask the boss to turn it on for you.`
       : cause === "scope"
-        ? `${tool} reaches a tool that only other teams can use. Ask the person to let your team use it.`
+        ? `${tool} reaches a tool that only other teams can use. Ask the boss to let your team use it.`
         : `The server cannot tell which tools ${tool} reaches, so it refused the call. Send the tools as valid JSON: a list of objects, each with tool_slug and arguments. Use only tools you can reach.`,
   toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",

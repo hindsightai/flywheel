@@ -107,7 +107,7 @@ export function createSecretProposalService(deps: SecretProposalDeps) {
       if (input.kind === "binding" && !held.includes(input.key)) throw new NotFoundError("Secret not found", { key: input.key });
       if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
       // The partial unique index is the backstop; this is the sentence, so a second ask reads as the same question.
-      if (await repo.findPendingByKey(db, companyId, p.agentId, input.key)) throw new ConflictError("You have already asked for that key and the operator has not answered yet", { key: input.key });
+      if (await repo.findPendingByKey(db, companyId, p.agentId, input.key)) throw new ConflictError("You have already asked for that key and the boss has not answered yet", { key: input.key });
       const connection = input.kind === "binding" && input.targetConnectionId ? await requireConnection(db, companyId, input.targetConnectionId) : null;
       return db.transaction(async (tx) => {
         const row = await repo.insertProposal(tx, {

@@ -528,7 +528,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   /** The team that an agent's write changes. An agent on no team writes no skill. */
   async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
     const teamId = await teamOfKnownAgent(companyId, agentId);
-    if (!teamId) throw new ConflictError("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. A person can change the skill of the organization.", { agentId });
+    if (!teamId) throw new ConflictError("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. The boss can change the skill of the organization.", { agentId });
     return teamId;
   }
 
@@ -819,7 +819,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         return { held: false, result: { skill: await service.get(companyId, outcome.written.skillId, null), request: null, message: null } };
       }
       log.info("a rule held an agent's skill change", { companyId, agentId: author.agentId, teamId, slug: input.slug, requestId: outcome.request!.id });
-      const message = `The change to ${input.slug} waits for a person. The rule says: ${outcome.ruleText} The person reads your reason and the change on the request. You are woken when they decide. Go on with your other work.`;
+      const message = `The change to ${input.slug} waits for the boss. The rule says: ${outcome.ruleText} The boss reads your reason and the change on the request. You are woken when the boss decides. Go on with your other work.`;
       return { held: true, result: { skill: base ? await service.get(companyId, base.id, null) : null, request: outcome.request, message } };
     },
 

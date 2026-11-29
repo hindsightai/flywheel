@@ -22,18 +22,18 @@ function renderAnswer(a: AnsweredInteraction): string[] {
         const given = arr(a.result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
         out.push("", `You asked: ${JSON.stringify(str(q.prompt))}`);
         const chosen = arr(given?.optionIds).map((id) => labelFor(q.options, str(id)));
-        out.push(chosen.length > 0 ? `They chose: ${chosen.join(", ")}` : "They chose none of the options.");
+        out.push(chosen.length > 0 ? `The boss chose: ${chosen.join(", ")}` : "The boss chose none of the options.");
         const other = str(given?.otherText).trim();
-        if (other) out.push("They typed this instead:", fence(other));
+        if (other) out.push("The boss typed this instead:", fence(other));
       }
       break;
     }
     case "confirmation":
     case "checkbox_confirmation": {
-      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`, a.status === "rejected" ? "They declined." : "They approved.");
+      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`, a.status === "rejected" ? "The boss declined." : "The boss approved.");
       if (a.kind === "checkbox_confirmation") {
         const ticked = arr(a.result.selectedOptionIds).map((id) => labelFor(a.payload.options, str(id)));
-        out.push(ticked.length > 0 ? `They ticked: ${ticked.join(", ")}` : "They ticked nothing.");
+        out.push(ticked.length > 0 ? `The boss ticked: ${ticked.join(", ")}` : "The boss ticked nothing.");
       }
       break;
     }
@@ -45,7 +45,7 @@ function renderAnswer(a: AnsweredInteraction): string[] {
         out.push(`- ${label}: ${str(v.verdict)}`);
         const why = str(v.reason).trim();
         // The fence opens at column 0, never indented under the bullet, so the backtick run is the only thing that ends it.
-        if (why) out.push(`Why they said that about ${label}:`, fence(why));
+        if (why) out.push(`Why the boss said that about ${label}:`, fence(why));
       }
       break;
     }
@@ -55,29 +55,29 @@ function renderAnswer(a: AnsweredInteraction): string[] {
       const taken = arr(a.payload.tasks)
         .filter((t) => keys === null || keys.includes(str((t as { clientKey?: unknown }).clientKey)))
         .map((t) => JSON.stringify(str((t as { title?: unknown }).title)));
-      out.push("", a.status === "rejected" || taken.length === 0 ? "They created none of the tasks you suggested." : `They created these as subtasks of this task: ${taken.join(", ")}`);
+      out.push("", a.status === "rejected" || taken.length === 0 ? "The boss created none of the tasks you suggested." : `The boss created these as subtasks of this task: ${taken.join(", ")}`);
       break;
     }
     case "approve": {
-      out.push("", `You asked for approval: ${JSON.stringify(str(a.payload.title))}`, a.status === "rejected" ? "They refused it. The act did not happen." : "They approved it.");
+      out.push("", `You asked for approval: ${JSON.stringify(str(a.payload.title))}`, a.status === "rejected" ? "The boss refused it. The act did not happen." : "The boss approved it.");
       if (a.result.effectState === "failed" && a.status !== "rejected") out.push(`The act failed: ${str(a.result.effectError)}`);
       const note = str(a.result.note).trim();
-      if (note) out.push("They wrote:", fence(note));
+      if (note) out.push("The boss wrote:", fence(note));
       break;
     }
   }
   // Every verb but `verdicts` can carry one reason, and a decline usually does; `item_verdicts` carries one per item instead.
   const reason = str(a.result.reason).trim();
-  if (reason) out.push("Their reason, in their words:", fence(reason));
+  if (reason) out.push("The reason of the boss, in the words of the boss:", fence(reason));
   return out;
 }
 
-/** What the person answered. */
+/** What the boss answered. */
 export function answersSection(input: PromptInput): string[] {
   const lines: string[] = [];
   if (input.answers.length > 0) {
     // For a `question_answered` run this is why the run exists.
-    lines.push("", "## What the person answered", "These are the requests you made, and what the person did with each.");
+    lines.push("", "## What the boss answered", "These are the requests you made, and what the boss did with each.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
   }
   return lines;

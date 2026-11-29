@@ -72,7 +72,7 @@ import type { NoteRouter } from "./feedback-router";
 import * as workProductRepo from "../repos/work-products";
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
-const CANCEL_WITH_THE_TOOL = "Cancel a task you did not create with cancel_task. The rules decide whether a person approves.";
+const CANCEL_WITH_THE_TOOL = "Cancel a task you did not create with cancel_task. The rules decide whether the boss approves.";
 /** Part C5: an agent says why it cancels its own task. */
 const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 
@@ -803,7 +803,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!filer && !holder) throw new ForbiddenError("Only the agent that filed this task or holds it can change its fields.", { field: "fields" });
     if (isClosed(task.status)) throw new ConflictError("This task is finished. Its fields do not change.", { taskId: task.id });
     if (await approvePendingOnTask(tx, companyId, task.id)) {
-      throw new ConflictError("This task waits on the person's approval. Its fields do not change until they decide.", { taskId: task.id });
+      throw new ConflictError("This task waits on the boss's approval. Its fields do not change until the boss decides.", { taskId: task.id });
     }
     return { ...task.fields, ...given };
   }
@@ -814,7 +814,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Refused, not turned into a wake: `in_review` names no reviewer and carries no note. request_review asks the
    * person and names both. One way in keeps one record of each round.
    */
-  const IN_REVIEW_BY_HAND = "Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.";
+  const IN_REVIEW_BY_HAND = "Setting in_review by hand wakes no reviewer. To ask the boss to review this task, use request_review.";
 
   /**
    * The work product a new task joins, and the stage the task serves: the work product's stage now. The work
@@ -1053,7 +1053,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (cancelsOwn && !patch.resolution?.trim()) throw new ValidationError(SAY_WHY_YOU_CANCEL, { field: "resolution" });
         // An agent cannot close a task while the person still owes an answer on it. The hold above keeps a held deliverable open.
         if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
-          throw new ConflictError("This task waits on the person. You cannot close it.", { code: "waits_on_person", taskId: id });
+          throw new ConflictError("This task waits on the boss. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
         const changes: repo.TaskChanges = {};

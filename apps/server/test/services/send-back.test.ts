@@ -89,7 +89,7 @@ describe("the hold sits on the last task", () => {
   });
 });
 
-describe("a person sends a held card back", () => {
+describe("the boss sends a held card back", () => {
   it("moves the card back to Draft, opens the Writer's task with the note, cancels the held task, and wakes the Writer", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();
@@ -116,12 +116,12 @@ describe("a person sends a held card back", () => {
     // Admission admits the Writer's wake, and the run's prompt carries the note.
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    const prompt = ctx.fakeAdapter.calls.map((call) => call.prompt).find((text) => text.includes("## A person sent a deliverable back"));
+    const prompt = ctx.fakeAdapter.calls.map((call) => call.prompt).find((text) => text.includes("## The boss sent a deliverable back"));
     expect(prompt).toContain("Put the verdict first.");
   });
 
   /** Part E: the Analyst wrote the task of Published before its done. Draft is far from Published, so the task goes. */
-  it("a person's change request cancels the task written for the next stage", async () => {
+  it("the boss's change request cancels the task written for the next stage", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();
     const written = await ctx.db.transaction((tx) =>
@@ -182,7 +182,7 @@ describe("the Analyst sends a held card back", () => {
   });
 });
 
-describe("a person approves a held card", () => {
+describe("the boss approves a held card", () => {
   it("marks the task done, sends the card out, reaches first_published, and wakes nobody with the answer", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();

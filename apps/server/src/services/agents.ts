@@ -559,7 +559,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     /** `reason` distinguishes the operator's pause from a budget hard stop, which answers a different sentence and offers different buttons. */
     async pause(companyId: string, id: string, reason: "manual" | "budget" = "manual"): Promise<Agent> {
       const row = await db.transaction((tx) => pauseWithin(tx, companyId, id, reason));
-      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : "Paused by the operator");
+      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : "Paused by the boss");
       return present(db, row);
     },
 
@@ -723,7 +723,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         log.info("an agent's hire waits on a rule", { companyId, agentId: agent.id, requesterId: requester.id, ruleId: rule.ruleId, requestId: request.id });
         // The hiring agent alone knows why it hires. It explains on the request's task before the person decides.
         const held = await findTask(tx, companyId, request.taskId);
-        const message = held ? `The hire waits for a person. The rule says: ${rule.text} ${explainHoldInstruction(held, "hire")}` : null;
+        const message = held ? `The hire waits for the boss. The rule says: ${rule.text} ${explainHoldInstruction(held, "hire")}` : null;
         return { agent, request, message };
       });
     },

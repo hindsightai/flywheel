@@ -37,7 +37,7 @@ const NO_TYPE_NO_FIELDS = "An item with no deliverable type takes no fields.";
 const OPEN_ALREADY = (label: string, identity: string, value: string, workProductId: string) => `${label} ${JSON.stringify(value)} is open already: work product ${workProductId}. An item creates no second work product with that ${identity}.`;
 const SAME_IDENTITY = (first: number, second: number, identity: string, value: string) => `Items ${first} and ${second} have the same ${identity}: ${JSON.stringify(value)}.`;
 const NO_DESCRIPTION = "An item with a deliverable type needs a description. The description is the first task of the work product.";
-const HELD_IDENTITY = (item: number, identity: string, value: string) => `Item ${item} has the same ${identity} as an item that waits for a person: ${JSON.stringify(value)}.`;
+const HELD_IDENTITY = (item: number, identity: string, value: string) => `Item ${item} has the same ${identity} as an item that waits for the boss: ${JSON.stringify(value)}.`;
 /** What the history of a work product says when its item leaves the schedule. */
 export const OFF_THE_SCHEDULE = "The item was taken off the schedule.";
 const NOT_SCHEDULED = (status: string) => `The task is ${status}. Only a scheduled task moves on the schedule.`;

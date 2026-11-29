@@ -122,7 +122,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
       .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
     for (const task of open) {
       if ((await slotOfTask(tx, task))?.kind !== slot.kind) continue;
-      throw new ConflictError(`${task.identifier} already asks the person for this kind of tool.`, { code: "already_suggested", taskId: task.id, identifier: task.identifier });
+      throw new ConflictError(`${task.identifier} already asks the boss for this kind of tool.`, { code: "already_suggested", taskId: task.id, identifier: task.identifier });
     }
     const since = new Date(now().getTime() - DECLINE_GUARD_DAYS * DAY_MS);
     const declined = await tx
@@ -143,7 +143,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
     for (const row of declined) {
       if (!row.resolvedAt || (await slotOfTask(tx, row.task))?.kind !== slot.kind) continue;
       const until = new Date(row.resolvedAt.getTime() + DECLINE_GUARD_DAYS * DAY_MS).toISOString();
-      throw new ConflictError(`The person declined this kind of tool on ${row.resolvedAt.toISOString().slice(0, 10)}. Do not ask again before ${until.slice(0, 10)}. Go on without it.`, {
+      throw new ConflictError(`The boss declined this kind of tool on ${row.resolvedAt.toISOString().slice(0, 10)}. Do not ask again before ${until.slice(0, 10)}. Go on without it.`, {
         code: "dismissed_recently",
         taskId: row.task.id,
         identifier: row.task.identifier,

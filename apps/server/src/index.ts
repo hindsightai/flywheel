@@ -11,6 +11,7 @@ import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
 import { hindsightPing } from "./routes/health";
+import { followTheWordForTheOwner } from "./services/earlier-words";
 import { ensureDefaultRulesOfEveryOrganization } from "./services/guardrail-rules";
 import { defaultSlots } from "./slots/defaults";
 import { loadSlots, SlotLoadError } from "./slots/loader";
@@ -142,6 +143,10 @@ export async function main() {
   await services.skills.giveStageSkillsAll().catch((err: unknown) => log.error("could not give the stages the skills of their steps", { error: describeError(err) }));
   // An organization made before the default rules gets them here. The prompt no longer holds their text.
   await ensureDefaultRulesOfEveryOrganization(database, services.rules, log);
+  // An install of an earlier version holds texts of the server that call the owner "the person". Each one takes the
+  // word of this version here, before a run prints it: the title and the server's sentences of the answers document,
+  // and the default rule that nobody changed.
+  await followTheWordForTheOwner(database, log).catch((err: unknown) => log.error("could not bring the texts of an earlier version to the word of this version", { error: describeError(err) }));
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });

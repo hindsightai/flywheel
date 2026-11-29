@@ -41,7 +41,7 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/connection-suggestions",
     tags: ["Agent (setup)"],
-    summary: "suggest_connection: an agent tells the person a tool would make the work better. It holds nothing.",
+    summary: "suggest_connection: an agent tells the boss a tool would make the work better. It holds nothing.",
     request: { body: { required: true, content: { "application/json": { schema: ConnectionSuggestion } } } },
     responses: {
       201: json("The optional connect task, as a way to do better", Improvement),

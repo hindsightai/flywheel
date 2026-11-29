@@ -17,7 +17,7 @@ const ID = "01a15640-3275-74d8-b8ec-8677f4a08f61";
  */
 const concrete = (path: string, companyId: string) => path.replace(/:[A-Za-z]+\??/g, (slot) => (slot === ":companyId" ? companyId : slot === ":n" ? "1" : ID));
 
-describe("the operator surface is denied to an agent key by default", () => {
+describe("the boss surface is denied to an agent key by default", () => {
   it("refuses every registered route that is not on the allowlist, so a route added later needs no guard of its own", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Probe" })) as { id: string; apiKey: { token: string } };
@@ -56,7 +56,7 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(await res.json()).toMatchObject({
       error: {
         code: "operator_only",
-        message: `PUT /api/v1/companies/${company.id}/secrets/ANTHROPIC_API_KEY is the operator's: an agent key cannot call it.`,
+        message: `PUT /api/v1/companies/${company.id}/secrets/ANTHROPIC_API_KEY is the boss's: an agent key cannot call it.`,
         details: { method: "PUT", path: `/api/v1/companies/${company.id}/secrets/ANTHROPIC_API_KEY` },
       },
     });
@@ -68,7 +68,7 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", "/api/v1/agents/me/projects")).toBe(true);
   });
 
-  it("matches a slot only where a real id would stand, so a static segment behind one is still the operator's", () => {
+  it("matches a slot only where a real id would stand, so a static segment behind one is still the boss's", () => {
     // `tasks/by-identifier/X` sits where an id does; it is not on the list, and it does not leak through one.
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tasks/by-identifier`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/documents/${ID}/revisions/2`)).toBe(true);
@@ -93,7 +93,7 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(AGENT_ALLOWLIST.every((line) => /^(ALL|GET|POST|PUT|PATCH|DELETE) \/api\/v1\//.test(line))).toBe(true);
   });
 
-  it("answers a slot that does not parse as a bad argument, and a route off the list as the operator's", async () => {
+  it("answers a slot that does not parse as a bad argument, and a route off the list as the boss's", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Probe" })) as { id: string; apiKey: { token: string } };
     const key = asAgent(agent.apiKey.token);

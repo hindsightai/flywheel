@@ -16,7 +16,7 @@ const forReason = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/reason-changes",
   tags,
-  summary: "What the team did for 1 note or 1 rule of the person: the reason, the lead's task and each change, oldest first",
+  summary: "What the team did for 1 note or 1 rule of the boss: the reason, the lead's task and each change, oldest first",
   request: { params: CompanyIdParam, query: ReasonChangesQuery },
   responses: {
     200: { description: "The reason and its changes", content: { "application/json": { schema: ReasonChanges } } },

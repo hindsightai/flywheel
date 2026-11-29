@@ -49,13 +49,13 @@ const allowRulesOf = async (companyId: string) => (await ctx.db.select().from(ru
 const setTool = (companyId: string, connectionId: string, toolName: string, permission: "allow" | "ask" | "off", businessFunctionId: string | null = null) =>
   ctx.services.toolPermissions.setPermission(ctx.db, { companyId, businessFunctionId, connectionId, toolName, permission, setBy: { kind: "person", id: ctx.operator.id } });
 
-describe("a call that needs the operator", () => {
+describe("a call that needs the boss", () => {
   it("stops, shows the call itself on the card, and blocks the task with one sentence", async () => {
     const { company, task, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask before writing", policyType: "require_approval", selector: { riskLevel: "write" } });
     const res = await call(company.id, key, { title: "Q4 plan", parent: "roadmap" });
     const held = (await res.json()) as { status: string; message: string };
-    expect(held).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("operator") });
+    expect(held).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("the boss") });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
     // Task 3.16: the call waits on an `approve` request, on a task of its own, and the request shows the call itself.
     const { request, task: own } = await theHeldRequest(company.id);
@@ -64,7 +64,7 @@ describe("a call that needs the operator", () => {
     expect(request.title).toBe(own.title);
     // The agent alone knows why it made the call. The hold result tells it to explain on the request's task.
     expect(held.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
-    expect(held.message).toContain("the person is not technical");
+    expect(held.message).toContain("the boss is not technical");
     // Waiting on you carries the facts, so the web writes the title of an old request in words too.
     const queue = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`)).json()) as { groups: Array<{ questions: Array<{ held: unknown }> }> };
     expect(queue.groups.flatMap((group) => group.questions)[0]?.held).toMatchObject({ kind: "tool_call", tool: `${connection.name}: create page`, riskLevel: "write", runsCode: false, ruleAct: null });
@@ -239,7 +239,7 @@ describe("a call that needs the operator", () => {
     expect(await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__delete_page/call", { arguments: {} }, key)).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
-  it("an Allow from a yes keeps applying when the tool's shape changes, because the person allowed the tool", async () => {
+  it("an Allow from a yes keeps applying when the tool's shape changes, because the boss allowed the tool", async () => {
     const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     const functionId = await onATeam(company.id, agent.id);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
@@ -627,7 +627,7 @@ describe("a rule holds an outside act", () => {
     expect(resolved[0]).toMatchObject({ actorKind: "system", details: { releasedByRule: true } });
   });
 
-  it("a destructive call that the permission holds keeps waiting after guardrail 3 and a person's delete rule go, and names no rule", async () => {
+  it("a destructive call that the permission holds keeps waiting after guardrail 3 and the boss's delete rule go, and names no rule", async () => {
     const { company, key, ruleOf, functionId, connection } = await aTeamWithGuardrails();
     await setTool(company.id, connection.id, "delete_page", "ask", functionId);
     ctx.fakeMcp.answer("delete_page", { ok: true });

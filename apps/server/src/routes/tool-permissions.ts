@@ -37,7 +37,7 @@ const putRoute = createRoute({
   method: "put",
   path: "/api/v1/companies/{companyId}/tool-permissions",
   tags,
-  summary: "A person sets one tool to Allow, Ask me first or Off, for one team or for every team",
+  summary: "The boss sets one tool to Allow, Ask me first or Off, for one team or for every team",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ToolPermissionWrite } } } },
   responses: { 200: json("The setting, and the calls it let go", ToolPermissionWriteResult), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound },
 });
@@ -50,7 +50,7 @@ const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/tool-permissions",
   tags,
-  summary: "A person clears the choice for one tool, so the tool goes back to a wider row or to its default",
+  summary: "The boss clears the choice for one tool, so the tool goes back to a wider row or to its default",
   request: { params: CompanyIdParam, query: ToolPermissionClear },
   responses: { 200: json("The cleared setting", ToolPermissionWriteResult), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound },
 });

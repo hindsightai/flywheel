@@ -89,7 +89,7 @@ const approveRoute = createRoute({
   tags,
   summary: "Approve a hire an agent asked for: the agent becomes active and starts taking work",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: agentJson("Approved"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the operator can approve a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
+  responses: { 200: agentJson("Approved"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the boss can approve a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
 });
 
 const declineRoute = createRoute({
@@ -98,7 +98,7 @@ const declineRoute = createRoute({
   tags,
   summary: "Decline a hire an agent asked for: the agent is retired and never runs",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: agentJson("Declined"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the operator can decline a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
+  responses: { 200: agentJson("Declined"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the boss can decline a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
 });
 
 const orgChartRoute = createRoute({

@@ -166,7 +166,7 @@ describe("update_stage", () => {
     );
   });
 
-  it("a change by the person writes the same rows, with the person and no task", async () => {
+  it("a change by the boss writes the same rows, with the boss and no task", async () => {
     const pipelineId = (await stageRow("review")).pipelineId;
     const patch = (body: Record<string, unknown>) => ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipelineId}/stages/${stageIds.get("review")}`, body);
     expect((await patch({ description: "Check each claim.", ownerAgentId: writer.id, skillId, name: "Check" })).status).toBe(200);
@@ -194,7 +194,7 @@ describe("update_stage", () => {
     expect((await messageOf(res)).message).toBe("That business function belongs to another team.");
   });
 
-  it("refuses a built-in skill with the refusal of a change by the person, and writes no row", async () => {
+  it("refuses a built-in skill with the refusal of a change by the boss, and writes no row", async () => {
     const builtIn = (await ctx.services.skills.listForTeamOfAgent(companyId, lead.id)).items.find((skill) => skill.builtIn)!;
     const res = await change(lead, { stageKey: "draft", skillSlug: builtIn.slug });
     expect(res.status).toBe(409);
@@ -358,7 +358,7 @@ describe("list_notes_of_the_person", () => {
   it("refuses an agent that is not the lead, and the function of another team", async () => {
     const notLead = await read(writer);
     expect(notLead.status).toBe(403);
-    expect(((await notLead.json()) as { error: { message: string } }).error.message).toBe("Only the team lead reads the notes of the person. Ask the lead what the person said.");
+    expect(((await notLead.json()) as { error: { message: string } }).error.message).toBe("Only the team lead reads the notes of the boss. Ask the lead what the boss said.");
     const otherTeam = await read(lead, `?businessFunctionId=${otherFunctionId}`);
     expect(otherTeam.status).toBe(403);
     expect(((await otherTeam.json()) as { error: { message: string } }).error.message).toBe("That business function belongs to another team.");

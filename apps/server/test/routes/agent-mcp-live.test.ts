@@ -136,7 +136,7 @@ describe("the stdio MCP server against a served app", () => {
    * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. Now the agent files
    * the card with create_task, and done on it is the act the rule holds for the person.
    */
-  it("an agent's done on the last task before Published waits for a person's approval, and the work product tools replace move_task", async () => {
+  it("an agent's done on the last task before Published waits for the boss's approval, and the work product tools replace move_task", async () => {
     const base = `/api/v1/companies/${companyId}`;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
@@ -164,7 +164,7 @@ describe("the stdio MCP server against a served app", () => {
       const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: cardId, status: "done", resolution: "The Mem0 card is ready for sellers." } });
       expect(done.isError).toBe(true);
       expect(text(done)).not.toContain("operator_only");
-      expect(text(done)).toContain("waits for a person");
+      expect(text(done)).toContain("waits for the boss");
     } finally {
       await client.close();
     }

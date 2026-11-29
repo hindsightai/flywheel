@@ -7,7 +7,7 @@ import { listActiveRules } from "../repos/rules";
 import { stagesInFullOf } from "../repos/stage-definitions";
 import { noteReasonInWords, reasonInWords, reasonTaskOf, tasksUnderReason } from "./change-reasons";
 import type { PersonNotes } from "./person-notes";
-import { TOOL_SET_TO_ALLOW } from "./rules";
+import { TOOL_SET_TO_ALLOW, TOOL_SET_TO_ALLOW_EARLIER } from "./rules";
 import { countPartChanges } from "./skill-parts";
 import { COPIED_FROM_THE_ORGANIZATION, UPSTREAM_SUMMARIES } from "./skills";
 
@@ -170,7 +170,7 @@ export function createTeamChangeService(deps: TeamChangeDeps) {
     const [next] = row.retiredAt ? await db.select({ status: rules.status, reason: rules.reason }).from(rules).where(and(eq(rules.companyId, companyId), eq(rules.replacesRuleId, row.id))).limit(1) : [];
     const decided = next ?? { status: row.status, reason: null };
     if (decided.status === "proposed") return "proposed";
-    return decided.status === "active" || decided.reason === TOOL_SET_TO_ALLOW ? "accepted" : "dropped";
+    return decided.status === "active" || decided.reason === TOOL_SET_TO_ALLOW || decided.reason === TOOL_SET_TO_ALLOW_EARLIER ? "accepted" : "dropped";
   }
 
   /** Gives the reason of the task of a change in words. It reads each task and each reason 1 time for 1 answer. */

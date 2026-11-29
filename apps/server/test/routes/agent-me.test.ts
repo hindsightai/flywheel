@@ -125,14 +125,14 @@ describe("requesting review", () => {
     expect(requests[0]).toMatchObject({ kind: "approve", status: "pending", title: "Review Thirty cited profiles", payload: { detail: "Thirty profiles, each with a source.", effect: { kind: "complete_task", taskId: task.id } } });
   });
 
-  it("marks the task done when the person approves", async () => {
+  it("marks the task done when the boss approves", async () => {
     const { companyId: c, task, requests } = await aReview();
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
     const after = await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}`)).json();
-    expect(after).toMatchObject({ status: "done", resolution: "A person approved it." });
+    expect(after).toMatchObject({ status: "done", resolution: "The boss approved it." });
   });
 
-  it("wakes the agent with the note when the person asks for a change, and a second review asks on the same request", async () => {
+  it("wakes the agent with the note when the boss asks for a change, and a second review asks on the same request", async () => {
     const { companyId: c, worker, task, requests } = await aReview();
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/request-change`, { note: "Cite the second source." })).status).toBe(200);
     const wake = (await wakesFor(ctx, c, worker.id)).find((w) => w.reason === "commented");
@@ -146,7 +146,7 @@ describe("requesting review", () => {
   });
 
   /** 2026-11-19, MYORGA-500: the person approved at 23:52:11, and the Editor's run of 23:51:22 asked again at 23:53:16. */
-  it("refuses a run that started before the person approved, and leaves the task done", async () => {
+  it("refuses a run that started before the boss approved, and leaves the task done", async () => {
     const { companyId: c, worker, task, key, requests } = await aReview();
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
 
@@ -186,7 +186,7 @@ describe("blocking a task", () => {
     expect(detail.blockedReason).toMatchObject({ code: "question_pending" });
   });
 
-  it("asks once when the agent blocks twice for the person", async () => {
+  it("asks once when the agent blocks twice for the boss", async () => {
     const { task, key } = await anAgentOnATask();
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan?", needsPerson: true }, key);
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan, please?", needsPerson: true }, key);
@@ -302,7 +302,7 @@ describe("an agent changes the plan with a reason", () => {
     expect((await writeAsOther({}, "release-record")).status).toBe(200);
   });
 
-  it("lets a person save the plan with no summary", async () => {
+  it("lets the boss save the plan with no summary", async () => {
     const { made } = await theFunction();
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const plan = docs.find((doc) => doc.key === "plan")!;
@@ -399,7 +399,7 @@ describe("a team lead asks for access, and an agent cancels a connect task it ma
   }
   const ask = { account: "GitHub", purpose: "The team opens one pull request for each approved page.", origins: ["https://github.com"] };
 
-  it("lets the team lead ask the person for access, and refuses an agent that leads no team", async () => {
+  it("lets the team lead ask the boss for access, and refuses an agent that leads no team", async () => {
     const { asLead, asOther } = await theTeam();
     expect((await ctx.request("POST", "/api/v1/agents/me/access-requests", ask, asLead)).status).toBe(201);
     const refused = await ctx.request("POST", "/api/v1/agents/me/access-requests", ask, asOther);

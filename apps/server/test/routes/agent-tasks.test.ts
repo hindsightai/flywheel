@@ -48,7 +48,7 @@ describe("checkout and release", () => {
     expect(detail).toMatchObject({ status: "todo", assignee: null, checkout: null });
   });
 
-  it("a re-checkout by the same agent from a later run takes over the lock's run id; release refuses a task assigned to a person", async () => {
+  it("a re-checkout by the same agent from a later run takes over the lock's run id; release refuses a task assigned to the boss", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W" });
     const task = await createTask(ctx, companyId, { title: "T", status: "todo" });
     const run1 = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
@@ -116,7 +116,7 @@ describe("a routine's run with nothing to do", () => {
     await ctx.runtime.runs.start(run.id);
     const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "I found no cards to sweep." }, auth(analyst.apiKey.token, run.id));
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.");
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("This task is a routine's run, and it filed no work. Nothing waits on the boss. Say what you checked in a comment, then mark the task done with update_task.");
     const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { status: "done", resolution: "No card is older than 90 days." }, auth(analyst.apiKey.token, run.id));
     expect(done.status).toBe(200);
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).length).toBe(0);

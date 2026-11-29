@@ -78,7 +78,7 @@ describe("the reason link of a skill change (PRD 4.11)", () => {
 
 describe("the task of a skill version", () => {
   const newest = async () => (await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, skillId))).sort((a, b) => b.versionNumber - a.versionNumber)[0]!;
-  const body = (line: string) => ({ slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", line) }], reason: "The person said so." });
+  const body = (line: string) => ({ slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", line) }], reason: "The boss said so." });
   async function onATask(): Promise<{ taskId: string; key: Record<string, string> }> {
     const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId });
     const run = await startRun(ctx, companyId, writer.id, task.id);
@@ -96,7 +96,7 @@ describe("the task of a skill version", () => {
     expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
   });
 
-  it("a held write keeps the task of the run when the person says yes", async () => {
+  it("a held write keeps the task of the run when the boss says yes", async () => {
     const { taskId, key } = await onATask();
     await holdSkillChanges();
     const held = (await (await ctx.request("POST", "/api/v1/agents/me/skills", body("Open with the number."), key)).json()) as { request: { id: string } };
@@ -113,7 +113,7 @@ describe("the task of a skill version", () => {
     expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
   });
 
-  it("an edit by a person stores no task", async () => {
+  it("an edit by the boss stores no task", async () => {
     const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skillId}`, { files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }] });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await newest()).toMatchObject({ versionNumber: 2, taskId: null });
@@ -226,7 +226,7 @@ describe("the skill tools of an agent on no team", () => {
     const read = await ctx.services.skills.readForAgent(companyId, agent.id, SLUG);
     const res = await write(agent, { slug: SLUG, files: read.files, reason: "The results say so." });
     expect(res.status).toBe(409);
-    expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. A person can change the skill of the organization.");
+    expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. The boss can change the skill of the organization.");
     expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
   });
 });

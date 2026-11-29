@@ -27,7 +27,7 @@ const r = {
     method: "get",
     path: "/api/v1/solutions",
     tags,
-    summary: "The solutions a person can pick",
+    summary: "The solutions the boss can pick",
     responses: { 200: json("Solutions", SolutionSummaryList) },
   }),
   get: createRoute({

@@ -37,11 +37,11 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/skills",
     tags,
-    summary: "write_skill: a new skill of the agent's team, or a new version of one, with the reason. A rule with the act change_skill holds it for a person",
+    summary: "write_skill: a new skill of the agent's team, or a new version of one, with the reason. A rule with the act change_skill holds it for the boss",
     request: { body: { required: true, content: { "application/json": { schema: AgentSkillWrite } } } },
     responses: {
       201: json("Written", AgentSkillWriteResult),
-      202: json("A rule holds the change. The request waits for a person", AgentSkillWriteResult),
+      202: json("A rule holds the change. The request waits for the boss", AgentSkillWriteResult),
       400: errorResponse("No reason, a file check failed, or the slug is not the name in SKILL.md"),
       401: errorResponse("No agent key"),
       404: errorResponse("One of the agents is not in the organization"),

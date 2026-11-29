@@ -31,7 +31,7 @@ const recordReviewRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/work-products/{id}/review",
   tags: ["Agent (work products)"],
-  summary: "record_review: answer the checks of the person's rules for the current version of the deliverable",
+  summary: "record_review: answer the checks of the boss's rules for the current version of the deliverable",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: RecordReviewBody } } } },
   responses: {
     200: { description: "Each check of the review, with its answer", content: { "application/json": { schema: RecordedReview } } },

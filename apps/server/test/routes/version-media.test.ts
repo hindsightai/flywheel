@@ -150,7 +150,7 @@ describe("the file of a version of a video work product", () => {
   });
 });
 
-describe("a request to the person on a video work product", () => {
+describe("a request to the boss on a video work product", () => {
   it("is refused while the newest version names no file and a video is attached", async () => {
     const short = await aShort();
     await short.version("Script v1");
@@ -160,13 +160,13 @@ describe("a request to the person on a video work product", () => {
     const error = await errorOf(review);
     expect(error.code).toBe("no_media_for_version");
     expect(error.message).toBe(
-      "The newest version of the deliverable names no video. Hand over the final file with hand_over, its path and deliverable: true. A file you hand over without the flag is a working file, and the person never sees it as the deliverable. Then ask again. If another agent made the file, send the work product back to its stage with move_work_product.",
+      "The newest version of the deliverable names no video. Hand over the final file with hand_over, its path and deliverable: true. A file you hand over without the flag is a working file, and the boss never sees it as the deliverable. Then ask again. If another agent made the file, send the work product back to its stage with move_work_product.",
     );
     const task = (await (await ctx.request("GET", `${base()}/tasks/${short.task.id}`)).json()) as { status: string };
     expect(task.status).not.toBe("in_review");
   });
 
-  it("goes to the person after the final, and a later working clip does not stop it (MYORGA-818)", async () => {
+  it("goes to the boss after the final, and a later working clip does not stop it (MYORGA-818)", async () => {
     const short = await aShort();
     await short.version("Script v1");
     await short.final("final-v4.mp4");
@@ -174,7 +174,7 @@ describe("a request to the person on a video work product", () => {
     expect((await short.review()).status).toBe(200);
   });
 
-  it("goes to the person after a change to the text only, with no new upload", async () => {
+  it("goes to the boss after a change to the text only, with no new upload", async () => {
     const short = await aShort();
     await short.final("final-v2.mp4");
     await short.version("Final from script v2, with a new title");
@@ -193,7 +193,7 @@ describe("a request to the person on a video work product", () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Buy a music licence" }, short.key)).status).toBe(201);
   });
 
-  it("refuses the done a rule holds for the person until the final is handed over", async () => {
+  it("refuses the done a rule holds for the boss until the final is handed over", async () => {
     const short = await aShort({ rule: true });
     await short.version("Final from script v3");
     await short.upload("draft-1.mp4");
@@ -220,7 +220,7 @@ describe("a request to the person on a video work product", () => {
   });
 });
 
-describe("the person's approval of a version", () => {
+describe("the boss's approval of a version", () => {
   const pendingOf = async (taskId: string) => {
     const items = ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string; payload: { revisionId?: string } }> }).items;
     return items.find((item) => item.status === "pending")!;
@@ -313,7 +313,7 @@ describe("the sign-off of a video work product", () => {
     expect(detail.approved?.revisionId).toBe(detail.deliverable!.revisions[0]!.id);
   });
 
-  it("records the newest version as approved on the person's own move into the last stage", async () => {
+  it("records the newest version as approved on the boss's own move into the last stage", async () => {
     const short = await aShort({ stages: true });
     await short.final("final-v4.mp4", "Script v1");
     expect((await moveOut(short, "person")).status).toBe(200);
@@ -342,7 +342,7 @@ describe("the sign-off of a video work product", () => {
   });
 });
 
-describe("a request after the person asked for a change", () => {
+describe("a request after the boss asked for a change", () => {
   const pendingOf = async (taskId: string) => ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string }> }).items.find((item) => item.status === "pending")!;
   const askForChange = async (short: Awaited<ReturnType<typeof aShort>>) => {
     expect((await short.review()).status).toBe(200);
@@ -362,11 +362,11 @@ describe("a request after the person asked for a change", () => {
     const error = await errorOf(again);
     expect(error.code).toBe("same_file_after_change");
     expect(error.message).toBe(
-      "The person asked for a change on version 1. The newest version names the same file. Hand over the new file with hand_over, its path and deliverable: true. If you changed only the text, write the version with write_deliverable and sameFile: true. Then ask again.",
+      "The boss asked for a change on version 1. The newest version names the same file. Hand over the new file with hand_over, its path and deliverable: true. If you changed only the text, write the version with write_deliverable and sameFile: true. Then ask again.",
     );
   });
 
-  it("goes to the person after a new file is handed over with the flag", async () => {
+  it("goes to the boss after a new file is handed over with the flag", async () => {
     const short = await aShort();
     await short.final("final-v4.mp4", "Script v1");
     await askForChange(short);
@@ -374,7 +374,7 @@ describe("a request after the person asked for a change", () => {
     expect((await short.review()).status).toBe(200);
   });
 
-  it("goes to the person after a change of text only that says sameFile: true", async () => {
+  it("goes to the boss after a change of text only that says sameFile: true", async () => {
     const short = await aShort();
     await short.final("final-v4.mp4", "Script v1");
     await askForChange(short);
@@ -430,7 +430,7 @@ describe("a type that declares no media", () => {
   });
 });
 
-describe("a send-out the person sent back", () => {
+describe("a send-out the boss sent back", () => {
   const openTaskOf = async (workProductId: string, not: readonly string[]) => {
     const detail = (await (await ctx.request("GET", `${base()}/work-products/${workProductId}`)).json()) as { tasks: { items: Array<{ id: string; status: string }> } };
     return detail.tasks.items.find((task) => !not.includes(task.id) && task.status !== "cancelled" && task.status !== "done")!;
@@ -466,7 +466,7 @@ describe("a send-out the person sent back", () => {
     expect(refused.status).toBe(409);
     const error = await errorOf(refused);
     expect(error.code).toBe("same_file_after_change");
-    expect(error.message).toContain("The person asked for a change on version 1.");
+    expect(error.message).toContain("The boss asked for a change on version 1.");
 
     expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line. The file stays.", sameFile: true }, third)).status).toBe(200);
     const asked = await done(again.id, third);

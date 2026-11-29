@@ -92,11 +92,11 @@ describe("the setup page for an assistant", () => {
     }
   });
 
-  it("names the person's steps: the pick, every answer, every tool", async () => {
+  it("names the boss's steps: the pick, every answer, every tool", async () => {
     const page = await (await app().request("/setup.md")).text();
-    expect(page).toContain("The person picks the entry.");
+    expect(page).toContain("The boss picks the entry.");
     expect(page).toContain("Never invent an answer.");
-    expect(page).toContain("Never type a password, a key or a token for them.");
+    expect(page).toContain("Never type a password, a key or a token for the boss.");
   });
 
   it("GET /setup shows the same steps as HTML, escaped", async () => {
@@ -104,7 +104,7 @@ describe("the setup page for an assistant", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
-    expect(body).toContain("Set up Hindsight OS for a person");
+    expect(body).toContain("Set up Hindsight OS for the boss");
     expect(body).toContain("&quot;questionId&quot;");
   });
 

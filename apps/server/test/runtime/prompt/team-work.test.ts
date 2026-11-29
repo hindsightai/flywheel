@@ -23,7 +23,7 @@ describe("the open work of the team, on a run with no task", () => {
 describe("the runtime faults of the team", () => {
   it("says what the server does, and gives no order", () => {
     const { prompt } = buildRunPrompt({ ...base, teamRuntimeFaults: [{ agent: "Wren", task: "ACME-7", error: "spawn ENOENT", fix: null }] });
-    expect(sectionNamed(prompt, "## Runtime faults on your team").split("\n")[1]).toBe("The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.");
+    expect(sectionNamed(prompt, "## Runtime faults on your team").split("\n")[1]).toBe("The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the boss for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.");
   });
 });
 

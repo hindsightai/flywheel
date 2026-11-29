@@ -38,7 +38,7 @@ const installRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/chat/endpoints/slack/install",
   tags,
-  summary: "Begin a Slack install: the three credentials go to the vault and the operator gets a URL",
+  summary: "Begin a Slack install: the three credentials go to the vault and the boss gets a URL",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatSlackInstallStart } } } },
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: ChatSlackInstallStarted } } },
@@ -51,7 +51,7 @@ const discordInstallRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/chat/endpoints/discord/install",
   tags,
-  summary: "Begin a Discord install: the credentials go to the vault and the operator gets a URL to add the bot to a server",
+  summary: "Begin a Discord install: the credentials go to the vault and the boss gets a URL to add the bot to a server",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatDiscordInstallStart } } } },
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: ChatDiscordInstallStarted } } },

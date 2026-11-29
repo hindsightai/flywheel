@@ -92,11 +92,11 @@ describe("the plan is a document of the business function", () => {
 
   it("takes the lead's plan with a reason, as a new revision", async () => {
     const { writePlan, plan } = await aTeamFromNothing();
-    const res = await writePlan({ body: aPlan(), reason: "The person asked for three cards." });
+    const res = await writePlan({ body: aPlan(), reason: "The boss asked for three cards." });
     expect(res.status).toBe(200);
     const body = await plan();
     expect(body.document.key).toBe("plan");
-    expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The person asked for three cards.", body: aPlan() });
+    expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The boss asked for three cards.", body: aPlan() });
     expect(body.acceptedAt).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe("the plan is a document of the business function", () => {
     expect(upsert.status).toBe(403);
   });
 
-  it("lets the person restore an earlier revision, and the restore records its reason", async () => {
+  it("lets the boss restore an earlier revision, and the restore records its reason", async () => {
     const { writePlan, plan } = await aTeamFromNothing();
     await writePlan({ body: aPlan("one"), reason: "First version." });
     await writePlan({ body: aPlan("two"), reason: "The numbers changed." });
@@ -149,7 +149,7 @@ describe("the lead writes the plan first", () => {
     expect(planTask).toMatchObject({ assigneeKind: "agent", assigneeId: lead, status: "todo" });
     expectFactLines(planTask.description, "writing-the-first-plan");
     expect(planTask.description).toContain(`- businessFunctionId: ${planTask.businessFunctionId}`);
-    expect(planTask.description).toContain('- Answers document: "What the person told the team"');
+    expect(planTask.description).toContain('- Answers document: "What the boss told the team"');
     expect(planTask.description).toContain(BRIEF);
     expect(planTask.description).not.toMatch(/First look|Strategy document|Deliveries/);
     expect(planTask.description).not.toMatch(/write_plan|request_plan_approval|propose_rule|hire_agent|record_reading|request_access|suggest_connection/);
@@ -179,14 +179,14 @@ describe("the lead writes the plan first", () => {
 });
 
 describe("accepting the plan opens the work", () => {
-  it("refuses a hire before the person accepts the plan", async () => {
+  it("refuses a hire before the boss accepts the plan", async () => {
     const { hire } = await aTeamFromNothing();
     const res = await hire({ role: "researcher", rationale: "Research in parallel." });
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatchObject({ code: "plan_not_accepted", message: "A rule holds every hire until the plan is accepted. The rule says: Ask me before the team's plan is accepted. Write the plan with write_plan, then ask for approval with request_plan_approval." });
   });
 
-  it("asks the person to approve the plan on the plan task, with the plan revision as the subject", async () => {
+  it("asks the boss to approve the plan on the plan task, with the plan revision as the subject", async () => {
     const { writePlan, requestApproval, planTask, plan } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
     const res = await requestApproval();
@@ -198,7 +198,7 @@ describe("accepting the plan opens the work", () => {
     expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
   });
 
-  it("asks the person to accept the strategy with the plan, and refuses before the lead writes the strategy", async () => {
+  it("asks the boss to accept the strategy with the plan, and refuses before the lead writes the strategy", async () => {
     const { writePlan, requestApproval, writeDocument } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
     await writePlan({ body: aPlan(), reason: "First version." });
     const early = await requestApproval();
@@ -233,7 +233,7 @@ describe("accepting the plan opens the work", () => {
     expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: OTHER_PLAN });
   });
 
-  it("returns the plan to the lead with the person's note when they ask for a change, and the next ask reopens the same request", async () => {
+  it("returns the plan to the lead with the boss's note when they ask for a change, and the next ask reopens the same request", async () => {
     const { writePlan, requestApproval, lead, planTask, made, auth } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
     const request = await (await requestApproval()).json();
@@ -242,7 +242,7 @@ describe("accepting the plan opens the work", () => {
     const sentBack = wakes.map((wake) => (wake.payload as { sentBack?: { note?: string; again?: string } }).sentBack).find(Boolean);
     expect(sentBack).toMatchObject({ note: "Add an independent check of each claim.", again: "request_plan_approval" });
 
-    await writePlan({ body: aPlan("with a checker"), reason: "The person asked for a check." });
+    await writePlan({ body: aPlan("with a checker"), reason: "The boss asked for a check." });
     // The run that wrote the first version started before the note, so its ask leaves the request with the lead (MYORGA-646).
     expect(await (await requestApproval()).json()).toMatchObject({ id: request.id, status: "change_requested" });
     // The wake starts a new run, which read the note. Its ask is the change made.
@@ -273,7 +273,7 @@ describe("accepting the plan opens the work", () => {
     expect(card.payload.subject.body).toBe(aPlan("two"));
   });
 
-  it("accepts the revision the person saw, which is the current one after a refresh", async () => {
+  it("accepts the revision the boss saw, which is the current one after a refresh", async () => {
     const team = await aTeamFromNothing();
     await team.writePlan({ body: aPlan("one"), reason: "First version." });
     const asked = await (await team.requestApproval()).json();
@@ -390,7 +390,7 @@ describe("accepting the plan opens the work", () => {
  * Part C4: a person accepts the plan only while a rule with the act `accept_plan` holds it. Every team starts with
  * that guardrail. With no such rule, the lead's written plan is accepted at once, and the work opens.
  */
-describe("the rules decide whether a person accepts the plan", () => {
+describe("the rules decide whether the boss accepts the plan", () => {
   const acceptRules = (businessFunctionId: string) => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.businessFunctionId, businessFunctionId), eq(rules.act, "accept_plan")));
   /** The person removes the guardrail, as the rules screen does: the current row retires. */
   const removeTheGuardrail = async (businessFunctionId: string) => {
@@ -482,7 +482,7 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect((await res.json()).agent).toMatchObject({ status: "active" });
   });
 
-  it("holds the plan for a rule the person wrote for every team", async () => {
+  it("holds the plan for a rule the boss wrote for every team", async () => {
     const { made, writePlan, requestApproval, plan } = await aTeamFromNothing();
     await removeTheGuardrail(made.businessFunctionId);
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Ask me before a plan is accepted.", act: "accept_plan" }, by());
@@ -493,7 +493,7 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect((await res.json()).payload.ruleId).toBe(rule.id);
   });
 
-  it("accepts the plan the request names when the person drops the rule that held it, and no person approved it", async () => {
+  it("accepts the plan the request names when the boss drops the rule that held it, and no person approved it", async () => {
     const { made, writePlan, requestApproval, plan } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
     const request = await (await requestApproval()).json();
@@ -529,7 +529,7 @@ describe("the lead names the function in its plan", () => {
     expect(await names(made)).toEqual({ fn: "New team", team: "New team" });
   });
 
-  it("names the function and the team from the plan when the person accepts it", async () => {
+  it("names the function and the team from the plan when the boss accepts it", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     expect((await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" })).status).toBe(200);
     // Functional teams, Task 8: a Build your own team starts as "New team", whatever the function is called.
@@ -590,7 +590,7 @@ describe("the lead names the function in its plan", () => {
     expect(await names(made)).toEqual({ fn: "Research desk", team: "Sales team" });
   });
 
-  it("keeps the address of a team the person renamed", async () => {
+  it("keeps the address of a team the boss renamed", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     const [before] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${made.teamId}`, { name: "Sales enablement" })).status).toBe(200);
@@ -603,12 +603,12 @@ describe("the lead names the function in its plan", () => {
   it("takes the name of the newest revision that gives one", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards" });
-    await writePlan({ body: aPlan("again"), reason: "The person asked for a change." });
+    await writePlan({ body: aPlan("again"), reason: "The boss asked for a change." });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     expect(await names(made)).toEqual({ fn: "Battlecards", team: "Battlecards" });
   });
 
-  it("keeps the name of a team the person renamed", async () => {
+  it("keeps the name of a team the boss renamed", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${made.teamId}`, { name: "Sales enablement" })).status).toBe(200);
     await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" });
@@ -630,7 +630,7 @@ describe("the lead names the function in its plan", () => {
 });
 
 describe("a deliverable waits for approval by default", () => {
-  it("holds each deliverable of a team from nothing for the person", async () => {
+  it("holds each deliverable of a team from nothing for the boss", async () => {
     const { made } = await aTeamFromNothing();
     const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
     expect(rules.filter((rule) => rule.act === "send_out_deliverable").map((rule) => [rule.text, rule.source, rule.status])).toEqual([["Hold every deliverable for my approval before it goes out.", "entry", "active"]]);
@@ -711,7 +711,7 @@ describe("a team with two functions", () => {
 describe("the lead decides in the plan whether the team tests", () => {
   const hasArms = async (businessFunctionId: string) => (await ctx.services.businessFunctions.get(companyId, businessFunctionId)).traits.hasArms;
 
-  it("turns testing on when the person accepts a plan that asks for it", async () => {
+  it("turns testing on when the boss accepts a plan that asks for it", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     expect((await writePlan({ body: aPlan(), reason: "First version.", tests: true })).status).toBe(200);
     const request = await (await requestApproval()).json();
@@ -720,7 +720,7 @@ describe("the lead decides in the plan whether the team tests", () => {
     expect(await hasArms(made.businessFunctionId)).toBe(true);
   });
 
-  it("leaves testing off until the person accepts", async () => {
+  it("leaves testing off until the boss accepts", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", tests: true });
     await requestApproval();
@@ -733,7 +733,7 @@ describe("the lead decides in the plan whether the team tests", () => {
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     const res = await writePlan({ body: aPlan("again"), reason: "Second version.", tests: true });
     expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toBe("Testing is set. Turn it on or off with change_testing. The rules decide whether a person approves.");
+    expect((await res.json()).error.message).toBe("Testing is set. Turn it on or off with change_testing. The rules decide whether the boss approves.");
     expect(await hasArms(made.businessFunctionId)).toBe(false);
   });
 
@@ -743,7 +743,7 @@ describe("the lead decides in the plan whether the team tests", () => {
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     const res = await writePlan({ body: aPlan("again"), reason: "Second version.", tests: false });
     expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toBe("Testing is set. Turn it on or off with change_testing. The rules decide whether a person approves.");
+    expect((await res.json()).error.message).toBe("Testing is set. Turn it on or off with change_testing. The rules decide whether the boss approves.");
     expect(await hasArms(made.businessFunctionId)).toBe(true);
   });
 
@@ -767,10 +767,10 @@ describe("the lead decides in the plan whether the team tests", () => {
     await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
     const res = await writePlan({ body: aPlan(), reason: "First version.", tests: true });
     expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toBe("The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether a person approves.");
+    expect((await res.json()).error.message).toBe("The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether the boss approves.");
   });
 
-  it("keeps the person's switch over the lead's choice at acceptance", async () => {
+  it("keeps the boss's switch over the lead's choice at acceptance", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", tests: true });
     const request = await (await requestApproval()).json();

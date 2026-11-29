@@ -19,12 +19,12 @@ describe("GET /api/v1/me", () => {
     expect(body.memberships).toEqual([]);
   });
 
-  it("refuses an agent key: the operator's view is not on the agent allowlist", async () => {
+  it("refuses an agent key: the boss's view is not on the agent allowlist", async () => {
     const company = await createCompany(ctx);
     const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
     const res = await ctx.request("GET", "/api/v1/me", undefined, { authorization: `Bearer ${agent.apiKey.token}` });
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ error: { code: "operator_only", message: "GET /api/v1/me is the operator's: an agent key cannot call it." } });
+    expect(await res.json()).toMatchObject({ error: { code: "operator_only", message: "GET /api/v1/me is the boss's: an agent key cannot call it." } });
   });
 
   it("is documented as MeResponse", async () => {
@@ -46,7 +46,7 @@ describe("GET /api/v1/me", () => {
 });
 
 describe("renaming the Boss", () => {
-  it("renames the person on every read the screens make, because each read takes the row", async () => {
+  it("renames the boss on every read the screens make, because each read takes the row", async () => {
     const company = await createCompany(ctx);
     const task = await (await ctx.request("POST", `/api/v1/companies/${company.id}/tasks`, { title: "Pick a name", assignee: { kind: "user", id: ctx.operator.id } })).json();
     const renamed = await ctx.request("PATCH", "/api/v1/me/profile", { displayName: "Chris" });

@@ -73,7 +73,7 @@ export async function requireRoomForGoal(tx: Executor, companyId: string, fn: Bu
     .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, [...COUNTED])));
   if (counted.length >= maxActiveGoals) {
     throw new ConflictError(
-      `The function has ${counted.length} active and proposed goals. The setting "${PACING_LABELS.maxActiveGoals}" is ${maxActiveGoals}. End or drop a goal first, or ask the person to change the setting.`,
+      `The function has ${counted.length} active and proposed goals. The setting "${PACING_LABELS.maxActiveGoals}" is ${maxActiveGoals}. End or drop a goal first, or ask the boss to change the setting.`,
       { code: "conflict", setting: "maxActiveGoals", limit: maxActiveGoals },
     );
   }

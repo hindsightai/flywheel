@@ -88,7 +88,7 @@ export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
     "The company's goals: what it is working toward and in what order.",
     "The team: who is hired, what each agent owns, and who reports to whom.",
     "Priorities when work competes. You decide, and you say why in the task thread.",
-    "The weekly picture: what moved, what is stuck, and what you need from the operator.",
+    "The weekly picture: what moved, what is stuck, and what you need from the boss.",
   ]),
   cto: charter("cto", [
     "Technical direction: architecture, tooling, and the standards engineers work to.",

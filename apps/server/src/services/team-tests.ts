@@ -150,7 +150,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
         const { maxTeamTests } = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
         const open = await tx.select({ id: teamTests.id }).from(teamTests).where(and(eq(teamTests.companyId, companyId), eq(teamTests.businessFunctionId, fn.id), inArray(teamTests.status, [...OPEN])));
         if (open.length >= maxTeamTests) {
-          throw new ConflictError(`The function has ${open.length} team tests running. The setting "${PACING_LABELS.maxTeamTests}" is ${maxTeamTests}. Decide a team test first, or ask the person to change the setting.`, { code: "conflict", maxTeamTests });
+          throw new ConflictError(`The function has ${open.length} team tests running. The setting "${PACING_LABELS.maxTeamTests}" is ${maxTeamTests}. Decide a team test first, or ask the boss to change the setting.`, { code: "conflict", maxTeamTests });
         }
         const { reviewOn } = teamTestPlan(input, await settleDaysOf(tx, fn.id, input.measureKey));
         const [inserted] = await tx

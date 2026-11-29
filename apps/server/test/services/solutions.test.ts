@@ -137,7 +137,7 @@ describe("the fields of the Start form", () => {
   const start = (input: Partial<SolutionInstantiate>, key = "run-a-youtube-channel") =>
     ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, ...input } as SolutionInstantiate, { kind: "user", id: operatorId });
 
-  it("takes the goal, the answers and the north star the person changed", async () => {
+  it("takes the goal, the answers and the north star the boss changed", async () => {
     const made = await start({ goal: "sell", answers: { "what-you-sell": "https://example.com/course", "which-format": "shorts" }, northStar: { statement: "", measureKey: "watch-time", doneValue: 40 } });
     const body = await answersBody(made);
     expect(body).toContain("## The goal\nBuild an audience for my business.");
@@ -145,7 +145,7 @@ describe("the fields of the Start form", () => {
     expect(body).toContain("## Shorts, long form or both?\nShorts");
     // The goal's own default, in place of the ask's.
     expect(body).toContain("The Researcher picks subjects that the buyers of the offer search for.");
-    expect(body).toContain("The person set it on the Start form.");
+    expect(body).toContain("The boss set it on the Start form.");
     const sell = RUN_A_YOUTUBE_CHANNEL.goals.find((goal) => goal.key === "sell")!;
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toMatchObject({ statement: sell.northStar!.statement, measureKey: "watch-time", doneValue: 40 });
     // No answer makes a task.
@@ -185,7 +185,7 @@ describe("the fields of the Start form", () => {
   /** The SEO entry requires nothing. The answers say the lead finds the site, and the team starts at install. */
   it("starts the SEO entry at install with its site left empty, and the lead finds the site", async () => {
     const made = await start({}, "automate-seo-strategy");
-    expect(await answersBody(made)).toContain("## Which site do we optimize?\nThe person left this empty. The lead decides it in the plan.");
+    expect(await answersBody(made)).toContain("## Which site do we optimize?\nThe boss left this empty. The lead decides it in the plan.");
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
     expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.title)).toEqual(["Connect search performance"]);
   });
@@ -243,7 +243,7 @@ describe("picking a solution", () => {
   });
 
   /** Task 9.4: the lead hires the other four after the person accepts the plan, each by its role key. */
-  it("grows to the five agents the plan suggests once the person accepts it", async () => {
+  it("grows to the five agents the plan suggests once the boss accepts it", async () => {
     await open(made);
     expect((await counts()).agents).toBe(suggestedTeamSize(RUN_A_YOUTUBE_CHANNEL));
     expect((await counts()).agents).toBe(5);
@@ -303,7 +303,7 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes one task to a person: the one credential", async () => {
+  it("owes one task to the boss: the one credential", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     // The questions are fields of the Start form, and the north star comes from the goal. Neither is a task.
     expect(owed.map(({ task }) => task.title)).toEqual(["Connect video hosting"]);
@@ -333,8 +333,8 @@ describe("picking a solution", () => {
     expect(body).toContain("## The north star\n");
     expect(body).toContain("The team set it from the goal.");
     // An empty field with a default the lead decides tells the lead to decide it, in the entry's words.
-    expect(body).toContain("## What is the channel about, and who is it for?\nThe person left this empty. The lead decides it in the plan. The default: The Researcher picks the subject");
-    expect(body).toContain("## Shorts, long form or both?\nThe person left this empty. The team uses the default: Shorts and long form.");
+    expect(body).toContain("## What is the channel about, and who is it for?\nThe boss left this empty. The lead decides it in the plan. The default: The Researcher picks the subject");
+    expect(body).toContain("## Shorts, long form or both?\nThe boss left this empty. The team uses the default: Shorts and long form.");
     // The goal to monetize leaves out the field for the offer.
     expect(body).not.toContain("What does your business sell");
     // The cadence default names the timezone of the person who installs, UTC when the person has none.
@@ -441,7 +441,7 @@ describe("picking a solution", () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
     expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
     // Task 2.1: the handle is an answer, so the charter points at the document that holds the answers.
-    expect(producer?.charter).toContain('"What the person told the team" name its handle');
+    expect(producer?.charter).toContain('"What the boss told the team" name its handle');
     expect(producer?.charter.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What you own"]);
     expect(producer?.charter).not.toContain("{{");
   });
@@ -564,7 +564,7 @@ describe("picking a solution", () => {
   });
 
   /** A second company, because one company may pick one solution once. See the test below. */
-  it("takes the name the person gave, and falls back to the entry's function name", async () => {
+  it("takes the name the boss gave, and falls back to the entry's function name", async () => {
     const other = (await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id;
     const second = await ctx.services.solutions.instantiate(other, "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId });
     const built = await ctx.services.businessFunctions.get(other, second.businessFunctionId);
@@ -620,7 +620,7 @@ describe("the timezone a pick uses", () => {
     for (const measure of await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)) expect(measure.timezone, measure.key).toBe("Asia/Tokyo");
   });
 
-  it("falls back to UTC when the person's timezone is not one the clock knows", async () => {
+  it("falls back to UTC when the boss's timezone is not one the clock knows", async () => {
     await ctx.db.update(users).set({ timezone: "Not/AZone" }).where(eq(users.id, operatorId));
     await pick();
     for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("UTC");
@@ -674,7 +674,7 @@ describe("a pick that fails part way through", () => {
     expect((await ctx.services.skills.list(companyId, null)).filter((skill) => !skill.builtIn)).toEqual([]);
   });
 
-  it("says nothing was created, so the person knows to press it again", async () => {
+  it("says nothing was created, so the boss knows to press it again", async () => {
     await ctx.services.pipelines.createPipeline(companyId, { key: "example-channel", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
     await expect(pick()).rejects.toThrow(/Nothing was created/);
   });
@@ -749,7 +749,7 @@ describe("a case solution beside the video one", () => {
   });
 
   /** A read slot makes a setup task. A delivery home makes none: the lead picks it in the plan. */
-  it("asks the person to connect each read slot, and makes no task for a delivery home", async () => {
+  it("asks the boss to connect each read slot, and makes no task for a delivery home", async () => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, cash.businessFunctionId)));
     expect(rows.map((row) => row.setupSlotKey)).toEqual(expect.arrayContaining(["crm", "bank"]));
     expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect CRM", "Connect bank"]));
@@ -1186,7 +1186,7 @@ describe("the team starts working", () => {
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const answers = docs.find((doc) => doc.key === "answers");
     expect(answers).toBeDefined();
-    expect(answers?.title).toBe("What the person told the team");
+    expect(answers?.title).toBe("What the boss told the team");
   });
 
   it("writes each answer into the answers document, under the question it answers, and closes its task", () => withEntry(SEO_SITE_REQUIRED, async () => {
@@ -1264,7 +1264,7 @@ describe("a function that starts catches up on today's routines", () => {
  * we lose. A BEGINS line marked `afterSetup` is held in the backlog, and the last answer moves it to todo.
  */
 describe("work that reads the answers", () => {
-  const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
+  const SETUP_DONE = 'Setup is done. Every answer is in "What the boss told the team".';
   const actor = () => ({ kind: "user" as const, id: operatorId });
   const MISSION_TASK = "Write the plan";
   /** The BEGINS tasks: held by an agent, and not the lead's plan task. */
@@ -1340,7 +1340,7 @@ describe("work that reads the answers", () => {
     expect(leadAgentId).not.toBeNull();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ assigneeKind: "agent", assigneeId: leadAgentId, status: "todo" });
-    expect(rows[0]?.description).toContain('"What the person told the team"');
+    expect(rows[0]?.description).toContain('"What the boss told the team"');
     expectFactLines(rows[0]!.description, "writing-the-first-plan");
     expect(rows[0]?.description).toContain(made.businessFunctionId);
     expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
@@ -1401,7 +1401,7 @@ describe("work that reads the answers", () => {
   }));
 
   /** Nothing owed at the pick means no answer ever arrives. So the lead gets the plan task at once. */
-  it("gives the lead the plan task at once when the function asks the person nothing", async () => {
+  it("gives the lead the plan task at once when the function asks the boss nothing", async () => {
     // The same entry with nothing to ask, and no north star. It keeps its key, because the skills it ships are found by the key.
     SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null, goals: [], startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } });
     try {
@@ -1581,7 +1581,7 @@ describe("the team a pick goes into", () => {
     expect(membersAfter.map((row) => row.id)).toEqual(expect.arrayContaining(membersBefore.map((row) => row.id)));
   });
 
-  it("makes a new team with the name the person gave", async () => {
+  it("makes a new team with the name the boss gave", async () => {
     const made = await install("automate-seo-strategy", { team: { kind: "new", name: "Growth" } });
     expect((await teamOf(made.teamId)).name).toBe("Growth");
     expect(made.teamSlug).toBe("growth");
@@ -1594,7 +1594,7 @@ describe("the team a pick goes into", () => {
     expect(second.teamSlug).toBe("growth-2");
   });
 
-  it("puts the function in the existing team the person picked", async () => {
+  it("puts the function in the existing team the boss picked", async () => {
     const sales = await install("book-qualified-meetings");
     const made = await install("automate-seo-strategy", { team: { kind: "existing", teamId: sales.teamId } });
     expect(made.teamId).toBe(sales.teamId);

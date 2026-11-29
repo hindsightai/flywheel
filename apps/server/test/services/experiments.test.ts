@@ -79,14 +79,14 @@ describe("a test the team runs", () => {
 
   it("refuses a test when the function does not test", async () => {
     const setup = await aFunctionThatDoesNotTest();
-    await expect(start(setup)).rejects.toThrow("This function does not test. The person turns testing on in the function's settings.");
+    await expect(start(setup)).rejects.toThrow("This function does not test. The boss turns testing on in the function's settings.");
   });
 
-  it("refuses a decision when the person turned testing off", async () => {
+  it("refuses a decision when the boss turned testing off", async () => {
     const setup = await aTestingFunction();
     const e = await start(setup);
     await ctx.db.update(businessFunctions).set({ hasArms: false }).where(eq(businessFunctions.id, setup.fn.id));
-    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "dropped", result: "No difference." })).rejects.toThrow("This function does not test. The person turns testing on in the function's settings.");
+    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "dropped", result: "No difference." })).rejects.toThrow("This function does not test. The boss turns testing on in the function's settings.");
   });
 
   it("refuses a field that is not a choice of the deliverable type", async () => {
@@ -254,7 +254,7 @@ describe("the review of a test", () => {
     expect(found.filter((row) => row.status === "todo")).toHaveLength(1);
   });
 
-  it("opens a new review when the person cancelled the old one", async () => {
+  it("opens a new review when the boss cancelled the old one", async () => {
     const { fn } = await aRunningTest(today());
     await sweep();
     const [first] = await reviewTasks(fn.id);

@@ -105,7 +105,7 @@ describe("a note that D1 sorts as only this piece of work", () => {
 });
 
 describe("a note that D1 sorts as how the team works", () => {
-  it("opens the task for the team lead, with the words of the person, the answer, the confidence and a wake", async () => {
+  it("opens the task for the team lead, with the words of the boss, the answer, the confidence and a wake", async () => {
     answer("general", 0.95);
     const task = await aTask();
     const sourceId = await comment(task.id, "Note three.");
@@ -117,7 +117,7 @@ describe("a note that D1 sorts as how the team works", () => {
     expect(opened[0]!.description.split("\n")).toEqual([
       "- From: " + ctx.operator.displayName,
       `- Written on: ${task.identifier} (A task)`,
-      "- Note of the person: Note three.",
+      "- Note of the boss: Note three.",
       "- Answer of the sorting model: The note says how the team works in general.",
       "- Confidence of the answer: 0.95",
       "- Skill: changing-how-the-team-works",
@@ -237,9 +237,9 @@ describe("the task for the team lead", () => {
     expect(first!.description.split("\n")).toEqual([
       "- From: " + ctx.operator.displayName,
       `- Written on: ${task.identifier} (A task)`,
-      "- Note of the person: Note twenty.",
+      "- Note of the boss: Note twenty.",
       "- Version of the work product: Piece one, version 3",
-      "- Passage that the person marked:",
+      "- Passage that the boss marked:",
       "  > Line one.",
       "  > Line two.",
       "- Answer of the sorting model: The note says how the team works in general.",
@@ -251,7 +251,7 @@ describe("the task for the team lead", () => {
     await routerWith({ readNote: withVersion(null) }).route({ companyId, sourceId: unmarked });
     const [second] = await leadTasks(unmarked);
     expect(second!.description).toContain("- Version of the work product: Piece one, version 3");
-    expect(second!.description).not.toContain("Passage that the person marked");
+    expect(second!.description).not.toContain("Passage that the boss marked");
   });
 
   it("is not opened when the function has no team lead, and the router logs a warning", async () => {
@@ -286,7 +286,7 @@ describe("the task for the team lead", () => {
   });
 });
 
-describe("the brief of a task that the person opens", () => {
+describe("the brief of a task that the boss opens", () => {
   /** A task that the person wrote, with no trigger, so the test routes its brief. Answers the source of the brief. */
   async function aBrief(title: string): Promise<string> {
     const input = TaskCreate.parse({ title, assignee: { kind: "agent", id: writer.id }, businessFunctionId: functionId });
@@ -306,7 +306,7 @@ describe("the brief of a task that the person opens", () => {
     const opened = await leadTasks(sourceId);
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id });
-    expect(opened[0]!.description).toContain("- Note of the person: Brief one.");
+    expect(opened[0]!.description).toContain("- Note of the boss: Brief one.");
     expect(opened[0]!.description).toContain("- Confidence of the answer: 0.80");
     expect(await personRules()).toEqual([]);
   });
@@ -359,7 +359,7 @@ describe("the brief of a task that the person opens", () => {
     await nothingMore();
   });
 
-  it("goes through route when the person opens the task", async () => {
+  it("goes through route when the boss opens the task", async () => {
     answer("general");
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Brief nine.", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } });
     expect(res.status).toBe(201);
@@ -369,7 +369,7 @@ describe("the brief of a task that the person opens", () => {
   });
 });
 
-describe("the places where the person writes", () => {
+describe("the places where the boss writes", () => {
   it("the note of a review verdict goes through route", async () => {
     answer("this-work");
     const task = await aTask();
@@ -383,7 +383,7 @@ describe("the places where the person writes", () => {
     expect(await personRules()).toEqual([]);
   });
 
-  it("an answer with no words of the person is no note: the router sorts nothing and opens nothing", async () => {
+  it("an answer with no words of the boss is no note: the router sorts nothing and opens nothing", async () => {
     answer("general");
     const task = await aTask();
     const input = InteractionCreate.parse({ kind: "questions", title: "Which one?", payload: { questions: [{ id: "q", prompt: "Which one?", selectionMode: "single", required: true, allowOther: false, options: [{ id: "a", label: "One" }, { id: "b", label: "Two" }] }] } });

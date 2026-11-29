@@ -13,21 +13,21 @@ describe("the tools section of the prompt", () => {
       expect(section).toContain("Google Search Console: search performance, through the signed-in browser.");
       expect(section).toContain("GitHub: code.");
     });
-    it("says that the person sets each tool to Allow, Ask me first or Off", () => {
+    it("says that the boss sets each tool to Allow, Ask me first or Off", () => {
       const section = sectionNamed(buildRunPrompt({ ...base, connections: [] }).prompt, "## Tools you can reach");
-      expect(section).toContain("The person sets each tool to Allow, Ask me first or Off.");
-      expect(section).toContain("A call of a tool set to Ask me first waits for the person's approval.");
+      expect(section).toContain("The boss sets each tool to Allow, Ask me first or Off.");
+      expect(section).toContain("A call of a tool set to Ask me first waits for the boss's approval.");
       expect(section).toContain("A tool set to Off is not in your tool list. The server refuses each call of it.");
     });
-    it("keeps the 4 lines on what the person sets, and holds no method", () => {
+    it("keeps the 4 lines on what the boss sets, and holds no method", () => {
       const section = sectionNamed(buildRunPrompt({ ...base, connections: [] }).prompt, "## Tools you can reach");
       expect(section).toContain("A tool set to Off is not in your tool list. The server refuses each call of it.");
       expect(section).not.toMatch(/Name only|request_access|until the tool is connected/);
     });
     it("lists each slot of the function that has no tool, with what the team does until then", () => {
-      const emptySlots = [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the person pastes." }, { label: "The site", kind: "website", fallback: "" }];
+      const emptySlots = [{ label: "Web analytics", kind: "analytics", fallback: "The team reads the numbers that the boss pastes." }, { label: "The site", kind: "website", fallback: "" }];
       const section = sectionNamed(buildRunPrompt({ ...base, connections: [], emptySlots }).prompt, "## Tools you can reach");
-      expect(section).toContain('- No tool for: "Web analytics" (kind analytics). Until then: The team reads the numbers that the person pastes.');
+      expect(section).toContain('- No tool for: "Web analytics" (kind analytics). Until then: The team reads the numbers that the boss pastes.');
       expect(section).toContain('- No tool for: "The site" (kind website). The function needs it.');
     });
     it("writes a tool with no kind without a colon", () => {

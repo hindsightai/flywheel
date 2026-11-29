@@ -74,7 +74,7 @@ async function requireRoomForOpen(tx: Executor, companyId: string, fn: BusinessF
     .where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.businessFunctionId, fn.id), inArray(hypotheses.status, [...OPEN_STATUSES])));
   if (open.length >= maxOpenHypotheses) {
     throw new ConflictError(
-      `The function has ${open.length} open hypotheses. The setting "${PACING_LABELS.maxOpenHypotheses}" is ${maxOpenHypotheses}. Decide or drop an open hypothesis first, or ask the person to change the setting.`,
+      `The function has ${open.length} open hypotheses. The setting "${PACING_LABELS.maxOpenHypotheses}" is ${maxOpenHypotheses}. Decide or drop an open hypothesis first, or ask the boss to change the setting.`,
       { code: "conflict", setting: "maxOpenHypotheses", limit: maxOpenHypotheses },
     );
   }

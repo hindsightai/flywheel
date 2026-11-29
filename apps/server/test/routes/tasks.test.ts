@@ -381,12 +381,12 @@ describe("a task blocked by more than one task", () => {
  * on that task. Nobody was woken, because the assignee is a person, so four tasks stayed blocked with nothing
  * running until somebody noticed.
  */
-describe("a comment on a task that belongs to a person", () => {
+describe("a comment on a task that belongs to the boss", () => {
   it("wakes the agent that wrote the task", async () => {
     const c = (await createCompany(ctx, { name: "Answer Reaches", slug: "answer-reaches" })) as { id: string };
     const agent = (await hireAgent(ctx, c.id, { role: "general", name: "Print Production" })) as { id: string; apiKey: { token: string } };
     const run = await startRun(ctx, c.id, agent.id, null);
-    const asked = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Print and fold the proof", description: "A person has to do this one.", parentTaskId: null }, boundAgent(agent.apiKey.token, run.id))).json();
+    const asked = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Print and fold the proof", description: "The boss has to do this one.", parentTaskId: null }, boundAgent(agent.apiKey.token, run.id))).json();
     await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${asked.id}`, { assignee: null });
 
     const before = (await wakesFor(ctx, c.id, agent.id)).length;
@@ -677,7 +677,7 @@ describe("done on the last task of a deliverable", () => {
     expect(await sentOutAt()).toBeNull();
   });
 
-  it("the person approves, the task is done with the agent's resolution, and the card goes out", async () => {
+  it("the boss approves, the task is done with the agent's resolution, and the card goes out", async () => {
     await holdEveryCard();
     const card = await aCard();
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
@@ -690,7 +690,7 @@ describe("done on the last task of a deliverable", () => {
     expect(await sentOutAt()).not.toBeNull();
   });
 
-  it("a change asked on the first stage's task wakes the agent on that task, with the person's note", async () => {
+  it("a change asked on the first stage's task wakes the agent on that task, with the boss's note", async () => {
     await holdEveryCard();
     const card = await aCard();
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
@@ -723,14 +723,14 @@ describe("done on the last task of a deliverable", () => {
     expect((await (await ctx.request("GET", `${base()}/${card.id}`)).json()).workProductId).toBe(workProductId);
   });
 
-  it("an agent cannot close a task while the person owes an answer on it", async () => {
+  it("an agent cannot close a task while the boss owes an answer on it", async () => {
     const own = (await createTask(ctx, companyId, { title: "What is the channel about?", assignee: { kind: "agent", id: writer.id } })) as { id: string };
     await ctx.db.transaction((tx) => ctx.services.interactions.raiseSetupWithin(tx, companyId, own.id, { kind: "questions", title: "What is the channel about?", payload: { questions: [{ id: "answer", prompt: "What is the channel about?", selectionMode: "single", required: true, allowOther: true, options: [] }] } }));
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, own.id)).id);
     for (const status of ["cancelled", "done"]) {
       const refused = await ctx.request("PATCH", `${base()}/${own.id}`, { status }, key);
       expect(refused.status, status).toBe(409);
-      expect((await refused.json()).error.message).toBe("This task waits on the person. You cannot close it.");
+      expect((await refused.json()).error.message).toBe("This task waits on the boss. You cannot close it.");
     }
     expect((await (await ctx.request("GET", `${base()}/${own.id}`)).json()).status).not.toBe("cancelled");
     // The person may still close it. The close withdraws the request, so Waiting on you no longer lists it.
@@ -758,7 +758,7 @@ describe("done on the last task of a deliverable", () => {
     expect(requests.items).toEqual([expect.objectContaining({ id: request.id, status: "withdrawn" })]);
   });
 
-  it("the person marking it done is never held", async () => {
+  it("the boss marking it done is never held", async () => {
     await holdEveryCard();
     const card = await aCard();
     const { res, body } = await patch(card.id, { status: "done" });
@@ -902,7 +902,7 @@ describe("a root task an agent starts on its own", () => {
     expect((await res.json()).error.details).toMatchObject({ field: "moves" });
   });
 
-  it("needs no moves as a child of a person's task", async () => {
+  it("needs no moves as a child of the boss's task", async () => {
     const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead.id } });
     const res = await create({ title: "Draft Monday", parentTaskId: asked.id });
     expect(res.status).toBe(201);

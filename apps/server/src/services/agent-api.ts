@@ -176,7 +176,7 @@ const DELIVERABLE_HAS_ITS_OWN_TOOLS = "A work product has one document, its deli
 /** The refusal `edit_document` gives for the plan. */
 const PLAN_HAS_ITS_OWN_TOOL = "edit_document does not change the plan. The team lead writes the plan with write_plan.";
 /** The refusal `edit_document` gives for a document whose body the agent may not read. */
-const HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART = "This document is hidden from you until the person publishes it. You cannot change 1 part of a text that you cannot read.";
+const HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART = "This document is hidden from you until the boss publishes it. You cannot change 1 part of a text that you cannot read.";
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
   ownerKind: DocumentOwnerKind;
@@ -490,7 +490,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const checkout = await lockCheckout(tx, taskId);
         if (checkout && checkout.agentId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { checkedOutBy: checkout.agentId });
         if (task.assigneeKind === "agent" && task.assigneeId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { assignee: task.assigneeId });
-        if (task.assigneeKind === "user") throw new ConflictError("The task is assigned to a person; only the operator can reassign it", { assignee: task.assigneeId });
+        if (task.assigneeKind === "user") throw new ConflictError("The task is assigned to a person; only the boss can reassign it", { assignee: task.assigneeId });
         await deleteCheckout(tx, taskId);
         const terminal = task.status === "done" || task.status === "cancelled";
         const changes: TaskChanges = {};
@@ -523,7 +523,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         return { task: toTask(updated), cancelRunId };
       });
       // After the commit: the cancel writes its own run row and event, and must never run inside the release's transaction.
-      if (cancelRunId) await deps.runs.requestCancel(companyId, cancelRunId, "Task force-released by the operator");
+      if (cancelRunId) await deps.runs.requestCancel(companyId, cancelRunId, "Task force-released by the boss");
       return task;
     },
 
@@ -887,7 +887,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         (await listChildren(db, p.companyId, id)).length > 0 ||
         (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
       if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
-        throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
+        throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the boss. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
       }
       // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
       await assertVersionMediaWithin(db, p.companyId, taskId);
@@ -901,7 +901,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;
       const runStart = run?.startedAt ?? run?.createdAt;
       if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
-        throw new ConflictError(`The person approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after their approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
+        throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
       }
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.

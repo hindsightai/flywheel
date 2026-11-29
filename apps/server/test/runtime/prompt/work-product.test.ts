@@ -28,7 +28,7 @@ describe("the work product of a task in the prompt", () => {
 
   it("says what done on the task does to its work product", () => {
     const said = (done: TaskWorkProduct["done"]) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct(done) } }).prompt;
-    expect(said({ kind: "sends_out" })).toContain("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
+    expect(said({ kind: "sends_out" })).toContain("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out.");
     expect(said({ kind: "moves", to: "Review" })).toContain('- When this task is done: it moves to "Review".\n');
     expect(said({ kind: "moves", to: "Review" })).not.toContain("- Next stage:");
     expect(said({ kind: "waits", open: 2 })).toContain("- When this task is done: 2 other tasks of it are open, so it does not move. Done on the last open task moves it.");
@@ -92,14 +92,14 @@ describe("the work product section", () => {
     const text = sectionNamed(built({ ...wp, deliverable: { version: 12, note: "Prices fixed", writer: "Writer", writtenOn: "2026-11-23" }, approved: { version: 11, on: "2026-11-23" }, moves: [{ kind: "sent_back", on: "2026-11-23", by: "Reviewer", from: "Review", to: "Draft", note: "The prices\nare wrong." }, { kind: "moved", on: "2026-11-24", by: null, from: "Draft", to: "Review", note: "Prices fixed." }] }), "## The work product").trimEnd().split("\n");
     expect(text.slice(3, 7)).toEqual([
       '- Deliverable: version 12, written by Writer on 2026-11-23. Its note: "Prices fixed".',
-      "- Approved by the person: version 11, on 2026-11-23.",
+      "- Approved by the boss: version 11, on 2026-11-23.",
       '- Sent back on 2026-11-23 by Reviewer, from Review to Draft: "The prices are wrong."',
       '- Moved on 2026-11-24, from Draft to Review: "Prices fixed."',
     ]);
   });
 
   it("prints no approval line and no move line when the rows do not exist", () => {
-    expect(section().join("\n")).not.toMatch(/Approved by the person|Sent back on|Moved on/);
+    expect(section().join("\n")).not.toMatch(/Approved by the boss|Sent back on|Moved on/);
   });
 
   it("gives the task that an agent wrote for the next stage", () => {

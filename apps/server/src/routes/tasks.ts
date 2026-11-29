@@ -172,7 +172,7 @@ const addCommentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tasks/{id}/comments",
   tags,
-  summary: "Comment on a task as the caller: the operator, or the agent whose key is sent",
+  summary: "Comment on a task as the caller: the boss, or the agent whose key is sent",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskCommentCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: TaskComment } } },

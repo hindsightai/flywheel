@@ -11,7 +11,7 @@ describe("the business function in the prompt", () => {
     deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, identityField: "search-term", fields: [{ name: "search-term", required: true }, { name: "page-kind", required: false }] }],
     counts: [{ name: "Articles out", value: 3, unit: "count" as const }],
   };
-  const answers = { id: "doc-1", key: "answers", title: "What the person told the team", chars: 300, changedOn: "2026-11-18", note: null as string | null };
+  const answers = { id: "doc-1", key: "answers", title: "What the boss told the team", chars: 300, changedOn: "2026-11-18", note: null as string | null };
   const guide = { id: "doc-2", key: "style-guide", title: "Style guide", chars: 12000, changedOn: "2026-11-20", note: "Added the rule on headings." as string | null };
   const section = (businessFunction: object, functionDocuments: PromptInput["functionDocuments"] = []) => sectionNamed(buildRunPrompt({ ...base, functionDocuments, businessFunction: businessFunction as never }).prompt, "## Your business function").trimEnd().split("\n");
 
@@ -22,7 +22,7 @@ describe("the business function in the prompt", () => {
       '- Stages: "Draft", key "draft", owner Writer; "Review", key "review", no owner',
       '- Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required), page-kind. Identity field: search-term.',
       "- Counted by the server today: Articles out 3.",
-      '- Document: "What the person told the team", key "answers", documentId doc-1, 300 characters, changed 2026-11-18.',
+      '- Document: "What the boss told the team", key "answers", documentId doc-1, 300 characters, changed 2026-11-18.',
       '- Document: "Style guide", key "style-guide", documentId doc-2, 12,000 characters, changed 2026-11-20. Last change: "Added the rule on headings."',
     ]);
   });
@@ -55,7 +55,7 @@ describe("the business function in the prompt", () => {
   });
 
   it("says that the text of an attached document is hidden when the agent may not read it", () => {
-    expect(section(fn, [{ ...guide, note: null, attached: { by: "Ada", hidden: true } }]).at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 12,000 characters, changed 2026-11-20. Attached by "Ada". Not printed: its text is hidden until a person publishes it.');
+    expect(section(fn, [{ ...guide, note: null, attached: { by: "Ada", hidden: true } }]).at(-1)).toBe('- Document: "Style guide", key "style-guide", documentId doc-2, 12,000 characters, changed 2026-11-20. Attached by "Ada". Not printed: its text is hidden until the boss publishes it.');
   });
 
   it("a listed document adds no fingerprint, so a resumed session gets its line again", () => {

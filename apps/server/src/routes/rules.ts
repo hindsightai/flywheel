@@ -52,9 +52,9 @@ const restoreRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{key}/restore",
   tags,
-  summary: "A person restores a removed rule from the person or a removed guardrail; the server writes a new active row under the same key",
+  summary: "The boss restores a removed rule from the boss or a removed guardrail; the server writes a new active row under the same key",
   request: { params: KeyParam },
-  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the person or a removed guardrail") },
+  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the boss or a removed guardrail") },
 });
 
 /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
@@ -72,7 +72,7 @@ const createRuleRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules",
   tags,
-  summary: "A person writes a rule; it is active at once",
+  summary: "The boss writes a rule; it is active at once",
   request: { params: CompanyParam, ...body(RuleCreate) },
   responses: { 201: json("The rule", Rule), 400: errorResponse("Validation failed"), 403: personOnly, 404: errorResponse("Organization or business function not found") },
 });
@@ -82,7 +82,7 @@ const changeRoute = createRoute({
   method: "patch",
   path: "/api/v1/companies/{companyId}/rules/{id}",
   tags,
-  summary: "A person changes a rule; the server writes a new row and retires the old one",
+  summary: "The boss changes a rule; the server writes a new row and retires the old one",
   request: { params: RuleParam, ...body(RuleChange) },
   responses: { 200: json("The new row", Rule), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound, 409: replaced },
 });
@@ -92,7 +92,7 @@ const dropRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/drop",
   tags,
-  summary: "A person drops a rule or a proposal; the history keeps it as dropped",
+  summary: "The boss drops a rule or a proposal; the history keeps it as dropped",
   request: { params: RuleParam, ...optionalReason },
   responses: { 200: json("The dropped row", Rule), 403: personOnly, 404: notFound, 409: replaced },
 });
@@ -102,7 +102,7 @@ const acceptRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/accept",
   tags,
-  summary: "A person accepts a proposal from an agent; the rule becomes active",
+  summary: "The boss accepts a proposal from an agent; the rule becomes active",
   request: { params: RuleParam, ...optionalReason },
   responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a proposal") },
 });
@@ -116,7 +116,7 @@ const declineOfferRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/decline-offer",
   tags,
-  summary: "A person declines the offer to hold a sample; the product waits 30 days before it offers again",
+  summary: "The boss declines the offer to hold a sample; the product waits 30 days before it offers again",
   request: { params: RuleParam },
   responses: { 200: json("The rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The product is not making an offer on this rule, or a later change replaced it") },
 });
@@ -129,7 +129,7 @@ const allowToolRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/allow-tool",
   tags,
-  summary: "A person accepts the offer to allow a tool; the server sets the tool to Allow for the rule's team",
+  summary: "The boss accepts the offer to allow a tool; the server sets the tool to Allow for the rule's team",
   request: { params: RuleParam },
   responses: { 200: json("The rule, with the offer gone", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The product is not offering to allow a tool on this rule, or a later change replaced it") },
 });
@@ -143,7 +143,7 @@ const stopHoldingRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/stop-holding",
   tags,
-  summary: "A person stops a hold; the rule is dropped, and a request that no rule holds now is released",
+  summary: "The boss stops a hold; the rule is dropped, and a request that no rule holds now is released",
   request: { params: RuleParam },
   responses: { 200: json("The dropped rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule holds no act the server holds, or a later change replaced it") },
 });
@@ -170,7 +170,7 @@ const proposeRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/rules",
   tags: ["Agent (rules)"],
-  summary: "propose_rule: an agent proposes a rule; it waits for a person to accept it",
+  summary: "propose_rule: an agent proposes a rule; it waits for the boss to accept it",
   request: body(RuleProposal),
   responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed, the proposal has no reason, or it holds an act its sentence allows"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
 });

@@ -21,7 +21,7 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tasks/{id}/interactions",
   tags,
-  summary: "Everything an agent has asked about this task, oldest first, with what the operator answered",
+  summary: "Everything an agent has asked about this task, oldest first, with what the boss answered",
   request: { params: CompanyScopedIdParam },
   responses: { 200: { description: "Interactions", content: { "application/json": { schema: TaskInteractionList } } }, 404: errorResponse("Task not found") },
 });
@@ -30,7 +30,7 @@ const outcomeRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tasks/{id}/answer-outcome",
   tags,
-  summary: "What the person's answer on this task did: the work it started, and the requests of the same function that still wait",
+  summary: "What the boss's answer on this task did: the work it started, and the requests of the same function that still wait",
   request: { params: CompanyScopedIdParam },
   responses: { 200: { description: "Answer outcome", content: { "application/json": { schema: AnswerOutcome } } }, 404: errorResponse("Task not found") },
 });

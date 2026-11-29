@@ -52,7 +52,7 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/notes",
     tags,
-    summary: "list_notes_of_the_person: the notes that the person wrote for a function of the team lead, newest first, at most 50",
+    summary: "list_notes_of_the_person: the notes that the boss wrote for a function of the team lead, newest first, at most 50",
     request: { query: PersonNotesQuery },
     responses: { 200: json("Notes", PersonNoteList), 400: errorResponse("No function given and none is clear, or a cursor that no note has"), 401: errorResponse("No agent key"), 403: errorResponse("Not the lead of the function, or the function belongs to another team") },
   }),

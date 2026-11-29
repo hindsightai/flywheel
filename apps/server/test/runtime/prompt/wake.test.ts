@@ -29,12 +29,12 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
   });
 
-  it("a change that a person asked for gives the tool that asks again, as a label", () => {
-    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## A person asked for a change").split("\n").slice(1, 4)).toEqual(["A person asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The person wrote:"]);
+  it("a change that the boss asked for gives the tool that asks again, as a label", () => {
+    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## The boss asked for a change").split("\n").slice(1, 4)).toEqual(["The boss asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The boss wrote:"]);
   });
 
-  it("a deliverable that a person sent back states where the work product is", () => {
-    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }), "## A person sent a deliverable back").split("\n")[1]).toBe("A person asked for a change to ACME-7 before it goes out. Its work product is back in your stage.");
+  it("a deliverable that the boss sent back states where the work product is", () => {
+    expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }), "## The boss sent a deliverable back").split("\n")[1]).toBe("The boss asked for a change to ACME-7 before it goes out. Its work product is back in your stage.");
   });
 
   it("a choice of the next stage lists the stages", () => {
@@ -59,13 +59,13 @@ describe("the decision on a held call", () => {
   });
 
   it("says that a change of a rule decided the call, when no person did", () => {
-    expect(run("approval_approved", { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "", byRule: true })).toContain("- A change of a rule decided this. No person did.");
+    expect(run("approval_approved", { toolActionRequestId: "r-1", toolName: "mail__send", status: "executed", result: "", byRule: true })).toContain("- A change of a rule decided this. The boss did not.");
   });
 
-  it("gives a refused call with the note of the person", () => {
+  it("gives a refused call with the note of the boss", () => {
     const section = run("question_answered", { toolActionRequestId: "r-1", toolName: "mail__send", status: "rejected", note: "Not this list." });
     expect(section).toContain('- Refused: the call of "mail__send".');
-    expect(section).toContain(["The person wrote:", "```", "Not this list.", "```"].join("\n"));
+    expect(section).toContain(["The boss wrote:", "```", "Not this list.", "```"].join("\n"));
   });
 
   it("gives the key of an approved secret", () => {
@@ -80,11 +80,11 @@ describe("a wake that the agent booked", () => {
   });
 });
 
-describe("a deliverable a person sent back", () => {
-  it("gives the deliverable, and quotes the person's note", () => {
+describe("a deliverable the boss sent back", () => {
+  it("gives the deliverable, and quotes the boss's note", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { interactionId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
-    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it goes out. Its work product is back in your stage.\nThe person wrote:");
-    expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
+    expect(prompt).toContain("## The boss sent a deliverable back\nThe boss asked for a change to ACME-10 before it goes out. Its work product is back in your stage.\nThe boss wrote:");
+    expect(prompt).toContain("The boss wrote:\n```\nName the pricing tier.\n```");
   });
 });
 

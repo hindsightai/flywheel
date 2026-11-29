@@ -18,7 +18,7 @@ describe("the size of the prompt", () => {
       changedOn: "2026-11-20",
       note: "A note of the last change. ".repeat(10),
     }));
-    const answers = { id: "doc-21", key: "answers", title: "What the person told the team", chars: ANSWERS_CHARS, changedOn: "2026-11-18", note: null };
+    const answers = { id: "doc-21", key: "answers", title: "What the boss told the team", chars: ANSWERS_CHARS, changedOn: "2026-11-18", note: null };
     const functionDocuments = [...others, answers];
     expect(functionDocuments.reduce((sum, one) => sum + one.chars, 0)).toBe(TOTAL_CHARS);
     const { prompt } = buildRunPrompt({ ...kinds["stage-task-middle"]!, documents: [{ key: answers.key, title: answers.title, body: "a".repeat(ANSWERS_CHARS), source: "answers" }], functionDocuments });

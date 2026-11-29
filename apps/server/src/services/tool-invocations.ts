@@ -216,7 +216,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     //    opened: "not configured" is an answer the operator can act on and the agent can stop retrying.
     const missing = await deps.toolConnections.missingCredentials(t.companyId, t.connectionId);
     if (missing.length > 0) {
-      const message = `${t.name} is not configured yet: the operator has not stored ${missing.join(", ")}.`;
+      const message = `${t.name} is not configured yet: the boss has not stored ${missing.join(", ")}.`;
       await finish({ status: "failed", errorCode: "missing_secret" });
       await step("failed", { errorCode: "missing_secret", keys: missing });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "missing_secret", details: { keys: missing } });
@@ -537,8 +537,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         }
         await audit({ companyId: input.companyId, type: "approval_requested", outcome: "pending", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });
         const waits = rule
-          ? `${input.name} waits for a person. The rule says: ${rule.text} The person has the call now. You are woken when they decide.`
-          : `${input.name} needs the operator's approval. It is with them now; you will be woken when they decide.`;
+          ? `${input.name} waits for the boss. The rule says: ${rule.text} The boss has the call now. You are woken when the boss decides.`
+          : `${input.name} needs the boss's approval. The boss has the call now. You are woken when the boss decides.`;
         // The agent alone knows why it made the call. It explains on the request's task before the person decides.
         const message = opened.task ? `${waits} ${explainHoldInstruction(opened.task, "call")}` : waits;
         return { status: "awaiting_approval", message, result: null, invocationId: invocation.id, retryAt: null };

@@ -123,7 +123,7 @@ const labelOf = (options: unknown, id: string): string => {
  */
 export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | "payload">, status: string, result: Record<string, unknown>): string {
   const payload = row.payload as Record<string, unknown>;
-  const out = [`A person answered "${row.title}".`];
+  const out = [`The boss answered "${row.title}".`];
   switch (row.kind) {
     case "questions":
       for (const raw of arr(payload.questions)) {
@@ -392,7 +392,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if ((row.payload as unknown as ApprovePayload).closesTask !== true) return;
     if (outcome === "refused") await deps.tasks.cancelWithin(tx, row.companyId, row.taskId, by);
     // A system decision carries its reason in the note. No person approved it.
-    else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, by.kind === "system" && note ? note : "A person approved it.", by);
+    else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, by.kind === "system" && note ? note : "The boss approved it.", by);
   }
 
   /**
@@ -429,7 +429,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         : outcome === "failed"
           ? { effectState: "failed", effectError: effectError ?? "The call failed." }
           : outcome === "rejected"
-            ? { effectState: "failed", effectError: by?.kind === "system" && effectError ? effectError : "A person refused it, so the call was not made." }
+            ? { effectState: "failed", effectError: by?.kind === "system" && effectError ? effectError : "The boss refused it, so the call was not made." }
             : { effectState: "failed", effectError: "Nobody answered in a day, so the call was not made." };
     // A rule change that released the call says so on the request and on the timeline.
     const released = note !== null ? { note, releasedByRule: true } : {};
@@ -455,7 +455,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const row = await repo.lockInteraction(tx, companyId, found.id);
     if (!row || row.status !== "pending") return;
     const status = outcome === "approved" ? "accepted" : "rejected";
-    const result = outcome === "approved" ? { effectState: "done", effectError: null } : { effectState: "failed", effectError: "A person refused it, so the act did not happen." };
+    const result = outcome === "approved" ? { effectState: "done", effectError: null } : { effectState: "failed", effectError: "The boss refused it, so the act did not happen." };
     // Part E1: a decision on the agent's page counts on the rule that held the hire, as a decision on the request does.
     await countDecisionWithin(tx, deps.log, companyId, (row.payload as unknown as ApprovePayload).ruleId, outcome === "approved" ? "clean" : "change", by);
     const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";

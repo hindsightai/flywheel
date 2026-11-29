@@ -45,7 +45,7 @@ export function workProductSection(input: PromptInput): string[] {
   const version = wp.deliverable;
   const note = version?.note ? oneLine(version.note) : "";
   lines.push(version ? `- Deliverable: version ${version.version}, written ${version.writer ? `by ${oneLine(version.writer)} ` : ""}on ${version.writtenOn}${note ? `. Its note: ${JSON.stringify(note)}` : ""}.` : "- Deliverable: nobody has written it yet.");
-  if (wp.approved) lines.push(`- Approved by the person: version ${wp.approved.version}, on ${wp.approved.on}.`);
+  if (wp.approved) lines.push(`- Approved by the boss: version ${wp.approved.version}, on ${wp.approved.on}.`);
   for (const move of wp.moves ?? []) lines.push(`- ${move.kind === "sent_back" ? "Sent back" : "Moved"} on ${move.on}${move.by ? ` by ${oneLine(move.by)}` : ""}, from ${oneLine(move.from)} to ${oneLine(move.to)}: ${JSON.stringify(oneLine(move.note))}`);
   const done = wp.done;
   // The section "Your stage" has the description, the skill and the rules of the stage of the task.
@@ -61,7 +61,7 @@ export function workProductSection(input: PromptInput): string[] {
       if (done.stage) lines.push(...parts(done.stage));
     }
   }
-  if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
+  if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out.");
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
   if (done.kind === "choice") {
     lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${oneLine(done.owner)} chooses` : "The stage owner chooses"} the next stage: ${done.options.map(oneLine).join(" or ")}.`);
