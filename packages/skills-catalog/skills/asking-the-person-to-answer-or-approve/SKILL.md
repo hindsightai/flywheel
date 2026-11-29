@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the person, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
-version: 11
+version: 12
 tags: [doctrine]
 builtIn: true
 ---
@@ -32,7 +32,7 @@ The person reads each question, each request and each rule that you propose. Fol
 | --- | --- |
 | A choice from a few options | `ask_user_questions` |
 | An answer in the person's own words, before the task can go on | `block_task` with `needsPerson` set to true |
-| A yes or no on work that you already prepared | `request_approval`, with the work itself |
+| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |
 
 A comment does not reach the person. Ask with 1 of these tools.
 

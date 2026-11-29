@@ -8,8 +8,8 @@
     "sha256": "2be8a9d7305a6713bc28c3afe9a013b07cdfb6ab903ab690e4704f7b95572991"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "11",
-    "sha256": "48003ed3ae4267f7da5b396b9c30870ee4bf9fc89e8e1e3a1cbbfa4b4e94d1fe"
+    "version": "12",
+    "sha256": "f3874ce02cc41236141f787d2a298bb28bff35d8ebe8f3176ed2dceef0bbc6d5"
   },
   "asking-the-person-to-connect-a-tool": {
     "version": "5",
@@ -168,8 +168,8 @@
     "sha256": "a28dab9d4bc6c54e70de04161b184e220bbc0c646b6927e6daa8827658c78734"
   },
   "writing-for-a-reader": {
-    "version": "2",
-    "sha256": "aedf52ea97f0d576514a3d9d5149e981ce996e1ddd9c39a3653d7eba8efb7845"
+    "version": "3",
+    "sha256": "a2e6190a85da2677d5756f77d9ccb1662b09eb959c2c6762bc840cb8f257d721"
   },
   "writing-the-first-plan": {
     "version": "6",

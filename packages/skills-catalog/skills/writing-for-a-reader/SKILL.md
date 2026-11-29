@@ -1,7 +1,7 @@
 ---
 name: writing-for-a-reader
 description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the rules for text that the person reads, the words to leave out and the patterns to cut."
-version: 2
+version: 3
 tags: [doctrine, writing]
 builtIn: true
 always: true
@@ -40,11 +40,14 @@ The person did not read your plan, your notes or the output of your tools. Write
 
 - Use the words that the person uses.
 - Do not use a term that you or the team made. Do not use a key, a slug or the name of a field.
-- When you must use such a term, say what it means in plain words at its first use.
+- Do not use a word of statistics or of a trade when an everyday word fits.
+- When you need such a term or word, say its meaning in plain words at its first use.
 - Say what happens in the real world. When a general statement is hard to picture, add 1 concrete example of what the person will see.
 - Give each number its unit, and say what the number counts.
 - Do not point to another document for a fact that the decision needs. Write the fact in the text.
-- When you ask for a decision, say what you ask. Then say what happens after a yes and what happens after a no.
+- When you ask for a decision, say what you ask. Say what the team does when the person approves, and what the team does when the person declines.
+
+In a comment, write what you did in plain words, because the person can read it.
 
 Before you send the text, read it as a person who knows nothing of the work of the team. Write again each sentence that this person cannot understand.
 

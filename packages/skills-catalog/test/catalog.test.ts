@@ -382,11 +382,11 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("11");
+    expect(String(asking.frontmatter.version)).toBe("12");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
-    expect(body).toContain("| A yes or no on work that you already prepared | `request_approval`, with the work itself |");
+    expect(body).toContain("| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |");
     expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");
     expect(body).toContain("Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
@@ -407,7 +407,7 @@ describe("the shipped skills", () => {
   /** A person read a request for a goal and did not understand the terms of the team in it. */
   it("teach how to write text that the person reads, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe("3");
     const body = skill.files[0]!.body;
     const section = body.slice(body.indexOf("## Text that the person reads"), body.indexOf("## Words to leave out"));
     expect(section).toContain("The person did not read your plan, your notes or the output of your tools.");
@@ -415,7 +415,11 @@ describe("the shipped skills", () => {
     expect(section).toContain("add 1 concrete example of what the person will see");
     expect(section).toContain("Give each number its unit, and say what the number counts.");
     expect(section).toContain("Do not point to another document for a fact that the decision needs.");
-    expect(section).toContain("say what happens after a yes and what happens after a no");
+    expect(section).toContain("Say what the team does when the person approves, and what the team does when the person declines.");
+    expect(section).toContain("Do not use a word of statistics or of a trade when an everyday word fits.");
+    expect(section).toContain("In a comment, write what you did in plain words, because the person can read it.");
+    // The buttons say Approve and Decline. An agent copies the words of the rule into its text.
+    expect(section).not.toMatch(/\ba (yes|no)\b/i);
     expect(section).toContain("read it as a person who knows nothing of the work of the team");
     expect(section).not.toMatch(/```|"|for instance|such as|e\.g\./i);
   });
