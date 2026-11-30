@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 4
+version: 5
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -91,7 +91,7 @@ Send it to the boss with `propose_north_star_change`. Give the sentence as the s
 
 The boss approves it or sends it back with a note. You are woken either way. Keep researching while you wait, but don't write the plan until the boss has confirmed.
 
-If you send it again while it waits, the new version replaces the one the boss sees. The boss then reads your reason beside the new version, so give the reason as one sentence that says what you changed and why.
+If you send it again while it waits, the new version replaces the one the boss sees. The boss then reads your reason beside the new version, so say in the reason what you changed and why.
 
 If the boss sends it back, the note wins. Change what the note says and send it again with `propose_north_star_change`. Don't argue the point again later.
 

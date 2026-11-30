@@ -320,6 +320,11 @@ describe("tool catalog", () => {
     expect(propose.sideEffect).toBe("write");
     expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
+    // The description agrees with the skill writing-the-north-star: a short statement, a body in plain paragraphs, and a second call replaces what the boss sees.
+    expect(propose.description).toContain("Give the statement: one short sentence that gives the direction and who the work is for.");
+    expect(propose.description).toContain("Give the body: a few plain paragraphs with no labels");
+    expect(propose.description).toContain("A call while a proposal waits replaces the proposal that the boss sees.");
+    expect(propose.description).not.toContain("in one line");
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];

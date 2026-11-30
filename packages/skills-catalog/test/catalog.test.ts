@@ -209,7 +209,10 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("17");
+      expect(String(skill().frontmatter.version)).toBe("18");
+      // The first task of the lead no longer starts with the id of the function. The prompt gives it.
+      expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
+      expect(body()).not.toContain("from your task, and the reason");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -273,7 +276,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("teaches a statement of one sentence and how to cut it", () => {
-      expect(String(skill().frontmatter.version)).toBe("4");
+      expect(String(skill().frontmatter.version)).toBe("5");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       const statement = part("## The statement");
       expect(statement).toContain("The statement is one sentence.");

@@ -1367,7 +1367,8 @@ describe("work that reads the answers", () => {
     expect(rows[0]).toMatchObject({ assigneeKind: "agent", assigneeId: leadAgentId, status: "todo" });
     expect(rows[0]?.description).toContain('"What the boss told the team"');
     expectFactLines(rows[0]!.description, "writing-the-first-plan");
-    expect(rows[0]?.description).toContain(made.businessFunctionId);
+    // The prompt of the lead gives the id of the function. The task, which the boss reads, does not.
+    expect(rows[0]?.description).not.toContain(made.businessFunctionId);
     expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
 
     // A second start finds the function running, so the lead gets no second task.

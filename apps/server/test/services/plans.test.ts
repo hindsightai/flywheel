@@ -6,6 +6,7 @@ import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";
+import { sectionNamed } from "../runtime/prompt/base";
 import { confirmNorthStar, leadOfInstall, openThePlan, seedPlan } from "../support/open-the-plan";
 import { settleSetup } from "../support/setup-requests";
 import { NORTH_STAR_FIRST, NORTH_STAR_SENT_BACK, NORTH_STAR_WAITS, ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "../../src/services/plans";
@@ -214,13 +215,26 @@ describe("the plan is a document of the business function", () => {
 });
 
 describe("the lead writes the plan first", () => {
+  it("the prompt of the first run of the lead gives the id of the function in the sections of the function and of the plan", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Built From A Brief", variables: {}, want: BRIEF, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === planTask!.id)!.prompt;
+    expect(sectionNamed(prompt, "## Your business function")).toContain(`businessFunctionId ${made.businessFunctionId}.`);
+    expect(sectionNamed(prompt, "## Plan")).toContain(`businessFunctionId ${made.businessFunctionId}.`);
+  });
+
   it("gives the lead one task to write the plan: the facts of the function, then the skill of the research and the skill of the plan", async () => {
     const { lead, planTask } = await aTeamFromNothing();
     expect(planTask).toMatchObject({ assigneeKind: "agent", assigneeId: lead, status: "todo" });
     expectFactLines(planTask.description, "writing-the-first-plan");
     expect(planTask.description.split("\n").slice(-3)).toEqual(["- Skill: researching-before-the-plan", "- Skill: writing-the-north-star", "- Skill: writing-the-first-plan"]);
     expect((await ctx.services.skills.forAgent(companyId, lead)).map((skill) => skill.slug)).toEqual(expect.arrayContaining(["researching-before-the-plan", "writing-the-north-star", "writing-the-first-plan"]));
-    expect(planTask.description).toContain(`- businessFunctionId: ${planTask.businessFunctionId}`);
+    // The task starts with what the boss told the team. The prompt of the lead gives the id of the function, so the task does not.
+    expect(planTask.description.split("\n")[0]).toBe('- Answers document: "What the boss told the team"');
+    expect(planTask.description).not.toContain("businessFunctionId");
     expect(planTask.description).toContain('- Answers document: "What the boss told the team"');
     expect(planTask.description).toContain(BRIEF);
     expect(planTask.description).not.toMatch(/First look|Strategy document|Deliveries/);

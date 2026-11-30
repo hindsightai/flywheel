@@ -244,7 +244,6 @@ export function createSetupService(deps: SetupServiceDeps) {
       title: PLAN_TASK_TITLE,
       start: { wake: "assigned" },
       facts: [
-        ["businessFunctionId", businessFunctionId],
         ["Answers document", '"What the boss told the team"'],
         ...(quoted ? [["What the boss told the team", quoted] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),

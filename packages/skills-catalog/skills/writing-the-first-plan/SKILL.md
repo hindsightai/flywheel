@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 17
+version: 18
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -94,7 +94,7 @@ Propose a rule with `propose_rule` in two situations only: the boss stated a lim
 
 ## Send it
 
-Save the plan with `write_plan`. Give the `businessFunctionId` from your task, and the reason.
+Save the plan with `write_plan`. Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.
 
 Also decide whether the team tests what it tries, and give the answer in `tests` of `write_plan`. No catalog entry decides this for you. Answer yes only when all 4 of these hold:
 
