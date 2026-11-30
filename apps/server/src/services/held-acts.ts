@@ -231,27 +231,11 @@ async function measureInWords(tx: Executor, businessFunctionId: string, measureK
 const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
 const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
 
-/** The north star in words: the statement and the name of each measure. */
-const northStarWords = (fields: NorthStarFields, measures: readonly MeasureInWords[]) => {
-  const names = measures.map((measure, index) => (measure ? `"${measure.name}"` : `${fields.measureKeys[index]}, which no longer exists`));
-  return `"${fields.statement}". ${names.length === 1 ? `The measure is ${names[0]}.` : `The measures are ${names.join(", ")}.`}`;
-};
-
 /**
- * The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the
- * reason. The card says what each answer does. `first` is true when the function has no north star to change.
+ * The words of a held proposal of the north star. They stay the same when a later proposal replaces the one that
+ * waits, so the task of the request never shows an earlier proposal. The proposal itself is the subject of the request.
  */
-async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>, first: boolean): Promise<string> {
-  const names = await askerNames(tx, companyId, asks);
-  const lines: string[] = [];
-  for (const ask of asks) {
-    const measures: MeasureInWords[] = [];
-    for (const measureKey of ask.change.measureKeys) measures.push(await measureInWords(tx, fn.id, measureKey));
-    lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, measures)} The reason: ${ask.reason}`);
-  }
-  const opening = first ? `${fn.name} has no north star yet. Agents of the team ask to set the first one.` : `Agents of the team ask to change the north star of ${fn.name}.`;
-  return `${opening}\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
-}
+const northStarProposalWords = (fn: Pick<BusinessFunctionRow, "name">, first: boolean) => (first ? `The team proposes the first north star of ${fn.name}.` : `The team proposes a change to the north star of ${fn.name}.`);
 
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
 const HYPOTHESIS_SAME = "The hypothesis has these values already. Nothing changed.";
@@ -504,9 +488,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   /**
    * Opens the request for a held act, or writes again the one that waits. The request sits on a task of its own, as a
    * held hire does, so the work the act names does not wait on the person. A new request keeps the run that asked, and
-   * the decision wakes the agent on the task of that run.
+   * the decision wakes the agent on the task of that run. The task describes itself with the words of the request and
+   * the rule. With `describesTask: "detail"` it leaves the rule out.
    */
-  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
+  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"]; describesTask?: "detail" }, open: InteractionRow | null): Promise<TaskInteraction> {
     const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
@@ -515,7 +500,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
-    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
+    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: input.describesTask === "detail" ? input.detail : (payload.detail ?? ""), businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
   }
 
   /**
@@ -823,7 +808,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
+        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject, describesTask: "detail" }, open);
         return { kind: "held" as const, made, rule, first: !current };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };

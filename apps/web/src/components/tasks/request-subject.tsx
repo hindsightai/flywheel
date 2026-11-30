@@ -10,13 +10,14 @@ import { LineDiffView } from "@/components/documents/line-diff-view";
 import { Markdown } from "@/components/markdown";
 import { PlanSubject } from "@/components/business-functions/plan-subject";
 import { ToolCallValues } from "@/components/tasks/held-request";
+import { NorthStarProposal, type NorthStarChange } from "@/components/tasks/north-star-proposal";
 
 /**
  * The thing an `approve` request asks about, rendered as the thing: a post, a document, a hire, a tool call.
  *
  * The server writes the subject on the request. The request card on the task shows it above its buttons.
  */
-export function RequestSubject({ subject, compact = false, tests }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined }) {
+export function RequestSubject({ subject, compact = false, tests, northStarChange }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined; northStarChange?: NorthStarChange | null | undefined }) {
   const t = useTranslations("interactions.subject");
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
@@ -65,20 +66,7 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
       {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
 
-      {/* The north star an agent proposes, beside the one the function has now, so the boss reads what changes. */}
-      {subject.kind === "north_star" ? (
-        <div className="grid gap-3 sm:grid-cols-2" data-testid="north-star-subject">
-          <NorthStarCard testId="north-star-proposed" heading={t("northStarProposed")} measuresLabel={t("northStarMeasures")} star={subject.proposed} />
-          {subject.current ? (
-            <NorthStarCard testId="north-star-current" heading={t("northStarCurrent")} measuresLabel={t("northStarMeasures")} star={subject.current} />
-          ) : (
-            <Card className="flex flex-col gap-2 p-[17px]" data-testid="north-star-current">
-              <h3 className="text-[12px] font-medium text-muted-foreground">{t("northStarCurrent")}</h3>
-              <p className="text-[13px] text-muted-foreground">{t("northStarNone")}</p>
-            </Card>
-          )}
-        </div>
-      ) : null}
+      {subject.kind === "north_star" ? <NorthStarProposal subject={subject} change={northStarChange} /> : null}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">
@@ -114,9 +102,9 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
   );
 }
 
-type NorthStarShown = Extract<ApprovalSubjectData, { kind: "north_star" }>["proposed"];
+type NorthStarShown = NonNullable<Extract<ApprovalSubjectData, { kind: "plan" }>["northStar"]>;
 
-/** One north star on the card: the line, the fuller text, and the name of each measure in order. */
+/** The north star above a plan: the line, the fuller text, and the name of each measure in order. */
 function NorthStarCard({ testId, heading, measuresLabel, star }: { testId: string; heading: string; measuresLabel: string; star: NorthStarShown }) {
   return (
     <Card className="flex flex-col gap-2 p-[17px]" data-testid={testId}>

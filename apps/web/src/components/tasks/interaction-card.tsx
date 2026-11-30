@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useCan } from "@/lib/api/me";
 import { useCreateRule } from "@/lib/api/rules";
+import { useAgentLabel } from "@/components/actor-chip";
 import { Disclosure } from "@/components/disclosure";
 import { AskOnce } from "@/components/teams/ask-once";
 import { Markdown } from "@/components/markdown";
@@ -121,7 +122,16 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const { held, agentName, title } = useRequestWords(interaction, companyId);
   // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
   const act = heldActOf(interaction.payload);
-  const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
+  /*
+    A proposal of the north star shows the proposal and the buttons. It leaves out the words of the server, the rule,
+    what each answer does and the stop of the rule: the boss confirms every north star.
+  */
+  const northStar = effect?.kind === "change_north_star" ? effect : null;
+  const agentLabel = useAgentLabel(companyId);
+  const changedBy = northStar ? agentLabel({ id: northStar.agentId }) : null;
+  // The proposal changed when a later one replaced it while it waited, or when the team proposed again on a note.
+  const northStarChange = northStar && changedBy && (northStar.asks.length > 1 || interaction.changesRequested > 0) ? { agent: changedBy, reason: northStar.reason, afterNote: interaction.changesRequested > 0 } : null;
+  const rule = useHoldingRule(companyId, act && !northStar ? (payload?.ruleId ?? null) : null);
   const answers = useToolCallAnswers(interaction.payload, held, companyId);
   const ruleText = rule.current?.text ?? ruleTextOf(payload?.detail);
   const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
@@ -145,10 +155,10 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       ) : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
-      {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
-      {effect && !held ? <ActAnswers effect={effect} subject={payload?.subject} /> : null}
-      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
+      {detail && !held && !runtimeFix && !northStar ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {act && !held && !northStar ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
+      {effect && !held ? <ActAnswers effect={effect} /> : null}
+      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} northStarChange={northStarChange} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
@@ -159,7 +169,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
         Every held request can stop its rule here. A held call allows its one tool in the answers below, so it shows the
         stop of the whole rule only once the rule offers it.
       */}
-      {act && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
+      {act && payload?.ruleId && !northStar ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>

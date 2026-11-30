@@ -307,16 +307,11 @@ export function RuleSection({ act, text, href, yours }: { act: ActKind; text: st
   );
 }
 
-/**
- * The held acts whose card says what each answer does, with the 2 lines of each one. A goal has 2 pairs, and so has a
- * north star. The second line of a north star is of "Ask for a change", the answer its card offers.
- */
+/** The held acts whose card says what each answer does, with the 2 lines of each one. A goal has 2 pairs. */
 const ACT_ANSWERS = {
   set_goal: ["approveNewGoal", "declineNewGoal"],
   change_goal: ["approveGoalChange", "declineGoalChange"],
   decide_goal: ["approveGoalEnd", "declineGoalEnd"],
-  set_north_star: ["approveNorthStar", "askFirstNorthStarChange"],
-  change_north_star: ["approveNorthStar", "askNorthStarChange"],
   decide_hypothesis: ["approveHypothesis", "declineHypothesis"],
   change_pacing: ["approvePacing", "declinePacing"],
   schedule_work: ["approveSchedule", "declineSchedule"],
@@ -324,29 +319,27 @@ const ACT_ANSWERS = {
 
 /**
  * The 2 lines of a held act, or null for an act with none. A request for a new goal holds the ask that set the goal,
- * and that ask has no change. A request with changes only is a change of an active goal. A request for a north star
- * sets the first one when its subject shows no north star now.
+ * and that ask has no change. A request with changes only is a change of an active goal.
  */
-function answerLinesOf(effect: RequestEffect, subject: ApprovalSubject | undefined): readonly [approve: string, decline: string] | null {
+function answerLinesOf(effect: RequestEffect): readonly [approve: string, decline: string] | null {
   if (effect.kind === "set_goal") return ACT_ANSWERS[effect.asks.some((ask) => ask.change === null) ? "set_goal" : "change_goal"];
-  if (effect.kind === "change_north_star") return ACT_ANSWERS[subject?.kind === "north_star" && subject.current === null ? "set_north_star" : "change_north_star"];
   return effect.kind in ACT_ANSWERS ? ACT_ANSWERS[effect.kind as keyof typeof ACT_ANSWERS] : null;
 }
 
 /**
- * What each answer does to an act that a rule holds: a goal, the north star, a hypothesis, the pacing or the schedule.
+ * What each answer does to an act that a rule holds: a goal, a hypothesis, the pacing or the schedule.
  * Each line starts with the word on its button. The words of the server say only what the agents ask.
  *
- * An approve of the end of a goal, of the north star or of a hypothesis writes the last ask, and the effect holds that
- * ask. The line gives the value of that ask. An approve of a goal, of the pacing or of the schedule writes every ask.
+ * An approve of the end of a goal or of a hypothesis writes the last ask, and the effect holds that ask. The line
+ * gives the value of that ask. An approve of a goal, of the pacing or of the schedule writes every ask.
  */
-export function ActAnswers({ effect, subject }: { effect: RequestEffect; subject: ApprovalSubject | undefined }) {
+export function ActAnswers({ effect }: { effect: RequestEffect }) {
   const t = useTranslations("interactions.held");
   const status = useTranslations("outcome.hypotheses.status");
-  const lines = answerLinesOf(effect, subject);
+  const lines = answerLinesOf(effect);
   if (!lines) return null;
   const written =
-    effect.kind === "decide_goal" ? { status: effect.status } : effect.kind === "change_north_star" ? { statement: effect.change.statement } : effect.kind === "decide_hypothesis" ? { status: status(effect.change.status) } : {};
+    effect.kind === "decide_goal" ? { status: effect.status } : effect.kind === "decide_hypothesis" ? { status: status(effect.change.status) } : {};
   return (
     <section className="flex flex-col gap-1.5" data-testid="held-answer">
       <Heading>{t("answerHeading")}</Heading>

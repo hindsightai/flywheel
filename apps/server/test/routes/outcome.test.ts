@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -155,12 +155,9 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(await active()).toMatchObject({ measureKey: "readers" });
     const [request] = await requests();
     expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_north_star", businessFunctionId: functionId, change: { statement: "More sign-ups", body: null, measureKeys: ["sign-ups"] }, agentId: lead.id } } });
-    // The person reads the name of the measure. The card says what each answer does, in the words of its buttons.
-    const detail = (request!.payload as { detail: string }).detail;
-    expect(detail).toContain("Agents of the team ask to change the north star of Site.");
-    expect(detail).toContain('- Editor asks to set the north star to "More sign-ups". The measure is "Sign-ups". The reason: ');
-    for (const words of ["read on sign-ups", "A yes"]) expect(detail, words).not.toContain(words);
-    // The card shows the north star the agent proposes beside the one the function has now.
+    // The words of the request say what waits and quote the rule. The proposal itself is in the subject.
+    expect((request!.payload as { detail: string }).detail).toBe(`The team proposes a change to the north star of Site.\n\nThe rule says: ${rule.text}`);
+    // The card shows the north star the agent proposes with the one the function has now.
     expect((request!.payload as { subject: unknown }).subject).toEqual({
       kind: "north_star",
       businessFunctionId: functionId,
@@ -181,9 +178,14 @@ describe("POST /agents/me/north-star/changes", () => {
     const [request] = await requests();
     expect(request!.title).toBe("Set the north star: Site");
     const payload = request!.payload as { detail: string; subject: { current: unknown } };
-    expect(payload.detail.split("\n")[0]).toBe("Site has no north star yet. Agents of the team ask to set the first one.");
-    expect(payload.detail).not.toContain("ask to change the north star");
+    expect(payload.detail).toBe(`The team proposes the first north star of Site.\n\nThe rule says: ${rule.text}`);
+    // The task of the request says what waits in 1 sentence. The boss reads the proposal on the card.
+    const [task] = await ctx.db.select({ description: tasks.description }).from(tasks).where(eq(tasks.id, request!.taskId));
+    expect(task!.description).toBe("The team proposes the first north star of Site.");
     expect(payload.subject.current).toBeNull();
+    // A proposal that replaces the one that waits keeps the words of the request, so the task of the request shows no earlier proposal.
+    expect((await change(lead, { statement: "More sign-ups from readers", reason: "The boss answered that readers matter." })).status).toBe(202);
+    expect(((await requests())[0]!.payload as { detail: string }).detail).toBe(payload.detail);
     // A second proposal after a note of the boss is still the first north star.
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/request-change`, { note: "Readers come first." })).status).toBe(200);
     expect((await change(lead, { statement: "More readers who sign up", reason: "The boss put readers first." })).status).toBe(202);
