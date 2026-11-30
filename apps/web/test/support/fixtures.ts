@@ -47,6 +47,7 @@ import type {
   TaskInteraction,
   TaskSummary,
   TaskThread,
+  ToolPermissionList,
 } from "@hindsight-os/shared";
 import {
   AccessRequest,
@@ -1183,3 +1184,8 @@ export function statefulEnvironments(initial: Environment[] = [environment()]): 
   ];
 }
 
+/** The web tools of the Tools page, each at its default. */
+export const webTools = (): ToolPermissionList["webTools"] => [
+  { toolName: "web_search", permission: "allow", source: "default", scope: null },
+  { toolName: "web_fetch", permission: "allow", source: "default", scope: null },
+];

@@ -69,7 +69,7 @@ export * from "./domain/tool-permission";
 export * from "./domain/composio-slugs";
 export * from "./domain/environments";
 export * from "./domain/browsers";
-export * from "./domain/web-access";
+export * from "./domain/web-tools";
 export * from "./api/approval-subject";
 export * from "./api/interactions";
 export * from "./api/agent-skills";

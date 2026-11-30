@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NorthStar } from "@hindsight-os/shared";
-import { api, company, ids } from "@test/fixtures";
+import { api, company, ids, webTools } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { aNorthStar } from "../../../src/components/teams/outcome-fixtures";
@@ -61,6 +61,7 @@ describe("TeamTools (Task C1)", () => {
   const permissions = api(`/companies/${ids.company}/tool-permissions`);
   const list = (functionId: string, name: string) => ({
     businessFunctionId: functionId,
+    webTools: webTools(),
     items: [{ connectionId: functionIds.invoices, name, applicationKey: "notion", enabled: true, tools: [{ toolName: "update_page", phrase: "update page", note: null, effect: "other", permission: "allow", source: "default", scope: null, defaultPermission: "allow" }] }],
   });
 

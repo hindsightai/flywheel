@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy } from "@hindsight-os/shared";
+import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy, type WebToolAccess } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
@@ -33,7 +33,7 @@ export function toApiStatus(status: AgentRow["status"]): AgentStatus {
   return status === "draft" ? "active" : status;
 }
 
-export function toAgent(row: AgentRow): Agent {
+export function toAgent(row: AgentRow, webTools: WebToolAccess): Agent {
   const heartbeat = parseHeartbeatPolicy(row.heartbeat);
   return {
     id: row.id,
@@ -49,7 +49,7 @@ export function toAgent(row: AgentRow): Agent {
     hiredByAgentId: row.hiredByAgentId,
     hiredForProjectId: row.hiredForProjectId,
     harness: row.harness ?? null,
-    abilities: agentAbilities(row.harness ?? null),
+    abilities: agentAbilities(row.harness ?? null, webTools),
     // Filled by the service, which reads every checkout in one query rather than one per row.
     working: null,
     environmentId: row.environmentId,

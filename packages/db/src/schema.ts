@@ -1675,6 +1675,32 @@ export const toolPermissions = hos.table(
   ],
 );
 
+/**
+ * The person's setting for one web tool: Allow or Off. The web tools are web search and web fetch. They run inside
+ * the agent's own runtime, so no connection holds them and no call waits on a card. A tool with no row is Allow.
+ *
+ * `business_function_id` scopes a row to a team. Null means every team of the organization. A team's row wins over
+ * the row for every team.
+ */
+export const webToolPermissions = hos.table(
+  "web_tool_permissions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    permission: text("permission").notNull(),
+    setById: uuid("set_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("web_tool_permissions_tool_name", sql`${t.toolName} in ('web_search', 'web_fetch')`),
+    check("web_tool_permissions_permission", sql`${t.permission} in ('allow', 'off')`),
+    uniqueIndex("web_tool_permissions_scope_uq").on(t.companyId, t.toolName, sql`coalesce(${t.businessFunctionId}, '00000000-0000-0000-0000-000000000000'::uuid)`),
+  ],
+);
+
 export const connectionGrants = hos.table(
   "connection_grants",
   {

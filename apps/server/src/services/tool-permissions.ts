@@ -25,7 +25,9 @@ import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import * as repo from "../repos/tool-permissions";
+import { listRows as listWebToolRows } from "../repos/web-tool-permissions";
 import { providerOf } from "./browsers";
+import { webToolSettings } from "./web-tools";
 import { composioToolLabel, composioToolkits, isComposioExecute, snapshotToolkitsOf, toolNamesAnAllowMustMatch, toolsOfConnection, type ConnectionTool } from "./connection-reach";
 
 /** The tool of one call, as the catalog row gives it. */
@@ -308,11 +310,11 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
    * The Tools page of one team, or of every team when `businessFunctionId` is null. A team's page lists each
    * connection that the team can reach. The page for every team lists each connection, and reads only the rows for
    * every team. A Composio connection lists its meta-tools that run no other tool, each slug with a row or a past
-   * call, and one row for every other tool.
+   * call, and one row for every other tool. Each page also lists the web tools, which no connection holds.
    */
   async function list(companyId: string, businessFunctionId: string | null): Promise<ToolPermissionList> {
     const fn = businessFunctionId ? await requireFunction(db, companyId, businessFunctionId) : null;
-    const [connections, catalog, allRows, scopes, scopeTeams] = await Promise.all([
+    const [connections, catalog, allRows, webRows, scopes, scopeTeams] = await Promise.all([
       db
         .select({ id: toolConnections.id, name: toolConnections.name, enabled: toolConnections.enabled, config: toolConnections.config, applicationKey: toolApplications.key })
         .from(toolConnections)
@@ -325,6 +327,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
         .where(and(eq(toolCatalogEntries.companyId, companyId), eq(toolCatalogEntries.status, "active")))
         .orderBy(asc(toolCatalogEntries.toolName)),
       repo.listRows(db, companyId),
+      listWebToolRows(db, companyId),
       fn ? db.select().from(connectorScopes).where(eq(connectorScopes.companyId, companyId)) : Promise.resolve([]),
       fn ? db.select().from(connectorScopeTeams).where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, fn.teamId))) : Promise.resolve([]),
     ]);
@@ -371,7 +374,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }
-    return { businessFunctionId, items, hindsightOs: null };
+    return { businessFunctionId, webTools: webToolSettings(fn?.id ?? null, webRows), items, hindsightOs: null };
   }
 
   /**

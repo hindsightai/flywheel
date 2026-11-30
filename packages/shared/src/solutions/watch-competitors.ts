@@ -148,7 +148,6 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
-      webAccess: true,
       lead: true,
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [

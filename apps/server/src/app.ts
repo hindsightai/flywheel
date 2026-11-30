@@ -227,6 +227,7 @@ import { createPublicMcpService } from "./services/public-mcp";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { clearPermission, createToolPermissionService, setPermission } from "./services/tool-permissions";
+import { createWebToolService } from "./services/web-tools";
 import { createToolRuntimeService, type SlotCaller } from "./services/tool-runtime";
 import { createPublishFileGuard } from "./services/publish-file";
 import { createToolProfilesService } from "./services/tool-profiles";
@@ -678,7 +679,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
   // An agent reads how its team works. The team lead changes a stage through the checks of the person's change, and reads the notes of the person.
   const teamSetup = createTeamSetupService({ db: deps.db, pipelines, notes: personNotes });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);
   // Part 1: ways to do better, and the lead's suggest_connection.
@@ -1054,7 +1055,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
   app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", toolPolicyRoutes({ toolPolicies, currentActor }));
-  app.route("/", toolPermissionRoutes({ db: deps.db, toolPermissions: toolPermissionSettings, principal }));
+  app.route("/", toolPermissionRoutes({ db: deps.db, toolPermissions: toolPermissionSettings, webTools: createWebToolService({ db: deps.db, log: deps.log }), principal }));
   app.route("/", toolAuditRoutes({ toolInvocations }));
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));

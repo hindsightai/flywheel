@@ -165,7 +165,6 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
-      webAccess: true,
       lead: true,
       job: "Owns the schedule: which published piece goes to which channel and in which slot, the sign-off and the posting.",
       charter: [

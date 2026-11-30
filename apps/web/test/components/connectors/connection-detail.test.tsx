@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
-import { api, cmo, company, connectionGrant, ids, me, toolCatalogEntry, toolConnection, writer } from "@test/fixtures";
+import { api, cmo, company, connectionGrant, ids, me, toolCatalogEntry, toolConnection, writer, webTools } from "@test/fixtures";
 import { selectOption } from "@test/helpers";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -32,6 +32,7 @@ const setting = (toolName: string, effect: ToolPermissionSetting["effect"], perm
 /** The permission of each tool for every team, as the Tools page reads it. */
 const permissions = (): ToolPermissionList => ({
   businessFunctionId: null,
+  webTools: webTools(),
   hindsightOs: null,
   items: [{ connectionId: ids.connection, name: "Notion (team)", applicationKey: "notion", enabled: true, tools: [setting("search_pages", "other", "allow"), setting("create_page", "other", "allow"), setting("delete_page", "delete", "ask")] }],
 });
@@ -97,7 +98,7 @@ describe("a connection's detail page", () => {
       toolCatalogEntry({ id: lower, name: "notion__fetch", toolName: "fetch", title: "Fetch a page", description: "Read one page.", riskLevel: "read" }),
       toolCatalogEntry({ id: upper, name: "notion__FETCH", toolName: "FETCH", title: "Fetch every page", description: "Read every page.", riskLevel: "read" }),
     ];
-    const list = (applicationKey: string, tools: ToolPermissionSetting[]): ToolPermissionList => ({ businessFunctionId: null, hindsightOs: null, items: [{ connectionId: ids.connection, name: "Notion (team)", applicationKey, enabled: true, tools }] });
+    const list = (applicationKey: string, tools: ToolPermissionSetting[]): ToolPermissionList => ({ businessFunctionId: null, webTools: webTools(), hindsightOs: null, items: [{ connectionId: ids.connection, name: "Notion (team)", applicationKey, enabled: true, tools }] });
     mockFetch(routes([{ path: `${connection}/catalog`, body: { items: twoNames } }, { path: `${base}/tool-permissions`, body: list("notion", [setting("fetch", "other", "allow"), setting("FETCH", "other", "ask")]) }]));
     const { unmount } = open();
     const table = await screen.findByRole("table");

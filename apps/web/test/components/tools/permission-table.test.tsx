@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { HindsightOsActSetting, ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
-import { api, company, ids, me } from "@test/fixtures";
+import type { HindsightOsActSetting, ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting, WebToolSetting } from "@hindsight-os/shared";
+import { api, company, ids, me, webTools } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { rule } from "@/components/teams/test-fixtures";
@@ -44,7 +44,7 @@ function serve(items: ToolPermissionConnection[], over: { role?: "owner" | "memb
   });
   const calls = mockFetch([
     withRole(over.role ?? "owner"),
-    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: state, hindsightOs: null }) },
+    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: state, hindsightOs: null }) },
     {
       method: "PUT",
       path: base,
@@ -187,6 +187,88 @@ describe("PermissionTable (Task C1)", () => {
   });
 });
 
+describe("the group of the web tools", () => {
+  const webBase = api(`/companies/${ids.company}/web-tool-permissions`);
+
+  /** A stateful server: a PUT and a DELETE change what the next GET answers. */
+  function serveWeb(start: WebToolSetting[] = webTools(), role: "owner" | "member" = "owner") {
+    const state = start;
+    const find = (toolName: string) => state.find((one) => one.toolName === toolName)!;
+    return mockFetch([
+      withRole(role),
+      { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: state, items: [], hindsightOs: null }) },
+      {
+        method: "PUT",
+        path: webBase,
+        body: (sent: { businessFunctionId: string | null; toolName: string; permission: "allow" | "off" }) => Object.assign(find(sent.toolName), { permission: sent.permission, source: "person", scope: sent.businessFunctionId === null ? "everyTeam" : "team" }),
+      },
+      {
+        method: "DELETE",
+        path: new RegExp(`^${webBase}\\?`),
+        status: 200,
+        body: (_: unknown, url: string) => Object.assign(find(new URL(url, "http://x").searchParams.get("toolName")!), { permission: "allow", source: "default", scope: null }),
+      },
+    ]);
+  }
+  const webRow = async (toolName: string) => {
+    await screen.findAllByTestId("web-tool-row");
+    return screen.getAllByTestId("web-tool-row").find((row) => row.getAttribute("data-tool") === toolName)!;
+  };
+
+  it("lists web search and web fetch, each with its name, what the agent does with it, Allow and Default", async () => {
+    serveWeb();
+    renderTable();
+    const group = await screen.findByTestId("web-tool-group");
+    expect(within(group).getByRole("heading", { name: "Web" })).toBeInTheDocument();
+    expect(within(group).getAllByTestId("web-tool-row").map((row) => row.getAttribute("data-tool"))).toEqual(["web_search", "web_fetch"]);
+    const search = await webRow("web_search");
+    expect(search).toHaveTextContent("Search the web");
+    expect(search).toHaveTextContent("The agent searches the web and reads the results.");
+    expect(search).toHaveTextContent("Default");
+    expect(within(search).getByRole("combobox", { name: "Permission of Search the web" })).toHaveTextContent("Allow");
+    expect(await webRow("web_fetch")).toHaveTextContent("Read a web page");
+  });
+
+  it("offers Allow and Off, and no Ask me first", async () => {
+    const user = userEvent.setup();
+    serveWeb();
+    renderTable();
+    await user.click(within(await webRow("web_fetch")).getByRole("combobox"));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Allow", "Off"]);
+  });
+
+  it("Off calls PUT for the team and shows Off. Reset calls DELETE and shows Allow again", async () => {
+    const user = userEvent.setup();
+    const calls = serveWeb();
+    renderTable();
+    await user.click(within(await webRow("web_search")).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Off" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PUT" && call.url === webBase)?.body).toEqual({ businessFunctionId: fnId, toolName: "web_search", permission: "off" }));
+    await waitFor(async () => expect(within(await webRow("web_search")).getByRole("combobox")).toHaveTextContent("Off"));
+    expect(await webRow("web_search")).toHaveTextContent("This team");
+    await user.click(within(await webRow("web_search")).getByRole("button", { name: "Reset Search the web to its default" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url.startsWith(`${webBase}?`) && call.url.includes("toolName=web_search") && call.url.includes(`businessFunctionId=${fnId}`))).toBe(true));
+    await waitFor(async () => expect(await webRow("web_search")).toHaveTextContent("Default"));
+  });
+
+  it("on a team's page, a tool that is Off for every team keeps its menu, and has no reset", async () => {
+    serveWeb([{ toolName: "web_search", permission: "off", source: "person", scope: "everyTeam" }, webTools()[1]!]);
+    renderTable();
+    const row = await webRow("web_search");
+    expect(row).toHaveTextContent("Every team");
+    expect(within(row).getByRole("combobox")).toHaveTextContent("Off");
+    expect(within(row).queryByRole("button", { name: /Reset/ })).toBeNull();
+  });
+
+  it("gives a member without tools:configure the setting and no menu", async () => {
+    serveWeb(webTools(), "member");
+    renderTable();
+    const row = await webRow("web_search");
+    await waitFor(() => expect(within(row).queryByRole("combobox")).toBeNull());
+    expect(within(row).getByTestId("permission-value")).toHaveTextContent("Allow");
+  });
+});
+
 describe("the group Hindsight OS (Task C2)", () => {
   const rules = api(`/companies/${ids.company}/rules`);
   const testingRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
@@ -218,7 +300,7 @@ describe("the group Hindsight OS (Task C2)", () => {
     const set = (name: string, permission: "ask" | "allow") => Object.assign(find(name), { permission, scope: permission === "ask" ? "team" : null });
     return mockFetch([
       withRole(role),
-      { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, items: [], hindsightOs: { name: "Hindsight OS", acts: state } }) },
+      { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: [], hindsightOs: { name: "Hindsight OS", acts: state } }) },
       { method: "POST", path: `${rules}/${testingRule}/drop`, status: 200, body: () => (set("change_testing", "allow"), rule({ id: testingRule, status: "dropped", source: "guardrail" })) },
       { method: "POST", path: `${rules}/${droppedPlan}/restore`, status: 200, body: () => (set("accept_plan", "ask"), rule({ source: "guardrail" })) },
       { method: "POST", path: rules, body: () => (set("cancel_task", "ask"), rule({ source: "person" })) },

@@ -9,6 +9,7 @@ import {
 import {
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
+  asksToReadTheWeb,
   skippedResolution,
   type AccessRequest,
   type AccessRequestCreate,
@@ -19,11 +20,9 @@ import {
   type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
-import type { AdapterRegistry } from "../adapters/registry";
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
-import { lockAgent, updateAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
@@ -31,6 +30,10 @@ import type { ConnectorDirectService } from "./connector-direct";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
 import type { WaysToConnectService } from "./ways-to-connect";
+
+/** What an agent reads when it asks for web search through `request_access`. */
+export const WEB_IS_A_TOOL =
+  "request_access asks the boss for an account. Web search and web fetch are tools, and the boss sets them on the Tools page. When your run has no web search, the boss turned it off for your team.";
 
 /** What an ask answers: the connect task the install made, or nothing for an ask an agent raised. */
 export interface AnswersOf {
@@ -44,8 +47,6 @@ export interface AccessRequestDeps {
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
   connectorDirect: Pick<ConnectorDirectService, "connect">;
-  /** Which harnesses this instance can run, so the web switch is only written where the adapter has one. */
-  registry: AdapterRegistry;
   /** The saved logins, and the live browser a person signs in with. */
   browsers: Pick<
     BrowserService,
@@ -216,8 +217,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   return {
     /**
-     * The agent door. One open ask per account: a second pending ask for the same account is the same question
-     * twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.
+     * The agent door. An ask to read the web is refused, because no account answers it. One open ask per account:
+     * a second pending ask for the same account is the same question twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.
      */
     async raise(
       companyId: string,
@@ -225,6 +226,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       by: Actor | null,
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
+      if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
       const existing = await repo.findPendingByAccount(
         db,
         companyId,
@@ -369,44 +371,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         user,
       );
       return { ...where, connectionId, identityId: identity.id };
-    },
-
-    /**
-     * "Let it read the web": the whole answer to an ask for web reading, in one request.
-     *
-     * No connector grants `WebSearch` and `WebFetch`. The asking agent's harness switch does, so this turns that
-     * switch on and closes the ask together. Before this the inbox offered only the connector catalogue, and the
-     * Boss who pressed it arrived at a marketplace that could not answer the ask he had just read.
-     *
-     * It answers for the agent that asked and for nobody else. `webAccess` is off by default on purpose — a
-     * fetched URL is a way out for anything the agent has read — and an answer that turned it on for the whole
-     * company would decide for agents nobody asked about. A second agent that needs it asks, or the Boss turns it
-     * on at its own Harness page.
-     *
-     * The ask closes as `connected` with no connection. The status enum holds the three answers an account ask
-     * has, and this one is answered by a switch rather than by a connection, so the column stays null.
-     */
-    async allowWeb(companyId: string, id: string, by: Actor): Promise<AccessRequest> {
-      await requireCompany(companyId);
-      return db.transaction(async (tx) => {
-        const row = await repo.lockAccessRequest(tx, companyId, id);
-        if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
-        if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
-        if (row.requestedByKind !== "agent" || !row.requestedById)
-          throw new ConflictError("Only an agent's ask names an agent to turn web reading on for", { accessRequestId: id });
-        const agent = await lockAgent(tx, companyId, row.requestedById);
-        if (!agent) throw new NotFoundError("The agent that asked is gone", { agentId: row.requestedById });
-        // Only a harness that advertises the switch has one. Writing the key into one that does not would leave a
-        // stray key, which the executor cannot tell from an agent having configured something. An agent with no
-        // harness at all runs nothing, so it has no switch either.
-        const harness = agent.harness;
-        const supported = harness ? (deps.registry.get(harness.kind)?.getConfigSchema() ?? []).map((field) => field.key) : [];
-        if (!harness || !supported.includes("webAccess"))
-          throw new ConflictError(`${agent.name} runs on ${harness?.kind ?? "no harness"}, which has no web switch`, { agentId: agent.id, harness: harness?.kind ?? null });
-        await updateAgent(tx, companyId, agent.id, { harness: { kind: harness.kind, config: { ...harness.config, webAccess: true } } });
-        const updated = await repo.decideAccessRequest(tx, id, "connected", by, null);
-        return repo.toAccessRequest(updated!);
-      });
     },
 
     /**

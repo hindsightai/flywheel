@@ -10,10 +10,9 @@ import type { MemberRole } from "./roles";
  * person-side gate in front of them was not, so an attacker with any access to the product did not have to
  * defeat the trust model: they could edit it. Every capability below is one of those gates.
  *
- * A capability names a *decision*, not a route. `agents:configure` covers the permissions select, the web-access
- * switch, the harness, and the tool bindings, because those are one decision — "change what this agent may do" —
- * and splitting them into four would let a role be granted three of them and still be able to do the fourth by
- * another path.
+ * A capability names a *decision*, not a route. `agents:configure` covers the permissions select, the harness,
+ * and the tool bindings, because those are one decision — "change what this agent may do" — and splitting them
+ * into three would let a role be granted two of them and still be able to do the third by another path.
  */
 export const CAPABILITIES = [
   // Reading. Separate from acting, because `viewer` exists.

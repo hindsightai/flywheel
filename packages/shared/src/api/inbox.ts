@@ -39,7 +39,7 @@ export type InboxItem = z.infer<typeof InboxItem>;
 /** The one or two verbs a decision row offers. The web maps each to a button and one request. */
 /** `request_revision` sends an approval back to whoever asked, with the operator's words, instead of killing it. */
 /** `sign_in` opens a browser at the account's own sign-in page, which is the only door a named sign-in page has. */
-export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "dismiss_warning", "raise_budget", "publish", "keep_hidden", "connect", "sign_in", "allow_web"]);
+export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "dismiss_warning", "raise_budget", "publish", "keep_hidden", "connect", "sign_in"]);
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
@@ -71,10 +71,6 @@ export const InboxDecision = z
      * `sign_in` replaces `connect` on an ask that names its sign-in pages. The server opens a browser at the
      * first of them and the person signs in there. The Connectors page holds no card for a site, so an ask
      * that names one was sent to a search page that could not answer it.
-     *
-     * `allow_web` replaces `connect` on an ask that wants to read the web rather than to hold an account
-     * (`asksToReadTheWeb`). No connector grants `WebSearch` and `WebFetch`; the asking agent's own harness switch
-     * does, so that answer turns the switch on and closes the ask in one request.
      */
     z.object({ kind: z.literal("access_request"), ...decision, request: AccessRequest }),
   ])

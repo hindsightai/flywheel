@@ -201,43 +201,38 @@ describe("an agent hiring an agent", () => {
     expect(body.request).toBeNull();
   });
 
-  /**
-   * MARKET-2: the CEO hired a researcher, the researcher could not reach the web, and it took a whole run and a
-   * stall sentence to find out. The CEO had no way to know and should not have needed one — a role that is about
-   * sources arrives able to read them.
-   *
-   * Hired through the operator's door because that is the one that can name a harness; the agent door takes the
-   * registry's recommendation, which under the test registry is a harness with no web option at all.
-   */
-  it("a hired researcher can read the web; a hired engineer cannot", async () => {
+  /** Web search is a tool on the Tools page, Allow by default. A hire writes nothing about it into the harness. */
+  it("a hired agent reads the web by default, whatever its role, and its harness holds no web switch", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const hired = async (role: string) => {
       const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, { role, name: `${role}-one`, harness: { kind: "claude_local", config: {} } });
       expect(res.status).toBe(201);
-      return ((await res.json()) as { harness: { config: Record<string, unknown> } }).harness.config;
+      return (await res.json()) as { harness: { config: Record<string, unknown> }; abilities: { readsWeb: boolean } };
     };
-
-    expect(await hired("researcher")).toMatchObject({ webAccess: true });
-    expect(await hired("engineer")).toMatchObject({ webAccess: false });
+    for (const role of ["researcher", "engineer"]) {
+      const agent = await hired(role);
+      expect(agent.abilities.readsWeb).toBe(true);
+      expect(agent.harness.config).toEqual({});
+    }
   });
 
   /**
    * Part 9 pass test, M1: the "Build your own" lead hired without a role key, and the hires ran on the default
-   * harness with no web access. A hire by an agent runs on the hiring agent's harness, model and effort.
+   * harness. A hire by an agent runs on the hiring agent's harness, model and effort.
    */
-  it("a hire by an agent takes the hiring agent's harness, model, effort and web access", async () => {
+  it("a hire by an agent takes the hiring agent's harness, model and effort", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, {
       role: "ceo",
       name: "Lead",
-      harness: { kind: "claude_local", config: { model: "opus", effort: "high", webAccess: true } },
+      harness: { kind: "claude_local", config: { model: "opus", effort: "high" } },
     });
     expect(res.status, await res.clone().text()).toBe(201);
     const lead = (await res.json()) as { apiKey: { token: string } };
     const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Writer" }, asAgent(lead.apiKey.token));
     expect(hire.status, await hire.clone().text()).toBe(201);
     const { agent } = (await hire.json()) as { agent: { harness: { kind: string; config: Record<string, unknown> } } };
-    expect(agent.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", effort: "high", webAccess: true } });
+    expect(agent.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", effort: "high" } });
   });
 
   it("a hire by an agent with codeAccess never has codeAccess", async () => {
@@ -245,25 +240,15 @@ describe("an agent hiring an agent", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, {
       role: "ceo",
       name: "Lead",
-      harness: { kind: "claude_local", config: { model: "opus", webAccess: true, codeAccess: true } },
+      harness: { kind: "claude_local", config: { model: "opus", codeAccess: true } },
     });
     expect(res.status, await res.clone().text()).toBe(201);
     const lead = (await res.json()) as { apiKey: { token: string } };
     const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Writer" }, asAgent(lead.apiKey.token));
     expect(hire.status, await hire.clone().text()).toBe(201);
     const { agent } = (await hire.json()) as { agent: { harness: { config: Record<string, unknown> } } };
-    expect(agent.harness.config).toMatchObject({ model: "opus", webAccess: true });
+    expect(agent.harness.config).toMatchObject({ model: "opus" });
     expect(agent.harness.config.codeAccess).toBeUndefined();
-  });
-
-  it("a hire by a lead with no web access still gets the web access its role suggests", async () => {
-    const c = (await createCompany(ctx)) as { id: string };
-    const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, { role: "ceo", name: "Lead", harness: { kind: "claude_local", config: { model: "opus" } } });
-    const lead = (await res.json()) as { apiKey: { token: string } };
-    const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "researcher", name: "Reader" }, asAgent(lead.apiKey.token));
-    expect(hire.status, await hire.clone().text()).toBe(201);
-    const { agent } = (await hire.json()) as { agent: { harness: { kind: string; config: Record<string, unknown> } } };
-    expect(agent.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", webAccess: true } });
   });
 
   /**

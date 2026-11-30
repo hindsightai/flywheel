@@ -6,7 +6,6 @@ import {
   explainHoldInstruction,
   DEFAULT_HIRE_HEARTBEAT,
   CODING_HARNESS_KINDS,
-  harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
   HeartbeatPolicy,
@@ -43,7 +42,7 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
-import { functionOfAgent, passesWebAccess } from "../repos/function-of-task";
+import { functionOfAgent } from "../repos/function-of-task";
 import { assertMayHire } from "./plans";
 import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
@@ -52,6 +51,7 @@ import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import { listFunctions } from "../repos/business-functions";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
+import { webToolAccessOfAgent } from "./web-tools";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 
 export interface AgentServiceDeps {
@@ -187,18 +187,17 @@ export function createAgentService(deps: AgentServiceDeps) {
   }
 
   /**
-   * The harness an agent's hire starts with: the hiring agent's kind and config. A hirer that passes web access
-   * gives it to the hire. Any other hirer gives nothing, so the hire's role decides in `harnessConfigForRole`.
-   * `codeAccess` never passes down. A person grants it to one agent at a time.
+   * The harness an agent's hire starts with: the hiring agent's kind and config. `codeAccess` never passes down.
+   * A person grants it to one agent at a time.
    */
-  function inheritedHarness(hirer: AgentHarness, passesWeb: boolean): AgentHarness {
-    const { webAccess: _webAccess, codeAccess: _codeAccess, ...config } = hirer.config;
-    return { kind: hirer.kind, config: passesWeb ? { ...config, webAccess: true } : config };
+  function inheritedHarness(hirer: AgentHarness): AgentHarness {
+    const { codeAccess: _codeAccess, ...config } = hirer.config;
+    return { kind: hirer.kind, config };
   }
 
   /** The API shape with the live run count filled in, and what the agent is holding when a caller knows it. */
   async function present(executor: Executor, row: repo.AgentRow, working: Agent["working"] = null): Promise<Agent> {
-    const agent = repo.toAgent(row);
+    const agent = repo.toAgent(row, await webToolAccessOfAgent(executor, row.companyId, row));
     return { ...agent, working, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.id) } };
   }
 
@@ -280,9 +279,6 @@ export function createAgentService(deps: AgentServiceDeps) {
     // An agent that hires somebody is the one who will read their work, so by default they report to it.
     const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing, actor.kind === "agent" ? actor.id : null) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
-    // Resolved before the environment check, because what runs decides where it may run.
-    // A hire's harness, with whatever its role needs filled in where the request said nothing. The role is the
-    // thing that knows a researcher reads the web; the agent doing the hiring should not have to.
     /**
      * P10c R20: a temp is an agent hired for one project, and the project has to be this company's own — another
      * company's id is not a project here and is not a hint that the id exists.
@@ -299,11 +295,8 @@ export function createAgentService(deps: AgentServiceDeps) {
     const seam = deps.hireHolds?.current ?? null;
     const ownHold = actor.kind === "agent" && options.waits === undefined && seam ? await seam.ruleFor(tx, companyId, { agentId: actor.id, taskId: null }) : null;
     const waits = actor.kind === "agent" && (options.waits ?? ownHold !== null);
-    const requested = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
-    // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
-    // stray key, and a stray key is indistinguishable from an agent having configured something.
-    const supported = (deps.registry.get(requested.kind)?.getConfigSchema() ?? []).map((field) => field.key);
-    const harness = { ...requested, config: harnessConfigForRole(input.role, requested.config, supported) };
+    // Resolved before the environment check, because what runs decides where it may run.
+    const harness = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
     if (input.environmentId) await requireEnvironment(tx, companyId, input.environmentId, harness);
     const id = newId();
     let row: repo.AgentRow;
@@ -690,9 +683,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         await assertMayHire(tx, companyId, hirer ? { id: hirer.id, teamId: hirer.teamId, businessFunctionId: hirer.businessFunctionId } : null);
         // Functional teams, Task 10: the hire belongs to the function of the plan role, else to the hirer's function.
         const businessFunctionId = fromPlan?.businessFunctionId ?? (hirer ? await functionOfAgent(tx, companyId, hirer) : null);
-        // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort. The hirer's web
-        // access goes with it when the hirer passes web access. Otherwise the hire's role decides.
-        const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness, await passesWebAccess(tx, companyId, hirer)) : null;
+        // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort.
+        const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,

@@ -1945,6 +1945,18 @@
       "keep": "Keep as it is",
       "overriddenBy": "{count, plural, one {One team keeps its own setting: {teams}.} other {# teams keep their own setting: {teams}.}}",
       "aTeam": "A team",
+      "web": {
+        "name": "Web",
+        "lead": "Every agent has these 2 tools. They run inside the agent's own run, so a call cannot wait for your answer. Each one is Allow or Off.",
+        "web_search": {
+          "name": "Search the web",
+          "does": "The agent searches the web and reads the results."
+        },
+        "web_fetch": {
+          "name": "Read a web page",
+          "does": "The agent opens the page at an address and reads it."
+        }
+      },
       "hindsightOs": {
         "lead": "Acts inside Hindsight OS. A standard guardrail backs each one. Ask me first keeps the guardrail. Allow removes it for this team.",
         "backedBy": "Rule: {rule}",

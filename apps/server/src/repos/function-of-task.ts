@@ -515,26 +515,6 @@ export async function functionOfAgent(db: Executor, companyId: string, agent: { 
 }
 
 /**
- * Whether a hire takes web access from the agent that hires it.
- *
- * The install gives the lead of every catalog entry web access, so the lead can research before it plans. A lead
- * passes web access to its hires only when its role in the entry asks for web access. Any other agent that has
- * web access passes it.
- */
-export async function passesWebAccess(db: Executor, companyId: string, hirer: { id: string; businessFunctionId: string | null; solutionRoleKey: string | null; harness: { config: Record<string, unknown> } | null }): Promise<boolean> {
-  if (hirer.harness?.config.webAccess !== true) return false;
-  const functionId = await functionOfAgent(db, companyId, hirer);
-  if (!functionId) return true;
-  const [fn] = await db
-    .select({ solutionKey: businessFunctions.solutionKey })
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
-    .limit(1);
-  const lead = fn?.solutionKey ? findSolution(fn.solutionKey)?.roles.find((role) => role.lead && role.key === hirer.solutionRoleKey) : undefined;
-  return !lead || lead.webAccess === true;
-}
-
-/**
  * Spec 2026-11-03: the functions an agent works for. An agent of one function works for that function, also in a
  * team with two. An agent with no function works for every function of its team. An agent on no team works for none.
  */

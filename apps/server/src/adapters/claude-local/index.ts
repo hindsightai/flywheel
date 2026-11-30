@@ -99,7 +99,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     let sessionAnnounced = false;
     const r = await spawnWithStreams({
       command: path,
-      args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession, skillsDir: ctx.skillsDir }),
+      args: buildClaudeArgs({ config, webTools: ctx.webTools, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession, skillsDir: ctx.skillsDir }),
       // A resumed session gets no system prompt. A changed charter goes in the message instead (run six).
       stdin: messageFor(ctx, shouldResumeClaude(ctx.session, cwd, forceFreshSession)),
       cwd,
@@ -162,7 +162,6 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       return [
         { key: "model", label: "Model", type: "select", options: CLAUDE_MODELS.map((m) => ({ label: m.id, value: m.id })), hint: "An alias or a full model id; empty uses the CLI's default." },
         { key: "permissionMode", label: "Permissions", type: "select", options: [{ label: "Accept edits (default)", value: "acceptEdits" }, { label: "Bypass all permission checks", value: "bypassPermissions" }, { label: "Plan only", value: "plan" }], default: "acceptEdits", hint: "Prompts are never shown; anything that would ask is denied unless bypassed." },
-        { key: "webAccess", label: "Let this agent read the web", type: "toggle", default: false, hint: "Search and fetch pages. Off by default: a fetched URL is a way out for anything the agent has read." },
         { key: "codeAccess", label: "Can change code", type: "toggle", default: false, hint: "Run commands and edit files. Off by default: a shell can reach anything this machine can." },
         { key: "effort", label: "Effort", type: "select", options: ["low", "medium", "high", "xhigh", "max"].map((e) => ({ label: e, value: e })) },
         { key: "maxTurns", label: "Max turns per run", type: "number", default: 0, hint: "0 means the CLI's default." },

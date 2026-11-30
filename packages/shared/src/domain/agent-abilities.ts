@@ -1,4 +1,5 @@
 import type { AgentHarness } from "../api/agents";
+import type { WebToolAccess } from "./web-tools";
 
 /**
  * What an agent can actually do, in words, rather than a harness name everyone has to decode.
@@ -30,20 +31,22 @@ export const CODING_HARNESS_KINDS = ["claude_local"] as const;
 const asRecord = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 
 /**
- * Read from the harness the agent is on, never stored, so it cannot drift from what the run actually gets.
+ * Read from the harness the agent is on and from the setting of the web tools for its team. It is never stored, so
+ * it cannot drift from what the run gets.
  *
  * An agent with no harness has none of these: nothing can run for it at all.
  */
-export function agentAbilities(harness: AgentHarness | null): AgentAbilities {
+export function agentAbilities(harness: AgentHarness | null, web: WebToolAccess): AgentAbilities {
   if (!harness) return { runsCommands: false, readsWeb: false, fetchesFiles: false };
   const config = asRecord(harness.config);
   if (harness.kind === "claude_local") {
-    // The run is given `mcp__hindsight_os` and, when the switch is on, `WebSearch` and `WebFetch`. With `codeAccess`
+    // The run is given `mcp__hindsight_os` and each web tool that is Allow for the agent's team. With `codeAccess`
     // on, it also gets `Bash` and the file tools, so it has a shell and can fetch a file. Without it there is no
     // Bash in that list, so there is no shell, whatever the permission mode says.
-    if (config.codeAccess === true) return { runsCommands: true, readsWeb: config.webAccess === true, fetchesFiles: true };
+    const readsWeb = web.web_search || web.web_fetch;
+    if (config.codeAccess === true) return { runsCommands: true, readsWeb, fetchesFiles: true };
     // `WebFetch` reads a page into the model; it does not put a file on disk for a checksum or a build.
-    return { runsCommands: false, readsWeb: config.webAccess === true, fetchesFiles: false };
+    return { runsCommands: false, readsWeb, fetchesFiles: false };
   }
   if (harness.kind === "codex_local") {
     // `read-only` is the one sandbox that cannot write or run; the default is `workspace-write`.

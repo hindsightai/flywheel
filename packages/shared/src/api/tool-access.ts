@@ -3,6 +3,7 @@ import { ActKind, RuleSetting } from "../domain/guardrails";
 import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
 import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "../domain/tool-permission";
+import { WEB_TOOL_PERMISSIONS, WEB_TOOLS } from "../domain/web-tools";
 import { SecretKey } from "./secrets";
 
 export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api", "plugin"]);
@@ -420,12 +421,31 @@ export const HindsightOsGroup = z.object({ name: z.string(), acts: z.array(Hinds
 export type HindsightOsGroup = z.infer<typeof HindsightOsGroup>;
 
 /**
- * The Tools page of one team, or of every team when `businessFunctionId` is null. `hindsightOs` is the group of
- * Hindsight OS's own acts on a team's page, and null on the page for every team. A server older than Task C2 sends
- * no group, and the page shows none.
+ * One web tool on the Tools page: web search or web fetch. Its setting is Allow or Off. `source` is `person` when a
+ * row of the person decides the setting. `scope` is the level of that row: `team` for the team's row and
+ * `everyTeam` for a row for every team. It is null for the default. A team's row wins over the row for every team.
+ */
+export const WebToolSetting = z
+  .object({ toolName: z.enum(WEB_TOOLS), permission: z.enum(WEB_TOOL_PERMISSIONS), source: z.enum(["person", "default"]), scope: z.enum(["team", "everyTeam"]).nullable() })
+  .meta({ id: "WebToolSetting" });
+export type WebToolSetting = z.infer<typeof WebToolSetting>;
+
+/** The body of a PUT of one web tool. A null team means every team. A web tool takes no "Ask me first". */
+export const WebToolPermissionWrite = z
+  .object({ businessFunctionId: Id.nullable(), toolName: z.enum(WEB_TOOLS), permission: z.enum(WEB_TOOL_PERMISSIONS) })
+  .meta({ id: "WebToolPermissionWrite" });
+export type WebToolPermissionWrite = z.infer<typeof WebToolPermissionWrite>;
+
+/** The keys of a DELETE of one web tool, in the query. With no `businessFunctionId`, the setting for every team is cleared. */
+export const WebToolPermissionClear = z.object({ businessFunctionId: Id.optional(), toolName: z.enum(WEB_TOOLS) });
+export type WebToolPermissionClear = z.infer<typeof WebToolPermissionClear>;
+
+/**
+ * The Tools page of one team, or of every team when `businessFunctionId` is null. `webTools` is the group of the web
+ * tools. `hindsightOs` is the group of Hindsight OS's own acts on a team's page, and null on the page for every team.
  */
 export const ToolPermissionList = z
-  .object({ businessFunctionId: Id.nullable(), items: z.array(ToolPermissionConnection), hindsightOs: HindsightOsGroup.nullable().default(null) })
+  .object({ businessFunctionId: Id.nullable(), webTools: z.array(WebToolSetting), items: z.array(ToolPermissionConnection), hindsightOs: HindsightOsGroup.nullable().default(null) })
   .meta({ id: "ToolPermissionList" });
 export type ToolPermissionList = z.infer<typeof ToolPermissionList>;
 

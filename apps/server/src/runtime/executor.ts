@@ -14,6 +14,7 @@ import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
+import { webToolAccessOfAgent } from "../services/web-tools";
 import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
@@ -278,6 +279,7 @@ export function createExecutor(deps: ExecutorDeps) {
         session: offered ? { id: offered.sessionId, cwd: offered.cwd, systemPromptChanged } : null,
         defaultCwd,
         skillsDir: built.skillsDir,
+        webTools: built.webTools,
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
         forceFreshSession: run.forceFreshSession,
@@ -564,6 +566,8 @@ export function createExecutor(deps: ExecutorDeps) {
         })
       : null;
     const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
+    // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
+    const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const input: PromptInput = {
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
@@ -601,15 +605,15 @@ export function createExecutor(deps: ExecutorDeps) {
       outcome,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
-      // Read from the harness, so the run is told what it can do instead of spending itself finding out.
-      abilities: agentAbilities(agent.harness as AgentHarness | null),
+      // Read from the harness and the web tool setting, so the run is told what it can do instead of spending itself finding out.
+      abilities: agentAbilities(agent.harness as AgentHarness | null, webTools),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
       teamWork: task ? null : await teamOpenWork(db, run.companyId, agent.id),
       teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),
     };
     // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
-    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir };
+    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {

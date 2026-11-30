@@ -9,11 +9,12 @@ import { buildClaudeArgs, type ClaudeConfig, buildClaudeEnv, resolveClaudeBinary
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
 const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
 
-const base = { config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null };
+const WEB = { web_search: true, web_fetch: true };
+const base = { config: {}, webTools: WEB, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null };
 
 describe("buildClaudeArgs", () => {
   it("is print mode, stream-json with --verbose, strict MCP from a config file path, acceptEdits, and the charter appended", () => {
-    const args = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    const args = buildClaudeArgs({ webTools: WEB, config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
     expect(args).toContain("--strict-mcp-config");
     expect(args[args.indexOf("--mcp-config") + 1]).toBe(mcpConfigPath); // the key lives in the file, never on argv
@@ -21,14 +22,14 @@ describe("buildClaudeArgs", () => {
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
     // Without this the CLI denies the agent's own callbacks ("Claude requested permissions to use mcp__hindsight_os__…").
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
     expect(args).not.toContain("--bare");
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
   it("allows the file tools and Bash with codeAccess", async () => {
     const args = buildClaudeArgs({ ...base, config: { codeAccess: true } });
-    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([`mcp__${AGENT_MCP_SERVER_NAME}`, "Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
+    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([`mcp__${AGENT_MCP_SERVER_NAME}`, "WebSearch", "WebFetch", "Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
     // The real-harness script keeps its own copy of the list. The two must stay equal.
     // @ts-expect-error The script is plain JavaScript and has no type declaration.
     const { CLAUDE_CODE_TOOLS } = await import("../../../../../scripts/check-coding-harness.mjs");
@@ -44,7 +45,7 @@ describe("buildClaudeArgs", () => {
 
   it("allows the same tools as before when the skills directory is null", () => {
     const args = buildClaudeArgs({ ...base, config: {}, skillsDir: null });
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
   });
 
   it("allows no shell without codeAccess", () => {
@@ -53,27 +54,35 @@ describe("buildClaudeArgs", () => {
   });
 
   /**
-   * A researcher said it plainly on MARKET-2: "No web access in my run — WebSearch, WebFetch, shell curl and the
-   * last30days skill are all permission-gated, so I cannot source a single citable quote or statistic… this needs
-   * a run with web permissions granted, not a different assignee."
-   *
-   * It was right, and until this switch the only way to grant that was `bypassPermissions`, which also hands over
-   * the shell. A sentence naming something the operator cannot do is the failure this product exists to prevent.
+   * The boss sets web search and web fetch on the Tools page. The executor passes the setting of the agent's team.
+   * A tool that is Allow is allowed. A tool that is Off is denied, so it stays off under `bypassPermissions` too.
    */
-  it("grants the web only when asked, and only the two read tools", () => {
-    const off = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
-    expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
-
-    const on = buildClaudeArgs({ config: { webAccess: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
+  it("allows each web tool that is Allow and denies each one that is Off", () => {
+    const args = (webTools: { web_search: boolean; web_fetch: boolean }, config: ClaudeConfig = {}) => buildClaudeArgs({ config, webTools, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    const on = args({ web_search: true, web_fetch: true });
     expect(on[on.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
-    // The switch is about reading the web and nothing else: it must not quietly widen the permission mode.
+    expect(on[on.indexOf("--disallowedTools") + 1]).toBe("Bash");
+    // The web tools change nothing else: the permission mode stays as it was.
     expect(on[on.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(on).not.toContain("--dangerously-skip-permissions");
-    expect(on[on.indexOf("--disallowedTools") + 1]).toBe("Bash");
+
+    const off = args({ web_search: false, web_fetch: false }, { permissionMode: "bypassPermissions" });
+    expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+    expect(off[off.indexOf("--disallowedTools") + 1]).toBe("Bash,WebSearch,WebFetch");
+
+    const searchOnly = args({ web_search: true, web_fetch: false });
+    expect(searchOnly[searchOnly.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch");
+    expect(searchOnly[searchOnly.indexOf("--disallowedTools") + 1]).toBe("Bash,WebFetch");
+  });
+
+  it("ignores a webAccess key that an old version stored in the harness config", () => {
+    const stored = { webAccess: false } as ClaudeConfig;
+    const args = buildClaudeArgs({ config: stored, webTools: { web_search: true, web_fetch: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
   });
 
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
-    const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    const args = buildClaudeArgs({ webTools: WEB, config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args[args.indexOf("--resume") + 1]).toBe(session.id);
     expect(args).not.toContain("--append-system-prompt");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
@@ -84,16 +93,16 @@ describe("buildClaudeArgs", () => {
     expect(args).toContain("--dangerously-skip-permissions");
   });
   it("ignores a non-UUID session id, a forced fresh session, and a session recorded in another cwd (the charter comes back then)", () => {
-    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, cwd: "/work", forceFreshSession: false, skillsDir: null })).not.toContain("--resume");
-    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session, cwd: "/work", forceFreshSession: true, skillsDir: null })).not.toContain("--resume");
-    const elsewhere = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "x", session: { ...session, cwd: "/other" }, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    expect(buildClaudeArgs({ webTools: WEB, config: {}, mcpConfigPath, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, cwd: "/work", forceFreshSession: false, skillsDir: null })).not.toContain("--resume");
+    expect(buildClaudeArgs({ webTools: WEB, config: {}, mcpConfigPath, systemPrompt: null, session, cwd: "/work", forceFreshSession: true, skillsDir: null })).not.toContain("--resume");
+    const elsewhere = buildClaudeArgs({ webTools: WEB, config: {}, mcpConfigPath, systemPrompt: "x", session: { ...session, cwd: "/other" }, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(elsewhere).not.toContain("--resume");
     expect(elsewhere).toContain("--append-system-prompt");
     expect(shouldResumeClaude({ ...session, cwd: "/work" }, "/work", false)).toBe(true);
     expect(shouldResumeClaude({ ...session, cwd: "/other" }, "/work", false)).toBe(false);
   });
   it("drops extraArgs that would undo the login, the session, the MCP server, or the permission posture", () => {
-    const args = buildClaudeArgs({ config: { extraArgs: ["--bare", "--resume", "abc", "--mcp-config", "/evil.json", "--dangerously-skip-permissions", "--verbose-tools"] }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
+    const args = buildClaudeArgs({ webTools: WEB, config: { extraArgs: ["--bare", "--resume", "abc", "--mcp-config", "/evil.json", "--dangerously-skip-permissions", "--verbose-tools"] }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     expect(args.filter((a) => a === "--mcp-config")).toHaveLength(1);
     expect(args).not.toContain("--bare");
     expect(args).not.toContain("--resume");
@@ -153,13 +162,13 @@ describe("a key the company chose", () => {
    * break the sign-in the operator already made.
    */
   it("loads no part of the operator's personal Claude environment, and still keeps their sign-in", () => {
-    const args = buildClaudeArgs({ config: {}, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
+    const args = buildClaudeArgs({ webTools: WEB, config: {}, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
     expect(args).not.toContain("--bare");
   });
 
   it("will not let the operator's environment back in through extraArgs", () => {
-    const args = buildClaudeArgs({ config: { extraArgs: ["--setting-sources", "user", "--settings", "/tmp/mine.json", "--bare"] }, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
+    const args = buildClaudeArgs({ webTools: WEB, config: { extraArgs: ["--setting-sources", "user", "--settings", "/tmp/mine.json", "--bare"] }, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false, skillsDir: null });
     expect(args.filter((a) => a === "--setting-sources")).toHaveLength(1);
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
     expect(args).not.toContain("user");
@@ -204,7 +213,6 @@ describe("the role harness", () => {
    */
   it.each<[string, ClaudeConfig]>([
     ["no setting", {}],
-    ["web access", { webAccess: true }],
     ["code access", { codeAccess: true }],
     ["every permission bypassed", { permissionMode: "bypassPermissions" }],
     ["a role that denies other tools", { toolsDenied: ["NotebookEdit"] }],
@@ -212,7 +220,7 @@ describe("the role harness", () => {
   ])("denies Bash exactly when the prompt says that the run has no shell: %s", (_name, config) => {
     const args = buildClaudeArgs({ ...base, config });
     const denied = args.includes("--disallowedTools") ? args[args.indexOf("--disallowedTools") + 1]!.split(",") : [];
-    const noShell = !agentAbilities({ kind: "claude_local", config: { ...config } }).runsCommands;
+    const noShell = !agentAbilities({ kind: "claude_local", config: { ...config } }, WEB).runsCommands;
     expect(denied.includes("Bash")).toBe(noShell || (config.toolsDenied ?? []).includes("Bash"));
     expect(denied.filter((tool) => tool === "Bash").length).toBeLessThanOrEqual(1);
   });

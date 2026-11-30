@@ -196,70 +196,32 @@ describe("the operator answers", () => {
 });
 
 /**
- * F21: the Boss pressed "Connect it" on an ask for web reading and arrived at the connector marketplace.
- *
- * Nothing in Composio, Arcade or Zapier grants `WebSearch` and `WebFetch`. The asking agent's harness switch does,
- * so the inbox offers that answer instead and this route is what it posts.
+ * Web search is a tool that the boss sets on the Tools page. No account answers an ask for it, so the agent's door
+ * refuses the ask and says where the setting is.
  */
-describe("the operator lets the agent read the web", () => {
+describe("an ask to read the web", () => {
   const WEB = {
     account: "Web page reading: RNLI, RLSS and British Canoeing",
     purpose: "The team reads the public safety pages for cold water shock times. My web search and page fetch tools are not approved, so no agent can open a source page.",
     origins: ["https://rnli.org/safety/float-to-live"],
   };
-  const allowWeb = (companyId: string, id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${id}/allow-web`);
-  /** A hire runs the fake harness, which advertises no fields; a web switch needs a harness that has one. */
-  const onClaudeLocal = async (companyId: string, agentId: string) =>
-    ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { harness: { kind: "claude_local", config: {} } });
 
-  it("turns the asking agent's switch on and closes the ask", async () => {
-    const { company, agent, token } = await anAgentWhoMayAsk();
-    expect((await onClaudeLocal(company.id, agent.id)).status).toBe(200);
-    const request = (await (await ask(token, WEB)).json()) as AccessRequest;
-
-    const res = await allowWeb(company.id, request.id);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: "connected", connectionId: null, decidedBy: { kind: "user", id: ctx.operator.id } });
-
-    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()) as { harness: { config: Record<string, unknown> } };
-    expect(after.harness.config).toMatchObject({ webAccess: true });
+  it("is refused with a sentence that says web search is a tool on the Tools page, and writes no ask", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const res = await ask(token, WEB);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("Web search and web fetch are tools, and the boss sets them on the Tools page.");
+    expect(((await (await view(company.id)).json()) as AccessRequestView).items).toEqual([]);
   });
 
-  /**
-   * P2.5: an account ask that names its sign-in page gets "Sign in once", which opens a browser at that page.
-   *
-   * The connector catalogue holds no card for a site, so `connect` sent the Boss to a search page that could
-   * not answer the ask. `connect` stays for an ask that names no page, where the catalogue is the only door.
-   */
-  it("offers the three answers apart: the web switch, the sign-in page, and the catalogue for an ask that names none", async () => {
-    const { company, agent, token } = await anAgentWhoMayAsk();
-    await onClaudeLocal(company.id, agent.id);
-    await ask(token, WEB);
+  it("leaves the two answers of an account ask as they are: the sign-in page, and the list of connectors for an ask with no page", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
     await ask(token, STUDIO);
     await ask(token, { account: "Stripe", purpose: "The finance agent reads last month's revenue.", origins: [] });
     const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: { kind: string; actions: string[]; request?: { account: string } }[] };
     const rows = inbox.decisions.filter((d) => d.kind === "access_request");
-    expect(rows.find((d) => d.request?.account === WEB.account)?.actions).toEqual(["allow_web", "decline"]);
     expect(rows.find((d) => d.request?.account === "YouTube Studio")?.actions).toEqual(["sign_in", "decline"]);
     expect(rows.find((d) => d.request?.account === "Stripe")?.actions).toEqual(["connect", "decline"]);
-  });
-
-  it("refuses when the asking agent's harness has no web switch, and leaves the ask pending", async () => {
-    const { company, token } = await anAgentWhoMayAsk();
-    const request = (await (await ask(token, WEB)).json()) as AccessRequest;
-    const res = await allowWeb(company.id, request.id);
-    expect(res.status).toBe(409);
-    expect(((await (await view(company.id)).json()) as AccessRequestView).items[0]).toMatchObject({ status: "pending" });
-  });
-
-  it("refuses a second answer on an ask that is already decided, and an ask of another company", async () => {
-    const { company, agent, token } = await anAgentWhoMayAsk();
-    await onClaudeLocal(company.id, agent.id);
-    const request = (await (await ask(token, WEB)).json()) as AccessRequest;
-    expect((await allowWeb(company.id, request.id)).status).toBe(200);
-    expect((await allowWeb(company.id, request.id)).status).toBe(409);
-    const elsewhere = await createCompany(ctx, { name: "Other", slug: "other-co" });
-    expect((await allowWeb(elsewhere.id, request.id)).status).toBe(404);
   });
 });
 

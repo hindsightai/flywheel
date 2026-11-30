@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ToolPermissionList, ToolPermissionWriteResult, type ToolPermissionWrite } from "@hindsight-os/shared";
+import { ToolPermissionList, ToolPermissionWriteResult, WebToolSetting, type ToolPermissionWrite, type WebToolPermissionWrite } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -23,7 +23,7 @@ export function useToolPermissions(companyId: string, businessFunctionId: string
  * A write can let waiting calls go, and their tasks move on. So every read of the organization is read again. The
  * mutation waits for the list of permissions, so the table shows the value that the server kept.
  */
-function usePermissionWrite<TArgs>(companyId: string, call: (args: TArgs) => Promise<ToolPermissionWriteResult>) {
+function usePermissionWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: call,
@@ -42,5 +42,21 @@ export function useResetToolPermission(companyId: string) {
     const query = new URLSearchParams({ connectionId, toolName });
     if (businessFunctionId) query.set("businessFunctionId", businessFunctionId);
     return apiFetch(`${path(companyId)}?${query.toString()}`, { method: "DELETE", schema: ToolPermissionWriteResult });
+  });
+}
+
+const webPath = (companyId: string) => `/companies/${companyId}/web-tool-permissions`;
+
+/** The person sets web search or web fetch to Allow or Off. A null team sets it for every team. */
+export function useSetWebToolPermission(companyId: string) {
+  return usePermissionWrite(companyId, (body: WebToolPermissionWrite) => apiFetch(webPath(companyId), { method: "PUT", body, schema: WebToolSetting }));
+}
+
+/** The person clears the choice for a web tool. It goes back to the setting for every team, or to Allow. */
+export function useResetWebToolPermission(companyId: string) {
+  return usePermissionWrite(companyId, ({ businessFunctionId, toolName }: Pick<WebToolPermissionWrite, "businessFunctionId" | "toolName">) => {
+    const query = new URLSearchParams({ toolName });
+    if (businessFunctionId) query.set("businessFunctionId", businessFunctionId);
+    return apiFetch(`${webPath(companyId)}?${query.toString()}`, { method: "DELETE", schema: WebToolSetting });
   });
 }

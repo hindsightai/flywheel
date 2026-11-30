@@ -1,4 +1,4 @@
-import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel } from "@hindsight-os/shared";
+import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel, WebToolAccess } from "@hindsight-os/shared";
 import type { ExecutionBackend } from "../environments/backend";
 import type { RoleMcpServer } from "./mcp-config";
 
@@ -51,6 +51,11 @@ export interface AdapterExecutionContext {
    * the skill bodies. A harness that cannot read files by default must allow reads of this directory.
    */
   skillsDir: string | null;
+  /**
+   * Which web tools this run has: web search and web fetch. The executor reads the setting of the agent's team from
+   * the Tools page. An adapter whose harness can switch a web tool off must leave out each tool that is false.
+   */
+  webTools: WebToolAccess;
   /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
   exec: ExecutionBackend;
   signal: AbortSignal;

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult } from "@hindsight-os/shared";
+import { TOOL_PERMISSIONS, WEB_TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult, type WebToolSetting } from "@hindsight-os/shared";
 import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -11,7 +11,7 @@ import { queryKeys } from "@/lib/api/keys";
 import { useCan } from "@/lib/api/me";
 import { useCreateRule, useRemoveRule, useRestoreRule } from "@/lib/api/rules";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
-import { useResetToolPermission, useSetToolPermission, useToolPermissions } from "@/lib/api/tool-permissions";
+import { useResetToolPermission, useResetWebToolPermission, useSetToolPermission, useSetWebToolPermission, useToolPermissions } from "@/lib/api/tool-permissions";
 import { useCompany } from "@/components/company-context";
 
 type T = ReturnType<typeof useTranslations<"tools.permissions">>;
@@ -29,6 +29,8 @@ const upperFirst = (words: string) => words.charAt(0).toUpperCase() + words.slic
  * With a `businessFunctionId`, the table is the page of that team. A choice there writes the team's row. With no
  * `businessFunctionId`, the table is for every team. A person without `tools:configure` reads the permissions and gets
  * no menu.
+ *
+ * Each page starts with the group of the web tools, which every agent has and no connection holds.
  *
  * Task C2: a team's page ends with the group "Hindsight OS", Hindsight OS's own acts. `rulesHref` is the team's Rules
  * page, where the outside acts stay.
@@ -52,6 +54,7 @@ export function PermissionTable({ businessFunctionId, rulesHref }: { businessFun
   const items = list.data.items;
   return (
     <div className="flex flex-col gap-4" data-testid="permission-table">
+      <WebToolGroup tools={list.data.webTools} businessFunctionId={businessFunctionId} canChange={canChange} />
       {items.length === 0 ? (
         <p className="text-[13px] text-muted-foreground" data-testid="permission-table-empty">
           {t(businessFunctionId ? "noneForTeam" : "none")}{" "}
@@ -64,7 +67,83 @@ export function PermissionTable({ businessFunctionId, rulesHref }: { businessFun
         <ConnectionGroup key={connection.connectionId} connection={connection} businessFunctionId={businessFunctionId} canChange={canChange} />
       ))}
       {businessFunctionId && list.data.hindsightOs ? <HindsightOsGroupTable group={list.data.hindsightOs} businessFunctionId={businessFunctionId} canChange={canChangeRules} rulesHref={rulesHref ?? `/c/${company.slug}/settings#rules`} /> : null}
-      {!canChange && items.length > 0 ? <p className="text-[12px] text-muted-foreground">{t("readOnly")}</p> : null}
+      {!canChange ? <p className="text-[12px] text-muted-foreground">{t("readOnly")}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * The web tools: web search and web fetch. Each one is Allow or Off. A web tool runs inside the agent's own run, so
+ * no call can wait for an answer, and the menu has no Ask me first.
+ */
+function WebToolGroup({ tools, businessFunctionId, canChange }: { tools: WebToolSetting[]; businessFunctionId: string | null; canChange: boolean }) {
+  const t = useTranslations("tools.permissions");
+  return (
+    <section className={CARD} aria-labelledby="web-tools" data-testid="web-tool-group">
+      <header className="flex flex-col gap-0.5 px-4 py-2.5">
+        <h3 id="web-tools" className="text-[13px] font-semibold text-foreground">
+          {t("web.name")}
+        </h3>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("web.lead")}</p>
+      </header>
+      {tools.map((tool) => (
+        <WebToolRow key={tool.toolName} tool={tool} businessFunctionId={businessFunctionId} canChange={canChange} />
+      ))}
+    </section>
+  );
+}
+
+/** One web tool. The menu writes the row at the level of this table. A team's row wins over the row for every team. */
+function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebToolSetting; businessFunctionId: string | null; canChange: boolean }) {
+  const company = useCompany();
+  const t = useTranslations("tools.permissions");
+  const errorMessage = useApiErrorMessage();
+  const set = useSetWebToolPermission(company.id);
+  const reset = useResetWebToolPermission(company.id);
+  const name = t(`web.${tool.toolName}.name`);
+  const key = { businessFunctionId, toolName: tool.toolName };
+  const resettable = canChange && tool.source === "person" && (businessFunctionId === null ? tool.scope === "everyTeam" : tool.scope === "team");
+  const busy = set.isPending || reset.isPending;
+  const shown = set.isPending && set.variables ? set.variables.permission : tool.permission;
+
+  const choose = (value: string) => {
+    const permission = WEB_TOOL_PERMISSIONS.find((one) => one === value);
+    if (!permission || permission === tool.permission) return;
+    set.mutate({ ...key, permission });
+  };
+
+  return (
+    <div className={ROW} data-testid="web-tool-row" data-tool={tool.toolName}>
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium leading-[19px] text-foreground">{name}</p>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t(`web.${tool.toolName}.does`)}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+        <RowSource t={t} tool={tool} resettable={resettable} busy={busy} phrase={name} onReset={() => reset.mutate(key)} />
+        {canChange ? (
+          <Select value={shown} onValueChange={choose} disabled={busy}>
+            <SelectTrigger aria-label={t("menuLabel", { tool: name })} className="h-8 w-[172px] max-sm:order-first">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {WEB_TOOL_PERMISSIONS.map((permission) => (
+                <SelectItem key={permission} value={permission}>
+                  {t(`permission.${permission}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
+            {t(`permission.${tool.permission}`)}
+          </span>
+        )}
+      </div>
+      {set.error || reset.error ? (
+        <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">
+          {errorMessage(set.error ?? reset.error)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -335,7 +414,7 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
 }
 
 /** Where the permission comes from: the default, the team's row or the row for every team, and the reset. */
-function RowSource({ t, tool, resettable, busy, phrase, onReset }: { t: T; tool: ToolPermissionSetting; resettable: boolean; busy: boolean; phrase: string; onReset: () => void }) {
+function RowSource({ t, tool, resettable, busy, phrase, onReset }: { t: T; tool: Pick<ToolPermissionSetting, "source" | "scope">; resettable: boolean; busy: boolean; phrase: string; onReset: () => void }) {
   if (tool.source === "default") return <span className="text-[12px] text-muted-foreground">{t("default")}</span>;
   return (
     <span className="flex items-center gap-2 text-[12px] text-muted-foreground">

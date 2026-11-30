@@ -38,12 +38,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "access-requests/{id}/sign-in", "tools:configure"],
   /** "Use your saved login for this site too": the same hand as the decision. */
   ["POST", "access-requests/{id}/use-saved-login", "tools:configure"],
-  /**
-   * "Let it read the web": `agents:configure`, because that is what it changes. The capability's own comment names
-   * the web-access switch as one of the decisions it covers, and this answer flips that switch on one agent. The
-   * ask closing is the smaller half of what happens.
-   */
-  ["POST", "access-requests/{id}/allow-web", "agents:configure"],
   ["PATCH", COMPANY_ITSELF, "company:configure"],
   ["DELETE", COMPANY_ITSELF, "company:delete"],
   ["POST", "agents", "agents:hire"],
@@ -369,6 +363,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // Task A8: the setting of each tool. Only a person with this capability sets or clears it. The route refuses an agent.
   ["PUT", "tool-permissions", "tools:configure"],
   ["DELETE", "tool-permissions", "tools:configure"],
+  ["PUT", "web-tool-permissions", "tools:configure"],
+  ["DELETE", "web-tool-permissions", "tools:configure"],
   ["DELETE", "tool-profiles/{id}", "tools:configure"],
   ["PATCH", "tool-profiles/{id}", "tools:configure"],
   ["POST", "tool-profiles/{id}/bindings", "tools:configure"],

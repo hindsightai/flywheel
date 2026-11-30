@@ -40,6 +40,7 @@ export interface FakeCall {
   roleMcp: AdapterExecutionContext["roleMcp"];
   session: AdapterExecutionContext["session"];
   defaultCwd: string;
+  webTools: AdapterExecutionContext["webTools"];
 }
 
 /**
@@ -122,7 +123,7 @@ export function createFakeAdapter(
       return "fake-1";
     },
     async execute(ctx) {
-      calls.push({ runId: ctx.runId, prompt: ctx.prompt, resumePrompt: ctx.resumePrompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, roleMcp: ctx.roleMcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
+      calls.push({ runId: ctx.runId, prompt: ctx.prompt, resumePrompt: ctx.resumePrompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, roleMcp: ctx.roleMcp, session: ctx.session, defaultCwd: ctx.defaultCwd, webTools: ctx.webTools });
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
       // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
       const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
