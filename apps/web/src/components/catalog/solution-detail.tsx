@@ -97,10 +97,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const asks = blockingJobs.length;
   const wantGiven = wantFilled(startChoice);
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
-  // The tally holds no suggested slot. A required one blocks the start. A recommended one can come later.
-  const requiredSlots = tally.connections.filter((slot) => slot.level === "required");
-  const required = requiredSlots.length;
-  const later = tally.connections.filter((slot) => slot.level === "recommended").length;
+  // The tally holds no suggested slot. No tool holds the start, so each one can come later.
+  const later = tally.connections.length;
   const mayBeSuggested = entry.startingWork.connections.some((slot) => slot.level === "suggested");
   const homes = entry.deliveries.length;
   // Media parity, Task B2: the roles that run programs on this machine. The install grants each one code access.
@@ -115,7 +113,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
     if (!organization) return;
-    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug)) });
   };
 
   return (
@@ -240,15 +238,12 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             </p>
             {/* What setup asks of the person, by kind, and then each item by name. */}
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {asks + required === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, required, both: asks > 0 && required > 0 ? "yes" : "no" })}
+              {asks === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks })}
             </p>
-            {asks + required > 0 ? (
+            {asks > 0 ? (
               <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
                 {blockingJobs.map((job) => (
                   <li key={job.key}>{t("setupAsk", { title: job.title })}</li>
-                ))}
-                {requiredSlots.map((slot) => (
-                  <li key={slot.key}>{t("setupConnect", { label: findKind(slot.kind)?.label ?? slot.label })}</li>
                 ))}
               </ul>
             ) : null}
@@ -292,8 +287,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * One read slot. A required slot is needed to start. A recommended one is optional: the row says what it unlocks
- * and what the team does until the person connects it. The page draws no Connect button: nothing is installed
+ * One read slot. Part of the work needs a required slot, and no slot holds the start. A recommended one is optional:
+ * the row says what it unlocks and what the team does until the person connects it. The page draws no Connect button: nothing is installed
  * yet. With no organization, the slot shows the kind alone. The page lists no suggested slot.
  */
 function ReadSlot({ slot, companyId, t }: { slot: SolutionConnection; companyId: string | null; t: ReturnType<typeof useTranslations<"catalog">> }) {

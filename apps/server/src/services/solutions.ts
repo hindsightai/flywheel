@@ -494,6 +494,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * A connector slot carries its slot back out, because that task gets a sign-in request as well: the
    * request opens the browser at the sign-in page, and the task is what the person reads.
    *
+   * Only a job that blocks holds the start. A connect task never does: the team does the work that needs no
+   * account first, and the lead asks for the account when a task needs it.
+   *
    * Part 9, Task 9.4: the install gives no agent a task. The work starts when the plan is accepted, and the
    * lead files the first task of each process, written for its subject.
    */
@@ -519,7 +522,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         description: connectionDescription(connection),
         ask: { instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
-        optional: connection.level !== "required",
+        optional: true,
       });
     }
     return items;

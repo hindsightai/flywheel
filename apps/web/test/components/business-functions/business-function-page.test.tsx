@@ -114,7 +114,7 @@ describe("BusinessFunctionPage", () => {
     render("example-channel");
     const row = await screen.findByTestId("tool-youtube");
     expect(within(row).getByTestId("tool-state")).toHaveTextContent("Not connected");
-    expect(row).toHaveTextContent("The team cannot start without it.");
+    expect(row).toHaveTextContent("Part of the work needs it. The team starts without it and asks you when a task needs it.");
     expect(within(row).getByRole("link", { name: "Connect" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube");
   });
 

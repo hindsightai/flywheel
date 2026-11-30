@@ -514,11 +514,11 @@ describe("tool catalog", () => {
     }
     await tools[0]!.call({ name: "Research", slug: "research", reason: "No team does research." }, api, env);
     await tools[1]!.call({ teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." }, api, env);
-    await tools[2]!.call({ solutionKey: "watch-competitors", name: "Battlecards", reason: "Sales asks for battlecards." }, api, env);
+    await tools[2]!.call({ solutionKey: "watch-competitors", want: "Help the sellers win against Mem0.", name: "Battlecards", reason: "Sales asks for battlecards." }, api, env);
     expect(calls).toEqual([
       { method: "POST", path: "/api/v1/agents/me/teams", body: { name: "Research", slug: "research", reason: "No team does research." } },
       { method: "POST", path: "/api/v1/agents/me/business-functions", body: { teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." } },
-      { method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "watch-competitors", name: "Battlecards", team: null, reason: "Sales asks for battlecards." } },
+      { method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "watch-competitors", want: "Help the sellers win against Mem0.", name: "Battlecards", team: null, reason: "Sales asks for battlecards." } },
     ]);
   });
 

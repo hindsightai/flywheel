@@ -64,8 +64,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(6);
-    // One the person owes: the sign-in. The questions are fields of the Start form. No work starts before the plan.
-    expect(body.taskIds).toHaveLength(1);
+    // The sign-in, which holds nothing, and the lead's plan task. The questions are fields of the Start form. No other work starts before the plan.
+    expect(body.taskIds).toHaveLength(2);
     expect(body.caseIds).toBeUndefined();
     // The standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
@@ -83,7 +83,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
       teamId: body.teamId,
       slug: "example-channel",
       solutionKey: "run-a-youtube-channel",
-      status: "setting_up",
+      status: "running",
       traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false },
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
@@ -282,8 +282,8 @@ describe("no standing task", () => {
 
 describe("an answered setup", () => {
   /**
-   * The answer to every question, then the connect task closed one of three ways. The questions go first, so
-   * the connect task is the last thing owed and its close is what starts the function.
+   * No connect task holds the start, so the lead has the plan task from the install. Each connect task then closes
+   * one of three ways, and no close gives the lead a second plan task.
    */
   type Close = "declined" | "signed-in" | "confirmed";
   const setUpAndClose = async (close: Close) => {
@@ -291,45 +291,35 @@ describe("an answered setup", () => {
     const { body: made } = await instantiate({ name: "Support" }, companyId, "answer-support-tickets");
     const base = `/api/v1/companies/${companyId}`;
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    const questions = owed.filter(({ request }) => !isConnectRequest(request));
-    // Part 1: email is recommended, so its close holds nothing and starts nothing. The help desk is required, and
-    // its close is the one that starts the function. So the optional one closes first.
-    const optional = ({ request }: (typeof owed)[number]) => (request.payload.optional === true ? 0 : 1);
-    const connects = owed.filter(({ request }) => isConnectRequest(request)).sort((a, b) => optional(a) - optional(b));
-    expect(connects.map(({ request }) => request.payload.optional === true)).toEqual([true, false]);
-    expect(connects.length).toBeGreaterThan(0);
-    // Task 9.4: no role has work before the plan. The last close gives the lead one task: write the plan.
+    // The help desk and email. Neither holds the start.
+    expect(owed.map(({ request }) => [isConnectRequest(request), request.payload.optional])).toEqual([[true, true], [true, true]]);
+    const functionStatus = async () => (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId)))[0]?.status;
+    // Task 9.4: no role has work before the plan. The install gives the lead one task: write the plan.
     const planTasks = async () => {
       const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")));
       return Promise.all(rows.map(async (task) => ({ title: task.title, status: task.status, wakes: (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id))).length })));
     };
-    const held: { title: string; status: string; wakes: number }[] = [];
-    expect(await planTasks()).toEqual(held);
-    for (const { request } of questions) {
-      const answer =
-        request.kind === "questions"
-          ? await ctx.request("POST", `${base}/interactions/${request.id}/respond`, { answers: [{ questionId: "answer", otherText: "Mem0, Zep, Letta" }] })
-          : await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: "Mem0, Zep, Letta" });
-      expect(answer.status).toBe(200);
-      expect(await planTasks()).toEqual(held);
-    }
-    for (const [index, { request, task }] of connects.entries()) {
+    const started = [{ title: "Write the plan", status: "todo", wakes: 1 }];
+    expect(await functionStatus()).toBe("running");
+    expect(await planTasks()).toEqual(started);
+    for (const { request, task } of owed) {
       if (close === "declined") expect((await ctx.request("POST", `${base}/interactions/${request.id}/reject`, { reason: "" })).status).toBe(200);
       if (close === "confirmed") expect((await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: "Connected it." })).status).toBe(200);
       if (close === "signed-in") {
         const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.taskId, task.id)));
         await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, { kind: "user", id: ctx.operator.id });
       }
-      if (index < connects.length - 1) expect(await planTasks()).toEqual(held);
+      expect(await planTasks()).toEqual(started);
     }
-    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    expect(fn?.status).toBe("running");
+    expect(await functionStatus()).toBe("running");
     // Every setup task is done, and nothing is still owed.
     expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toEqual([]);
     for (const { task } of owed) expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]?.status, task.title).toBe("done");
-    // The lead's plan task, woken once. Nothing else is assigned to an agent yet.
-    expect(await planTasks()).toEqual([{ title: "Write the plan", status: "todo", wakes: 1 }]);
   };
+
+  it("gives the lead the plan task at install, and no second one when each connect task is declined", () => setUpAndClose("declined"));
+  it("gives the lead the plan task at install, and no second one when a sign-in closes each connect task", () => setUpAndClose("signed-in"));
+  it("gives the lead the plan task at install, and no second one when the person confirms each connect task", () => setUpAndClose("confirmed"));
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
   it("writes the person's words for the sentence, a quick answer and a job into the answers document the agents read", () => withEntry(holdTheStart("watch-competitors"), async () => {
@@ -349,12 +339,6 @@ describe("an answered setup", () => {
     for (const said of words) expect(answers?.body).toContain(said);
     expect(answers?.body).not.toContain("Save the answer");
   }));
-
-  /** The lead writes the plan from the answers, so the last answer is what gives it that task. */
-  it("gives the lead the plan task when a decline closes the last connect task", () => setUpAndClose("declined"));
-  /** A sign-in closes the last connect task. The function starts on that close, so the plan task comes on it too. */
-  it("gives the lead the plan task when a sign-in closes the last connect task", () => setUpAndClose("signed-in"));
-  it("gives the lead the plan task when the person confirms the last connect task", () => setUpAndClose("confirmed"));
 });
 
 /**

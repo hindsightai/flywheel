@@ -244,14 +244,14 @@ describe("picking a solution", () => {
     expect(row!.pacing).toEqual({});
   });
 
-  it("leaves one team, one function, the lead, seven routines and one setup task", async () => {
-    // One task: the one account to connect. The questions are fields of the Start form. Task 9.4: no work starts before the plan.
+  it("leaves one team, one function, the lead, seven routines, one setup task and the lead's plan task", async () => {
+    // Two tasks: the one account to connect, which holds nothing, and the lead's plan task. The questions are fields of the Start form. Task 9.4: no other work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
     // Plan 2026-11-24, Part C: seven routines of the entry, and Plan the schedule.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 1 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 2 });
     expect(made.agentIds).toHaveLength(1);
     expect(made.routineIds).toHaveLength(7);
-    expect(made.taskIds).toHaveLength(1);
+    expect(made.taskIds).toHaveLength(2);
     expect(made.documentIds).toHaveLength(6);
   });
 
@@ -461,7 +461,8 @@ describe("picking a solution", () => {
     const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
     expect(built.traits).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false });
     expect(built.solutionKey).toBe("run-a-youtube-channel");
-    expect(built.status).toBe("setting_up");
+    // The account to connect holds nothing, so the function runs from the install.
+    expect(built.status).toBe("running");
     expect(built.pipelineId).toBe(made.pipelineId);
     expect(built.deliverableTypes.map((type) => type.key)).toEqual(["short-video"]);
     // The entry promises no cadence. The Producer sets it with set_cadence from the person's answer.
@@ -699,7 +700,7 @@ describe("a pick that fails part way through", () => {
     const first = await pick();
     await pick("Example channel", { kind: "new", name: "Second channel" });
     // Plan 2026-11-24, Part C: each function also has Plan the schedule.
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 2 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 4 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("example-channel");
   });
 
@@ -736,24 +737,24 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, eleven routines and four setup tasks", async () => {
+  it("leaves two teams, two functions, two leads, eleven routines, four setup tasks and two plan tasks", async () => {
     // Plan 2026-11-24, Part C: each function also has Plan the schedule.
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 13, tasks: 4 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 13, tasks: 6 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
     expect(cash.documentIds).toHaveLength(5);
-    // The portal job and two read slots. The terms are net 30 when the start leaves them empty. The two delivery homes make no task. Task 9.4: no work starts before the plan.
-    expect(cash.taskIds).toHaveLength(3);
+    // The portal job, two read slots and the lead's plan task. None of the three holds the start. The two delivery homes make no task. Task 9.4: no other work starts before the plan.
+    expect(cash.taskIds).toHaveLength(4);
   });
 
   /** Both functions' work is rows in `tasks`, each naming the function that owns it. */
   it("keeps the work of both functions in tasks, under the function that owns it", async () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
-    // Each function's first work. UX fixes, Task 3: no standing task.
-    expect(mine(video.businessFunctionId)).toBe(1);
-    expect(mine(cash.businessFunctionId)).toBe(3);
+    // Each function's setup tasks and its plan task. UX fixes, Task 3: no standing task.
+    expect(mine(video.businessFunctionId)).toBe(2);
+    expect(mine(cash.businessFunctionId)).toBe(4);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
@@ -939,10 +940,10 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 10, measures: 3, rules: 14, holds: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 10, measures: 3, rules: 13, holds: 0, stages: 6, types: 1 }],
   ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 13, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 1, documents: 4, skills: 10, measures: 4, rules: 14, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 4, skills: 9, measures: 4, rules: 14, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 1, documents: 5, skills: 9, measures: 3, rules: 12, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 4, documents: 5, skills: 9, measures: 4, rules: 14, holds: 0, stages: 6, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 2, documents: 4, skills: 10, measures: 4, rules: 14, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 9, measures: 4, rules: 14, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 9, measures: 3, rules: 12, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 9, measures: 4, rules: 14, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 4, documents: 5, skills: 9, measures: 3, rules: 14, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 3, documents: 4, skills: 9, measures: 3, rules: 13, holds: 0, stages: 5, types: 1 }],
   ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 5, skills: 10, measures: 1, rules: 13, holds: 1, stages: 4, types: 1 }],
@@ -957,9 +958,6 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
  * figure a sending tool has to report, and no sending tool in the connector catalogue carries a method.
  */
 const NO_COUNT_YET = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
-
-/** The entries with a required tool. Each one waits on its connect task. */
-const WAITS_ON_A_TOOL = ["write-and-send-the-newsletter", "answer-support-tickets", "keep-documentation-up-to-date", "process-vendor-invoices"];
 
 describe("picking each of the twelve", () => {
   for (const [key, left] of TWELVE) {
@@ -983,8 +981,8 @@ describe("picking each of the twelve", () => {
 
       const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
       expect(built.solutionKey).toBe(key);
-      // No entry requires a field. An entry with a required tool waits on its connect task. Every other entry starts at install.
-      expect(built.status).toBe(WAITS_ON_A_TOOL.includes(key) ? "setting_up" : "running");
+      // No question and no tool holds the start, also for an entry with a required tool. Every entry starts at install.
+      expect(built.status).toBe("running");
       expect(built.deliverableTypes).toHaveLength(left.types);
 
       // Nothing has read a number yet, so every tile says so rather than reading nought.
@@ -1163,10 +1161,10 @@ describe("the team starts working", () => {
     made = await pick();
   });
 
-  /** Task 9.4: the work starts when the person accepts the plan. The install gives no agent a task. */
-  it("gives no agent a task at install", async () => {
+  /** Task 9.4: the work starts when the person accepts the plan. The install gives the lead the plan task, and no other agent a task. */
+  it("gives the lead the plan task at install, and no agent any other task", async () => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
-    expect(rows).toEqual([]);
+    expect(rows.map((row) => [row.title, row.assigneeId, row.status])).toEqual([["Write the plan", made.agentIds[0], "todo"]]);
   });
 
   /** P24: nobody set a priority on these tasks, so they carry none. Priority 1 is urgent. */
@@ -1213,11 +1211,14 @@ describe("the team starts working", () => {
   }));
 
   /** A function still setting up has answered nothing, so nothing is pulled forward. */
-  it("leaves the schedules alone while the function is still setting up", async () => {
-    // The Google sign-in is required, so the function still owes the person that.
-    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
-    for (const trigger of await ctx.db.select().from(routineTriggers)) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
-  });
+  it("leaves the schedules alone while the function is still setting up", () => withEntry(holdTheStart("watch-competitors"), async () => {
+    // The job of this copy blocks, so the function still owes the person that.
+    const held = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    expect((await ctx.services.businessFunctions.get(companyId, held.businessFunctionId)).status).toBe("setting_up");
+    const triggers = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId)).where(eq(routines.businessFunctionId, held.businessFunctionId));
+    expect(triggers.length).toBeGreaterThan(0);
+    for (const trigger of triggers) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
+  }));
 });
 
 /**
@@ -1246,9 +1247,10 @@ describe("a function that starts catches up on today's routines", () => {
     ["06:00 on an ordinary day", at(2026, 11, 10, 6, 0)],
     ["23:30 on an ordinary day", at(2026, 11, 10, 23, 30)],
     ["12:00 on the day the clocks go forward", at(2026, 3, 8, 12, 0)],
-  ])("makes the daily routines due at once when the last setup work item is answered, at %s in Chicago", async (_when, clock) => {
+  ])("makes the daily routines due at once when the last setup work item is answered, at %s in Chicago", (_when, clock) => withEntry(holdTheStart(RUN_A_YOUTUBE_CHANNEL), async () => {
     // Only `Date`. The database driver and the test runner keep their real timers.
     vi.useFakeTimers({ toFake: ["Date"], now: clock });
+    // The job of this copy holds the start, so the function starts on the answer.
     const made = await pick();
     const before = await ctx.db.select().from(routineTriggers);
     for (const trigger of before) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(clock.getTime());
@@ -1264,7 +1266,7 @@ describe("a function that starts catches up on today's routines", () => {
     // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
     // Plan 2026-11-24, Part C: the function also owns Plan the schedule.
     expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length + 1);
-  });
+  }));
 });
 
 /**
@@ -1468,6 +1470,16 @@ describe("only what is required holds a function in setup", () => {
     const connect = owed.find(({ task }) => task.setupSlotKey === "search-console")!;
     expect(connect.request.payload).toMatchObject({ setup: true, optional: true });
   }));
+
+  it("starts a function with a required tool at install, offers the tool as optional, and tells the lead whether the boss has the account", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, want: "Start a channel.", answers: { "has-a-channel": { value: "no", detail: "" } } }, actor());
+    expect(await statusOf(made)).toBe("running");
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    expect(owed.map(({ task, request }) => [task.setupSlotKey, request.payload.optional])).toEqual([["google", true]]);
+    const [plan] = await planTasks(made);
+    expect(plan).toMatchObject({ assigneeKind: "agent", status: "todo" });
+    expect(plan!.description).toContain("  > The boss said they do not have this account yet.");
+  });
 
   it("makes no task for a suggested slot", async () => {
     const made = await install("automate-seo-strategy");

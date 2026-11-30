@@ -681,7 +681,8 @@ export const SolutionConnection = z
     /**
      * How much the function needs the tool.
      *
-     * `required`: the function can do nothing without it. Its task blocks the start and counts in "Waiting on you".
+     * `required`: part of the work cannot be done without it. Asked for at setup, never blocking. The team does the
+     * work that needs no account first, and the lead asks for it when a task needs it.
      * `recommended`: asked for at setup, never blocking. The team uses the fallback until it is connected.
      * `suggested`: not asked for at setup. The lead raises it with suggest_connection when the work shows it would help.
      */

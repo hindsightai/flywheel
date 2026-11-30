@@ -145,7 +145,7 @@ function ToolRowItem({ companyId, slug, row }: { companyId: string; slug: string
         ) : null}
       </div>
       {tool === null && row.without ? <p className="text-[12px] text-muted-foreground">{t("without", { without: row.without })}</p> : null}
-      {tool === null && !row.without && row.level === "required" ? <p className="text-[12px] text-muted-foreground">{t("cannotStart")}</p> : null}
+      {tool === null && !row.without && row.level === "required" ? <p className="text-[12px] text-muted-foreground">{t("neededForWork")}</p> : null}
       {tool === null && row.reasons.length > 0 ? (
         <details className="text-[12px]">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{t("why")}</summary>

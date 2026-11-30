@@ -107,20 +107,20 @@ describe("SolutionDetail", () => {
 
   /**
    * "One thing needs you" said nothing about what. The line counts only what blocks the start: the jobs that
-   * block and the required tools. A question is a field of the Start form, so it is not counted. A recommended tool waits on its own line, as one the person can connect later.
+   * block. A question is a field of the Start form, so it is not counted. No tool holds the start, so each tool waits on its own line, as one the person can connect later.
    */
-  it("counts only what blocks the start, and the optional tools on a line of their own", async () => {
+  it("counts only what blocks the start, and the tools on a line of their own", async () => {
     render();
-    expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
-    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
+    expect(await screen.findByText("1 thing to do before the team starts.")).toBeInTheDocument();
+    expect(screen.getByText("2 tools you can connect later. The team starts without them.")).toBeInTheDocument();
   });
 
-  /** The count alone hid what the job was. Each blocking job and each required tool is named. */
-  it("names each thing to do and each tool to connect", async () => {
+  /** The count alone hid what the job was. Each blocking job is named, and no tool is. */
+  it("names each thing to do, and no tool", async () => {
     render();
     const items = await screen.findByTestId("setup-items");
     expect(within(items).getByText("Do: Verify the phone number of the channel")).toBeInTheDocument();
-    expect(within(items).getByText(/^Connect: /)).toBeInTheDocument();
+    expect(within(items).queryByText(/Connect/)).toBeNull();
   });
 
   it("says under the button that nobody is hired until the plan is accepted", async () => {
@@ -128,7 +128,7 @@ describe("SolutionDetail", () => {
     expect(await screen.findByText("The rules decide whether you accept the plan before anyone is hired.")).toBeInTheDocument();
   });
 
-  it("does not count a job that does not block, or a recommended tool, as setup", async () => {
+  it("does not count a job that does not block, or a tool, as setup", async () => {
     const entry = videoSolution();
     render("publish-a-daily-video", {
       solutions: [
@@ -136,13 +136,12 @@ describe("SolutionDetail", () => {
           startingWork: {
             ...entry.startingWork,
             jobs: entry.startingWork.jobs.map((job) => ({ ...job, blocks: false })),
-            connections: entry.startingWork.connections.filter((slot) => slot.level === "recommended"),
           },
         }),
       ],
     });
     expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
-    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
+    expect(screen.getByText("2 tools you can connect later. The team starts without them.")).toBeInTheDocument();
   });
 
   it("says when the first output lands", async () => {
@@ -162,13 +161,13 @@ describe("SolutionDetail", () => {
 
   it("says nothing about programs when no role runs them", async () => {
     render();
-    await screen.findByText("1 thing to do and 1 tool to connect.");
+    await screen.findByText("1 thing to do before the team starts.");
     expect(screen.queryByText(/programs on this machine/)).not.toBeInTheDocument();
   });
 
   it("says nothing about the first output when the solution declares no time", async () => {
     render();
-    await screen.findByText("1 thing to do and 1 tool to connect.");
+    await screen.findByText("1 thing to do before the team starts.");
     expect(screen.queryByText(/The first one lands/)).not.toBeInTheDocument();
   });
 
@@ -223,11 +222,11 @@ describe("SolutionDetail", () => {
   });
 
   /** The organization is the one in the path. A pick that named none built into the install's first organization. */
-  it("builds the team into the organization in the path and goes to its setup queue", async () => {
+  it("builds the team into the organization in the path and goes to the team", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     await sayWant();
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production/waiting"));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
   });
 
@@ -464,7 +463,7 @@ describe("SolutionDetail", () => {
     await waitFor(async () => expect(within(await screen.findByRole("radiogroup", { name: "Team" })).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
     await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team/waiting"));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team"));
   });
 
   /** While the organization in the path is not known, the page has no teams to offer, so it shows the name alone. */
@@ -496,7 +495,7 @@ describe("SolutionDetail", () => {
 
     it("counts the read slots only, and says how many homes the lead picks", async () => {
       render("publish-a-daily-video", { solutions: [withSlots()] });
-      expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
+      expect(await screen.findByText("1 thing to do before the team starts.")).toBeInTheDocument();
       expect(screen.getByText("The lead picks 1 home for the work in the plan.")).toBeInTheDocument();
     });
 
@@ -522,15 +521,16 @@ describe("SolutionDetail", () => {
 
     it("says no home line when the entry names no delivery", async () => {
       render();
-      await screen.findByText("1 thing to do and 1 tool to connect.");
+      await screen.findByText("1 thing to do before the team starts.");
       expect(screen.queryByText(/The lead picks/)).toBeNull();
     });
 
-    /** Spec section 8: setup makes no task for a tool. A required tool is needed to start. The rest are optional. */
-    it("says a required tool is needed to start, and makes no task of a connection", async () => {
+    /** No tool holds the start. Part of the work needs a required tool. The rest are optional. */
+    it("says part of the work needs a required tool, that the team starts without any, and makes no task of a connection", async () => {
       render();
       const slot = await screen.findByTestId("read-slot-airtable");
-      expect(within(slot).getByText("Needed to start")).toBeInTheDocument();
+      expect(within(slot).getByText("Needed for part of the work")).toBeInTheDocument();
+      expect(screen.getByText(/The team starts without any of them\./)).toBeInTheDocument();
       expect(screen.queryByText(/a task asks you/)).toBeNull();
       expect(screen.queryByText(/You pick the tool on that task/)).toBeNull();
     });
