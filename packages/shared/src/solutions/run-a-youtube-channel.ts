@@ -293,12 +293,6 @@ const definition: SolutionInput = {
       purpose: "The Producer reads Studio and the stages and posts a short report: what went out, what the numbers read, what is in each stage and what is stopped. Run it as often as the boss wants to hear from the team.",
     },
     {
-      key: "plan-review",
-      name: "Plan review",
-      ownerRole: "producer",
-      purpose: "The Producer reads the numbers of the north star, the goals and the schedule, says what the period showed, and changes the plan or the schedule only when the numbers support a change. The skill changing-the-plan says how. Run it no more often than a video's numbers take to settle.",
-    },
-    {
       key: "topic-backlog",
       name: "Topic backlog",
       ownerRole: "researcher",

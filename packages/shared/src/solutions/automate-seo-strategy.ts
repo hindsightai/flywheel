@@ -218,19 +218,13 @@ const definition: SolutionInput = {
         "Follow the learning-from-results skill. Read the numbers of each article that settled since the last review and has a reading on its work product. An article settles 28 days after it goes out, because search ranks a new page over weeks. Find the median of each number over the settled articles, and how much it moves from article to article. Take apart each article far above or far below the median: the search term, the page kind, the title, the opening and the headings. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
   ],
-  /* How often the team ranks terms and looks at the plan again is a choice of the strategy. The Editor creates these. */
+  /* How often the team ranks terms is a choice of the strategy. The Editor creates this. The server gives the Editor the review of the strategy. */
   suggestedRoutines: [
     {
       key: "term-ranking",
       name: "Term ranking",
       ownerRole: "researcher",
       purpose: "The Researcher writes the ranked list of search terms as the next revision of the document ranked-terms, each term with the evidence that people search it and what ranks for it now. Run it as often as the team needs new terms at its pace of publishing.",
-    },
-    {
-      key: "plan-review",
-      name: "Plan review",
-      ownerRole: "editor",
-      purpose: "The Editor reads the numbers of the north star since the last review, says in the content plan which terms work and which do not, and changes the plan only when the numbers support a change. The skill changing-the-plan says how. Search numbers move over weeks, so a review more often than that reads noise.",
     },
   ],
   documents: [

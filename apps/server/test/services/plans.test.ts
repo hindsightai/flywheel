@@ -266,9 +266,9 @@ describe("the lead writes the plan first", () => {
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");
     expect(lines).toContain("- Routines the entry suggests and did not create:");
-    expect(lines.filter((line) => /^ {2}- (Report to the boss|Plan review|Topic backlog|Channel scouting|Comment replies) \((Producer|Researcher|Publisher)\): /.test(line))).toHaveLength(5);
+    expect(lines.filter((line) => /^ {2}- (Report to the boss|Topic backlog|Channel scouting|Comment replies) \((Producer|Researcher|Publisher)\): /.test(line))).toHaveLength(4);
     const existing = (await ctx.services.routines.list(companyId)).map((routine) => routine.name);
-    for (const name of ["Report to the boss", "Plan review", "Topic backlog", "Channel scouting", "Comment replies"]) expect(existing).not.toContain(name);
+    for (const name of ["Report to the boss", "Topic backlog", "Channel scouting", "Comment replies"]) expect(existing).not.toContain(name);
   });
 
   it("lists no suggested routines for an entry that suggests none", async () => {

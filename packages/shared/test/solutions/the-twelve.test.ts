@@ -111,11 +111,15 @@ describe("the entries with deliverables and the outcome loop", () => {
     expect(findSolution("automate-seo-strategy")!.promises).toBeNull();
   });
 
-  /** A pace of making work or of reviewing the plan is a choice of the strategy. The install creates only the routines that read results and learn from them. */
+  /**
+   * A pace of making work is a choice of the strategy. The install creates only the routines that read results and learn
+   * from them. No entry suggests a review of the plan: the server gives each lead the review of the strategy.
+   */
   it("the video entry and the SEO entry suggest the routines that hold a choice of the strategy, each with what it is for and no schedule", () => {
     const suggested = (key: string) => findSolution(key)!.suggestedRoutines;
-    expect(suggested("run-a-youtube-channel").map((routine) => routine.key)).toEqual(["report-to-the-boss", "plan-review", "topic-backlog", "channel-scouting", "comment-replies"]);
-    expect(suggested("automate-seo-strategy").map((routine) => routine.key)).toEqual(["term-ranking", "plan-review"]);
+    expect(suggested("run-a-youtube-channel").map((routine) => routine.key)).toEqual(["report-to-the-boss", "topic-backlog", "channel-scouting", "comment-replies"]);
+    expect(suggested("automate-seo-strategy").map((routine) => routine.key)).toEqual(["term-ranking"]);
+    for (const solution of Object.values(SOLUTIONS)) expect(solution.suggestedRoutines.map((routine) => routine.key), solution.key).not.toContain("plan-review");
     for (const key of ["run-a-youtube-channel", "automate-seo-strategy"]) {
       for (const routine of suggested(key)) {
         expect(Object.keys(routine).sort(), `${key}/${routine.key}`).toEqual(["key", "name", "ownerRole", "purpose"]);

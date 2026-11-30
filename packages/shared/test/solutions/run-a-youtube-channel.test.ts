@@ -69,9 +69,9 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("results-review")).toMatchObject({ name: "Results review", ownerRole: "producer" });
     expect(byKey.get("studio-reading")).toMatchObject({ ownerRole: "publisher" });
     const suggested = new Map(RUN_A_YOUTUBE_CHANNEL.suggestedRoutines.map((routine) => [routine.key, routine]));
-    expect([...suggested.keys()]).toEqual(["report-to-the-boss", "plan-review", "topic-backlog", "channel-scouting", "comment-replies"]);
+    expect([...suggested.keys()]).toEqual(["report-to-the-boss", "topic-backlog", "channel-scouting", "comment-replies"]);
     expect(suggested.get("report-to-the-boss")).toMatchObject({ ownerRole: "producer" });
-    expect(suggested.get("plan-review")).toMatchObject({ ownerRole: "producer" });
+    expect(suggested.has("plan-review")).toBe(false);
     expect(suggested.get("topic-backlog")).toMatchObject({ ownerRole: "researcher" });
     expect(suggested.get("channel-scouting")).toMatchObject({ ownerRole: "researcher" });
     expect(suggested.get("comment-replies")).toMatchObject({ ownerRole: "publisher" });
