@@ -15,7 +15,7 @@ import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
-import { findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
+import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
@@ -779,7 +779,10 @@ export function createExecutor(deps: ExecutorDeps) {
     if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
     // Wakes that arrived during the run come back as the next run once it ends: that run is what is next.
     if ((await listDeferredForTask(db, run.companyId, task.id)).length > 0) return;
-    // A question or an approval it asked for has its own sentence above, so the agent asked the person nothing. It carries on.
+    // A request that holds the task has its own sentence above. A question that does not stop the task, and a request
+    // on a task of its own, put no sentence here. The agent asked and stopped, so it waits, and the answer wakes it.
+    if (await agentWaitsOnPerson(db, run.companyId, task.id)) return;
+    // The agent asked the person nothing. It carries on.
     const recent = await listRecentRunsForTask(db, task.id, MAX_CARRY_ONS);
     const streak = recent.findIndex((r) => r.invocationSource !== "continuation");
     if ((streak === -1 ? recent.length : streak) < MAX_CARRY_ONS) {
@@ -799,6 +802,8 @@ export function createExecutor(deps: ExecutorDeps) {
       return;
     }
     if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)
+    // A run that asked the person and did nothing else waits for the answer. The answer wakes the agent.
+    if (await agentWaitsOnPerson(db, run.companyId, task.id)) return;
     // no_progress: a continuation run, at most MAX_CONTINUATIONS, then a one-shot comment and `stranded`.
     const continuations = await deps.tasks.countContinuationRunsForTask(run.companyId, task.id);
     if (continuations < MAX_CONTINUATIONS) {

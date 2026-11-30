@@ -163,6 +163,52 @@ describe("result contract", () => {
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}/thread`)).json();
     expect(thread.items.filter((i: { type: string }) => i.type === "comment").at(-1).comment.body).toMatch(/could not make progress/);
   });
+  /**
+   * 2026-11-30: a lead asked the boss a question that did not stop its task, sent a north star for approval, and
+   * stopped. Neither puts a sentence on the task, so the server woke the lead to carry on. That run did nothing, so
+   * the server woke it once more, 11 seconds later.
+   */
+  describe("a run that asked the boss and stopped", () => {
+    const question = { kind: "questions", title: "Which page?", payload: { blocksTask: false, questions: [{ id: "q1", prompt: "Which page?", options: [{ id: "a", label: "The form" }, { id: "b", label: "The calendar" }] }] } };
+    async function asksAndStops(behaviour: { noComment?: boolean }) {
+      const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+      ctx.fakeAdapter.behave({ sleepMs: 60_000, ...behaviour });
+      await ctx.runtime.tick();
+      const asked = await ctx.services.interactions.ask(companyId, agentId, t.id, (await latestRun(t.id)).id, question as never);
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+      ctx.fakeAdapter.behave({});
+      return { t, asked };
+    }
+    const sources = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${taskId}`)).json()).items.map((r: { invocationSource: string }) => r.invocationSource);
+
+    it("is not woken to carry on, and the answer starts the next run", async () => {
+      const { t, asked } = await asksAndStops({});
+      expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "advanced" });
+      expect((await wakesFor(ctx, companyId, agentId)).filter((wake) => wake.reason === "continuation")).toEqual([]);
+      await run();
+      expect(await sources(t.id)).toEqual(["assigned"]);
+      expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"] }] })).status).toBe(200);
+      await run();
+      expect(await sources(t.id)).toEqual(["question_answered", "assigned"]);
+    });
+
+    it("is not woken again when the run did nothing else, and the task does not say that a run changed nothing", async () => {
+      const { t } = await asksAndStops({ noComment: true });
+      expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "no_progress" });
+      expect((await wakesFor(ctx, companyId, agentId)).filter((wake) => wake.reason === "continuation")).toEqual([]);
+      expect((await task(t.id)).blockedReason).toBeNull();
+    });
+
+    it("is woken to carry on again once the boss has answered and the next run stops with nothing asked", async () => {
+      const { t, asked } = await asksAndStops({});
+      expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"] }] })).status).toBe(200);
+      await run();
+      await run();
+      expect(await sources(t.id)).toEqual(["continuation", "question_answered", "assigned"]);
+    });
+  });
+
   it("a transient failure schedules a retry 30 s out with the reason on the task, and retry-now promotes it immediately", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ failWith: "provider_quota", failMessage: "rate limited" });

@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, lt, not, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, lt, not, notInArray, or, sql } from "drizzle-orm";
 import { artifacts, documentRevisions, documents, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -90,6 +90,20 @@ export async function listRequestsAskedFromTask(db: Executor, companyId: string,
       ),
     )
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
+}
+
+/**
+ * Whether the agent of the task waits on the person for an answer: a request an agent made on the task, or a request
+ * a run of the task made on a task of its own, is pending. A question that does not stop its task counts, and so
+ * does a request for approval on a task of its own. Neither puts a sentence on this task.
+ */
+export async function agentWaitsOnPerson(db: Executor, companyId: string, taskId: string): Promise<boolean> {
+  const [own] = await db
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), eq(taskInteractions.status, "pending"), isNotNull(taskInteractions.requestedByAgentId)))
+    .limit(1);
+  return own !== undefined || (await listRequestsAskedFromTask(db, companyId, taskId)).some((row) => row.status === "pending");
 }
 
 /**
