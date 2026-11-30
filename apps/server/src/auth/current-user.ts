@@ -15,7 +15,7 @@ export function localOperator(db: Database): () => Promise<User> {
   return async () => {
     const user = await findOperator(db);
     // A plain Error: this is a deployment fault (500), not a client error.
-    if (!user) throw new Error("No operator user exists. Run `pnpm db:migrate` to seed it.");
+    if (!user) throw new Error("No operator user exists. Start the server again: the start adds it.");
     return user;
   };
 }

@@ -1,8 +1,8 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR } from "@hindsight-os/db";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { MIGRATIONS_DIR, OPERATOR_DISPLAY_NAME, users } from "@hindsight-os/db";
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createLogger } from "../../src/log";
 import { migrateOnBoot } from "../../src/db/migrate-on-boot";
@@ -30,11 +30,31 @@ afterAll(async () => {
 });
 
 describe("migrateOnBoot", () => {
-  it("applies what the journal has and the database lacks, then has nothing to do", async () => {
-    const log = createLogger("error");
-    expect(await migrateOnBoot({ database: t.db, sql: t.sql, log, dir })).toEqual(["9999_boot_probe"]);
+  const log = createLogger("error");
+  const people = () => t.db.select({ id: users.id, displayName: users.displayName }).from(users);
+  // A database that only the server touched has no person. The test database has the person of the test helper.
+  beforeEach(async () => {
+    await t.db.delete(users);
+  });
+
+  it("applies what the journal has and the database lacks, and adds the one person once when 2 servers start together", async () => {
+    const both = await Promise.all([migrateOnBoot({ database: t.db, sql: t.sql, log, dir, seedPerson: true }), migrateOnBoot({ database: t.db, sql: t.sql, log, dir, seedPerson: true })]);
+    expect(both).toContainEqual(["9999_boot_probe"]);
     const tables = await t.sql<{ table_name: string }[]>`select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name = 'boot_probe'`;
     expect(tables).toHaveLength(1);
-    expect(await migrateOnBoot({ database: t.db, sql: t.sql, log, dir })).toEqual([]);
+    expect(await people()).toMatchObject([{ displayName: OPERATOR_DISPLAY_NAME }]);
+  });
+
+  it("adds the person to a migrated database that has none, and leaves a database with a person as it is", async () => {
+    expect(await migrateOnBoot({ database: t.db, sql: t.sql, log, dir, seedPerson: true })).toEqual([]);
+    const [person] = await people();
+    expect(person).toMatchObject({ displayName: OPERATOR_DISPLAY_NAME });
+    expect(await migrateOnBoot({ database: t.db, sql: t.sql, log, dir, seedPerson: true })).toEqual([]);
+    expect(await people()).toEqual([person]);
+  });
+
+  it("adds no person when another identity setup gives the people", async () => {
+    expect(await migrateOnBoot({ database: t.db, sql: t.sql, log, dir, seedPerson: false })).toEqual([]);
+    expect(await people()).toEqual([]);
   });
 });

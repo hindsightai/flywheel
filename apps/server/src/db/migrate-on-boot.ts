@@ -1,4 +1,4 @@
-import { migrate, pendingMigrations, type Database } from "@hindsight-os/db";
+import { migrate, pendingMigrations, seed, users, type Database } from "@hindsight-os/db";
 import type postgres from "postgres";
 import type { Logger } from "../log";
 
@@ -14,11 +14,18 @@ const MIGRATION_LOCK = 7_264_001;
  * while it ran left the new code inserting into columns the database did not have: every run failed with
  * `environment_unavailable` until somebody ran the migration by hand. Applying what is pending here, under a lock,
  * closes that gap for every way the server can start. Nothing pending costs one read of the journal table.
+ *
+ * `seedPerson` adds the one person of the default identity after the migration, under the same lock. A server that
+ * started alone on an empty database had no person, and each request failed. Two servers that start together take
+ * turns, so one of them adds the person and the other finds it. The caller gives false when an identity extension
+ * gives the people.
  */
-export async function migrateOnBoot({ database, sql, log, dir }: { database: Database; sql: postgres.Sql; log: Logger; dir?: string | undefined }): Promise<string[]> {
+export async function migrateOnBoot({ database, sql, log, dir, seedPerson }: { database: Database; sql: postgres.Sql; log: Logger; dir?: string | undefined; seedPerson: boolean }): Promise<string[]> {
   const pending = await pendingMigrations(database, { dir });
-  if (pending.length === 0) return pending;
-  log.info(`applying ${pending.length} pending database migration${pending.length === 1 ? "" : "s"}`, { migrations: pending });
+  // The table of the people exists only after the migrations, so a database with a pending migration is not asked.
+  const noPerson = async () => seedPerson && (await database.select({ id: users.id }).from(users).limit(1)).length === 0;
+  if (pending.length === 0 && !(await noPerson())) return pending;
+  if (pending.length > 0) log.info(`applying ${pending.length} pending database migration${pending.length === 1 ? "" : "s"}`, { migrations: pending });
   const reserved = await sql.reserve();
   try {
     await reserved`select pg_advisory_lock(${MIGRATION_LOCK})`;
@@ -26,12 +33,13 @@ export async function migrateOnBoot({ database, sql, log, dir }: { database: Dat
       // Another replica may have finished while this one waited for the lock.
       const still = await pendingMigrations(database, { dir });
       if (still.length > 0) await migrate(database, { dir });
+      if (seedPerson && (await seed(database)).created) log.info("added the one person of this install");
     } finally {
       await reserved`select pg_advisory_unlock(${MIGRATION_LOCK})`;
     }
   } finally {
     reserved.release();
   }
-  log.info("database migrated", { migrations: pending });
+  if (pending.length > 0) log.info("database migrated", { migrations: pending });
   return pending;
 }

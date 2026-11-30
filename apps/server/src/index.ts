@@ -47,8 +47,10 @@ export async function main() {
   }
   for (const slot of loadedSlots.loaded) log.info(`the ${slot} slot comes from HOS_${slot}_EXTENSION=${process.env[`HOS_${slot}_EXTENSION`]}`);
   // The code and the database agree before the first query; see migrate-on-boot.ts for the day they did not.
+  // The default identity has one person, and the start adds that person to a database with none. An identity
+  // extension gives its own people, so the start adds nobody then.
   try {
-    await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.HOS_MIGRATIONS_DIR });
+    await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.HOS_MIGRATIONS_DIR, seedPerson: !loadedSlots.loaded.has("IDENTITY") });
   } catch (err) {
     log.error("the database could not be migrated; refusing to start against a schema the code does not match", { error: describeError(err) });
     process.exit(1);
