@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 2
+version: 3
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -16,7 +16,11 @@ You can't skip that order. The server refuses `write_plan` and `request_plan_app
 
 ## What it says
 
-Write it from the boss's sentence, their answers and what your research showed. It should say:
+Write it from the document "What the boss told the team" and from what your research showed. The document holds the catalog entry the boss chose, each answer the boss gave and the note with each answer. Read all of it first.
+
+The boss may have given only a few answers. Then more of the north star comes from your research and from the answers the boss gave to your questions. Mark each part the boss did not say as your guess.
+
+It should say:
 
 - the result the boss wants, in the size and direction they mean it
 - who the work is for
