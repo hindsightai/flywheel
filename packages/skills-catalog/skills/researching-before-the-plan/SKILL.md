@@ -1,7 +1,7 @@
 ---
 name: researching-before-the-plan
 description: "Open this when you lead a business function that has no accepted plan yet. Read here how to find out what the boss wants and what already works, before you plan anything."
-version: 4
+version: 5
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -70,7 +70,7 @@ Before you write a document, read which documents your task already has with `li
 
 ## Who the team needs
 
-Work out which agents and which steps the work needs from the work itself. Your first task lists the roles, the deliveries and the numbers that your catalog entry offers. Treat them as one option. Keep what fits, change what doesn't, and say why in a line of the plan.
+Work out which agents and which steps the work needs from the work itself. Your first task lists the roles, the deliveries and the numbers that your catalog entry offers. The task lists what exists. Take from it what the work needs, change what doesn't fit, and say why in a line of the plan. The skill `writing-the-first-plan` says how to choose the hires.
 
 ## When to stop
 

@@ -89,7 +89,7 @@ describe("the shipped skills", () => {
   /** 2026-11-30: a lead gave itself 2 research tasks. They started 2 more runs of the lead, and 2 runs wrote the same document 1 second apart. */
   it("teach the lead to research inside its own run before the plan, with no task for itself", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "researching-before-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("Until the boss accepts the plan, you have no team.");
     expect(body).toContain("Create no task for research that you'll do yourself.");
@@ -200,7 +200,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("16");
+      expect(String(skill().frontmatter.version)).toBe("17");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -216,6 +216,18 @@ describe("the shipped skills", () => {
       expect(strategy).toContain("Mark every guess as a guess.");
       expect(strategy).toContain("how the first few weeks of work will settle each one");
       expect(strategy).toContain("Don't force it into a fixed set of headings.");
+    });
+
+    /** 2026-11-30: a lead hired every role of its entry the minute the plan was accepted. The list of roles is a list of what exists. */
+    it("teaches the lead to hire for the work of the first weeks, with a reason from the strategy for each hire", () => {
+      const hires = part("### Who to hire");
+      expect(hires).toContain("Don't copy the list into the plan as the team.");
+      expect(hires).toContain("Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do.");
+      expect(hires).toContain("Give each hire a reason that comes from the strategy");
+      expect(hires).toContain("For each role you leave for later, say in the plan what would make you hire it");
+      expect(hires).toContain("When the first weeks need several roles, hire them, each with its own reason.");
+      expect(hires).toContain("Give only the agents you hire now.");
+      expect(hires).not.toMatch(/video|channel|page|article|search|for instance|such as|e\.g\./i);
     });
 
     /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The boss had to accept that text. */

@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 16
+version: 17
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -56,13 +56,27 @@ After the strategy, say what you'll set up to carry it out:
 - which numbers the team will read, one for each step between a piece of work and the result
 - where finished work goes, and which tools the team needs
 
-Work all of this out from the strategy. Your task lists the roles, the deliveries, the numbers and the routines that your catalog entry offers. Each one is a suggestion. The skill `researching-before-the-plan` says how to treat them.
+Work all of this out from the strategy. Your task lists the roles, the deliveries, the numbers and the routines that your catalog entry offers. Each one is a suggestion. The skill `researching-before-the-plan` says how to treat them. The section "Who to hire" says how to choose the hires.
 
 The function may already have steps, which you can read with `list_stages`. They are a starting flow that the entry gave. Say in the plan which steps the strategy needs, including a step the flow lacks and a step it can do without.
 
 How often the team makes work, reviews it and reports is part of the strategy. Decide each one from your research, and say why that pace fits this boss.
 
-Read the agents you already have with `list_agents`. Say in the plan which agents the team doesn't have yet, and why it needs each one. Give the same agents to the server in `hires` of `write_plan`, so the boss sees them on the request to accept the plan. For each one, give the `roleKey` from your task when a role there fits. Otherwise give a kind of agent that `hire_agent` takes, and a name. When you hire nobody, give an empty list. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
+### Who to hire
+
+Your task lists the roles that your catalog entry offers. The list says which roles exist. Don't copy the list into the plan as the team. Work out the hires from the strategy:
+
+1. List the work of the first weeks of the strategy: what the team makes, what it checks, what goes out and what it reads afterwards.
+2. Read the agents you already have with `list_agents`. You are one of them. For each piece of that work, say which agent does it.
+3. Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do. A rule that no agent judges its own work is such a reason. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
+4. Give each hire a reason that comes from the strategy: which work of the first weeks the role does, and why no agent the team has does it. A reason that repeats the job of the role is not enough. Neither is a reason that would fit any team.
+5. For each role you leave for later, say in the plan what would make you hire it: an amount of work, a result, or a step of the strategy that the team reaches.
+
+When the first weeks need several roles, hire them, each with its own reason. Before you send the plan, check that each hire would be in the plan if your task had not listed the role.
+
+Say in the plan which agents the team doesn't have yet, and why it needs each one. Give the same agents to the server in `hires` of `write_plan`, so the boss sees them on the request to accept the plan. Give only the agents you hire now. For each one, give the `roleKey` from your task when a role there fits. Otherwise give a kind of agent that `hire_agent` takes, and a name. When you hire nobody, give an empty list.
+
+### Where the work goes
 
 Give each delivery on your task one home. Look for a connected tool of its kind with `list_connections`. When the organization has connected none, don't ask the boss which tool they use. Give that home the value "handed over", which means the team hands each finished piece to the boss with `hand_over`. Suggest the tool with `suggest_connection` and carry on.
 
@@ -97,7 +111,7 @@ If the boss asks for a change, the note wins. Change the plan and ask again.
 
 Now set up what the plan says.
 
-1. Hire each agent you gave in `hires`, with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits.
+1. Hire each agent you gave in `hires`, with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits. Hire a role you left for later when what the plan says would bring it in happens.
 2. Make the flow match the plan. Add a step with `add_stage` and take one out with `remove_stage`. Change what a step does, who owns it or which skill it uses with `update_stage`. The server refuses to remove a step while open work is in it, and says what to do first.
 3. Read the routines with `list_routines`. Each agent you hire brings the routines of its role. Your task lists routines the entry suggests and didn't create. Create the ones the plan calls for with `create_routine`, at the pace the plan gives, and leave out the rest. Before you create any routine, check that no routine does that work already.
 4. Set the first goals with `set_goal`, one for each guess the first work should settle. Set few. For each one, choose a target that the start value makes reachable by that day, and end the goal after its results can be read.
