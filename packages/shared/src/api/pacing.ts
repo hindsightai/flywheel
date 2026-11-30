@@ -11,8 +11,7 @@ export const PACING_DEFAULTS = {
   maxPlanReasons: 20,
   measureWindowDays: 7,
   trendDays: 28,
-  reviewEveryDays: 28,
-  reviewGapDays: 14,
+  reviewsPerWeek: 2,
   decisionWindowDays: 28,
   outcomePromptChars: 6000,
 } as const;
@@ -28,8 +27,7 @@ export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string
   maxPlanReasons: "Most result checks named in one plan task",
   measureWindowDays: "Days in the window of a measure",
   trendDays: "Days of the trend",
-  reviewEveryDays: "Days between strategy reviews",
-  reviewGapDays: "Fewest days between two strategy reviews",
+  reviewsPerWeek: "Times a week the lead reviews the strategy",
   decisionWindowDays: "Days before and after a decision that the server compares",
   outcomePromptChars: "Most characters of the north star and the goals in a prompt",
 };
@@ -63,8 +61,7 @@ export const PacingSettings = z
     maxPlanReasons: count,
     measureWindowDays: Days,
     trendDays: Days,
-    reviewEveryDays: Days,
-    reviewGapDays: Days,
+    reviewsPerWeek: z.number().int().min(1).max(7),
     decisionWindowDays: Days,
     outcomePromptChars: chars,
   })

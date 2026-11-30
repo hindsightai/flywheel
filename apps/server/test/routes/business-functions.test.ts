@@ -159,11 +159,11 @@ describe("GET and PATCH .../business-functions", () => {
     const url = `${base()}/${made.id}`;
     const first = await ctx.request("PATCH", url, { pacing: { planAheadDays: 21 } });
     expect(first.status, await first.clone().text()).toBe(200);
-    expect((await first.json()).pacing).toMatchObject({ planAheadDays: 21, reviewEveryDays: PACING_DEFAULTS.reviewEveryDays });
-    expect((await (await ctx.request("PATCH", url, { pacing: { reviewEveryDays: 14 } })).json()).pacing).toMatchObject({ planAheadDays: 21, reviewEveryDays: 14 });
+    expect((await first.json()).pacing).toMatchObject({ planAheadDays: 21, reviewsPerWeek: PACING_DEFAULTS.reviewsPerWeek });
+    expect((await (await ctx.request("PATCH", url, { pacing: { reviewsPerWeek: 3 } })).json()).pacing).toMatchObject({ planAheadDays: 21, reviewsPerWeek: 3 });
     expect((await ctx.request("PATCH", url, { pacing: { planAheadDays: 0 } })).status).toBe(400);
     expect((await ctx.request("PATCH", url, { pacing: { notASetting: 3 } })).status).toBe(400);
-    expect((await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.id)))[0]!.pacing).toEqual({ planAheadDays: 21, reviewEveryDays: 14 });
+    expect((await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.id)))[0]!.pacing).toEqual({ planAheadDays: 21, reviewsPerWeek: 3 });
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toEqual([]);
   });
 

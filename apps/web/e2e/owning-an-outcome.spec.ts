@@ -121,12 +121,17 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     const planAhead = pacing.getByRole("spinbutton", { name: "Days the team plans ahead" });
     await expect(planAhead).toBeVisible();
     await planAhead.fill("10");
+    // The lead reviews the strategy 2 times a week. The boss sets another number here.
+    const reviews = pacing.getByRole("spinbutton", { name: "Times a week the lead reviews the strategy" });
+    await expect(reviews).toHaveValue("2");
+    await reviews.fill("3");
     await pacing.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText(`Hindsight OS saved the pacing of ${fnName}.`)).toBeVisible();
     await page.reload();
     await expect(page.getByRole("region", { name: `Pacing of ${fnName}` }).getByRole("spinbutton", { name: "Days the team plans ahead" })).toHaveValue("10");
-    const fn = await json<{ pacing: { planAheadDays: number } }>(request_.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}`));
-    expect(fn.pacing.planAheadDays).toBe(10);
+    await expect(page.getByRole("region", { name: `Pacing of ${fnName}` }).getByRole("spinbutton", { name: "Times a week the lead reviews the strategy" })).toHaveValue("3");
+    const fn = await json<{ pacing: { planAheadDays: number; reviewsPerWeek: number } }>(request_.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}`));
+    expect(fn.pacing).toMatchObject({ planAheadDays: 10, reviewsPerWeek: 3 });
   });
 
   test("the lead proposes a goal, and the person approves it from Waiting on you; the card names the rule", async ({ page }) => {

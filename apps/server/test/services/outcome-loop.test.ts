@@ -5,7 +5,7 @@ import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgen
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { GOAL_REVIEW_TITLE, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
+import { GOAL_REVIEW_TITLE, metDidNotMove, needsPlan, PLAN_TITLE, reviewIsDue, STRATEGY_REVIEW_TITLE } from "../../src/services/outcome-loop";
 
 /** PRD 4.6, AC 12 and 13: the lead plans when a goal has no work ahead. */
 
@@ -46,41 +46,39 @@ describe("needsPlan", () => {
   });
 });
 
-/** PRD 4.8 and AC 15, 16: when the strategy review opens. */
-describe("strategyTriggers", () => {
-  const settings = { reviewEveryDays: 28, reviewGapDays: 14 };
-  const today = "2026-11-17";
-  const day = (back: number) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10);
-  const ns = (trend: number | null) => [{ day: day(40), current: 10, trend: 1 }, { day: today, current: 50, trend }];
-  const kinds = (found: ReadonlyArray<{ kind: string }>) => found.map((t) => t.kind);
+/** When the strategy review opens. */
+describe("reviewIsDue", () => {
+  const HOUR_MS = 3_600_000;
+  const now = new Date("2026-11-17T12:00:00Z");
+  const ago = (hours: number) => new Date(now.getTime() - hours * HOUR_MS);
 
-  it("a goal that ends missed", () => {
-    expect(kinds(strategyTriggers(true, [{ id: "g1", status: "missed", endedOn: day(1) }], ns(1), day(20), today, settings))).toEqual(["missed"]);
-    // A goal that ended before the last review was read in it.
-    expect(kinds(strategyTriggers(true, [{ id: "g1", status: "missed", endedOn: day(21) }], ns(1), day(20), today, settings))).toEqual([]);
+  it("2 reviews a week are due 84 hours after the last one, on any day of the week", () => {
+    expect(reviewIsDue(ago(84), now, { reviewsPerWeek: 2 })).toBe(true);
+    expect(reviewIsDue(ago(83), now, { reviewsPerWeek: 2 })).toBe(false);
   });
+  it("the boss sets another number of reviews a week", () => {
+    expect(reviewIsDue(ago(24), now, { reviewsPerWeek: 7 })).toBe(true);
+    expect(reviewIsDue(ago(167), now, { reviewsPerWeek: 1 })).toBe(false);
+    expect(reviewIsDue(ago(168), now, { reviewsPerWeek: 1 })).toBe(true);
+  });
+});
+
+describe("metDidNotMove", () => {
+  const met = [{ status: "met" as const }];
 
   it("met goals with a north star that does not move or moves the wrong way", () => {
-    const met = [{ id: "g1", status: "met" as const, endedOn: day(2) }];
-    expect(kinds(strategyTriggers(true, met, ns(0), day(20), today, settings))).toEqual(["met-no-move"]);
-    expect(kinds(strategyTriggers(true, met, ns(-1), day(20), today, settings))).toEqual(["met-no-move"]);
-    expect(kinds(strategyTriggers(true, met, ns(1), day(20), today, settings))).toEqual([]);
+    expect(metDidNotMove(true, met, 0)).toBe(true);
+    expect(metDidNotMove(true, met, -1)).toBe(true);
+    expect(metDidNotMove(true, met, 1)).toBe(false);
     // A measure that gets better as it goes down: the right trend is below 0.
-    expect(kinds(strategyTriggers(false, met, ns(-1), day(20), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers(false, met, ns(0), day(20), today, settings))).toEqual(["met-no-move"]);
-    expect(kinds(strategyTriggers(false, met, ns(1), day(20), today, settings))).toEqual(["met-no-move"]);
+    expect(metDidNotMove(false, met, -1)).toBe(false);
+    expect(metDidNotMove(false, met, 0)).toBe(true);
+    expect(metDidNotMove(false, met, 1)).toBe(true);
   });
-
-  it("reviewEveryDays since the last review, or since the first day of the north star", () => {
-    expect(kinds(strategyTriggers(true, [], ns(1), day(28), today, settings))).toEqual(["every"]);
-    expect(kinds(strategyTriggers(true, [], ns(1), day(27), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers(true, [], ns(1), null, today, settings))).toEqual(["every"]);
-    expect(kinds(strategyTriggers(true, [], [{ day: day(3), current: 1, trend: 1 }], null, today, settings))).toEqual([]);
-  });
-
-  it("a trigger within reviewGapDays of the last review opens none", () => {
-    expect(kinds(strategyTriggers(true, [{ id: "g2", status: "missed", endedOn: today }], ns(1), day(5), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers(true, [{ id: "g2", status: "missed", endedOn: today }], ns(1), day(14), today, settings))).toEqual(["missed"]);
+  it("no goal ended, a goal ended missed, or the trend is not known", () => {
+    expect(metDidNotMove(true, [], 0)).toBe(false);
+    expect(metDidNotMove(true, [...met, { status: "missed" }], 0)).toBe(false);
+    expect(metDidNotMove(true, met, null)).toBe(false);
   });
 });
 
@@ -460,7 +458,7 @@ describe("the outcome loop on the database", () => {
       expect(review).toMatchObject({ status: "todo", assigneeId: lead.id, openedWith: "goal_ended", goalId });
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, review!.id));
       expect(wakes.map((wake) => wake.reason)).toEqual(["goal_ended"]);
-      for (const needle of [goalId, `- Numbers of the measure: Value now: 120. Latest reading: 120 on ${dayAt(-1)}.`, "Long page", "readers 42", "Write the next long page"]) expect(review!.description, needle).toContain(needle);
+      for (const needle of [goalId, `- Numbers of the measure: Value now: 120. Latest readings: 120 on ${dayAt(-1)}; 110 on ${dayAt(-2)}; 100 on ${dayAt(-3)}; 42 on ${dayAt(-5)}.`, "Long page", "readers 42", "Write the next long page"]) expect(review!.description, needle).toContain(needle);
       // The server gives the numbers and does not judge the goal.
       expect(review!.description).not.toMatch(/Status:|Pace|on-pace|behind|Projected|Expected now/);
       expectFactLines(review!.description, "reviewing-the-strategy");
@@ -511,9 +509,10 @@ describe("the outcome loop on the database", () => {
       expect(opened.filter((task) => /done value/i.test(task.title))).toEqual([]);
     });
   });
-  /** PRD 4.8 and AC 15: the daily job opens "Review the strategy" for the lead. */
+  /** The hourly job opens "Review the strategy" for the lead, about 2 times a week. */
   describe("the strategy review", () => {
-    const strategyTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, STRATEGY_REVIEW_TITLE)));
+    const HOUR_MS = 3_600_000;
+    const strategyTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, STRATEGY_REVIEW_TITLE))).orderBy(tasks.createdAt);
     const withNorthStar = async () => {
       const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"] }, { kind: "user", id: ctx.operator.id });
       return set.id;
@@ -522,51 +521,134 @@ describe("the outcome loop on the database", () => {
       const [measure] = await ctx.db.select().from(measures).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers")));
       for (const [n, value] of values.entries()) await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure!.id, businessFunctionId: functionId, value: String(value), source: "agent", readAt: new Date(Date.now() - (values.length - n) * DAY_MS) });
     };
+    /** The boss accepted the plan `hours` ago. */
+    const planAccepted = (hours: number) => ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date(Date.now() - hours * HOUR_MS) }).where(eq(businessFunctions.id, functionId));
+    /** The review `id` opened `hours` ago, and the lead ended it. */
+    const endedReview = (id: string, hours: number) => ctx.db.update(tasks).set({ status: "done", createdAt: new Date(Date.now() - hours * HOUR_MS) }).where(eq(tasks.id, id));
+    const check = () => ctx.services.outcomeLoop.reviewStrategies(new Date());
 
-    it("opens one task for the lead with the wake strategy_review when reviewEveryDays passed, and none the next day", async () => {
-      const northStarId = await withNorthStar();
-      await ctx.db.insert(northStarDays).values({ northStarId, day: dayAt(-30), current: 10, trend: 1 });
-      await ctx.services.outcomeLoop.daily(new Date());
+    it("opens one task for the lead with the wake strategy_review 84 hours after the plan was accepted, and the next one 84 hours after that review", async () => {
+      await withNorthStar();
+      await planAccepted(83);
+      expect(await check()).toBe(0);
+      expect(await strategyTasks()).toEqual([]);
+      await planAccepted(85);
+      expect(await check()).toBe(1);
       const [review, ...more] = await strategyTasks();
       expect(more).toEqual([]);
       expect(review).toMatchObject({ status: "todo", assigneeId: lead.id, openedWith: "strategy_review" });
-      expect(review!.description).toContain("reviewing-the-strategy");
       expectFactLines(review!.description, "reviewing-the-strategy");
-      expect(review!.description).toContain("- Reasons for the review:");
-      expect(review!.description).not.toMatch(/Review the strategy of your team|Tell the person/);
+      expect(review!.description).toMatch(/^- Last review: none yet\. The plan was accepted on \d{4}-\d{2}-\d{2}\.$/m);
+      expect(review!.description).not.toMatch(/Reasons for the review|Review the strategy of your team|Tell the person/);
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, review!.id));
       expect(wakes.map((wake) => wake.reason)).toEqual(["strategy_review"]);
-      await newDay();
-      await ctx.services.outcomeLoop.daily(new Date());
-      expect(await strategyTasks()).toHaveLength(1);
+      // The lead ended the review. The time counts from the day it opened.
+      await endedReview(review!.id, 83);
+      expect(await check()).toBe(0);
+      await endedReview(review!.id, 84);
+      expect(await check()).toBe(1);
+      const [, second] = await strategyTasks();
+      expect(second!.description).toMatch(/^- Last review: \d{4}-\d{2}-\d{2}$/m);
     });
 
-    it("a goal whose readings do not move opens no review within reviewGapDays, and the next review gives its numbers", async () => {
-      const northStarId = await withNorthStar();
+    it("opens no second review while one is open, and writes the facts of now on the open one", async () => {
+      await withNorthStar();
       await readingsOf([100, 100, 100]);
       const goalId = await aGoal();
-      // A review opened yesterday.
-      await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
-      await ctx.db.update(tasks).set({ createdAt: new Date(Date.now() - DAY_MS) }).where(eq(tasks.title, STRATEGY_REVIEW_TITLE));
-      await ctx.services.outcomeLoop.daily(new Date());
-      expect((await strategyTasks()).filter((row) => row.status === "todo")).toEqual([]);
-      // The time between reviews passed.
-      await ctx.db.update(tasks).set({ createdAt: new Date(Date.now() - 30 * DAY_MS) }).where(eq(tasks.title, STRATEGY_REVIEW_TITLE));
-      await ctx.db.insert(northStarDays).values({ northStarId, day: dayAt(-30), current: 100, trend: 0 });
-      await newDay();
-      await ctx.services.outcomeLoop.daily(new Date());
-      const opened = (await strategyTasks()).filter((row) => row.status === "todo");
-      expect(opened).toHaveLength(1);
-      expect(opened[0]!.description).toContain(`Goal ${goalId}:`);
-      expect(opened[0]!.description).toMatch(/Value now: 100\. Latest reading: 100 on \d{4}-\d{2}-\d{2}\./);
-      expect(opened[0]!.description).not.toMatch(/behind|Status:/);
+      await planAccepted(85);
+      expect(await check()).toBe(1);
+      const [open] = await strategyTasks();
+      expect(open!.description).toContain("- Goals that ended since the last review: none");
+      // The review stays open for 2 weeks. A goal ends missed in that time.
+      await ctx.db.update(tasks).set({ status: "in_progress", createdAt: new Date(Date.now() - 14 * DAY_MS) }).where(eq(tasks.id, open!.id));
+      await planAccepted(20 * 24);
+      await ctx.db.update(goals).set({ status: "missed", updatedAt: new Date() }).where(eq(goals.id, goalId));
+      expect(await check()).toBe(0);
+      const [same, ...more] = await strategyTasks();
+      expect(more).toEqual([]);
+      expect(same!.description).toContain(`  - Goal ${goalId} ended missed.`);
+      expectFactLines(same!.description, "reviewing-the-strategy");
+      expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, same!.id))).toHaveLength(1);
     });
 
-    it("a function with no north star opens no strategy review", async () => {
+    it("opens no review before the plan is accepted, for a function that does not run, or for a function with no north star", async () => {
       await readingsOf([100, 100, 100]);
       await aGoal();
-      await ctx.services.outcomeLoop.daily(new Date());
+      await planAccepted(30 * 24);
+      expect(await check()).toBe(0);
+      await withNorthStar();
+      await ctx.db.update(businessFunctions).set({ planAcceptedAt: null }).where(eq(businessFunctions.id, functionId));
+      expect(await check()).toBe(0);
+      await planAccepted(30 * 24);
+      await ctx.db.update(businessFunctions).set({ status: "paused" }).where(eq(businessFunctions.id, functionId));
+      expect(await check()).toBe(0);
       expect(await strategyTasks()).toEqual([]);
+      await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, functionId));
+      expect(await check()).toBe(1);
+    });
+
+    it("a team from before the change, with a stored 28 days and a review 4 days ago, gets the next review now", async () => {
+      await withNorthStar();
+      await planAccepted(60 * 24);
+      await ctx.db.update(businessFunctions).set({ pacing: { reviewEveryDays: 28, reviewGapDays: 14, planAheadDays: 21 } }).where(eq(businessFunctions.id, functionId));
+      const old = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
+      await endedReview(old.id, 3 * 24);
+      expect(await check()).toBe(0);
+      await endedReview(old.id, 4 * 24);
+      expect(await check()).toBe(1);
+      expect((await strategyTasks()).filter((row) => row.status === "todo")).toHaveLength(1);
+    });
+
+    it("a goal that ended missed opens the review before its time, once", async () => {
+      await withNorthStar();
+      await readingsOf([100, 100, 100]);
+      const goalId = await aGoal();
+      await planAccepted(10 * 24);
+      const last = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
+      await endedReview(last.id, 24);
+      expect(await check()).toBe(0);
+      await ctx.db.update(goals).set({ status: "missed", updatedAt: new Date() }).where(eq(goals.id, goalId));
+      expect(await check()).toBe(1);
+      const opened = (await strategyTasks()).filter((row) => row.status === "todo");
+      expect(opened).toHaveLength(1);
+      expect(opened[0]!.description).toContain(`  - Goal ${goalId} ended missed.`);
+      // The lead ends that review. The goal ended before it opened, so it opens no other.
+      await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, opened[0]!.id));
+      expect(await check()).toBe(0);
+    });
+
+    it("met goals with a north star that does not move open the review before its time, with the trend", async () => {
+      const northStarId = await withNorthStar();
+      const goalId = await aGoal();
+      await planAccepted(24);
+      await ctx.db.insert(northStarDays).values({ northStarId, day: dayAt(0), current: 100, trend: 0 });
+      expect(await check()).toBe(0);
+      await ctx.db.update(goals).set({ status: "met", updatedAt: new Date() }).where(eq(goals.id, goalId));
+      expect(await check()).toBe(1);
+      const [review] = await strategyTasks();
+      expect(review!.description).toContain(`  - Goal ${goalId} ended met.`);
+      expect(review!.description).toContain("  - The trend of readers over the last 28 days is 0 a day. It does not move the way the measure gets better.");
+    });
+
+    it("gives each number of the north star with its trend since the last review, each goal with its latest readings, and the work that went out", async () => {
+      await withNorthStar();
+      await readingsOf([100, 110, 120, 130, 140]);
+      const goalId = await aGoal();
+      const before = await aWorkProduct();
+      const after = await aWorkProduct();
+      await ctx.db.update(workProducts).set({ sentOutAt: new Date(Date.now() - 6 * DAY_MS) }).where(eq(workProducts.id, before));
+      await ctx.db.update(workProducts).set({ title: "The long page of this week", sentOutAt: new Date(Date.now() - DAY_MS) }).where(eq(workProducts.id, after));
+      await planAccepted(4 * 24);
+      expect(await check()).toBe(1);
+      const [review] = await strategyTasks();
+      const text = review!.description;
+      expect(text).toContain('- North star: "More people read the site."');
+      expect(text).toContain("  - readers: value now 140. Trend over the last 4 days: 7.5 a day.");
+      expect(text).toContain(`  - Goal ${goalId}: readers to 200 by ${dayAt(60)}. Approach: Two long pages each week. Value now: 140. Latest readings: 140 on ${dayAt(-1)}; 130 on ${dayAt(-2)}; 120 on ${dayAt(-3)}; 110 on ${dayAt(-4)}; 100 on ${dayAt(-5)}.`);
+      expect(text).toContain(`  - ${dayAt(-1)}: "The long page of this week" (workProductId ${after})`);
+      expect(text).not.toContain(before);
+      expect(text).not.toMatch(/behind|Status:|on pace/);
+      expectFactLines(text, "reviewing-the-strategy");
     });
   });
 });

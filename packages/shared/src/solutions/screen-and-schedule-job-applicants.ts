@@ -154,7 +154,7 @@ const definition: SolutionInput = {
     { slug: "keeping-hypotheses", roles: ["recruiter"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
     { slug: "planning-the-schedule-of-a-goal", roles: ["recruiter"] },
-    // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
+    // PRD 4.8: the lead reviews the strategy 2 times a week, or as often as the pacing of the team says.
     { slug: "reviewing-the-strategy", roles: ["recruiter"] },
     // Both roles that write to an applicant. The Screener never messages anybody.
     { slug: "answering-a-chat-message", roles: ["recruiter", "coordinator"] },

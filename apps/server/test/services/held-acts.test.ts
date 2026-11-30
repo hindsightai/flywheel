@@ -253,37 +253,37 @@ describe("change_pacing", () => {
   it("a second ask while one waits keeps both keys and the first reason, and the detail names each agent", async () => {
     await guardrail("change_pacing");
     expect((await change(lead, { planAheadDays: 21 }, "The review needs three weeks.")).status).toBe(202);
-    expect((await change(writer, { reviewEveryDays: 14 }, "The numbers move fast.")).status).toBe(202);
+    expect((await change(writer, { reviewsPerWeek: 3 }, "The numbers move fast.")).status).toBe(202);
     const held = await requestsFor("change_pacing");
     expect(held).toHaveLength(1);
     const payload = held[0]!.payload as { detail: string; effect: unknown };
     expect(payload.effect).toMatchObject({
-      change: { planAheadDays: 21, reviewEveryDays: 14 },
+      change: { planAheadDays: 21, reviewsPerWeek: 3 },
       asks: [
         { agentId: lead.id, change: { planAheadDays: 21 }, reason: "The review needs three weeks." },
-        { agentId: writer.id, change: { reviewEveryDays: 14 }, reason: "The numbers move fast." },
+        { agentId: writer.id, change: { reviewsPerWeek: 3 }, reason: "The numbers move fast." },
       ],
     });
     expect(payload.detail).toContain("Editor asks to set Days the team plans ahead to 21. The reason: The review needs three weeks.");
-    expect(payload.detail).toContain("Writer asks to set Days between strategy reviews to 14. The reason: The numbers move fast.");
+    expect(payload.detail).toContain("Writer asks to set Times a week the lead reviews the strategy to 3. The reason: The numbers move fast.");
   });
 
   it("two asks at the same time give one request with both keys", async () => {
     await guardrail("change_pacing");
-    const [a, b] = await Promise.all([change(lead, { planAheadDays: 21 }), change(writer, { reviewEveryDays: 14 })]);
+    const [a, b] = await Promise.all([change(lead, { planAheadDays: 21 }), change(writer, { reviewsPerWeek: 3 })]);
     expect([a.status, b.status]).toEqual([202, 202]);
     const held = await requestsFor("change_pacing");
     expect(held).toHaveLength(1);
-    expect(held[0]!.payload).toMatchObject({ effect: { change: { planAheadDays: 21, reviewEveryDays: 14 } } });
+    expect(held[0]!.payload).toMatchObject({ effect: { change: { planAheadDays: 21, reviewsPerWeek: 3 } } });
   });
 
   it("the yes keeps a value the boss set between the ask and the yes", async () => {
     await guardrail("change_pacing");
     expect((await change(lead, { planAheadDays: 21 })).status).toBe(202);
-    expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pacing: { reviewEveryDays: 14 } })).status).toBe(200);
+    expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pacing: { reviewsPerWeek: 3 } })).status).toBe(200);
     const [request] = await requestsFor("change_pacing");
     expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
-    expect(await pacingRow()).toEqual({ reviewEveryDays: 14, planAheadDays: 21 });
+    expect(await pacingRow()).toEqual({ reviewsPerWeek: 3, planAheadDays: 21 });
   });
 
   it("with the guardrail dropped the change happens at once, and other stored values stay", async () => {
@@ -309,9 +309,9 @@ describe("change_pacing", () => {
     expect(await requestsFor("change_pacing")).toHaveLength(1);
     const rule = (await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))).find((r) => r.act === "change_pacing")!;
     await ctx.services.rules.drop(companyId, rule.id, person());
-    const res = await change(writer, { reviewEveryDays: 14 });
+    const res = await change(writer, { reviewsPerWeek: 3 });
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(pacingOf(await pacingRow())).toMatchObject({ planAheadDays: 21, reviewEveryDays: 14 });
+    expect(pacingOf(await pacingRow())).toMatchObject({ planAheadDays: 21, reviewsPerWeek: 3 });
   });
 
   it("refuses an agent of another team, and a value out of range", async () => {

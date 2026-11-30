@@ -861,6 +861,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
   runtime.registerPhase("outcome-daily", { everyMs: 3_600_000, run: (now) => outcomeLoop.daily(now).then(() => undefined) });
+  // The strategy review of each running function opens when its time passed. The time is a part of a week, so the check runs each hour.
+  runtime.registerPhase("strategy-reviews", { everyMs: 3_600_000, run: (now) => outcomeLoop.reviewStrategies(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
   runtime.registerPhase("rule-send-out-overdue", { everyMs: 60_000, run: (now) => ruleHolds.sendOutOverdue(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.

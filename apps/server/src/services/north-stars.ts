@@ -118,11 +118,11 @@ export function trendOf(series: ReadonlyArray<{ day: string; value: number }>): 
 }
 
 /**
- * The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). One entry
- * for each measure, in order. The day comes from the first measure.
+ * The values of one north star at `now`, from settled readings (PRD 4.1). One entry for each measure, in order. The
+ * day comes from the first measure. The trend covers the last `days`, else the function's `trendDays`.
  */
-export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKeys">, now: Date): Promise<NorthStarValues> {
-  const { trendDays } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
+export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKeys">, now: Date, days?: number): Promise<NorthStarValues> {
+  const trendDays = days ?? pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing).trendDays;
   let day = dayIn("UTC", now);
   const measures: NorthStarValues["measures"] = [];
   for (const [index, measureKey] of northStar.measureKeys.entries()) {

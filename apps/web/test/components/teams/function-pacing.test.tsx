@@ -38,6 +38,13 @@ describe("The pacing of a function", () => {
     for (const gone of ["Readings before a goal has a pace", "Share of the gap under which a goal is far behind", "Days a goal is behind before a strategy review"]) {
       expect(within(group).queryByLabelText(gone)).toBeNull();
     }
+    // The boss sets how often the lead reviews the strategy as times a week. The 2 settings in days are gone.
+    const reviews = within(group).getByLabelText("Times a week the lead reviews the strategy");
+    expect(reviews).toHaveValue(2);
+    expect(reviews).toHaveAccessibleDescription("Default: 2");
+    for (const gone of ["Days between strategy reviews", "Fewest days between two strategy reviews"]) {
+      expect(within(group).queryByLabelText(gone)).toBeNull();
+    }
     expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
   });
 

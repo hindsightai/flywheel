@@ -175,7 +175,7 @@ const definition: SolutionInput = {
     { slug: "keeping-hypotheses", roles: ["editor"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
     { slug: "planning-the-schedule-of-a-goal", roles: ["editor"] },
-    // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
+    // PRD 4.8: the lead reviews the strategy 2 times a week, or as often as the pacing of the team says.
     { slug: "reviewing-the-strategy", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     // Both roles that read a page in the browser this product runs.

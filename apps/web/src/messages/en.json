@@ -5175,8 +5175,7 @@
       "maxPlanReasons": "Most result checks named in one plan task",
       "measureWindowDays": "Days in the window of a measure",
       "trendDays": "Days of the trend",
-      "reviewEveryDays": "Days between strategy reviews",
-      "reviewGapDays": "Fewest days between two strategy reviews",
+      "reviewsPerWeek": "Times a week the lead reviews the strategy",
       "decisionWindowDays": "Days before and after a decision that the server compares",
       "outcomePromptChars": "Most characters of the north star and the goals in a prompt"
     },

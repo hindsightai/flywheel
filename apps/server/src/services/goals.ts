@@ -254,17 +254,23 @@ export async function endGoalWithin(tx: Executor, companyId: string, goalId: str
 export const hasCompoundLine = (goal: Pick<GoalRow, "startValue" | "target" | "shape">): boolean => goal.shape === "compound" && goal.startValue > 0 && goal.target > 0;
 
 /**
- * The numbers of the measure of a goal now: its value from settled readings, and its newest reading. The lead and the
- * boss judge the goal from them. The server does not.
+ * The value of the measure of a goal now, from settled readings, and its newest readings, the newest first, at most
+ * `limit`. The lead and the boss judge the goal from them. The server does not.
  */
-export async function goalNumbers(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date): Promise<Pick<GoalRead, "current" | "latestReading">> {
+export async function goalReadings(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date, limit: number): Promise<{ current: number | null; readings: Array<NonNullable<GoalRead["latestReading"]>> }> {
   const loaded = await measureValues(db, companyId, row.businessFunctionId, row.measureKey);
-  if (!loaded) return { current: null, latestReading: null };
-  const newest = loaded.readings.filter((reading) => reading.readAt.getTime() <= now.getTime()).reduce<(typeof loaded.readings)[number] | null>((latest, reading) => (latest && latest.readAt >= reading.readAt ? latest : reading), null);
+  if (!loaded) return { current: null, readings: [] };
+  const newest = loaded.readings.filter((reading) => reading.readAt.getTime() <= now.getTime()).sort((a, b) => b.readAt.getTime() - a.readAt.getTime()).slice(0, limit);
   return {
     current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)),
-    latestReading: newest ? { value: newest.value, readAt: newest.readAt.toISOString(), early: isEarly(newest.workProduct, newest.readAt) } : null,
+    readings: newest.map((reading) => ({ value: reading.value, readAt: reading.readAt.toISOString(), early: isEarly(reading.workProduct, reading.readAt) })),
   };
+}
+
+/** The numbers of the measure of a goal now: its value from settled readings, and its newest reading. */
+export async function goalNumbers(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date): Promise<Pick<GoalRead, "current" | "latestReading">> {
+  const { current, readings } = await goalReadings(db, companyId, row, now, 1);
+  return { current, latestReading: readings[0] ?? null };
 }
 
 /** The numbers of a goal that does not run. */

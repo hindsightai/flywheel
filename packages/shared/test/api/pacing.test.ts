@@ -55,7 +55,7 @@ describe("the organization's settings", () => {
 describe("the words of the settings", () => {
   it("name every setting, and a change reads in the order of the labels", () => {
     expect(Object.keys(PACING_LABELS).sort()).toEqual(Object.keys(PACING_DEFAULTS).sort());
-    expect(pacingWords({ reviewEveryDays: 14, planAheadDays: 21 })).toBe("Days the team plans ahead to 21, Days between strategy reviews to 14");
+    expect(pacingWords({ reviewsPerWeek: 3, planAheadDays: 21 })).toBe("Days the team plans ahead to 21, Times a week the lead reviews the strategy to 3");
   });
 
   it("a setting of the time the server judged a goal is no setting now, and a stored value of one is dropped", () => {
@@ -64,5 +64,16 @@ describe("the words of the settings", () => {
       expect(pacingOf({ [key]: 5 }), key).not.toHaveProperty(key);
       expect(mergePacing(PacingChange, { [key]: 5, planAheadDays: 21 }, {}), key).toEqual({ planAheadDays: 21 });
     }
+  });
+
+  it("the days between 2 strategy reviews are no setting now, a stored value of one is dropped, and the default is 2 reviews a week", () => {
+    for (const key of ["reviewEveryDays", "reviewGapDays"]) {
+      expect(PacingChange.safeParse({ [key]: 28 }).success, key).toBe(false);
+      expect(pacingOf({ [key]: 28 }), key).not.toHaveProperty(key);
+      expect(mergePacing(PacingChange, { [key]: 28, planAheadDays: 21 }, {}), key).toEqual({ planAheadDays: 21 });
+    }
+    expect(pacingOf({ reviewEveryDays: 28, reviewGapDays: 14 }).reviewsPerWeek).toBe(2);
+    expect(PacingChange.safeParse({ reviewsPerWeek: 7 }).success).toBe(true);
+    expect(PacingChange.safeParse({ reviewsPerWeek: 8 }).success).toBe(false);
   });
 });
