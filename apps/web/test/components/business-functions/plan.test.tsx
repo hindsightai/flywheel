@@ -397,6 +397,24 @@ describe("The plan request", () => {
     expect(screen.queryByRole("button", { name: /Changes since/ })).toBeNull();
   });
 
+  it("gives the lead's note on the first plan as it is, because revision 1 changed nothing", async () => {
+    mockFetch(planRoutes({ revisions: start().slice(0, 1) }).routes);
+    renderWithProviders(<InteractionCard interaction={planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 1, title: "Plan", body: body("Process 1."), previousBody: null } } })} companyId={ids.company} />, { company: company() });
+    const subject = screen.getByTestId("plan-subject");
+    expect(await within(subject).findByText("The first plan, from the setup answers.")).toBeInTheDocument();
+    expect(subject).not.toHaveTextContent("Why it changed");
+  });
+
+  it("shows no line about a reason on the first plan when the lead gave no note", async () => {
+    mockFetch(planRoutes({ revisions: [revisionOf(1)] }).routes);
+    renderWithProviders(<InteractionCard interaction={planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 1, title: "Plan", body: body("Process 1."), previousBody: null } } })} companyId={ids.company} />, { company: company() });
+    const subject = screen.getByTestId("plan-subject");
+    expect(await within(subject).findByText("Process 1.")).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/revisions"), expect.anything()));
+    expect(within(subject).queryByTestId("plan-subject-reason")).toBeNull();
+    expect(subject).not.toHaveTextContent("No reason given.");
+  });
+
   it("accepts the plan from a button that names the act", async () => {
     const calls = renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2.") } } }));
     fireEvent.click(screen.getByRole("button", { name: "Accept the plan" }));

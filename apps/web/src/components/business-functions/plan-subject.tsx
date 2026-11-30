@@ -15,9 +15,9 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
  * Task 9.5: the plan a request asks the person to accept, in full.
  *
  * Accepting it starts the work, so the card shows the whole plan with no height cap. The header names the act.
- * The team's reason for the revision comes next, and a sticky index of the headings stays in view while the
- * person reads. A revision of an earlier plan also shows what changed, heading by heading. The decision
- * bar at the foot of the window holds the buttons.
+ * The team's reason for the revision comes next, from revision 2 on, and a sticky index of the headings stays in
+ * view while the person reads. A revision of an earlier plan also shows what changed, heading by heading. The
+ * decision bar at the foot of the window holds the buttons.
  */
 export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubjectData; act?: string | null | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("plan");
@@ -27,6 +27,10 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
   // The reason is stored on the revision. The plan page reads it from the same place.
   const revisions = useRevisions(company.id, subject.documentId);
   const revision = revisions.data?.find((row) => row.revisionNumber === subject.revisionNumber);
+  // Revision 1 changed nothing, so its note stands as the lead wrote it, and a first plan with no note has no line.
+  const firstPlan = subject.revisionNumber === 1;
+  const changeReason = revision?.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason");
+  const reason = !revision ? null : firstPlan ? revision.summary : changeReason;
   const tab = (name: "plan" | "changes", label: string) => (
     <button
       type="button"
@@ -62,9 +66,9 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
           </div>
         ) : null}
       </div>
-      {revision ? (
+      {reason ? (
         <p data-testid="plan-subject-reason" className="rounded-md bg-muted/60 px-3 py-2 text-[12.5px] leading-[18px] text-foreground">
-          {revision.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason")}
+          {reason}
         </p>
       ) : null}
       {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
