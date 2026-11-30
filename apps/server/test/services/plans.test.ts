@@ -388,6 +388,48 @@ describe("accepting the plan opens the work", () => {
     expect(again.payload.subject).toMatchObject({ revisionNumber: 2, body: aPlan("with a checker") });
   });
 
+  /**
+   * Run of 2026-11-30: the lead wrote the plan 2 times before it asked, and the first card that the boss saw said
+   * "revision 2", "Changes since revision 1" and "Why it changed".
+   */
+  it("compares the plan on the card with the revision that the boss last decided on, and with nothing before the first decision", async () => {
+    const { writePlan, requestApproval, lead, planTask, made, auth, plan } = await aTeamFromNothing();
+    const subject = async () => (await plan()).request.payload.subject;
+    await writePlan({ body: aPlan("one"), reason: "First version." });
+    await writePlan({ body: aPlan("two"), reason: "A line is worded again." });
+    const request = await (await requestApproval()).json();
+    // The boss saw no revision before this one.
+    expect(request.payload.subject).toMatchObject({ revisionNumber: 2, body: aPlan("two"), previousBody: null, previousRevisionNumber: null });
+    expect(request.payload.detail).toMatch(/^Nobody is hired before you accept it/);
+    // The lead writes again while the card waits. The boss decided on nothing yet.
+    await writePlan({ body: aPlan("three"), reason: "Another line is worded again." });
+    expect(await subject()).toMatchObject({ revisionNumber: 3, previousBody: null, previousRevisionNumber: null });
+
+    await ctx.services.interactions.requestChange(companyId, request.id, { note: "Add an independent check of each claim." }, by());
+    await writePlan({ body: aPlan("four"), reason: "The boss asked for a check." });
+    await writePlan({ body: aPlan("five"), reason: "A line is worded again." });
+    const later = await startRun(ctx, companyId, lead, planTask.id, "commented");
+    const ask = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, boundAgent(auth.authorization!.replace("Bearer ", ""), later.id));
+    // The boss asked for a change to revision 3, so the card compares revision 5 with revision 3.
+    const sentAgain = (await (await ask()).json()).payload;
+    expect(sentAgain.subject).toMatchObject({ revisionNumber: 5, body: aPlan("five"), previousBody: aPlan("three"), previousRevisionNumber: 3 });
+    expect(sentAgain.detail).toMatch(/^Revision 5\. Nobody is hired before you accept it/);
+    // A write and a second ask while the card waits keep the revision that the boss decided on.
+    await writePlan({ body: aPlan("six"), reason: "A third line is worded again." });
+    expect(await subject()).toMatchObject({ revisionNumber: 6, previousBody: aPlan("three"), previousRevisionNumber: 3 });
+    expect((await (await ask()).json()).payload.subject).toMatchObject({ revisionNumber: 6, previousBody: aPlan("three"), previousRevisionNumber: 3 });
+  });
+
+  it("keeps what the card compares with when the lead asks again and wrote no new revision after the boss asked for a change", async () => {
+    const { writePlan, requestApproval, lead, planTask, made, auth } = await aTeamFromNothing();
+    await writePlan({ body: aPlan("one"), reason: "First version." });
+    const request = await (await requestApproval()).json();
+    await ctx.services.interactions.requestChange(companyId, request.id, { note: "Say why." }, by());
+    const later = await startRun(ctx, companyId, lead, planTask.id, "commented");
+    const again = await (await ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, boundAgent(auth.authorization!.replace("Bearer ", ""), later.id))).json();
+    expect(again.payload.subject).toMatchObject({ revisionNumber: 1, previousBody: null, previousRevisionNumber: null });
+  });
+
   /** The lead's key bound to a supervision run, which has no task. */
   async function fromARunWithNoTask(team: Awaited<ReturnType<typeof aTeamFromNothing>>) {
     const run = await startRun(ctx, companyId, team.lead, null, "supervision");

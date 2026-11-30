@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import type { Actor, BusinessFunction, BusinessFunctionPlan } from "@hindsight-os/shared";
+import { ApprovePayload, type Actor, type BusinessFunction, type BusinessFunctionPlan } from "@hindsight-os/shared";
 import { SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { usePlan } from "@/lib/api/business-functions";
@@ -148,17 +148,38 @@ function SeeChanges({ fn }: { fn: Pick<BusinessFunction, "slug"> }) {
   );
 }
 
-/** The last change in one line: when, who made it, then its reason. A revision number meant nothing to the person. */
+/**
+ * True when the person decided on a revision of the plan: accepted one, or asked for a change to one. Before that
+ * the person saw no earlier plan, so nothing changed for them, also when the lead wrote the plan several times.
+ */
+export function decidedOnARevision(plan: BusinessFunctionPlan): boolean {
+  if (plan.acceptedRevisionNumber !== null || plan.request?.status === "change_requested") return true;
+  const subject = ApprovePayload.safeParse(plan.request?.payload).data?.subject;
+  return subject?.kind === "plan" && subject.previousRevisionNumber !== null;
+}
+
+/**
+ * The last change in one line: when, who made it, then its reason. A revision number meant nothing to the person.
+ * Before the person decided on a revision, the line says who wrote the plan and when, then the lead's note as it is.
+ */
 export function LastRevision({ plan }: { plan: BusinessFunctionPlan }) {
   const company = useCompany();
   const t = useTranslations("plan");
   const authorLabel = useAuthorLabel(company.id);
   const revision = plan.document?.currentRevision;
   if (!revision) return null;
+  const who = { author: authorLabel(revision.author), time: formatDateTime(revision.createdAt) };
   return (
     <p data-testid="plan-last-revision" className="text-[12px] text-muted-foreground">
-      {t("lastChange", { author: authorLabel(revision.author), time: formatDateTime(revision.createdAt) })}{" "}
-      {revision.summary ? t("reason", { reason: firstSentence(revision.summary) }) : t("noReason")}
+      {decidedOnARevision(plan) ? (
+        <>
+          {t("lastChange", who)} {revision.summary ? t("reason", { reason: firstSentence(revision.summary) }) : t("noReason")}
+        </>
+      ) : (
+        <>
+          {t("written", who)} {revision.summary ? firstSentence(revision.summary) : null}
+        </>
+      )}
     </p>
   );
 }
@@ -254,7 +275,7 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
               {planSummary(revision.body) || t("noSummary")}
             </p>
             <div data-testid="plan-why" className="flex flex-col gap-1 rounded-lg bg-muted/60 px-4 py-3">
-              <span className="text-[12px] font-semibold text-foreground">{t("whyChanged")}</span>
+              {decidedOnARevision(plan.data) ? <span className="text-[12px] font-semibold text-foreground">{t("whyChanged")}</span> : null}
               <LastRevision plan={plan.data} />
             </div>
             <div className="flex justify-end">

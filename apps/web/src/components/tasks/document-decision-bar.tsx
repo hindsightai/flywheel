@@ -11,7 +11,7 @@ import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decis
 
 /**
  * What accepting a plan starts, in one or two sentences: the revision, the agents the team lead hires next, and
- * whether each hire comes back to the person.
+ * whether each hire comes back to the person. The first plan that the person decides on gives no revision.
  *
  * The agents are the list the lead gave the server with the plan. A hire waits for the person only when a rule of
  * theirs holds `hire_agent`; the server holds no hire on its own. Until the rules load, the sentence is the revision.
@@ -22,12 +22,12 @@ function usePlanDetail(requested: RequestedDocument, companyId: string): string 
   const subject = requested.subject?.kind === "plan" ? requested.subject : null;
   const rules = useRules(companyId, subject?.businessFunctionId ?? null, subject !== null);
   if (!subject) return null;
-  const revision = t("revision", { n: subject.revisionNumber });
+  const revision = subject.previousRevisionNumber === null ? null : t("revision", { n: subject.revisionNumber });
   if (!rules.data) return revision;
   const names = subject.hires.map((hire) => hire.name);
   const held = rules.data.items.some((rule) => rule.act === "hire_agent" && rule.status === "active" && rule.retiredAt === null);
   const hires = names.length > 0 ? t("hires", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(names) }) : t("noHires");
-  return `${revision} ${hires} ${held ? t("eachHireAsks") : t("noRuleAsks")}`;
+  return [revision, hires, held ? t("eachHireAsks") : t("noRuleAsks")].filter(Boolean).join(" ");
 }
 
 /** The id of the bar's approve button. The task page's skip link moves the focus to it. */

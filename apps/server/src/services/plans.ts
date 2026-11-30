@@ -191,6 +191,9 @@ async function newestRequest(db: Executor, companyId: string, businessFunctionId
   return row ?? null;
 }
 
+/** The statuses of a request that the boss decided on. */
+const DECIDED: readonly string[] = ["change_requested", "accepted", "rejected"];
+
 export interface PlanServiceDeps {
   db: Database;
   log: Logger;
@@ -214,24 +217,41 @@ export function createPlanService(deps: PlanServiceDeps) {
     return (await documentRepo.listDocumentsByOwner(ex, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key) ?? null;
   }
 
+  /**
+   * The revision that the card compares the plan with: the one that the boss last decided on. The newest request
+   * holds it. A request that the boss decided on showed that revision. A request that still waits, or that the boss
+   * decided on at the current revision, keeps the revision it compared with. Null before the first decision.
+   *
+   * Run of 2026-11-30: the lead wrote the plan 2 times before it asked. The card compared revision 2 with revision 1,
+   * which the boss never saw.
+   */
+  async function decidedRevisionOf(companyId: string, businessFunctionId: string, documentId: string, currentNumber: number, ex: Executor) {
+    const request = await newestRequest(ex, companyId, businessFunctionId);
+    const shown = (request?.payload as { subject?: { kind?: string; revisionNumber?: number; previousRevisionNumber?: number | null } } | undefined)?.subject;
+    if (!request || shown?.kind !== "plan" || shown.revisionNumber === undefined) return null;
+    const decided = DECIDED.includes(request.status) && shown.revisionNumber !== currentNumber;
+    const number = decided ? shown.revisionNumber : (shown.previousRevisionNumber ?? null);
+    return number === null ? null : documentRepo.findRevisionByNumber(ex, companyId, documentId, number);
+  }
+
   /** What the plan card shows and what a yes accepts: the current revision of the plan, and the rule that holds it. */
   async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor = db, rule: RuleRow | null = null): Promise<ApprovePayload> {
     const doc = await planDocument(companyId, fn.pipelineId, ex);
     const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
     // A plan with headings and no text counts as no plan.
     if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
-    const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
+    const previous = await decidedRevisionOf(companyId, fn.id, doc.id, revision.revisionNumber, ex);
     const star = await activeNorthStarOf(ex, companyId, fn.id);
     const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
       detail: rule
-        ? `Revision ${revision.revisionNumber}. Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
+        ? `${previous ? `Revision ${revision.revisionNumber}. ` : ""}Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
         : `Revision ${revision.revisionNumber}.`,
       effect,
       ...(rule ? { ruleId: rule.id } : {}),
-      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, northStar: star ? await northStarShown(ex, fn.id, star) : null, hires: fn.planHires ?? [] },
+      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, previousRevisionNumber: previous?.revisionNumber ?? null, northStar: star ? await northStarShown(ex, fn.id, star) : null, hires: fn.planHires ?? [] },
     };
   }
 

@@ -66,7 +66,7 @@ const start = (): DocumentRevision[] => [
 ];
 
 const planRequest = (overrides: Partial<TaskInteraction> = {}): TaskInteraction =>
-  interaction({ kind: "approve", title: "Accept the plan", payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2.") } }, ...overrides });
+  interaction({ kind: "approve", title: "Accept the plan", payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2."), previousRevisionNumber: 2 } }, ...overrides });
 
 /** The plan, its document and its revisions, with a store the writes change, so a refresh shows what the server holds now. */
 function planRoutes(options: { revisions?: DocumentRevision[]; plan?: Partial<BusinessFunctionPlan> } = {}): { routes: MockRoute[]; calls: () => DocumentRevision[] } {
@@ -165,6 +165,22 @@ describe("The plan on the business function page", () => {
     // The plan comes before the numbers, and the old strategy block is gone.
     expect(block.compareDocumentPosition(screen.getByTestId("kpi-tiles")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("The strategy the team follows")).toBeNull();
+  });
+
+  it("says who wrote the plan and when, with the lead's note as it is, before the boss decided on a revision", async () => {
+    const first = planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 2, title: "Plan", body: body("Process 2."), previousBody: null, previousRevisionNumber: null } } });
+    renderPage(planRoutes({ revisions: start().slice(0, 2), plan: { acceptedAt: null, acceptedRevisionNumber: null, request: first } }).routes);
+    const block = await screen.findByTestId("plan-block");
+    await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Written Oct 22, 2026.*, by Casey Morgan\. Two videos a day move the views most\.$/));
+    expect(block).not.toHaveTextContent("Why the plan changed");
+    expect(block).not.toHaveTextContent("Last change");
+  });
+
+  it("says why the plan changed after the boss asked for a change to a revision", async () => {
+    renderPage(planRoutes({ plan: { acceptedAt: null, acceptedRevisionNumber: null, request: planRequest() } }).routes);
+    const block = await screen.findByTestId("plan-block");
+    await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Last change Oct 23, 2026.*, by Casey Morgan\. Reason: Answer the hook by 8 seconds\.$/));
+    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
   });
 
   it("says the plan waits for the person's approval and links the request", async () => {
@@ -415,8 +431,39 @@ describe("The plan request", () => {
     expect(subject).not.toHaveTextContent("No reason given.");
   });
 
+  /** Run of 2026-11-30: the lead wrote the plan 2 times before it asked, and the boss never saw revision 1. */
+  it("draws the first plan that the boss sees as the plan, with the lead's note as it is, also when it is revision 2", async () => {
+    mockFetch(planRoutes({ revisions: start().slice(0, 2) }).routes);
+    renderWithProviders(<InteractionCard interaction={planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 2, title: "Plan", body: body("Process 2."), previousBody: null, previousRevisionNumber: null } } })} companyId={ids.company} />, { company: company() });
+    const subject = screen.getByTestId("plan-subject");
+    expect(within(subject).getByRole("heading", { name: "The plan" })).toBeInTheDocument();
+    expect(await within(subject).findByText("Two videos a day move the views most.")).toBeInTheDocument();
+    expect(subject).not.toHaveTextContent("revision 2");
+    expect(subject).not.toHaveTextContent("Why it changed");
+    expect(screen.queryByRole("button", { name: /Changes since/ })).toBeNull();
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept the plan. The team lead hires the team and starts the work.");
+  });
+
+  it("compares a later plan with the revision that the boss decided on, and gives the lead's reason for each revision since then", async () => {
+    mockFetch(planRoutes().routes);
+    renderWithProviders(<InteractionCard interaction={planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 1."), previousRevisionNumber: 1 } } })} companyId={ids.company} />, { company: company() });
+    const subject = screen.getByTestId("plan-subject");
+    expect(within(subject).getByText("The plan, revision 3")).toBeInTheDocument();
+    expect(await within(subject).findByText("Why it changed: Two videos a day move the views most. Answer the hook by 8 seconds.")).toBeInTheDocument();
+    fireEvent.click(within(subject).getByRole("button", { name: "Changes since revision 1" }));
+    const changed = within(screen.getByTestId("plan-subject-diff")).getByRole("region", { name: "The process for each measure" });
+    expect(within(changed).getByText("3.").tagName).toBe("INS");
+    expect(within(changed).getByText("1.").tagName).toBe("DEL");
+  });
+
+  it("gives a reason 1 time when the lead gave the same reason for 2 revisions", async () => {
+    mockFetch(planRoutes({ revisions: [revisionOf(1), revisionOf(2, { summary: "The boss asked for a check." }), revisionOf(3, { summary: "The boss asked for a check." })] }).routes);
+    renderWithProviders(<InteractionCard interaction={planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 1."), previousRevisionNumber: 1 } } })} companyId={ids.company} />, { company: company() });
+    expect(await within(screen.getByTestId("plan-subject")).findByText("Why it changed: The boss asked for a check.")).toBeInTheDocument();
+  });
+
   it("accepts the plan from a button that names the act", async () => {
-    const calls = renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2.") } } }));
+    const calls = renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2."), previousRevisionNumber: 2 } } }));
     fireEvent.click(screen.getByRole("button", { name: "Accept the plan" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
   });

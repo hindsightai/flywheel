@@ -15,22 +15,28 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
  * Task 9.5: the plan a request asks the person to accept, in full.
  *
  * Accepting it starts the work, so the card shows the whole plan with no height cap. The header names the act.
- * The team's reason for the revision comes next, from revision 2 on, and a sticky index of the headings stays in
- * view while the person reads. A revision of an earlier plan also shows what changed, heading by heading. The
- * decision bar at the foot of the window holds the buttons.
+ * A sticky index of the headings stays in view while the person reads. The decision bar at the foot of the window
+ * holds the buttons.
+ *
+ * The card compares the plan with the revision that the person last decided on. Before the first decision it
+ * compares with nothing: the header gives no revision number, the lead's note stands as the lead wrote it, and no
+ * view shows changes, also when the lead wrote the plan several times before it asked. After a decision the card
+ * gives the lead's reason for each revision since then, and what changed, heading by heading.
  */
 export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubjectData; act?: string | null | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("plan");
   const company = useCompany();
   const [view, setView] = useState<"plan" | "changes">("plan");
-  const changes = subject.previousBody !== null && view === "changes";
+  const decidedOn = subject.previousRevisionNumber;
+  const previous = decidedOn === null ? null : subject.previousBody;
   // The reason is stored on the revision. The plan page reads it from the same place.
   const revisions = useRevisions(company.id, subject.documentId);
   const revision = revisions.data?.find((row) => row.revisionNumber === subject.revisionNumber);
-  // Revision 1 changed nothing, so its note stands as the lead wrote it, and a first plan with no note has no line.
-  const firstPlan = subject.revisionNumber === 1;
-  const changeReason = revision?.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason");
-  const reason = !revision ? null : firstPlan ? revision.summary : changeReason;
+  // The lead can give 1 reason for 2 revisions. The card gives each reason 1 time, the oldest first.
+  const since = (revisions.data ?? []).filter((row) => decidedOn !== null && row.revisionNumber > decidedOn && row.revisionNumber <= subject.revisionNumber).sort((a, b) => a.revisionNumber - b.revisionNumber);
+  const reasons = [...new Set(since.map((row) => row.summary?.trim() ?? "").filter(Boolean))];
+  const changeReason = reasons.length > 0 ? t("whyItChanged", { reason: reasons.join(" ") }) : t("noReason");
+  const reason = !revision ? null : decidedOn === null ? revision.summary : changeReason;
   const tab = (name: "plan" | "changes", label: string) => (
     <button
       type="button"
@@ -47,7 +53,7 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
     <div className="flex min-w-0 flex-col gap-3" data-testid="plan-subject">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
+          <h3 className="text-[13px] font-semibold text-foreground">{decidedOn === null ? t("subjectTitleFirst") : t("subjectTitle", { n: subject.revisionNumber })}</h3>
           {tests === undefined ? null : (
             <p data-testid="plan-subject-tests" className="text-[12px] leading-[17px] text-muted-foreground">
               {tests ? t("teamTests") : t("teamDoesNotTest")}
@@ -59,10 +65,10 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
             </p>
           ) : null}
         </div>
-        {subject.previousBody !== null ? (
+        {previous !== null ? (
           <div className="flex flex-wrap gap-1" role="group" aria-label={t("subjectViews")}>
             {tab("plan", t("viewPlan"))}
-            {tab("changes", t("viewChanges", { n: subject.revisionNumber - 1 }))}
+            {tab("changes", t("viewChanges", { n: decidedOn! }))}
           </div>
         ) : null}
       </div>
@@ -71,7 +77,7 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
           {reason}
         </p>
       ) : null}
-      {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
+      {previous !== null && view === "changes" ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={previous} /> : <PlanBody body={subject.body} />}
     </div>
   );
 }

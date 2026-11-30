@@ -35,7 +35,8 @@ export const ApprovalSubject = z
     z.object({ kind: z.literal("document"), title: Title, body: z.string().max(500000), previousBody: z.string().max(500000).nullable().default(null), documentId: Id.nullable().default(null) }),
     /**
      * Part 9, Task 9.3: a business function's plan, as the revision the lead asks the person to accept. The previous
-     * body is the revision before it, so the web can mark what changed.
+     * body is the revision that the person last decided on, with its number, so the web can mark what changed since
+     * then. Both are null before the first decision, also when the lead wrote the plan several times before it asked.
      */
     z.object({
       kind: z.literal("plan"),
@@ -45,6 +46,7 @@ export const ApprovalSubject = z
       title: Title,
       body: z.string().max(500000),
       previousBody: z.string().max(500000).nullable().default(null),
+      previousRevisionNumber: z.number().int().min(1).nullable().default(null),
       /** The north star the boss confirmed, which the plan serves. Null on a request made before the card showed it. */
       northStar: NorthStarShown.nullable().default(null),
       /** The agents the lead hires next, as the lead gave them with the plan. Each has the name the card shows. */

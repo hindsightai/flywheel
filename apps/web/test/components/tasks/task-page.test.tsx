@@ -760,7 +760,7 @@ describe("TaskPage", () => {
           title: "Accept the plan of SEO content",
           detail: "Revision 2. Nobody is hired before you accept it.",
           effect: { kind: "accept_plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionId: ids.revision2 },
-          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 2, title: "Plan", body: planBody, previousBody: "# The plan\n\nAn older line.", northStar: { statement: "More readers find the site.", body: null, measures: [{ key: "clicks", name: "Clicks from search" }] }, hires: [{ role: "researcher", name: "Researcher" }, { role: "reviewer", name: "Reviewer" }] },
+          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 2, title: "Plan", body: planBody, previousBody: "# The plan\n\nAn older line.", previousRevisionNumber: 1, northStar: { statement: "More readers find the site.", body: null, measures: [{ key: "clicks", name: "Clicks from search" }] }, hires: [{ role: "researcher", name: "Researcher" }, { role: "reviewer", name: "Reviewer" }] },
         },
       });
     const routes = (request = plan()) => [
@@ -788,6 +788,16 @@ describe("TaskPage", () => {
       open();
       const bar = await screen.findByTestId("decision-bar");
       expect(await within(bar).findByText("Revision 2. Next the team lead hires Researcher and Reviewer. Each hire comes back to you as its own approval.")).toBeInTheDocument();
+    });
+
+    it("gives no revision number on the first plan that the boss sees, also when the lead wrote it 2 times", async () => {
+      const request = plan();
+      const subject = { ...(request.payload as { subject: Record<string, unknown> }).subject, previousBody: null, previousRevisionNumber: null };
+      mockFetch(routes({ ...request, payload: { ...(request.payload as object), subject } }));
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      expect(await within(bar).findByText("Next the team lead hires Researcher and Reviewer. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
+      expect(bar).not.toHaveTextContent("Revision 2");
     });
 
     it("reads no hire from the text of the plan when the lead gave no list", async () => {

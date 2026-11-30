@@ -31,7 +31,8 @@ export function approvalAct(subject: ApprovalSubject, formatAt: (iso: string) =>
         ? { key: "act.postNow", values: { excerpt: excerpt(subject.body), account: subject.account } }
         : { key: "act.postAt", values: { excerpt: excerpt(subject.body), account: subject.account, at: formatAt(subject.scheduledAt) } };
     case "plan":
-      return subject.previousBody === null ? { key: "act.plan", values: {} } : { key: "act.planRevision", values: { n: subject.revisionNumber } };
+      // The person decided on no revision yet, so this is the plan, whatever its number.
+      return subject.previousRevisionNumber === null ? { key: "act.plan", values: {} } : { key: "act.planRevision", values: { n: subject.revisionNumber } };
     case "document":
       return { key: subject.previousBody === null ? "act.document" : "act.documentRevision", values: { title: subject.title } };
     case "task_action":
