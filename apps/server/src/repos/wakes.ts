@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, not, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, type Executor } from "@hindsight-os/db";
 import type { WakeupRequest } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -53,14 +53,19 @@ export async function findWake(db: Executor, id: string): Promise<WakeRow | null
   return row ?? null;
 }
 
+/** A wake the agent booked on the task for a time after `now` (schedule_wake). A wake the scheduler parked carries a refusal and is not one. */
+const bookedAfter = (now: Date) => and(eq(agentWakeupRequests.reason, "scheduled"), isNull(agentWakeupRequests.refusedCode), gt(agentWakeupRequests.notBefore, now));
+
 /**
  * The oldest pending wake of the agent on the task.
  *
  * `lock` takes the row for this transaction and skips a row another transaction holds. Run six: a comment held its
  * task's key-share lock and waited for the pending wake. The scheduler held that wake and waited for the task. A
  * caller that folds a wake into the row passes `lock`, and files its own wake when the row is held.
+ *
+ * `dueBy` leaves out a wake the agent booked for a time after it. A wake folded into that one would wait for its time.
  */
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean } = {}): Promise<WakeRow | null> {
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean; dueBy?: Date } = {}): Promise<WakeRow | null> {
   const query = db
     .select()
     .from(agentWakeupRequests)
@@ -70,12 +75,23 @@ export async function findPendingWakeForTask(db: Executor, companyId: string, ag
         eq(agentWakeupRequests.agentId, agentId),
         eq(agentWakeupRequests.taskId, taskId),
         eq(agentWakeupRequests.status, "pending"),
+        options.dueBy ? not(bookedAfter(options.dueBy)!) : undefined,
       ),
     )
     .orderBy(asc(agentWakeupRequests.createdAt))
     .limit(1);
   const [row] = options.lock ? await query.for("update", { skipLocked: true }) : await query;
   return row ?? null;
+}
+
+/** The pending wakes the agent booked on the task for a time after `now`, oldest first, taken for this transaction. A row another transaction holds is skipped. */
+export async function lockBookedWakesForTask(tx: Executor, companyId: string, agentId: string, taskId: string, now: Date): Promise<WakeRow[]> {
+  return tx
+    .select()
+    .from(agentWakeupRequests)
+    .where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId), eq(agentWakeupRequests.taskId, taskId), eq(agentWakeupRequests.status, "pending"), bookedAfter(now)))
+    .orderBy(asc(agentWakeupRequests.createdAt))
+    .for("update", { skipLocked: true });
 }
 
 export async function bumpCoalesced(db: Executor, id: string, payload: Record<string, unknown>): Promise<void> {

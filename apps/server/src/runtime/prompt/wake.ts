@@ -62,6 +62,16 @@ function decisionLines(reason: WakeReason, payload: Record<string, unknown>): st
   return lines;
 }
 
+/** The wakes the agent booked on the task that this run replaced. The run came first, so none of them runs at its time. */
+function bookedWakeLines(payload: Record<string, unknown>): string[] {
+  const lines: string[] = [];
+  for (const booked of Array.isArray(payload.bookedWakes) ? (payload.bookedWakes as Array<Record<string, unknown>>) : []) {
+    lines.push(`- You booked a wake on this task for ${String(booked.at ?? "a later time")}. This run came first, so that wake is cancelled.`);
+    if (typeof booked.note === "string" && booked.note.trim()) lines.push("Your note on that wake:", fence(booked.note));
+  }
+  return lines;
+}
+
 /** Why the run started, and what looks stuck. */
 export function wakeSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
@@ -75,6 +85,7 @@ export function wakeSection(input: PromptInput): string[] {
   lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
+  lines.push(...bookedWakeLines(payload));
   if (input.wakeReason === "supervision") {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];
     lines.push("", "## What looks stuck");

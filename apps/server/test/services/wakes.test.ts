@@ -228,6 +228,91 @@ describe("wake enqueue", () => {
     expect(told.map((w) => w.taskId)).toEqual([parent.id]);
   });
 
+  /**
+   * 2026-11-30: a lead waited for the boss and booked a wake for the next day. The boss's answer, a comment and the
+   * Wake button were each folded into that wake, so nothing ran until the next day.
+   */
+  describe("a wake the agent booked for a later time", () => {
+    const tomorrow = () => new Date(Date.now() + 24 * 3600_000);
+    async function waiting() {
+      const agent = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer", harness: { kind: "fake", config: {} } });
+      const task = await createTask(ctx, companyId, { title: "Write the plan", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });
+      await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+      const booked = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason: "scheduled", detail: "run-1", requestedBy: { kind: "agent", id: agent.id }, payload: { note: "Look again." }, notBefore: tomorrow() });
+      if (booked.kind !== "enqueued") throw new Error(`the booked wake was ${booked.kind}`);
+      return { agent, task, booked: booked.wake };
+    }
+    const reasonOf = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()).blockedReason;
+
+    it("does not hold a person's comment: the comment's wake is due now, the booked wake is folded into it, and a run starts", async () => {
+      const { agent, task, booked } = await waiting();
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "I approve it." });
+      const wakes = await wakesFor(agent.id);
+      const comment = wakes.find((w) => w.reason === "commented");
+      expect(comment).toMatchObject({ status: "pending", notBefore: null });
+      expect(wakes.find((w) => w.id === booked.id)).toMatchObject({ status: "coalesced", coalescedIntoId: comment?.id });
+      // "Your update was folded into the next run" is not said: the comment has its own run.
+      expect(await reasonOf(task.id)).toBeNull();
+      expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1 });
+      const runsOfTask = await ctx.db.select().from(runs).where(eq(runs.taskId, task.id));
+      expect(runsOfTask.map((r) => r.invocationSource)).toEqual(["commented"]);
+    });
+
+    it("does not hold the Wake button", async () => {
+      const { agent, task, booked } = await waiting();
+      const woken = await (await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, { reason: "manual", taskId: task.id })).json();
+      expect(woken.wake).toMatchObject({ reason: "manual", status: "pending", notBefore: null });
+      expect((await wakesFor(agent.id)).find((w) => w.id === booked.id)).toMatchObject({ status: "coalesced", coalescedIntoId: woken.wake.id });
+      expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1 });
+    });
+
+    it("does not hold the boss's answer or work another agent hands back", async () => {
+      for (const reason of ["question_answered", "children_completed"] as const) {
+        const { agent, task, booked } = await waiting();
+        const outcome = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason, detail: "new", requestedBy: null });
+        expect(outcome).toMatchObject({ kind: "enqueued", wake: { reason, status: "pending", notBefore: null } });
+        expect((await wakesFor(agent.id)).find((w) => w.id === booked.id)?.status).toBe("coalesced");
+      }
+    });
+
+    it("tells the run which booked wake it replaced, and the booked wake does not run at its time", async () => {
+      const { agent, task, booked } = await waiting();
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Go on." });
+      const [comment] = (await wakesFor(agent.id)).filter((w) => w.reason === "commented");
+      expect(comment?.payload).toMatchObject({ bookedWakes: [{ at: booked.notBefore, note: "Look again." }] });
+      await ctx.runtime.tick();
+      await ctx.runtime.drain();
+      // The run of the comment ended, and the server's own nudge to carry on is not what this test reads.
+      await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.reason, "continuation"));
+      expect(await ctx.runtime.tick(new Date(Date.now() + 25 * 3600_000))).toMatchObject({ admitted: 0 });
+    });
+
+    it("a second update folds into the first one's wake, and a booked wake beside a wake that is due is folded too", async () => {
+      const { agent, task } = await waiting();
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "First" });
+      // The run of the first comment has not started. The agent's earlier run books one more wake.
+      const again = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason: "scheduled", detail: "run-2", requestedBy: { kind: "agent", id: agent.id }, notBefore: tomorrow() });
+      expect(again.kind).toBe("enqueued");
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Second" });
+      const wakes = await wakesFor(agent.id);
+      const pending = wakes.filter((w) => w.status === "pending");
+      expect(pending.map((w) => [w.reason, w.notBefore])).toEqual([["commented", null]]);
+      expect(wakes.filter((w) => w.status === "coalesced").every((w) => w.coalescedIntoId === pending[0]?.id)).toBe(true);
+      expect((await reasonOf(task.id)).code).toBe("coalesced");
+    });
+
+    it("still takes a second booked wake beside the first, and a booked wake that is due takes an update as any pending wake does", async () => {
+      const { agent, task } = await waiting();
+      const second = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason: "scheduled", detail: "run-1", requestedBy: { kind: "agent", id: agent.id }, notBefore: new Date(Date.now() - 1) });
+      expect(second.kind).toBe("enqueued");
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Now" });
+      const wakes = await wakesFor(agent.id);
+      const due = wakes.find((w) => w.reason === "scheduled" && w.status === "pending");
+      expect(due?.id).toBe(second.kind === "enqueued" ? second.wake.id : null);
+      expect(wakes.filter((w) => w.status === "coalesced").map((w) => [w.reason, w.coalescedIntoId]).sort()).toEqual([["commented", due?.id], ["scheduled", due?.id]]);
+    });
+  });
+
   it("a duplicate event for the same finish makes one wake", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
     const parent = await createTask(ctx, companyId, { title: "Parent", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });

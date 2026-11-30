@@ -5,7 +5,7 @@ import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
 import { findTask } from "../repos/tasks";
-import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
@@ -100,6 +100,8 @@ export function createWakeService(deps: WakeServiceDeps) {
       // person owes an answer to: the page hides both, so a pending question read as nothing at all until the run ended.
       const saysWhyItWaits = taskIsOpen && !(task?.blockedReasonCode && OPERATOR_OWED_CODES.includes(task.blockedReasonCode as BlockedReasonCode));
 
+      let booked: WakeRow[] = [];
+      const replaced: WakeRow[] = [];
       // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
       // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
       // wake would run it at once.
@@ -111,26 +113,30 @@ export function createWakeService(deps: WakeServiceDeps) {
           if (saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
           return { kind: "deferred", wake: toWakeupRequest(row) };
         }
-        const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { lock: true });
+        const now = new Date();
+        const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { lock: true, dueBy: now });
+        // A wake the agent booked for later is its plan for when nothing new comes. This wake is something new, so it
+        // runs now and each booked wake is folded into the wake that runs. Folded the other way, a person's answer waited a day.
+        // The server's own nudge brings nothing new, so it leaves a booked wake as it is.
+        if (input.reason !== "continuation") booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
-        if (pending && pending.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation") {
-          const row = await insertWake(tx, { ...baseRow(input, "pending"), notBefore: input.notBefore ?? null });
-          if (!row) return { kind: "duplicate" };
-          await updateWake(tx, pending.id, { status: "coalesced", coalescedIntoId: row.id, resolvedAt: new Date() });
-          return { kind: "enqueued", wake: toWakeupRequest(row) };
-        }
-        if (pending) {
+        const carryOn = pending?.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation";
+        if (pending && !carryOn) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
           // The base row's payload, so a forced fresh session survives the fold.
-          await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, row.payload));
+          await bumpCoalesced(tx, pending.id, withBooked(mergePayload(pending.payload, row.payload), booked));
+          await foldInto(tx, booked, pending.id);
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
           if (!pending.refusedCode && saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
         }
+        if (pending) replaced.push(pending);
       }
-      const row = await insertWake(tx, { ...baseRow(input, "pending"), notBefore: input.notBefore ?? null });
+      const base = baseRow(input, "pending");
+      const row = await insertWake(tx, { ...base, payload: withBooked(base.payload, booked), notBefore: input.notBefore ?? null });
       if (!row) return { kind: "duplicate" };
+      await foldInto(tx, [...replaced, ...booked], row.id);
       return { kind: "enqueued", wake: toWakeupRequest(row) };
     };
     const outcome = executor ? await run(executor) : await db.transaction(run);
@@ -208,6 +214,18 @@ export function createWakeService(deps: WakeServiceDeps) {
 }
 
 const isClosed = (task: { status: string } | null | undefined): boolean => task?.status === "done" || task?.status === "cancelled";
+
+/** Each of these wakes ends here: the wake `intoId` runs for it. */
+async function foldInto(tx: Executor, rows: readonly WakeRow[], intoId: string): Promise<void> {
+  for (const row of rows) await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: intoId, resolvedAt: new Date() });
+}
+
+/** The payload of the wake that runs names each booked wake it replaced, with the note the agent booked it with, so the run reads that the booked wake is gone. */
+function withBooked(payload: Record<string, unknown>, booked: readonly WakeRow[]): Record<string, unknown> {
+  if (booked.length === 0) return payload;
+  const earlier = Array.isArray(payload.bookedWakes) ? (payload.bookedWakes as unknown[]) : [];
+  return { ...payload, bookedWakes: [...earlier, ...booked.map((wake) => ({ at: wake.notBefore?.toISOString() ?? null, note: typeof wake.payload.note === "string" ? wake.payload.note : null }))] };
+}
 
 /** Comment ids accumulate so the run prompt can show every comment that woke it. */
 function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {

@@ -25,6 +25,12 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakeReason: "continuation", wakePayload: { carryOn: true } }), "## Why you run").split("\n")[1]).toBe("Your last run moved this task forward, then stopped with nothing scheduled.");
   });
 
+  it("a run that came before a wake the agent booked says that the booked wake is cancelled, with the agent's note in a fence", () => {
+    const section = sectionNamed(run({ wakeReason: "commented", wakePayload: { bookedWakes: [{ at: "2026-12-01T11:39:00.000Z", note: "Look again." }] } }), "## Why you run");
+    expect(section).toContain("- You booked a wake on this task for 2026-12-01T11:39:00.000Z. This run came first, so that wake is cancelled.");
+    expect(section).toContain(["Your note on that wake:", "```", "Look again.", "```"].join("\n"));
+  });
+
   it("a filed task that closed is 1 fact", () => {
     expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
   });
