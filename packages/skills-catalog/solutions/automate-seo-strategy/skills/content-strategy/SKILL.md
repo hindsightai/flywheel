@@ -1,15 +1,15 @@
 ---
 name: content-strategy
 description: "Open this when you must write the content strategy of a site. Read here how to research the site, choose the pillars, score the topics, and plan the links, the calendar and the measures."
-version: 5
+version: 6
 tags: [solution, search, strategy]
 requires: []
 ---
 
 # Content strategy
 
-The content strategy decides what the team writes, in which order, and why. Write it before the plan. The boss
-reads the two together and accepts them together.
+The content strategy decides what the team writes, in which order, and why. Write it as part of your research, before
+the plan. The strategy in the plan says the same in a few lines and points at this document for the detail.
 
 Every claim in the strategy rests on a figure or a page you read. Give the figure, the tool or page it came from,
 and the date you read it. When you have no figure, write "no figure". Do not estimate a figure to fill the gap.

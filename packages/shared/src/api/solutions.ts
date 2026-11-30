@@ -141,11 +141,6 @@ export const SolutionType = z
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable().default(null),
     /**
-     * The key of a document of the entry. A work product of this type waits until that document has a revision
-     * after the one the install seeded. Null means no wait.
-     */
-    needsDocument: Slug.nullable().default(null),
-    /**
      * PRD 4.5 and 8: the hours after one goes out before its result can be read. The install writes it on the type.
      * The person can change it. Null when the entry does not say.
      */
@@ -726,11 +721,6 @@ export const Solution = z
      * quotes it. Null for an entry with no obvious first look.
      */
     firstLook: z.string().trim().min(1).max(600).nullable().default(null),
-    /**
-     * The key of one of the entry's documents. The lead researches and writes it before the plan, and the plan card
-     * shows it above the plan. The boss accepts the two together. Null for an entry with no such document.
-     */
-    strategyDocument: Slug.nullable().default(null),
     startingWork: SolutionStartingWork,
     /** The measures the entry suggests for the north star. Null: it suggests none. No install sets a north star. */
     northStar: SolutionNorthStar.nullable().default(null),
@@ -765,9 +755,6 @@ export const Solution = z
       // A skill with no role reaches a run only through a stage. With no step that gives it, no run would read it.
       if (skill.roles.length === 0 && !stepSkills.has(skill.slug)) at(["skills", index, "roles"], `No role gets ${skill.slug}, and no step gives it`);
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
-    });
-    solution.produces.forEach((type, index) => {
-      if (type.needsDocument !== null && !solution.documents.some((doc) => doc.key === type.needsDocument)) at(["produces", index, "needsDocument"], `No document called ${type.needsDocument}`);
     });
     if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {
       at(["strategies"], "At least one strategy starts switched on, or the function does nothing");
@@ -817,7 +804,6 @@ export const Solution = z
       if (role.charter.trim() === "") at(["roles", index, "charter"], `The ${role.key} needs a charter`);
       if (!role.lead && role.charter.length > ROLE_CHARTER_MAX_CHARS) at(["roles", index, "charter"], `Keep the charter of the ${role.key} under ${ROLE_CHARTER_MAX_CHARS} characters`);
     });
-    if (solution.strategyDocument !== null && !solution.documents.some((doc) => doc.key === solution.strategyDocument)) at(["strategyDocument"], `No document called ${solution.strategyDocument}`);
   })
   .meta({ id: "Solution" });
 export type Solution = z.infer<typeof Solution>;

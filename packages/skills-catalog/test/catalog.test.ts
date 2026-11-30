@@ -197,7 +197,7 @@ describe("the shipped skills", () => {
     /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
     it("says who reads the plan, and asks for a first part from which the boss can decide", () => {
       const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
-      expect(String(skill.frontmatter.version)).toBe("11");
+      expect(String(skill.frontmatter.version)).toBe("12");
       const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
       expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
       expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");
@@ -791,8 +791,8 @@ describe("choosing-search-terms-from-evidence", () => {
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 5 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("5");
+  it("is version 6 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("6");
     const body = skill().files[0]!.body;
     for (const heading of ["Do the research first", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Name the content type", "Score each topic", "Write the strategy", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);

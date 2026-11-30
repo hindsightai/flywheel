@@ -81,9 +81,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       // The server takes a plan only after the boss confirmed a north star. The person sets it.
       await json(request.put(at(`/business-functions/${fn}/north-star`), { data: { statement: "More people find the site from search.", measureKeys: ["clicks-from-search"] } }));
 
-      // The Editor writes the strategy and the plan, and asks the person. The person accepts. The Editor hires the team.
-      const strategy = { ownerKind: "pipeline", ownerId: made.pipelineId, key: "content-strategy", title: "Content strategy", body: "# Content strategy\n\nWritten from the research.\n", summary: "Written." };
-      await json(request.post(`${apiUrl}/api/v1/agents/me/documents`, { headers: await asEditor(), data: strategy }));
+      // The Editor writes the plan, with the content strategy document still unwritten, and asks the person. The person accepts. The Editor hires the team.
       // The install writes no plan, so the plan the person accepts is the Editor's own text.
       expect((await json<{ document: unknown }>(request.get(at(`/business-functions/${fn}/plan`)))).document).toBeNull();
       const plan = "# Plan\n\n## Strategy\n\nThe team writes one page for each term the research supports.\n\n## How the team operates\n\nEach work product goes to the home the person named.\n";

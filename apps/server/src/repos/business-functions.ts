@@ -52,7 +52,6 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     completedBy: row.completedBy,
     deliverableMedia: (row.deliverableMedia as DeliverableType["deliverableMedia"]) ?? null,
     maxBytes: row.maxBytes,
-    needsDocument: row.needsDocument,
     isDeliverable: row.isDeliverable,
     pipelineId: row.pipelineId,
     resultAfterHours: row.resultAfterHours,

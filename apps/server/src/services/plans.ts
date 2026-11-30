@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -201,7 +201,6 @@ export function createPlanService(deps: PlanServiceDeps) {
     // A plan with headings and no text counts as no plan.
     if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
-    const strategy = await strategyOf(companyId, fn, ex);
     const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
@@ -211,26 +210,13 @@ export function createPlanService(deps: PlanServiceDeps) {
         : `Revision ${revision.revisionNumber}.`,
       effect,
       ...(rule ? { ruleId: rule.id } : {}),
-      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, strategy },
+      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
     };
   }
 
   /**
-   * The strategy the entry names, as the lead wrote it. The install seeds it as revision 1 from the template, so it
-   * counts as written from revision 2 on. A function whose entry names no strategy has none.
-   */
-  async function strategyOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor) {
-    const key = findSolution(fn.solutionKey)?.strategyDocument;
-    if (!key || !fn.pipelineId) return null;
-    const doc = await documentRepo.findDocumentByOwnerKey(ex, companyId, "pipeline", fn.pipelineId, key);
-    const current = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
-    if (!doc || !current || current.revisionNumber < 2) throw new ValidationError(`Write the ${doc?.title ?? key} document before you ask. It is accepted with the plan.`, { field: "strategy", document: key });
-    return { documentId: doc.id, title: doc.title, body: current.body };
-  }
-
-  /**
    * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
-   * does. It throws a ValidationError while the plan or the strategy is not written. Null when the plan was accepted.
+   * does. It throws a ValidationError while the plan is not written. Null when the plan was accepted.
    */
   async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
     return db.transaction(async (tx) => {

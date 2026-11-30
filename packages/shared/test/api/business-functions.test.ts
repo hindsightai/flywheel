@@ -49,7 +49,6 @@ describe("DeliverableType", () => {
       completedBy: null,
       deliverableMedia: null,
       maxBytes: null,
-      needsDocument: null,
       isDeliverable: true,
       resultAfterHours: null,
     });

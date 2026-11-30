@@ -6,7 +6,6 @@ import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { wipCapOfFunction, type DeliverableTypeRow } from "../repos/business-functions";
-import { findFunction } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
@@ -62,19 +61,6 @@ const reasonOf = (task: reads.WorkProductTaskRow) => toBlockedReason(task.blocke
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
   const now = deps.now ?? (() => new Date());
-
-  /**
-   * A type can need a document of its function. The install seeds that document as revision 1 from the template, so
-   * the document counts as written from revision 2 on.
-   */
-  async function requireDocumentWritten(tx: Executor, companyId: string, type: DeliverableTypeRow, functionId: string): Promise<void> {
-    if (!type.needsDocument) return;
-    const fn = await findFunction(tx, companyId, functionId);
-    const doc = fn?.pipelineId ? await findDocumentByOwnerKey(tx, companyId, "pipeline", fn.pipelineId, type.needsDocument) : null;
-    const current = doc?.currentRevisionId ? await findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-    if (current && current.revisionNumber >= 2) return;
-    throw new ConflictError(`Write the ${doc?.title ?? type.needsDocument} document first.`, { field: "typeId", typeId: type.id, document: type.needsDocument });
-  }
 
   /**
    * The list items for these rows: task counts, the task worked on now, the flags and the newest facts. A fixed
@@ -313,9 +299,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       return row?.id ?? null;
     },
 
-    /** What a new work product of the type needs: the written document of the type, and field values that the type takes. A create and the schedule use this 1 check. */
-    async checkNewWithin(tx: Executor, type: DeliverableTypeRow, functionId: string, fields: Record<string, unknown>): Promise<void> {
-      await requireDocumentWritten(tx, type.companyId, type, functionId);
+    /** What a new work product of the type needs: field values that the type takes. A create and the schedule use this 1 check. */
+    checkNew(type: DeliverableTypeRow, fields: Record<string, unknown>): void {
       validateTaskFields((type.fields as DeliverableField[] | null) ?? [], fields, true);
     },
 
@@ -327,7 +312,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const type = await typeOf(tx, input.companyId, input.typeId);
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
       const fields = input.fields ?? {};
-      await service.checkNewWithin(tx, type, input.functionId, fields);
+      service.checkNew(type, fields);
       // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
       if (input.source === "agent" && !input.scheduled) {
         const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);

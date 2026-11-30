@@ -136,7 +136,7 @@ export interface CheckedItem {
 }
 
 /** The work product checks that the schedule asks: the checks of a new work product, and the open one with an identity. */
-export type ScheduleWorkProducts = Pick<WorkProductService, "openWithIdentity" | "checkNewWithin">;
+export type ScheduleWorkProducts = Pick<WorkProductService, "openWithIdentity" | "checkNew">;
 
 /** What an item gives for the checks of its work product. A checked item and an item of a held ask both have it. */
 type ItemOfWork = Pick<CheckedItem, "deliverableType" | "fields" | "description" | "startsAt">;
@@ -214,7 +214,7 @@ export async function checkWorkProductsOfItems(db: Executor, companyId: string, 
     if (!type) throw new ValidationError(NOT_A_TYPE, { field: `items.${n}.deliverableType`, deliverableType: item.deliverableType });
     if (item.description.trim() === "") throw new ValidationError(NO_DESCRIPTION, { field: `items.${n}.description` });
     try {
-      await workProducts.checkNewWithin(db, type, fn.id, item.fields);
+      workProducts.checkNew(type, item.fields);
     } catch (error) {
       if (error instanceof ValidationError) throw new ValidationError(error.message, { ...error.details, field });
       throw error;

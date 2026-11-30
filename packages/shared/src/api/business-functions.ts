@@ -98,8 +98,6 @@ export const DeliverableType = z
     deliverableMedia: DeliverableMedia.nullable(),
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable(),
-    /** The key of a function document that must be written before a work product of this type is made. Null for none. */
-    needsDocument: z.string().nullable(),
     /** True for what leaves the company. False for a type the function only tracks. */
     isDeliverable: z.boolean(),
     /** The stages one of this type moves through. Null for a type with no stages. The Work page draws a lane per stage. */
@@ -120,7 +118,6 @@ export const DeliverableTypeCreate = z
     /** The one file the type delivers. Null for a type that delivers text. */
     deliverableMedia: DeliverableMedia.nullable().default(null),
     maxBytes: z.number().int().positive().nullable().default(null),
-    needsDocument: Slug.nullable().default(null),
     isDeliverable: z.boolean().default(true),
     /** The hours after a work product goes out before its result can be read. Null when the type does not say. */
     resultAfterHours: z.number().int().nonnegative().max(RESULT_AFTER_HOURS_MAX).nullable().default(null),

@@ -47,8 +47,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
-  /** No article starts before the Editor writes the content strategy. The Editor writes it before the plan. */
-  produces: [{ key: "article", label: "Article", completedBy: "publish", needsDocument: "content-strategy", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
+  produces: [{ key: "article", label: "Article", completedBy: "publish", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
   behavesLike: "artifact",
   tests: true,
   steps: [
@@ -88,8 +87,6 @@ const definition: SolutionInput = {
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
   firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
-  /** The document the lead writes before the plan. It is accepted with the plan. */
-  strategyDocument: "content-strategy",
   roles: [
     {
       key: "editor",
@@ -105,11 +102,12 @@ const definition: SolutionInput = {
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
         "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
-        "You own the SEO strategy. You write it in the content strategy document.",
+        "You own the SEO strategy. It is the first part of the plan. The content strategy document holds its detail:",
+        "the pillars, the topics in order, the links and the calendar.",
         "After the plan is accepted, the Researcher keeps the research current and you revise the strategy from it.",
         "",
-        "Before the plan, research the site and write the content strategy with the content-strategy skill.",
-        "It is accepted with the plan. It decides what gets written, and in which order. You approve the outline before",
+        "Before the plan, research the site with the content-strategy skill and write what you find in the content",
+        "strategy document. The strategy decides what gets written, and in which order. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
         "",

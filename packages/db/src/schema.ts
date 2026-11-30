@@ -4724,7 +4724,7 @@ export const deliverableTypes = hos.table(
     deliverableMedia: text("deliverable_media"),
     /** The size limit for this type's bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: bigint("max_bytes", { mode: "number" }),
-    /** The key of a function document that must have a written revision before a work product of this type is made. Null for none. */
+    /** Nothing reads this column now. It once held the key of a document that had to be written before a work product of this type. */
     needsDocument: text("needs_document"),
     /** True for a type named under PRODUCES: what leaves the company. False for a type the function only tracks. */
     isDeliverable: boolean("is_deliverable").notNull().default(true),

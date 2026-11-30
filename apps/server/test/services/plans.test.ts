@@ -227,15 +227,14 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).not.toMatch(/write_plan|request_plan_approval|propose_rule|hire_agent|record_reading|request_access|suggest_connection/);
   });
 
-  it("gives the first look and the strategy document of the entry as facts", async () => {
+  it("gives the first look of the entry as a fact, and no strategy document", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": { value: "https://example.com", detail: "" } }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");
     expectFactLines(planTask!.description, "writing-the-first-plan");
     expect(lines.find((line) => line.startsWith("- First look: "))).toContain("Read the organization's site.");
-    expect(lines).toContain('- Strategy document: "Content strategy"');
-    expect(lines).toContain("- Skill of the strategy document: content-strategy");
+    expect(planTask!.description).not.toMatch(/Strategy document/);
     expect(planTask!.description).toContain("https://example.com");
   });
 
@@ -282,24 +281,14 @@ describe("accepting the plan opens the work", () => {
     expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
   });
 
-  it("asks the boss to accept the strategy with the plan, and refuses before the lead writes the strategy", async () => {
-    const { writePlan, requestApproval, writeDocument } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
+  it("asks for the plan of the SEO entry with its content strategy unwritten, and puts no strategy on the card", async () => {
+    const { writePlan, requestApproval } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
     await writePlan({ body: aPlan(), reason: "First version." });
-    const early = await requestApproval();
-    expect(early.status).toBe(400);
-    expect((await early.json()).error.message).toBe("Write the Content strategy document before you ask. It is accepted with the plan.");
-    const strategy = "# Content strategy\n\n## Current state\n\nTwo pages win non-brand clicks.\n";
-    expect((await writeDocument("content-strategy", "Content strategy", strategy)).status).toBe(200);
     const res = await requestApproval();
     expect(res.status).toBe(201);
-    expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", strategy: { title: "Content strategy", body: strategy } });
+    expect((await res.json()).payload.subject).not.toHaveProperty("strategy");
   });
 
-  it("puts no strategy on the plan card of an entry that names none", async () => {
-    const { writePlan, requestApproval } = await aTeamFromNothing();
-    await writePlan({ body: aPlan(), reason: "First version." });
-    expect((await (await requestApproval()).json()).payload.subject.strategy).toBeNull();
-  });
 
   it("refuses to ask for approval of an empty plan", async () => {
     const { requestApproval } = await aTeamFromNothing();
@@ -546,15 +535,10 @@ describe("the rules decide whether the boss accepts the plan", () => {
     expect((await planOf(first.businessFunctionId)).acceptedAt).not.toBeNull();
   });
 
-  it("accepts nothing before the strategy is written, then accepts the plan on request_plan_approval", async () => {
-    const { made, writePlan, requestApproval, writeDocument, plan } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
+  it("accepts the plan of the SEO entry at once, with its content strategy unwritten", async () => {
+    const { made, writePlan, plan } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
     await removeTheGuardrail(made.businessFunctionId);
     await writePlan({ body: aPlan(), reason: "First version." });
-    expect((await plan()).acceptedAt).toBeNull();
-    expect((await writeDocument("content-strategy", "Content strategy", "# Content strategy\n\n## Current state\n\nTwo pages win.\n")).status).toBe(200);
-    const res = await requestApproval();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ accepted: true, revisionNumber: 1 });
     expect((await plan()).acceptedRevisionNumber).toBe(1);
   });
 

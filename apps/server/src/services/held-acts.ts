@@ -478,7 +478,7 @@ interface HeldActServiceDeps {
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
-  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNewWithin">;
+  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNew">;
   moves: Pick<StageMoves, "stopWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;

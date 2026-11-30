@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here who reads the plan, which 2 parts the plan has, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 11
+version: 12
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -45,7 +45,7 @@ The prompt of each task of the function holds the plan. So each line of the plan
 
 ## Before you write the plan
 
-The task "Write the plan" gives the facts of the function. It gives the boss's answers, the first look, the strategy document and the deliveries.
+The task "Write the plan" gives the facts of the function. It gives the boss's answers, the first look and the deliveries.
 
 1. Read the document "What the boss told the team". It holds every answer that the boss gave.
 2. When the task gives a first look, do the first look. Write what you found as a comment on the task.
@@ -53,9 +53,6 @@ The task "Write the plan" gives the facts of the function. It gives the boss's a
 4. For a number that you cannot reach, call `request_access` for its tool. Say what goes unmeasured without that tool.
 5. Build what the plan needs from what you can reach now. Do not wait for a tool.
 6. When a tool would make the work better, say so with `suggest_connection`. Then go on without that tool.
-7. When the task gives a strategy document, do the research and write that document first. Use the skill that the task gives for it. Write every section from figures that you read, and give the source of each figure.
-
-The boss reads the strategy document with the plan and accepts the 2 together. The processes of the plan carry out the strategy.
 
 ## The first part of the plan
 

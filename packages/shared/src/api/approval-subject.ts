@@ -45,8 +45,6 @@ export const ApprovalSubject = z
       title: Title,
       body: z.string().max(500000),
       previousBody: z.string().max(500000).nullable().default(null),
-      /** The strategy the lead wrote before the plan, when the entry names one. It is accepted with the plan. */
-      strategy: z.object({ documentId: Id, title: Title, body: z.string().max(500000) }).nullable().default(null),
     }),
     /** A north star as an agent proposes it, with the north star the function has now. Null for a function with none. */
     z.object({ kind: z.literal("north_star"), businessFunctionId: Id, proposed: NorthStarShown, current: NorthStarShown.nullable() }),

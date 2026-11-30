@@ -181,7 +181,6 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         completedBy: input.completedBy,
         deliverableMedia: input.deliverableMedia ?? null,
         maxBytes: input.maxBytes,
-        needsDocument: input.needsDocument,
         isDeliverable: input.isDeliverable,
         resultAfterHours: input.resultAfterHours,
         resultReadsAtHours: input.resultReadsAtHours ?? null,
