@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when you cannot go on without an answer or a decision from the boss, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
-version: 13
+version: 14
 tags: [doctrine]
 builtIn: true
 ---
@@ -38,7 +38,7 @@ A comment does not reach the boss. Ask with 1 of these tools.
 
 With `block_task` and `needsPerson`, write the reason as the question for the boss.
 
-Put all your questions into one `ask_user_questions` call.
+Put 1 or 2 questions into one `ask_user_questions` call. Give each question 2 or more options.
 
 ## A rule that says "Ask me before"
 

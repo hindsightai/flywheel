@@ -9,7 +9,7 @@ import {
   CompanySecretProposal,
   CompanySecretProposalCreate,
   CompanySecretProposalList,
-  InteractionCreate,
+  InteractionAsk,
   TaskInteraction,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
@@ -60,7 +60,7 @@ const askQuestionRoute = createRoute({
   path: "/api/v1/agents/me/tasks/{id}/interactions",
   tags,
   summary: "Ask the boss a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
-  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionCreate } } } },
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionAsk } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } },
     401: errorResponse("No agent key"),

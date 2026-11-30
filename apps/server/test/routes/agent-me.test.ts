@@ -200,7 +200,7 @@ describe("blocking a task", () => {
     const asked = await ctx.request(
       "POST",
       `/api/v1/agents/me/tasks/${task.id}/interactions`,
-      { kind: "questions", title: "Search Console refuses the team's read", payload: { questions: [{ id: "next", prompt: "What do you want to do?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "again", label: "I connected it again." }] }] } },
+      { kind: "questions", title: "Search Console refuses the team's read", payload: { questions: [{ id: "next", prompt: "What do you want to do?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "again", label: "I connected it again." }, { id: "without", label: "Go on without it." }] }] } },
       key,
     );
     expect(asked.status).toBe(201);

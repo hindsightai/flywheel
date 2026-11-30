@@ -51,6 +51,26 @@ export const Question = z
  */
 export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional() });
 
+/** What an agent reads when it asks more than 2 questions in one call. */
+export const ASK_AT_MOST_TWO = "Ask 1 or 2 questions in one call. Ask the ones that change what you do next. Ask the others when the work reaches them.";
+/** What an agent reads when a question has fewer than 2 options. */
+export const ASK_WITH_OPTIONS = "Give each question at least 2 options. Turn an open question into options that you build from what you found. The boss can pick Something else and write an answer.";
+
+/**
+ * A question as an agent asks it: at least 2 options, and the boss can write another answer unless the agent turns
+ * that off. `Question` reads every stored question, also one with no options that the server made or an older agent asked.
+ */
+export const AskedQuestion = z.object({
+  id: Key,
+  prompt: Prompt,
+  selectionMode: z.enum(["single", "multi"]).default("single"),
+  required: z.boolean().default(true),
+  allowOther: z.boolean().default(true),
+  options: z.array(QuestionOption).min(2, ASK_WITH_OPTIONS).max(20),
+});
+/** The questions of one ask of an agent: 1 or 2. */
+export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO) });
+
 export const ConfirmationPayload = z.object({
   prompt: Prompt,
   details: z.string().max(20000).default(""),
@@ -390,18 +410,22 @@ export const ApproveRequestCreate = z
   .meta({ id: "ApproveRequestCreate" });
 export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;
 
-/** One create body for every kind; the payload is validated against the kind. */
-export const InteractionCreate = z
-  .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("questions"), title: Label, payload: QuestionsPayload }),
-    z.object({ kind: z.literal("confirmation"), title: Label, payload: ConfirmationPayload }),
-    z.object({ kind: z.literal("checkbox_confirmation"), title: Label, payload: CheckboxPayload }),
-    z.object({ kind: z.literal("item_verdicts"), title: Label, payload: ItemVerdictsPayload }),
-    z.object({ kind: z.literal("suggested_tasks"), title: Label, payload: SuggestedTasksPayload }),
-  ])
-  .meta({ id: "InteractionCreate" });
+/** The requests that are not questions. An agent and the server write them in the same form. */
+const OTHER_REQUESTS = [
+  z.object({ kind: z.literal("confirmation"), title: Label, payload: ConfirmationPayload }),
+  z.object({ kind: z.literal("checkbox_confirmation"), title: Label, payload: CheckboxPayload }),
+  z.object({ kind: z.literal("item_verdicts"), title: Label, payload: ItemVerdictsPayload }),
+  z.object({ kind: z.literal("suggested_tasks"), title: Label, payload: SuggestedTasksPayload }),
+] as const;
+
+/** One create body for every kind; the payload is validated against the kind. The server writes a request in this form. */
+export const InteractionCreate = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: QuestionsPayload }), ...OTHER_REQUESTS]).meta({ id: "InteractionCreate" });
 export type InteractionCreate = z.infer<typeof InteractionCreate>;
 export type InteractionCreateInput = z.input<typeof InteractionCreate>;
+
+/** What an agent posts to ask the boss. Its questions take the limits of `AskedQuestionsPayload`. */
+export const InteractionAsk = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: AskedQuestionsPayload }), ...OTHER_REQUESTS]).meta({ id: "InteractionAsk" });
+export type InteractionAsk = z.infer<typeof InteractionAsk>;
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
 /** The answer to the setup question that sets the north star. */

@@ -2,7 +2,7 @@ import { ApprovalSubject } from "../../src/api/approval-subject";
 import { BLOCKED_REASON_CODES, isNeedsYou, isNormalWait, isRequestWait } from "../../src/api/blockers";
 import { BudgetPolicyUpsert } from "../../src/api/budgets";
 import { Inbox, InboxDecision } from "../../src/api/inbox";
-import { InteractionCreate, InteractionRespond } from "../../src/api/interactions";
+import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, InteractionAsk, InteractionCreate, InteractionRespond, QuestionsPayload } from "../../src/api/interactions";
 import { CompanySecretProposal } from "../../src/api/secrets";
 import { AgentTrustPatch } from "../../src/api/trust";
 
@@ -25,6 +25,42 @@ describe("interactions", () => {
   });
   it("rejects a confirmation payload on a questions interaction", () => {
     expect(InteractionCreate.safeParse({ kind: "questions", title: "x", payload: { prompt: "Go?" } }).success).toBe(false);
+  });
+
+  describe("what an agent asks", () => {
+    const option = (id: string) => ({ id, label: `Option ${id}` });
+    const question = (id: string, options = [option("a"), option("b")]) => ({ id, prompt: `Question ${id}?`, options });
+    const ask = (questions: unknown[]) => InteractionAsk.safeParse({ kind: "questions", title: "A choice", payload: { questions } });
+
+    it("takes 1 or 2 questions, and the boss can write another answer unless the agent turns that off", () => {
+      const two = ask([question("q1"), { ...question("q2"), allowOther: false }]);
+      expect(two.success).toBe(true);
+      const questions = two.data?.kind === "questions" ? two.data.payload.questions : [];
+      expect(questions.map((q) => q.allowOther)).toEqual([true, false]);
+    });
+
+    it("refuses a third question, and says to ask the ones that change what the agent does next", () => {
+      const three = ask([question("q1"), question("q2"), question("q3")]);
+      expect(three.error?.issues.map((issue) => issue.message)).toEqual([ASK_AT_MOST_TWO]);
+      expect(ASK_AT_MOST_TWO).toContain("Ask the ones that change what you do next.");
+    });
+
+    it("refuses a question with fewer than 2 options, and says to build options from what the agent found", () => {
+      for (const options of [[], [option("a")]]) {
+        const open = ask([{ ...question("q1", options), allowOther: true }]);
+        expect(open.error?.issues.map((issue) => issue.message)).toEqual([ASK_WITH_OPTIONS]);
+      }
+      expect(ASK_WITH_OPTIONS).toContain("Turn an open question into options that you build from what you found.");
+    });
+
+    it("leaves the other kinds of request as they were", () => {
+      expect(InteractionAsk.safeParse({ kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } }).success).toBe(true);
+    });
+  });
+
+  it("still reads a stored request with 10 questions, and a question with no options", () => {
+    const stored = { questions: Array.from({ length: 10 }, (_, index) => ({ id: `q${index}`, prompt: "Which?", selectionMode: "single", required: true, allowOther: true, options: [] })) };
+    expect(QuestionsPayload.safeParse(stored).success).toBe(true);
   });
 });
 

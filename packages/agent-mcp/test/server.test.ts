@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS } from "@hindsight-os/shared";
 import { liveTools } from "../src/catalog";
 import { createAgentMcpServer, createAgentMcpServerAsync, toolDefinitionChars } from "../src/server";
 
@@ -83,6 +84,18 @@ describe("agent MCP server", () => {
     expect(r.isError).toBeFalsy();
     expect(calls[0]).toMatchObject({ method: "POST", url: "http://hos.test/api/v1/agents/me/hires", body: { role: "engineer", rationale: "Ship the thing.", taskId: "t1" }, headers: { authorization: "Bearer hos_ak_x" } });
     expect(JSON.parse((r.content as { text: string }[])[0]!.text)).toMatchObject({ agent: { status: "pending_approval" }, request: { kind: "approve", status: "pending" } });
+  });
+  it("a call with 3 questions, or with a question that has 1 option, is refused in words that say what to ask", async () => {
+    const { impl, calls } = recordingFetch({});
+    const client = await connect(impl);
+    const question = (id: string, options = [{ id: "a", label: "One" }, { id: "b", label: "Two" }]) => ({ id, prompt: "Which one?", options });
+    const three = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Three things", questions: [question("q1"), question("q2"), question("q3")] } });
+    expect(three.isError).toBe(true);
+    expect(JSON.stringify(three.content)).toContain(ASK_AT_MOST_TWO);
+    const open = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "An open question", questions: [question("q1", [{ id: "a", label: "One" }])] } });
+    expect(open.isError).toBe(true);
+    expect(JSON.stringify(open.content)).toContain(ASK_WITH_OPTIONS);
+    expect(calls).toEqual([]);
   });
   it("an API error comes back as a tool result with isError, not a protocol failure", async () => {
     const client = await connect(recordingFetch({}).impl);

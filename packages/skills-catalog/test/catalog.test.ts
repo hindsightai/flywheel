@@ -400,9 +400,10 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("13");
+    expect(String(asking.frontmatter.version)).toBe("14");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
+    expect(body).toContain("Put 1 or 2 questions into one `ask_user_questions` call. Give each question 2 or more options.");
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
     expect(body).toContain("| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |");
     expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");

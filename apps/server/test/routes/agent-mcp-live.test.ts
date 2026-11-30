@@ -83,7 +83,7 @@ describe("the stdio MCP server against a served app", () => {
       expect(hired.isError).toBeFalsy();
       expect(JSON.parse(text(hired))).toMatchObject({ agent: { role: "designer", status: "active", hiredByAgentId: writer.id }, request: null });
       expect(text(hired)).not.toContain("hos_");
-      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] } });
+      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } });
       expect(asked.isError).toBeFalsy();
       expect(JSON.parse(text(asked))).toMatchObject({ kind: "questions", status: "pending", taskId: task.id, requestedByAgentId: writer.id, sourceRunId: runId });
     } finally {

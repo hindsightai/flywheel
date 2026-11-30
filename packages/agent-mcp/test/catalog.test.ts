@@ -649,12 +649,12 @@ describe("tool catalog", () => {
 
     const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
     expect(ask.claims).toEqual([]);
-    await ask.call(z.object(ask.input).parse({ title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] }), api, env);
+    await ask.call(z.object(ask.input).parse({ title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
     expect(calls).toEqual([
       {
         method: "POST",
         path: "/api/v1/agents/me/tasks/t1/interactions",
-        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: false, options: [{ id: "a", label: "Northstar" }] }] } },
+        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: true, options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } },
       },
     ]);
 

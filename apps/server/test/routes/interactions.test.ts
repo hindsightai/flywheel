@@ -1,3 +1,5 @@
+import { newId, taskInteractions } from "@hindsight-os/db";
+import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -45,6 +47,35 @@ describe("interactions", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
     const wakes = await wakesFor(ctx, companyId, agent.id);
     expect(wakes.filter((w) => w.reason === "question_answered")).toHaveLength(1);
+  });
+
+  it("refuses an ask with 3 questions or with a question that has 1 option, and says what to ask in its place", async () => {
+    const { companyId, agent, task } = await scene();
+    const question = (id: string, options = [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }]) => ({ id, prompt: "Which name?", options });
+    const ask = (questions: unknown[]) => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "questions", title: "Which name?", payload: { questions } }, asAgent(agent.apiKey.token));
+    const three = await ask([question("q1"), question("q2"), question("q3")]);
+    expect(three.status).toBe(400);
+    expect((await three.json()).error.details.fields).toEqual([{ path: "payload.questions", message: ASK_AT_MOST_TWO }]);
+    const open = await ask([{ ...question("q1", [{ id: "a", label: "Northstar" }]), allowOther: true }]);
+    expect(open.status).toBe(400);
+    expect((await open.json()).error.details.fields).toEqual([{ path: "payload.questions.0.options", message: ASK_WITH_OPTIONS }]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/interactions`)).json()).items).toEqual([]);
+
+    const two = await ask([question("q1"), question("q2")]);
+    expect(two.status).toBe(201);
+    expect(((await two.json()) as { payload: { questions: { allowOther: boolean }[] } }).payload.questions.map((q) => q.allowOther)).toEqual([true, true]);
+  });
+
+  it("still lists and takes the answer of a stored request with 4 questions and no options", async () => {
+    const { companyId, agent, task } = await scene();
+    const questions = ["q1", "q2", "q3", "q4"].map((id) => ({ id, prompt: `Question ${id}?`, selectionMode: "single", required: true, allowOther: true, options: [] }));
+    const id = newId();
+    await ctx.db.insert(taskInteractions).values({ id, companyId, taskId: task.id, kind: "questions", status: "pending", title: "Four things", payload: { questions }, requestedByAgentId: agent.id, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
+    const listed = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/interactions`)).json()) as { items: { id: string; payload: unknown }[] };
+    expect(QuestionsPayload.parse(listed.items[0]!.payload).questions).toHaveLength(4);
+    const answered = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/respond`, { answers: questions.map((q) => ({ questionId: q.id, otherText: "In my own words." })) });
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toMatchObject({ status: "answered", delivery: "pending" });
   });
 
   it("blocks with confirmation_pending for a confirmation and records accept and reject", async () => {

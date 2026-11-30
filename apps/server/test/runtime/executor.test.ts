@@ -787,7 +787,7 @@ describe("result contract", () => {
       await ctx.request(
         "POST",
         `/api/v1/agents/me/tasks/${t.id}/interactions`,
-        { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", allowOther: true, options: [{ id: "a", label: "Northstar" }] }] } },
+        { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } },
         asAgent(asker.apiKey.token),
       )
     ).json();

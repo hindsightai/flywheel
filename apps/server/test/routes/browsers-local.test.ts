@@ -1530,7 +1530,7 @@ describe("the boss watches and takes over", () => {
 describe("a browser the agents cannot start", () => {
   const settings = (maxOpen: number) => ({ disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen } });
   const setCap = async (maxOpen: number) => expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}`, { settings: settings(maxOpen) })).status).toBe(200);
-  const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "questions", title: "Close a browser?", payload: { questions: [{ id: "q1", prompt: "Please close one open browser or raise the limit.", options: [{ id: "a", label: "Done" }] }] } }, key);
+  const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "questions", title: "Close a browser?", payload: { questions: [{ id: "q1", prompt: "Please close one open browser or raise the limit.", options: [{ id: "a", label: "Done" }, { id: "b", label: "Raise the limit" }] }] } }, key);
   /**
    * The browser was last used fifteen minutes ago, and it opened before that. A tab last watched it fifteen minutes ago.
    * With `runEnded`, it belongs to a task where the agent has no live run. Answers the browser's task.

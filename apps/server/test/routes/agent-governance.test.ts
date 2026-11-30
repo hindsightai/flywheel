@@ -16,7 +16,7 @@ beforeAll(async () => {
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-const QUESTION = { kind: "questions", title: "Workspace access for the visuals", payload: { questions: [{ id: "q1", prompt: "Can you provide a working workspace?", options: [{ id: "a", label: "Restore this workspace" }] }] } };
+const QUESTION = { kind: "questions", title: "Workspace access for the visuals", payload: { questions: [{ id: "q1", prompt: "Can you provide a working workspace?", options: [{ id: "a", label: "Restore this workspace" }, { id: "b", label: "Give the team a new workspace" }] }] } };
 const cardsOf = async (companyId: string, taskId: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, taskId))).filter((row) => row.companyId === companyId);
 
 async function aRunOnATask() {

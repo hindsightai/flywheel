@@ -787,7 +787,7 @@ describe("OpenAPI document", () => {
       "InstanceSettings",
       "IntakeField",
       "InteractionAccept",
-      "InteractionCreate",
+      "InteractionAsk",
       "InteractionReject",
       "InteractionRequestChange",
       "InteractionRespond",
