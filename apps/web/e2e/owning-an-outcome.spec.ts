@@ -107,7 +107,10 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await northStar.getByRole("button", { name: "Save" }).click();
     await expect(northStar.getByText(STATEMENT)).toBeVisible();
     await expect(northStar.getByText(BODY)).toBeVisible();
-    await expect(northStar.getByText("Readers · Sign-ups")).toBeVisible();
+    // Each measure in order, with its value and its trend.
+    await expect(northStar.getByTestId("north-star-measure")).toHaveCount(2);
+    await expect(northStar.getByTestId("north-star-measure").nth(0)).toContainText("Readers");
+    await expect(northStar.getByTestId("north-star-measure").nth(1)).toContainText("Sign-ups");
     const north = await json<{ northStar: { statement: string; body: string | null; measureKeys: string[]; confirmedByUserId: string | null } | null }>(request_.get(`${apiUrl}/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, { headers: await asLead() }));
     expect(north.northStar).toMatchObject({ statement: STATEMENT, body: BODY, measureKeys: ["readers", "sign-ups"] });
     // The person who saved the form is who confirmed the north star.

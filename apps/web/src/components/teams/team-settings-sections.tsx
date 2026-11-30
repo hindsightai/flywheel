@@ -18,6 +18,7 @@ import { useCompany } from "@/components/company-context";
 import { agentsHref, functionHref, teamHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
 import { FunctionPacing } from "@/components/teams/function-pacing";
+import { NorthStarMeasures } from "@/components/teams/north-star-tile";
 import { Field, fieldControlProps } from "@/components/field";
 import { Markdown } from "@/components/markdown";
 import { PermissionTable } from "@/components/tools/permission-table";
@@ -93,7 +94,6 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
   const [measureKey, setMeasureKey] = useState("");
   const [others, setOthers] = useState<string[]>([]);
   const headingId = `north-star-${fn.id}`;
-  const nameOf = (key: string) => measures.find((item) => item.key === key)?.name ?? key;
   const open = () => {
     setStatement(current?.statement ?? "");
     setBody(current?.body ?? "");
@@ -178,9 +178,7 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p className="text-[13px] font-medium text-foreground">{current.statement}</p>
                 {current.body ? <Markdown className="text-[13px] leading-[19px]">{current.body}</Markdown> : null}
-                <p className="text-[12px] text-muted-foreground">
-                  {current.measureKeys.map(nameOf).join(" · ")}
-                </p>
+                <NorthStarMeasures northStar={current} measures={new Map(measures.map((item) => [item.key, item]))} />
               </div>
             ) : (
               <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{t("none")}</p>

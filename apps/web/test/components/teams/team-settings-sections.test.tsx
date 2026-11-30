@@ -22,11 +22,11 @@ function renderWith(northStar: ReturnType<typeof aNorthStar> | null) {
 }
 
 describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
-  it("shows the north star of the function with its measure, and a Change button", async () => {
+  it("shows the north star of the function with the value and the trend of its measure, and a Change button", async () => {
     renderWith(aNorthStar());
     const section = await screen.findByTestId(`north-star-settings-${functionIds.shorts}`);
     expect(await within(section).findByText("The channel pays for itself.")).toBeInTheDocument();
-    expect(section).toHaveTextContent("Video views");
+    await waitFor(() => expect(within(section).getByTestId("north-star-measure")).toHaveTextContent("Video views9,000+120 a day"));
     expect(within(section).getByRole("button", { name: "Change" })).toBeInTheDocument();
   });
 
@@ -34,7 +34,7 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
     renderWith(aNorthStar({ body: "For people who buy what the business sells.", measureKeys: ["video-views", "engaged-views"] }));
     const section = await screen.findByTestId(`north-star-settings-${functionIds.shorts}`);
     expect(await within(section).findByText("For people who buy what the business sells.")).toBeInTheDocument();
-    await waitFor(() => expect(section).toHaveTextContent("Video views · Engaged views"));
+    await waitFor(() => expect(within(section).getAllByTestId("north-star-measure").map((row) => row.textContent)).toEqual(["Video views9,000+120 a day", "Engaged viewsNot read yetToo few readings for a trend"]));
   });
 
   it("Change opens the form. Save sends the statement, the body, the measures in order ", async () => {

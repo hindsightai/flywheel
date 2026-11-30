@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { MeasureUnit, ProgressNorthStar } from "@hindsight-os/shared";
+import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatMeasureValue } from "@/lib/format";
 import { Markdown } from "@/components/markdown";
@@ -25,29 +26,37 @@ export function NorthStarTile({ northStar, measures, setHref }: { northStar: Pro
       </div>
     );
   }
-  const values = new Map(northStar.values?.measures.map((value) => [value.measureKey, value]));
   return (
     <div data-testid="north-star-tile" className="rounded-lg border border-border bg-card p-4">
       <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("title")}</div>
       <p className="mt-1 text-[15px] font-medium text-foreground">{northStar.statement}</p>
       {northStar.body ? <Markdown className="mt-2 text-[13px] leading-[19px]">{northStar.body}</Markdown> : null}
-      <ul className="mt-3 flex flex-col gap-2">
-        {northStar.measureKeys.map((key) => {
-          const unit = measures.get(key)?.unit ?? "count";
-          const value = values.get(key);
-          return (
-            <li key={key} data-testid="north-star-measure" className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-[12px] text-muted-foreground">{measures.get(key)?.name ?? key}</span>
-              {value?.current == null ? (
-                <span className="text-[22px] font-semibold leading-[22px] text-muted-foreground">{t("notRead")}</span>
-              ) : (
-                <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(value.current, unit)}</span>
-              )}
-              <span className="text-[12px] tabular-nums text-muted-foreground">{value?.trend == null ? t("noTrend") : t("trend", { value: signed(value.trend, unit) })}</span>
-            </li>
-          );
-        })}
-      </ul>
+      <NorthStarMeasures northStar={northStar} measures={measures} className="mt-3" />
     </div>
+  );
+}
+
+/** Each measure of a north star in order, with its value now and its trend. The team page and the function's settings show it. */
+export function NorthStarMeasures({ northStar, measures, className }: { northStar: ProgressNorthStar; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; className?: string }) {
+  const t = useTranslations("outcome.northStar");
+  const values = new Map(northStar.values?.measures.map((value) => [value.measureKey, value]));
+  return (
+    <ul className={cn("flex flex-col gap-2", className)}>
+      {northStar.measureKeys.map((key) => {
+        const unit = measures.get(key)?.unit ?? "count";
+        const value = values.get(key);
+        return (
+          <li key={key} data-testid="north-star-measure" className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-[12px] text-muted-foreground">{measures.get(key)?.name ?? key}</span>
+            {value?.current == null ? (
+              <span className="text-[22px] font-semibold leading-[22px] text-muted-foreground">{t("notRead")}</span>
+            ) : (
+              <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(value.current, unit)}</span>
+            )}
+            <span className="text-[12px] tabular-nums text-muted-foreground">{value?.trend == null ? t("noTrend") : t("trend", { value: signed(value.trend, unit) })}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
