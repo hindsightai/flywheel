@@ -15,6 +15,7 @@ export function toolsSection(input: PromptInput): string[] {
     const detail = [kinds, suffix].filter((part) => part !== "").join(", ");
     lines.push(detail === "" ? `- ${tool.name}.` : `- ${tool.name}: ${detail}.`);
   }
+  for (const connection of connections) for (const sentence of connection.notSignedIn) lines.push(`- ${oneLine(sentence)}`);
   for (const slot of input.emptySlots ?? []) lines.push(`- No tool for: ${JSON.stringify(oneLine(slot.label))} (kind ${slot.kind}). ${slot.fallback.trim() ? `Until then: ${oneLine(slot.fallback)}` : "The function needs it."}`);
   lines.push(
     "",

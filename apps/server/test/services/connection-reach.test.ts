@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { AgentConnections } from "@hindsight-os/shared";
-import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
+import { agents, browserIdentities, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
 import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { composioCallRisk, composioCallUnreadable, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel, toolNamesAnAllowMustMatch } from "../../src/services/connection-reach";
@@ -429,6 +429,53 @@ describe("list_connections", () => {
     const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;
     expect(body.kind?.tools.map((tool) => tool.identity)).toEqual(expect.arrayContaining(["slack", "teams"]));
     expect(body.kind?.tools.every((tool) => tool.connected === false)).toBe(true);
+  });
+});
+
+/**
+ * 2026-11-30: list_connections gave each tool whose sign-in page a saved login holds, also when the saved login
+ * needed a sign-in. The Connectors page called the same tool not connected.
+ */
+describe("list_connections and a saved login", () => {
+  const NOT_SIGNED_IN = 'The saved login "Google" for https://accounts.google.com is not signed in. The browser reaches no tool through that saved login until the boss signs in.';
+  async function withLogin(state: Partial<typeof browserIdentities.$inferInsert>) {
+    const w = await world();
+    await ctx.db.insert(browserIdentities).values({
+      id: newId(),
+      companyId: w.company.id,
+      connectionId: w.connection.id,
+      name: "Google",
+      origins: ["https://accounts.google.com"],
+      checkUrl: "https://accounts.google.com/",
+      device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+      hasState: true,
+      status: "signed_in",
+      ...state,
+    });
+    const read = async (kind = "") => (await (await ctx.request("GET", `/api/v1/agents/me/connections${kind}`, undefined, w.key)).json()) as AgentConnections;
+    const onConnectorsPage = async () => (await ctx.services.waysToConnect.waysFor(w.company.id, "youtube")).connected;
+    return { w, read, onConnectorsPage };
+  }
+
+  it("gives the tool of the sign-in page when the saved login is signed in, as the Connectors page does", async () => {
+    const { read, onConnectorsPage } = await withLogin({});
+    const [connection] = (await read()).connections;
+    expect(connection).toMatchObject({ through: "browser", notSignedIn: [] });
+    expect(connection!.tools.map((tool) => tool.identity)).toContain("youtube");
+    expect(await onConnectorsPage()).toBe(true);
+    expect((await read("?kind=video-hosting")).kind!.tools.find((tool) => tool.identity === "youtube")).toMatchObject({ connected: true });
+  });
+
+  it.each([
+    ["needs a sign-in", { status: "needs_sign_in" as const }],
+    ["holds no session yet", { hasState: false, status: "unknown" as const }],
+  ])("gives no tool of a saved login that %s, and says in words that the saved login is not signed in", async (_state, state) => {
+    const { read, onConnectorsPage } = await withLogin(state);
+    const [connection] = (await read()).connections;
+    expect(connection!.tools.map((tool) => tool.identity)).toEqual(["notion"]);
+    expect(connection!.notSignedIn).toEqual([NOT_SIGNED_IN]);
+    expect(await onConnectorsPage()).toBe(false);
+    expect((await read("?kind=video-hosting")).kind!.tools.find((tool) => tool.identity === "youtube")).toMatchObject({ connected: false });
   });
 });
 

@@ -5,8 +5,8 @@ import { base, sectionNamed } from "./base";
 describe("the tools section of the prompt", () => {
   describe("the tools the agent can reach", () => {
     const connections: ReachedConnection[] = [
-      { connectionId: "c1", name: "Signed in to Search Console", through: "browser", tools: [{ identity: "googlesearchconsole", name: "Google Search Console", kinds: ["search-performance"] }] },
-      { connectionId: "c2", name: "GitHub", through: "direct", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] },
+      { connectionId: "c1", name: "Signed in to Search Console", through: "browser", tools: [{ identity: "googlesearchconsole", name: "Google Search Console", kinds: ["search-performance"] }], notSignedIn: [] },
+      { connectionId: "c2", name: "GitHub", through: "direct", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }], notSignedIn: [] },
     ];
     it("names each tool and how it is reached", () => {
       const section = sectionNamed(buildRunPrompt({ ...base, connections }).prompt, "## Tools you can reach");
@@ -30,8 +30,14 @@ describe("the tools section of the prompt", () => {
       expect(section).toContain('- No tool for: "Web analytics" (kind analytics). Until then: The team reads the numbers that the boss pastes.');
       expect(section).toContain('- No tool for: "The site" (kind website). The function needs it.');
     });
+    it("gives the sentence of each saved login that is not signed in, and no tool for it", () => {
+      const sentence = 'The saved login "Google" for https://accounts.google.com is not signed in. The browser reaches no tool through that saved login until the boss signs in.';
+      const browser: ReachedConnection[] = [{ connectionId: "c4", name: "Browser", through: "browser", tools: [{ identity: "hindsight-browser", name: "Hindsight Browser", kinds: [] }], notSignedIn: [sentence] }];
+      const section = sectionNamed(buildRunPrompt({ ...base, connections: browser }).prompt, "## Tools you can reach");
+      expect(section).toContain(`- Hindsight Browser: through the signed-in browser.\n- ${sentence}\n`);
+    });
     it("writes a tool with no kind without a colon", () => {
-      const bare: ReachedConnection[] = [{ connectionId: "c3", name: "Foo", through: "direct", tools: [{ identity: "foo", name: "Foo", kinds: [] }] }];
+      const bare: ReachedConnection[] = [{ connectionId: "c3", name: "Foo", through: "direct", tools: [{ identity: "foo", name: "Foo", kinds: [] }], notSignedIn: [] }];
       const section = sectionNamed(buildRunPrompt({ ...base, connections: bare }).prompt, "## Tools you can reach");
       expect(section).toContain("- Foo.\n");
       expect(section).not.toContain("Foo: .");

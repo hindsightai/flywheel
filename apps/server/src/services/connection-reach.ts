@@ -33,6 +33,7 @@ import {
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { toolkitKey } from "./connector-connect";
+import { loginAnswers, loginHolds } from "./saved-login-answers";
 import type { WaysToConnectService } from "./ways-to-connect";
 
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
@@ -481,14 +482,9 @@ export interface ConnectionTool {
   name: string;
 }
 
-const originOf = (url: string | null | undefined): string | null => {
-  if (!url) return null;
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-};
+/** What an agent reads about a saved login that holds no session, or whose session a check found lapsed. */
+const notSignedIn = (login: { name: string; origins: readonly string[] }): string =>
+  `The saved login ${JSON.stringify(login.name)} for ${login.origins.join(", ")} is not signed in. The browser reaches no tool through that saved login until the boss signs in.`;
 
 const toolNamed = (identity: string): ConnectionTool => ({ identity, name: BY_IDENTITY.get(identity)?.name ?? identity });
 
@@ -660,9 +656,10 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
 
     /**
      * §6.1: what `list_connections` answers. Each enabled connection with the tools the agent can reach, and how the
-     * organization connected it. A connection with saved logins also holds one tool per catalogue entry whose
-     * sign-in page is on a saved site. A connection with no tool the agent can reach is left out. With a kind,
-     * also every tool of the kind and its ways. Nothing is ranked here.
+     * organization connected it. A connection with saved logins also holds each tool that a signed-in saved login
+     * answers, by the rule of the Connectors page. A saved login that is not signed in gives no tool and 1 sentence.
+     * A connection with no tool the agent can reach is left out. With a kind, also every tool of the kind and its
+     * ways. Nothing is ranked here.
      */
     async listForAgent(companyId: string, agentId: string, kind: ConnectorKindKey | null): Promise<AgentConnections> {
       await requireAgent(companyId, agentId);
@@ -674,35 +671,32 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
           .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)))
           .orderBy(asc(toolConnections.name)),
-        db.select({ connectionId: browserIdentities.connectionId, origins: browserIdentities.origins }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId)),
+        db
+          .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, hasState: browserIdentities.hasState, status: browserIdentities.status })
+          .from(browserIdentities)
+          .where(eq(browserIdentities.companyId, companyId))
+          .orderBy(asc(browserIdentities.name), asc(browserIdentities.id)),
       ]);
-      const sitesOf = new Map<string, Set<string>>();
-      for (const login of logins) {
-        const sites = sitesOf.get(login.connectionId) ?? new Set<string>();
-        for (const origin of login.origins) sites.add(originOf(origin) ?? origin);
-        sitesOf.set(login.connectionId, sites);
-      }
       const reached: ReachedConnection[] = [];
       for (const connection of connections) {
-        const sites = sitesOf.get(connection.id);
+        const saved = logins.filter((login) => login.connectionId === connection.id);
         const through: ReachedConnection["through"] =
-          connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : sites ? "browser" : "direct";
+          connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : saved.length > 0 ? "browser" : "direct";
         const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity));
+        if (tools.length === 0) continue;
         // A sign-in tool has no scope of its own. The browser connection's own scope fences it: no tool of the
         // connection in reach, no sign-in tool either.
-        if (sites && tools.length > 0) {
-          const signIns = ALL.filter((entry) => {
-            const origin = originOf(entry.signInUrl);
-            return origin !== null && sites.has(origin);
-          });
-          for (const entry of signIns) if (!tools.some((tool) => tool.identity === entry.identity)) tools.push(toolNamed(entry.identity));
+        const signedIn = saved.filter(loginHolds);
+        for (const entry of ALL) {
+          if (tools.some((tool) => tool.identity === entry.identity)) continue;
+          if (signedIn.some((login) => loginAnswers(login, { identityId: null, origins: [], identity: entry.identity }))) tools.push(toolNamed(entry.identity));
         }
-        if (tools.length === 0) continue;
         reached.push({
           connectionId: connection.id,
           name: connection.name,
           through,
           tools: tools.map((tool) => ({ identity: tool.identity, name: tool.name, kinds: kindsOf(tool.identity).map((found) => found.key) })),
+          notSignedIn: saved.filter((login) => !loginHolds(login)).map(notSignedIn),
         });
       }
       return { connections: reached, kind: kind ? onlyReached(await deps.waysToConnect.toolsOfKind(companyId, kind, null), reached) : null };

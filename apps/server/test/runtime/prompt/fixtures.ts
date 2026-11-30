@@ -201,7 +201,7 @@ export const kinds: Record<string, PromptInput> = {
   }),
   "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", body: null, measures: [{ key: "clicks", name: null, definition: null, current: null, trend: null }] }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
   tools: with_({
-    connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] }],
+    connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }], notSignedIn: [] }],
   }),
   "no-shell": with_({ abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false }, sharedDir: null }),
   "no-network": with_({ abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }),
