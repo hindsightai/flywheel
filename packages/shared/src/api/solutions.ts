@@ -521,37 +521,6 @@ export const ANSWERS_DOCUMENT = { key: "answers", title: "What the boss told the
 /** The longest plan the lead may write. The prompt shows at most this much of one. */
 export const PLAN_MAX_CHARS = 20_000;
 
-/** The plan's headings that the body does not have as a heading line, in order. Empty when it has all seven. */
-export function missingPlanHeadings(body: string): string[] {
-  const present = new Set(
-    body
-      .replace(/\r\n?/g, "\n")
-      .split("\n")
-      .map((line) => /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line)?.[1]?.trim().toLowerCase())
-      .filter((heading): heading is string => Boolean(heading)),
-  );
-  return PLAN_HEADINGS.filter((heading) => !present.has(heading.toLowerCase()));
-}
-
-/** The plan's headings that have no text under them, in order. A heading the body lacks counts as empty. */
-export function emptyPlanSections(body: string): string[] {
-  const text = new Map<string, boolean>();
-  const sections = new Set<string>(PLAN_HEADINGS.map((heading) => heading.toLowerCase()));
-  let current: { heading: string; level: number } | null = null;
-  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
-    const match = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (match) {
-      const level = match[1]!.length;
-      const heading = match[2]!.trim().toLowerCase();
-      // Part 9 pass test, M3: a deeper heading under a plan section is a subheading. Its text is the section's text.
-      if (current !== null && level > current.level && sections.has(current.heading) && !sections.has(heading)) continue;
-      current = { heading, level };
-      if (!text.has(heading)) text.set(heading, false);
-    } else if (current !== null && line.trim().length > 0) text.set(current.heading, true);
-  }
-  return PLAN_HEADINGS.filter((heading) => text.get(heading.toLowerCase()) !== true);
-}
-
 /** The plan a team from nothing starts with: the title and the seven headings, with nothing under them. */
 export function startingPlan(): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ""])].join("\n");
@@ -625,26 +594,13 @@ export type SolutionDraftPlanInput = z.input<typeof SolutionDraftPlan>;
 // ---- STARTING WORK ----
 
 /**
- * What a setup question asks the person for.
+ * What a setup task asks the person for: a job only a person can do, such as signing in to an account. The install
+ * makes a request on a task from it.
  *
- * Two verbs. `decide` carries the options a person picks from. `do` carries a job only a person can do, such
- * as signing in to an account. The install makes a request on a task from it.
- *
- * A `do` with `inWords` is a question the person answers in their own words. The request shows a text field,
- * and the words are the answer. A `do` without it is a plain yes or no.
+ * With `inWords` it is a question the person answers in their own words. The request shows a text field, and the
+ * words are the answer. Without it, it is a plain yes or no.
  */
-export const SetupAsk = z
-  .discriminatedUnion("verb", [
-    z.object({
-      verb: z.literal("decide"),
-      options: z
-        .array(z.object({ key: Slug, label: z.string().min(1).max(200), detail: z.string().max(2000).default("") }))
-        .min(1)
-        .max(20),
-    }),
-    z.object({ verb: z.literal("do"), instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60), inWords: z.boolean().default(false) }),
-  ])
-  .meta({ id: "SetupAsk" });
+export const SetupAsk = z.object({ instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60), inWords: z.boolean().default(false) }).meta({ id: "SetupAsk" });
 export type SetupAsk = z.infer<typeof SetupAsk>;
 
 /**
@@ -762,23 +718,6 @@ export const SolutionConnection = z
   .meta({ id: "SolutionConnection" });
 export type SolutionConnection = z.infer<typeof SolutionConnection>;
 
-/** Work that starts with no answer. It becomes a task on the agent of its role. May be empty. */
-export const SolutionBegin = z
-  .object({
-    key: Slug,
-    title: z.string().min(1).max(200),
-    ownerRole: Slug,
-    instruction: z.string().min(1).max(5000),
-    /**
-     * The work reads what the person answers, so it waits until setup is done.
-     *
-     * Its task is created in the backlog with no wake. The last answer moves it to todo, and that wakes it.
-     */
-    afterSetup: z.boolean().default(false),
-  })
-  .meta({ id: "SolutionBegin" });
-export type SolutionBegin = z.infer<typeof SolutionBegin>;
-
 /**
  * Where the team puts its work for people to read: the store the cards go in, the channel sellers read.
  *
@@ -805,7 +744,6 @@ export const SolutionStartingWork = z
     /** The jobs only a person can do. Each one becomes a setup task. */
     jobs: z.array(SolutionJob).max(10).default([]),
     connections: z.array(SolutionConnection).max(20).default([]),
-    begins: z.array(SolutionBegin).max(20).default([]),
   })
   .meta({ id: "SolutionStartingWork" });
 export type SolutionStartingWork = z.infer<typeof SolutionStartingWork>;
@@ -1006,9 +944,6 @@ export const Solution = z
     solution.documents.forEach((doc, index) => {
       if (doc.key === PLAN_DOCUMENT.key) at(["documents", index, "key"], "The plan is its own part, not a document");
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);
-    });
-    solution.startingWork.begins.forEach((begin, index) => {
-      if (!roleKeys.has(begin.ownerRole)) at(["startingWork", "begins", index, "ownerRole"], `No role called ${begin.ownerRole}`);
     });
     // Task 9.4: the install hires only the lead, with its own charter.
     const lead = solution.roles.find((role) => role.lead);

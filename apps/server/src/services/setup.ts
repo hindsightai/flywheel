@@ -38,9 +38,6 @@ export function isPlanTask(task: { title: string; parentTaskId: string | null; c
   return task.title === PLAN_TASK_TITLE && task.parentTaskId === null && task.createdByKind === SYSTEM_ACTOR.kind;
 }
 
-/** The one question a `decide` ask becomes. The answer names it by this id. */
-export const SETUP_QUESTION_ID = "answer";
-
 /** The most of the person's answers the plan task quotes. The whole document stays on the team. */
 const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
@@ -54,32 +51,13 @@ function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | nul
 /**
  * The request a setup job or a connection becomes, on its task.
  *
- * A `decide` is one question with the options. The person may also answer in their own words, so the question
- * allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline. A `do` the person
- * answers in words carries `inWords`, so the card shows a text field.
+ * It is a confirmation: the instruction, the confirm label, and a decline. One the person answers in words carries
+ * `inWords`, so the card shows a text field.
  * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
  *
  * No install makes the north star question now. The answer path still reads one an older install made.
  */
 export function setupRequestOf(title: string, detail: string, ask: SetupAsk): InteractionCreate {
-  if (ask.verb === "decide") {
-    return InteractionCreate.parse({
-      kind: "questions",
-      title,
-      payload: {
-        questions: [
-          {
-            id: SETUP_QUESTION_ID,
-            prompt: detail || title,
-            selectionMode: "single",
-            required: true,
-            allowOther: true,
-            options: ask.options.map((option) => ({ id: option.key, label: option.label, ...(option.detail ? { description: option.detail } : {}) })),
-          },
-        ],
-      },
-    });
-  }
   return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel, inWords: ask.inWords } });
 }
 
@@ -137,22 +115,6 @@ function setupAnswerOf(row: Pick<interactionRepo.InteractionRow, "kind" | "paylo
 
 /** The resolution of a setup answer that sets no north star. */
 function resolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
-  if (row.kind === "questions") {
-    if (status !== "answered") throw new ValidationError("Answer it with one of the options or your own words.", { field: "answers" });
-    const payload = row.payload as unknown as QuestionPayload;
-    const question = payload.questions[0];
-    const answers = (result.answers ?? []) as { questionId: string; optionIds?: string[]; otherText?: string }[];
-    const answer = answers.find((item) => item.questionId === question?.id);
-    const note = (answer?.otherText ?? "").trim();
-    const picked = answer?.optionIds ?? [];
-    if (picked.length === 0) {
-      if (note === "") throw new ValidationError("Say what you want, or pick one of the options", { field: "otherText" });
-      return note;
-    }
-    const chosen = question?.options.find((option) => option.id === picked[0]);
-    if (!chosen || picked.length > 1) throw new ValidationError("That is not one of the options this setup question offers", { field: "optionIds", optionIds: picked });
-    return note ? `${chosen.label}. ${note}` : chosen.label;
-  }
   if (row.kind === "confirmation") {
     const payload = row.payload as { acceptLabel?: string; inWords?: boolean };
     if (status === "accepted") {
@@ -165,7 +127,7 @@ function resolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payloa
     if (status === "rejected") return skippedResolution(typeof result.reason === "string" ? result.reason.trim() : "");
     throw new ValidationError("Confirm that it is done, or decline it", { field: "status" });
   }
-  throw new ValidationError("A setup request is a question or a confirmation", { kind: row.kind });
+  throw new ValidationError("A setup request is a confirmation", { kind: row.kind });
 }
 
 /** What a setup answer did: the plan task it started, or null when it started nothing. */
@@ -179,8 +141,6 @@ export interface SetupServiceDeps {
     openTriggered: TaskService["openTriggered"];
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
-    /** backlog -> todo on the caller's transaction, with one wake for the agent that holds it. */
-    releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void>;
     doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean>;
   };
   /** The function's answers document, written in the same transaction as the close. */
@@ -257,7 +217,7 @@ export function createSetupService(deps: SetupServiceDeps) {
    * count.
    *
    * The agents on the function's first tasks started before the answers existed. One comment per open task wakes
-   * each one. A task held in the backlog for the answers moves to todo instead, and that move is its one wake.
+   * each one.
    * The comment carries no author, because the person did not write it. So it goes to no channel. It is on this
    * transaction: the start and the wakes commit together, or neither does.
    */
@@ -300,9 +260,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
       // Part E: a task written for the next stage waits for that stage. Entry to the stage starts it and wakes its agent.
       if (waitsForStage(task)) continue;
-      // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
-      if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
-      else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
+      await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
     return assignPlanWithin(tx, companyId, businessFunctionId);
   }

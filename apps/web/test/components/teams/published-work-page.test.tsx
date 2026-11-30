@@ -124,7 +124,7 @@ describe("PublishedWorkPage", () => {
 
   /** Friction item 5: the note about platform numbers sat over battlecards, which come from no platform. */
   it("says nothing about platforms on a team that reads no platform", async () => {
-    render({ solution: { startingWork: { jobs: [], asks: [], connections: [], begins: [] } } });
+    render({ solution: { startingWork: { jobs: [], asks: [], connections: [] } } });
     expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
     expect(screen.queryByText(/platform reported its numbers/)).toBeNull();
   });

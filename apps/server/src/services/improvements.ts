@@ -186,7 +186,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
         const description = [connectionDescription(slot), `Why the team asks: ${input.why}`, `Without it: ${input.cost}`, "It holds nothing. The team goes on without it."].join("\n\n");
         const create: TaskCreateArgs = { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: fn.id };
         const task = await deps.tasks.createWithin(tx, companyId, create, actor, { silentAssign: false, setupSlotKey: slot.key, setupSlot: slot, setupOptional: true });
-        await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, { verb: "do", instruction: instructionFor(slot), confirmLabel: "I connected it", inWords: false }), { optional: true, why: input.why, cost: input.cost });
+        await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, { instruction: instructionFor(slot), confirmLabel: "I connected it", inWords: false }), { optional: true, why: input.why, cost: input.cost });
         // The sign-in beside the connect task, as at install. Saving the login closes the task.
         const origin = originOfSlot(slot);
         if (origin) await deps.accessRequests.raiseWithin(tx, companyId, { account: slot.label, purpose: slot.purpose, origins: [origin] }, actor, { taskId: task.id });

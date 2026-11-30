@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { businessFunctions, northStars, tasks } from "@hindsight-os/db";
-import { MeasureDefine } from "@hindsight-os/shared";
+import { InteractionCreate, MeasureDefine } from "@hindsight-os/shared";
 import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
 import { setupRequestOf } from "../../src/services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
@@ -40,44 +40,46 @@ const base = () => `/api/v1/companies/${companyId}`;
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
 
 /** A setup task and its request, written the way the install writes them. An optional one holds nothing. */
-async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false, northStar = false): Promise<{ task: Task; request: TaskInteraction }> {
+async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false): Promise<{ task: Task; request: TaskInteraction }> {
   const task = (await createTask(ctx, companyId, { title, ...(under ? { businessFunctionId: under } : {}) })) as Task;
-  const made = setupRequestOf(title, "", ask);
-  // An older install asked for the north star in setup. The answer path still reads such a request.
-  const create = northStar ? { ...made, payload: { ...made.payload, northStar: true } } : made;
-  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, create as typeof made, { optional });
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask), { optional });
   return { task, request };
 }
 
-/** A setup task that asks the person to pick one of two subjects. */
-const question = (title = "What should this channel be about?") =>
-  setupTask(title, {
-    verb: "decide",
-    options: [
-      { key: "how-things-work", label: "How things work", detail: "Engineering, nature, history" },
-      { key: "ai-news", label: "AI news", detail: "" },
-    ],
-  });
-
 /** A setup task that asks the person to go and do something no agent can do. */
-const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it", inWords: false });
+const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it", inWords: false });
 
 const theFunction = () => json<BusinessFunction>("GET", `/business-functions/${functionId}`);
 const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
-const respond = (id: string, answer: { optionIds?: string[]; otherText?: string }) => ctx.request("POST", `${base()}/interactions/${id}/respond`, { answers: [{ questionId: "answer", ...answer }] });
 const accept = (id: string, note?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, note === undefined ? {} : { note });
 const reject = (id: string, reason = "") => ctx.request("POST", `${base()}/interactions/${id}/reject`, { reason });
 
 /** PRD 4.1 and AC 1: the setup ask for the north star that an older install made. The options are the measures the entry names. */
 const northStarAsk = async () => {
   for (const [key, name] of [["readers", "Readers"], ["sign-ups", "Sign-ups"]] as const) await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key, name, source: "agent", from: "An agent of the team" }));
-  return setupTask(
-    "Set the north star",
-    { verb: "decide", options: [{ key: "readers", label: "Readers", detail: "Each person who read a page" }, { key: "sign-ups", label: "Sign-ups", detail: "" }] },
-    functionId,
-    false,
-    true,
-  );
+  const task = (await createTask(ctx, companyId, { title: "Set the north star", businessFunctionId: functionId })) as Task;
+  const made = InteractionCreate.parse({
+    kind: "questions",
+    title: "Set the north star",
+    payload: {
+      questions: [
+        {
+          id: "answer",
+          prompt: "Set the north star",
+          selectionMode: "single",
+          required: true,
+          allowOther: true,
+          options: [
+            { id: "readers", label: "Readers", description: "Each person who read a page" },
+            { id: "sign-ups", label: "Sign-ups" },
+          ],
+        },
+      ],
+    },
+  });
+  const create = { ...made, payload: { ...made.payload, northStar: true } } as typeof made;
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, create, { optional: false });
+  return { task, request };
 };
 const answerNorthStar = (id: string, northStar: Record<string, unknown> | undefined) => ctx.request("POST", `${base()}/interactions/${id}/respond`, northStar ? { northStar } : { answers: [{ questionId: "answer", optionIds: ["readers"] }] });
 
@@ -143,36 +145,6 @@ describe("answering the north star in setup", () => {
 });
 
 describe("answering a setup task", () => {
-  it("takes the option a question offers and closes the task with that option and the person's words", async () => {
-    const { task, request } = await question();
-    const res = await respond(request.id, { optionIds: ["how-things-work"], otherText: "Start with bridges." });
-    expect(res.status).toBe(200);
-    // The request keeps the option id, so the agent that acts on the answer never parses the sentence.
-    expect(await res.json()).toMatchObject({ status: "answered", result: { answers: [{ questionId: "answer", optionIds: ["how-things-work"] }] } });
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "How things work. Start with bridges." });
-  });
-
-  it("refuses an option the question never offered, and an answer that says nothing at all", async () => {
-    const { task, request } = await question();
-    const wrong = await respond(request.id, { optionIds: ["something-else"] });
-    expect(wrong.status).toBe(400);
-    expect((await wrong.json()).error.details.field).toBe("optionIds");
-    const empty = await respond(request.id, {});
-    expect(empty.status).toBe(400);
-    expect((await empty.json()).error.details.field).toBe("otherText");
-    // Neither one closed the task or the request.
-    expect((await taskRow(task.id)).status).not.toBe("done");
-    const list = await json<{ items: TaskInteraction[] }>("GET", `/tasks/${task.id}/interactions`);
-    expect(list.items[0]?.status).toBe("pending");
-  });
-
-  /** UX spec 5.6: the person's own words are an answer. The options are the help on offer. */
-  it("takes a question answered in the person's own words", async () => {
-    const { task, request } = await question();
-    expect((await respond(request.id, { otherText: "Short explainers about how engines work." })).status).toBe(200);
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Short explainers about how engines work." });
-  });
-
   it("takes the confirmation a chore asks for, with the label as the answer when the person said nothing", async () => {
     const { task, request } = await chore();
     const res = await accept(request.id);
@@ -193,7 +165,7 @@ describe("answering a setup task", () => {
    * answer saved was the button label. An ask marked `inWords` carries that mark, and a yes needs the words.
    */
   it("asks for the words on a question answered in words, and refuses a yes with none", async () => {
-    const { task, request } = await setupTask("Which site is ours?", { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true });
+    const { task, request } = await setupTask("Which site is ours?", { instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true });
     expect(request).toMatchObject({ kind: "confirmation", payload: { prompt: "Give the address of our site.", acceptLabel: "Save the answer", inWords: true } });
     const empty = await accept(request.id);
     expect(empty.status).toBe(400);
@@ -241,12 +213,6 @@ describe("answering a setup task", () => {
     expect((await theFunction()).status).toBe("running");
   });
 
-  it("refuses a decline on a question", async () => {
-    const { task, request } = await question();
-    expect((await reject(request.id)).status).toBe(400);
-    expect((await taskRow(task.id)).status).not.toBe("done");
-  });
-
   it("refuses a second answer to a request already answered", async () => {
     const { request } = await chore();
     expect((await accept(request.id)).status).toBe(200);
@@ -255,11 +221,11 @@ describe("answering a setup task", () => {
 
   /** What the answer unblocks: the function runs once nobody owes it anything. */
   it("starts the function on the last answer, and leaves it setting up while one setup task is still owed", async () => {
-    const first = await question();
+    const first = await chore("Verify your email address");
     const second = await chore();
     expect((await theFunction()).status).toBe("setting_up");
 
-    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await accept(first.request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("setting_up");
 
     expect((await accept(second.request.id)).status).toBe(200);
@@ -269,7 +235,7 @@ describe("answering a setup task", () => {
   /** Part 1: an optional request is a recommended tool or an ask that does not block. It holds nothing. */
   it("starts the function on the last blocking answer while an optional request is still open", async () => {
     const blocking = await chore();
-    const optional = await setupTask("Connect search performance", { verb: "do", instruction: "Connect a tool for search performance.", confirmLabel: "I connected it", inWords: false }, functionId, true);
+    const optional = await setupTask("Connect search performance", { instruction: "Connect a tool for search performance.", confirmLabel: "I connected it", inWords: false }, functionId, true);
     expect(optional.request.payload).toMatchObject({ setup: true, optional: true });
     expect((await accept(blocking.request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("running");
@@ -293,16 +259,16 @@ describe("answering a setup task", () => {
     expect((await accept(request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("running");
 
-    const loose = await setupTask("Sign the lease", { verb: "do", instruction: "Sign it.", confirmLabel: "Signed", inWords: false }, null);
+    const loose = await setupTask("Sign the lease", { instruction: "Sign it.", confirmLabel: "Signed", inWords: false }, null);
     expect((await accept(loose.request.id)).status).toBe(200);
     expect(await taskRow(loose.task.id)).toMatchObject({ status: "done", resolution: "Signed" });
   });
 
   /** Task 3.19: moved from the case tests. A setup task the person cancels owes nothing, so the function starts. */
   it("starts the function when the person cancels the last setup task", async () => {
-    const first = await question();
+    const first = await chore("Verify your email address");
     const second = await chore();
-    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await accept(first.request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("setting_up");
 
     expect((await ctx.request("PATCH", `${base()}/tasks/${second.task.id}`, { status: "cancelled" })).status).toBe(200);
@@ -311,9 +277,9 @@ describe("answering a setup task", () => {
 
   /** Task 3.19: moved from the case tests. A deleted setup task takes its request with it, so the function starts. */
   it("starts the function when the person deletes the last setup task", async () => {
-    const first = await question();
+    const first = await chore("Verify your email address");
     const second = await chore();
-    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await accept(first.request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("setting_up");
 
     expect((await ctx.request("DELETE", `${base()}/tasks/${second.task.id}`)).status).toBe(204);

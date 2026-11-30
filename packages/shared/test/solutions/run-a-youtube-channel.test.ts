@@ -233,11 +233,6 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.goals.filter((goal) => !goal.omits.includes("what-you-sell")).map((goal) => goal.key)).toEqual(["sell"]);
   });
 
-  /** Task 9.4: no work starts before the person accepts the plan. The Producer files the first task of each process. */
-  it("starts no work before the plan", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.startingWork.begins).toEqual([]);
-  });
-
   it("reads three numbers from a page, and holds each video for approval", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
     // `browser` and not `connector`: no connector can read a view count, so the solution names what reads it.

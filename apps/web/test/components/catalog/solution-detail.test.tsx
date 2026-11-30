@@ -167,7 +167,7 @@ describe("SolutionDetail", () => {
   });
 
   it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ goals: [], northStar: null, startingWork: { jobs: [], asks: [], connections: [], begins: [] } })] });
+    render("publish-a-daily-video", { solutions: [videoSolution({ goals: [], northStar: null, startingWork: { jobs: [], asks: [], connections: [] } })] });
     expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
   });
 

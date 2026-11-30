@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
+import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
 import { slugify } from "../../src/domain/slug";
 import { AGENT_ROLE_CAPABILITIES } from "../../src/domain/roles";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "../../src/solutions/index";
@@ -296,7 +296,6 @@ describe("the twelve solutions", () => {
    */
   it("start no work before the plan, and fix no task text for a subject", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution.startingWork.begins, solution.key).toEqual([]);
       expect(JSON.stringify(solution), solution.key).not.toMatch(/pricing posture|customer pages|product, pricing and customer/i);
     }
   });
@@ -356,12 +355,11 @@ describe("the twelve solutions", () => {
 
   it("each ask the boss at least one question, and at most one of them is required", () => {
     for (const solution of twelve()) {
-      const { asks, connections, begins } = solution.startingWork;
+      const { asks, connections } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
       expect(asks.filter((ask) => ask.required).length, solution.key).toBeLessThanOrEqual(1);
       expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
       // Task 9.4: the processes of the plan hold the first work. The lead files it after the person accepts.
-      expect(begins, solution.key).toEqual([]);
       expect(solution.plan!.processes.length, solution.key).toBeGreaterThan(0);
     }
   });
@@ -490,7 +488,8 @@ describe("the draft plan each entry declares", () => {
     const text = draftPlanOf(SOLUTIONS[key]!);
     expect(text.split("\n")[0]).toBe("# Plan");
     expect(text.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
-    expect(emptyPlanSections(text)).toEqual(["Where the work is delivered"]);
+    const [, ...sections] = text.split(/^## .*$/m).map((section) => section.trim());
+    expect(sections.map((section) => section.length > 0)).toEqual([true, true, true, true, true, true, false]);
   });
 
   it.each(CATALOG)("%s breaks its measure into measures that multiply, and gives each process its parts", (key) => {
@@ -627,7 +626,6 @@ describe("the entry that starts from nothing", () => {
     expect(draft).toBe(startingPlan());
     const lines = draft.split("\n").filter((line) => line.trim() !== "");
     expect(lines).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
-    expect(emptyPlanSections(draft)).toEqual([...PLAN_HEADINGS]);
   });
 
   it("declares no rule, so the install writes the guardrails and the default hold on its deliverables", () => {
@@ -635,12 +633,11 @@ describe("the entry that starts from nothing", () => {
   });
 
   it("asks one question, in the boss's own words", () => {
-    const { asks, connections, begins } = entry().startingWork;
+    const { asks, connections } = entry().startingWork;
     expect(asks).toHaveLength(1);
     expect(asks[0]!.title).toBe("What do you want this team to do first?");
     expect(asks[0]).toMatchObject({ field: { kind: "text" }, required: true });
     expect(connections).toEqual([]);
-    expect(begins).toEqual([]);
   });
 
   it("declares no deliverable type, no stage, no routine and no number", () => {
@@ -691,7 +688,7 @@ describe("what a role that never delegates is told to file", () => {
   it.each(Object.keys(SOLUTIONS))("%s tells it to create a work product, and never to file a child task", (key) => {
     const solution = SOLUTIONS[key]!;
     for (const role of solution.roles.filter((candidate) => candidate.toolsDenied.includes("Agent"))) {
-      const said = [charterOfRole(solution, role.key), ...solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => routine.instruction), ...solution.startingWork.begins.filter((begin) => begin.ownerRole === role.key).map((begin) => begin.instruction)].join("\n");
+      const said = [charterOfRole(solution, role.key), ...solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => routine.instruction)].join("\n");
       expect(said, `${key}/${role.key}`).not.toMatch(/child task|forStage|move_task|deliverableTypeId/i);
     }
   });

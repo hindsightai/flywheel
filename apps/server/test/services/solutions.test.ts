@@ -1154,7 +1154,6 @@ describe("the team starts working", () => {
 
   /** Task 9.4: the work starts when the person accepts the plan. The install gives no agent a task. */
   it("gives no agent a task at install", async () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.startingWork.begins).toEqual([]);
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
     expect(rows).toEqual([]);
   });
@@ -1261,14 +1260,14 @@ describe("a function that starts catches up on today's routines", () => {
  * Work that reads the answers waits for them.
  *
  * Run three: the Writer started at 22:22:55 and the second answer arrived at 22:23:28. So no card said where
- * we lose. A BEGINS line marked `afterSetup` is held in the backlog, and the last answer moves it to todo.
+ * we lose.
  */
 describe("work that reads the answers", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the boss told the team".';
   const actor = () => ({ kind: "user" as const, id: operatorId });
   const MISSION_TASK = "Write the plan";
-  /** The BEGINS tasks: held by an agent, and not the lead's plan task. */
-  const beginTasks = async (made: SolutionInstantiated) => {
+  /** The tasks an agent holds, without the lead's plan task. */
+  const agentTasks = async (made: SolutionInstantiated) => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")));
     return rows.filter((row) => row.title !== MISSION_TASK);
   };
@@ -1309,10 +1308,10 @@ describe("work that reads the answers", () => {
   /** Task 9.4: the answers start the plan, and nothing else. The lead files the first tasks after the person accepts it. */
   it("files no first task for a role of watch-competitors, before setup or after it", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
-    expect(await beginTasks(made)).toEqual([]);
+    expect(await agentTasks(made)).toEqual([]);
     await settle();
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
-    expect(await beginTasks(made)).toEqual([]);
+    expect(await agentTasks(made)).toEqual([]);
     // The setup tasks are closed, so nothing open needs a "setup is done" comment.
     const open = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.status, "todo")));
     expect(open.map((task) => task.title)).toEqual([MISSION_TASK]);
@@ -1406,7 +1405,7 @@ describe("work that reads the answers", () => {
     SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null, goals: [], startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } });
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, actor());
-      expect(await beginTasks(made)).toEqual([]);
+      expect(await agentTasks(made)).toEqual([]);
       // No answer will come, so the lead writes the plan at once.
       const { leadAgentId, rows } = await missionTasks(made);
       expect(rows).toHaveLength(1);

@@ -512,7 +512,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * A connector slot carries its slot back out, because that task gets a sign-in request as well: the
    * request opens the browser at the sign-in page, and the task is what the person reads.
    *
-   * Part 9, Task 9.4: no BEGINS line becomes a task. The work starts when the plan is accepted, and the
+   * Part 9, Task 9.4: the install gives no agent a task. The work starts when the plan is accepted, and the
    * lead files the first task of each process, written for its subject.
    */
   function startingWork(solution: Solution, values: Record<string, string>, missing: readonly SolutionAsk[]): StartingItem[] {
@@ -522,14 +522,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     for (const ask of missing) {
       const title = fillVariables(ask.title, values);
       const description = fillVariables(ask.detail, values);
-      items.push({ title, description, ask: { verb: "do", instruction: description || title, confirmLabel: "Save the answer", inWords: true }, connection: null, optional: false });
+      items.push({ title, description, ask: { instruction: description || title, confirmLabel: "Save the answer", inWords: true }, connection: null, optional: false });
     }
     // A job only a person can do. The questions are fields of the Start form and make no task.
     for (const job of jobs) {
       items.push({
         title: fillVariables(job.title, values),
         description: fillVariables(job.detail, values),
-        ask: { verb: "do", instruction: fillVariables(job.instruction, values), confirmLabel: fillVariables(job.confirmLabel, values), inWords: false },
+        ask: { instruction: fillVariables(job.instruction, values), confirmLabel: fillVariables(job.confirmLabel, values), inWords: false },
         connection: null,
         optional: !job.blocks,
       });
@@ -541,7 +541,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({
         title: connectionWorkTitle(connection),
         description: connectionDescription(connection),
-        ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
+        ask: { instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
         optional: connection.level !== "required",
       });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "../../src/api/business-functions";
-import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, draftPlanOf, emptyPlanSections, fillVariables, instanceName, missingPlanHeadings, traitsOfPreset } from "../../src/api/solutions";
+import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, draftPlanOf, fillVariables, instanceName, traitsOfPreset } from "../../src/api/solutions";
 import { SOLUTIONS, WATCH_COMPETITORS } from "../../src/solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel";
 
@@ -39,15 +39,11 @@ describe("the solution schema", () => {
     expect(Solution.safeParse(solution).success).toBe(false);
   });
 
-  it("refuses a routine, a skill, a document or a begin that names a role nothing declares", () => {
+  it("refuses a routine, a skill or a document that names a role nothing declares", () => {
     for (const break_ of [
       (s: Record<string, unknown>) => ((s.routines as { ownerRole: string }[])[0]!.ownerRole = "nobody"),
       (s: Record<string, unknown>) => ((s.skills as { roles: string[] }[])[0]!.roles = ["nobody"]),
       (s: Record<string, unknown>) => ((s.documents as { writtenByRoles: string[] }[])[0]!.writtenByRoles = ["nobody"]),
-      // The YouTube channel declares no work that begins alone, so this one supplies the entry it breaks.
-      (s: Record<string, unknown>) => {
-        (s.startingWork as { begins: unknown[] }).begins = [{ key: "read-the-room", title: "Read the room", ownerRole: "nobody", instruction: "Look around." }];
-      },
     ]) {
       const solution = base();
       break_(solution);
@@ -150,20 +146,6 @@ describe("reading a template", () => {
   });
 });
 
-/** Part 9 pass test, M3: both leads wrote a process section as `###` subheadings, and the server read it as empty. */
-describe("emptyPlanSections", () => {
-  const plan = (process: string[]) =>
-    ["# Plan", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ...(heading === PLAN_HEADINGS[2] ? process : ["Some text."]), ""])].join("\n");
-
-  it("counts text under a subheading as the text of its section", () => {
-    expect(emptyPlanSections(plan(["### The first measure", "Read each source.", "### The second measure", "Check each claim."]))).toEqual([]);
-  });
-
-  it("reads a section that holds only subheadings as empty", () => {
-    expect(emptyPlanSections(plan(["### The first measure", "### The second measure"]))).toEqual([PLAN_HEADINGS[2]]);
-  });
-});
-
 describe("the harness a role names", () => {
   const editor = { key: "editor", name: "Editor", title: "Editor", models: ["opus"], job: "Makes the video." };
 
@@ -251,8 +233,6 @@ describe("the seventh heading", () => {
   it("writes the seventh heading empty in a draft plan", () => {
     const draft = draftPlanOf(WATCH_COMPETITORS);
     expect(draft.trimEnd().endsWith("## Where the work is delivered")).toBe(true);
-    expect(missingPlanHeadings(draft)).toEqual([]);
-    expect(emptyPlanSections(draft)).toEqual(["Where the work is delivered"]);
   });
 });
 

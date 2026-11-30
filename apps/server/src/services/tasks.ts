@@ -592,21 +592,6 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * backlog -> todo for an agent's task, with one wake. A finished setup calls this for the work it held.
-   *
-   * The task was created with `silentAssign`, so this wake is its first. Any other status is left alone.
-   */
-  async function releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void> {
-    const current = await load(tx, companyId, taskId);
-    if (current.status !== "backlog") return;
-    await repo.updateTask(tx, companyId, taskId, { status: "todo" });
-    const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "backlog", after: "todo" } });
-    if (current.assigneeKind === "agent" && current.assigneeId) {
-      await deps.wakes.enqueue(tx, { companyId, agentId: current.assigneeId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "release" } });
-    }
-  }
-
-  /**
    * Part E: the work product entered the stage of a task that an agent wrote for it. The task starts, on the caller's
    * transaction. The mark is cleared and the status set before the wake, because admission drops a wake of a task that waits.
    *
@@ -1208,7 +1193,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     sendOutWithin,
     doneWithin,
     cancelWithin,
-    releaseFromBacklogWithin,
     startWrittenWithin,
     reassignWithin,
     reworkWithin,

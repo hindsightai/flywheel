@@ -1045,7 +1045,6 @@ describe("OpenAPI document", () => {
       "SkillWrite",
       "Solution",
       "SolutionAsk",
-      "SolutionBegin",
       "SolutionConnection",
       "SolutionDelivery",
       "SolutionDocument",

@@ -115,7 +115,7 @@ describe("order to cash", () => {
   });
 
   it("asks the boss two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
-    const { asks, jobs, connections, begins } = ORDER_TO_CASH.startingWork;
+    const { asks, jobs, connections } = ORDER_TO_CASH.startingWork;
     // Each invoice is drafted on our terms. An empty field gives net 30.
     expect(asks.map((ask) => [ask.key, ask.field.kind, ask.required])).toEqual([["our-payment-terms", "text", false]]);
     expect(asks[0]!.default).toMatch(/^Net 30/);
@@ -129,6 +129,5 @@ describe("order to cash", () => {
       ["email", "email"],
       ["accounting", "accounting"],
     ]);
-    expect(begins).toEqual([]);
   });
 });

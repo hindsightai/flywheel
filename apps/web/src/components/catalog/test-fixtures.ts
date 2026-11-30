@@ -81,7 +81,6 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
         { key: "airtable", label: "Airtable", level: "required", unlocks: "The plan.", fallback: "", purpose: "Hold the plan.", needs: null, kind: "docs-and-wiki", suggested: null },
         { key: "video-builder", label: "A video build tool", level: "recommended", unlocks: "The video.", fallback: "The team renders nothing.", purpose: "Render the video.", needs: null, kind: "video-hosting", suggested: null },
       ],
-      begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it.", afterSetup: false }],
     },
     ...overrides,
   });
@@ -98,7 +97,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count", better: "higher" }],
     deliveries: [],
-    startingWork: { jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }], begins: [] },
+    startingWork: { jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }] },
     ...overrides,
   });
 
