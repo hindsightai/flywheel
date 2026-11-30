@@ -15,7 +15,7 @@ import type {
   TaskInteraction,
   TaskInteractionList,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, TAKES_A_CHANGE } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -178,8 +178,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
   const provider = async (tx: Executor, companyId: string, taskId: string) => {
     // Part 1: an optional request holds nothing, so it does not block its task. The task is not in "Needs you".
-    // Task C1: the question about a note of the person does not block its task either. The oldest request that
-    // blocks gives the cause, so a request that does not block never hides one that does.
+    // A question that does not stop its task does not block it either. The oldest request that blocks gives the
+    // cause, so a request that does not block never hides one that does.
     const row = await repo.findBlockingPendingForTask(tx, companyId, taskId);
     if (!row) return null;
     const agent = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
@@ -286,8 +286,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }))!;
       // The task the answer started goes on the answer's row, so the question's page can name it.
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind, ...(startedTaskId ? { startedTaskId } : {}) } });
-      if (row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
-      else await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      // A question that did not stop its task put nothing on the task, so its answer takes nothing off. The wake above carries the answer.
+      if (interactionHoldsTask(row.payload)) {
+        if (row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
+        else await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      }
       answered = row;
       return repo.toTaskInteraction(updated);
     });
@@ -308,7 +311,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const { companyId, taskId } = row;
     const left = await deps.governance.release(tx, { companyId, taskId, codes: [...REQUEST_CODES, "agent_blocked"], resolvedBy: "operator" });
     if (left) return;
-    // Task C1: `findPendingForTask` reads only requests that hold the task. The question about a note does not.
+    // `findPendingForTask` reads only requests that hold the task. A question that does not stop its task is not one.
     if (await repo.findPendingForTask(tx, companyId, taskId)) return;
     if ((await listOpenBlockersForTask(tx, companyId, taskId)).length > 0) return;
     await deps.tasks.unblockStatus(tx, companyId, taskId, by);
@@ -655,7 +658,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by))!,
     provider,
 
-    /** The agent door: a key, and the run only when the header named one. */
+    /**
+     * The agent door: a key, and the run only when the header named one.
+     *
+     * A question with `blocksTask: false` puts no sentence on the task, so the agent goes on with the work. The boss
+     * sees the question in Waiting on you like any other, and the answer wakes the agent on the task.
+     */
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate): Promise<TaskInteraction> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       return db.transaction(async (tx) => {

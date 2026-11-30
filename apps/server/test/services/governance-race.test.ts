@@ -66,7 +66,7 @@ async function askedQuestion() {
     await ctx.request(
       "POST",
       `/api/v1/agents/me/tasks/${task.id}/interactions`,
-      { kind: "questions", title: "Which headline?", payload: { questions: [{ id: "q1", prompt: "Which headline?", options: [{ id: "a", label: "We are live" }, { id: "b", label: "Now open" }] }] } },
+      { kind: "questions", title: "Which headline?", payload: { questions: [{ id: "q1", prompt: "Which headline?", options: [{ id: "a", label: "We are live" }, { id: "b", label: "Now open" }] }], stopsTheTask: true } },
       asAgent(agent.apiKey.token),
     )
   ).json()) as { id: string };

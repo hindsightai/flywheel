@@ -105,6 +105,17 @@ describe("the organization stream: runs", () => {
     await stream.close();
   });
 
+  it("counts a question that does not stop the task in what the run left for a person", async () => {
+    const task = await aTask();
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const stream = await openStream();
+    const options = [{ id: "plain", label: "Plain" }, { id: "warm", label: "Warm" }];
+    await ctx.services.interactions.ask(companyId, agent.id, task.id, run.id, { kind: "questions", title: "Which tone?", payload: { questions: [{ id: "tone", prompt: "Which tone?", selectionMode: "single", required: true, options, allowOther: true }], blocksTask: false } });
+    await finishRun(ctx, run.id, { status: "completed", outcome: "needs_followup" });
+    expect(await stream.until("run.ended")).toMatchObject({ run: { id: run.id }, produced: { waiting: 1 } });
+    await stream.close();
+  });
+
   it("marks a run of a routine's task as a routine", async () => {
     const task = await aTask();
     await ctx.db.update(tasks).set({ routineRunId: newId() }).where(eq(tasks.id, task.id));

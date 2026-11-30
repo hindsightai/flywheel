@@ -107,7 +107,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     const asks = await listPendingAccessRequests(db, companyId);
     if (asks.length === 0) return byFunction;
     const pending = await listPendingInteractions(db, companyId);
-    // Task C1: the question about a note of the person does not hold its task, so it hides no sign-in.
+    // A question that does not stop its task does not hold it, so it hides no sign-in.
     const covered = new Set(pending.filter((row) => interactionHoldsTask(row.payload)).map((row) => row.taskId));
     const taskIds = [...new Set(asks.flatMap((ask) => (ask.taskId ? [ask.taskId] : [])))];
     const taskRows = taskIds.length === 0 ? [] : await db.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));

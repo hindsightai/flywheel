@@ -779,7 +779,7 @@ describe("result contract", () => {
     expect(call.prompt).toContain("## What the boss answered");
     expect(call.prompt).toContain("```\nFile a Battlecard.\n```");
   });
-  it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
+  it("an agent whose question did not stop the task is woken on the task by the answer, and reads the operator's words in its prompt", async () => {
     const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
     const t = await createTask(ctx, companyId, { title: "Pick a name", assignee: { kind: "agent", id: asker.id }, status: "todo" });
     await run(); // drains the `assigned` wake, so the next call is the answer's
@@ -794,7 +794,8 @@ describe("result contract", () => {
     await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"], otherText: "Northstar, and drop the tagline." }] });
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.env.HOS_WAKE_REASON).toBe("question_answered");
+    expect(asked.payload).toMatchObject({ blocksTask: false });
+    expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
     expect(call.prompt).toContain("## What the boss answered");
     expect(call.prompt).toContain('The boss chose: "Northstar"');
     expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");

@@ -11,6 +11,7 @@ import {
   CompanySecretProposalList,
   InteractionAsk,
   TaskInteraction,
+  requestOfAsk,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import { ConflictError, ValidationError } from "../errors";
@@ -59,7 +60,7 @@ const askQuestionRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/tasks/{id}/interactions",
   tags,
-  summary: "Ask the boss a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
+  summary: "Ask the boss a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting, except for a question that does not stop it",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionAsk } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } },
@@ -185,7 +186,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     await deps.trust.assertInsideBoundary(p, { taskId });
     const body = c.req.valid("json");
     if (deps.db && ASKING_KINDS.has(body.kind)) await refuseSystemQuestion(deps.db, p.companyId, p.agentId, p.runId, taskId);
-    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, body), 201);
+    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body)), 201);
   });
   app.openapi(withdrawRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

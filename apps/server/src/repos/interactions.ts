@@ -162,7 +162,7 @@ export async function listChangeRequestedTaskIds(db: Executor, companyId: string
   return [...new Set(rows.map((row) => row.taskId))];
 }
 
-/** The oldest open request that holds the task. The question about a note of the person (Task C1) never does. */
+/** The oldest open request that holds the task. A question that does not stop its task never does. */
 export async function findPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow | null> {
   const [row] = await db
     .select()
@@ -174,8 +174,8 @@ export async function findPendingForTask(db: Executor, companyId: string, taskId
 }
 
 /**
- * Plan 2026-11-22, Task C1: the SQL form of `interactionHoldsTask`. A request with `blocksTask: false` never matches,
- * so the question about a note of the person changes nothing about its task.
+ * The SQL form of `interactionHoldsTask`. A request with `blocksTask: false` never matches, so a question that does
+ * not stop its task changes nothing about the task.
  */
 export const holdsTaskSql = sql`coalesce(${taskInteractions.payload}->>'blocksTask', '') <> 'false'`;
 

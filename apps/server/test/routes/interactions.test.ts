@@ -1,6 +1,6 @@
 import { newId, taskInteractions } from "@hindsight-os/db";
 import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../support/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -26,12 +26,12 @@ async function scene() {
 }
 
 describe("interactions", () => {
-  it("asks one question, blocks the task, answers it, and wakes the agent once", async () => {
+  it("asks one question that stops the task, blocks the task, answers it, and wakes the agent once", async () => {
     const { companyId, agent, task } = await scene();
     const asked = await ctx.request(
       "POST",
       `/api/v1/agents/me/tasks/${task.id}/interactions`,
-      { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }] } },
+      { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }], stopsTheTask: true } },
       asAgent(agent.apiKey.token),
     );
     expect(asked.status).toBe(201);
@@ -47,6 +47,57 @@ describe("interactions", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
     const wakes = await wakesFor(ctx, companyId, agent.id);
     expect(wakes.filter((w) => w.reason === "question_answered")).toHaveLength(1);
+  });
+
+  describe("a question that does not stop its task", () => {
+    const NAME = { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }] } };
+    const taskOf = async (companyId: string, taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()) as { status: string; blockedReason: { code: string } | null };
+
+    it("leaves the task workable, waits on the boss in Waiting on you and the inbox, and its answer wakes the agent on the task", async () => {
+      const { companyId, agent, task } = await scene();
+      const before = await taskOf(companyId, task.id);
+      const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, NAME, asAgent(agent.apiKey.token));
+      expect(asked.status).toBe(201);
+      const interaction = (await asked.json()) as { id: string; payload: Record<string, unknown> };
+      expect(interaction.payload).toMatchObject({ blocksTask: false });
+      expect(interaction.payload).not.toHaveProperty("stopsTheTask");
+      expect(await taskOf(companyId, task.id)).toMatchObject({ status: before.status, blockedReason: null });
+
+      const waiting = await ctx.services.waiting.list(companyId, new Date());
+      expect(waiting.groups.flatMap((group) => group.questions).map((question) => question.id)).toEqual([interaction.id]);
+      const inbox = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json()) as { decisions: { kind: string; interaction?: { id: string } }[] };
+      expect(inbox.decisions.filter((decision) => decision.kind === "question").map((decision) => decision.interaction?.id)).toEqual([interaction.id]);
+
+      const answered = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${interaction.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["b"] }] });
+      expect(await answered.json()).toMatchObject({ status: "answered", delivery: "pending" });
+      const wakes = (await wakesFor(ctx, companyId, agent.id)).filter((wake) => wake.reason === "question_answered");
+      expect(wakes).toMatchObject([{ taskId: task.id, payload: { interactionId: interaction.id } }]);
+      expect((await taskOf(companyId, task.id)).blockedReason).toBeNull();
+    });
+
+    it("takes nothing off a task that the agent blocked for another reason, and still wakes the agent", async () => {
+      const { companyId, agent, task } = await scene();
+      const interaction = (await (await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, NAME, asAgent(agent.apiKey.token))).json()) as { id: string };
+      const run = await startRun(ctx, companyId, agent.id, task.id);
+      expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "The build machine is down." }, boundAgent(agent.apiKey.token, run.id))).status).toBe(200);
+      await finishRun(ctx, run.id);
+      expect(await taskOf(companyId, task.id)).toMatchObject({ status: "blocked", blockedReason: { code: "agent_blocked" } });
+
+      await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${interaction.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"] }] });
+      expect(await taskOf(companyId, task.id)).toMatchObject({ status: "blocked", blockedReason: { code: "agent_blocked" } });
+      expect((await wakesFor(ctx, companyId, agent.id)).filter((wake) => wake.reason === "question_answered")).toHaveLength(1);
+    });
+
+    it("does not hide a question that stops the task, and that one still blocks", async () => {
+      const { companyId, agent, task } = await scene();
+      await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, NAME, asAgent(agent.apiKey.token));
+      const stops = { ...NAME, title: "Which owner?", payload: { ...NAME.payload, stopsTheTask: true } };
+      const second = (await (await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, stops, asAgent(agent.apiKey.token))).json()) as { id: string; payload: Record<string, unknown> };
+      expect(second.payload).toMatchObject({ blocksTask: true });
+      expect((await taskOf(companyId, task.id)).blockedReason).toMatchObject({ code: "question_pending", params: { title: "Which owner?" } });
+      await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${second.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"] }] });
+      expect((await taskOf(companyId, task.id)).blockedReason).toBeNull();
+    });
   });
 
   it("refuses an ask with 3 questions or with a question that has 1 option, and says what to ask in its place", async () => {

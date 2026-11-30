@@ -8,7 +8,8 @@ describe("tool catalog", () => {
   /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
   it("ask_user_questions says what the call does, and leaves what to ask to the skill", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
-    expect(description).toContain("The task waits until the boss answers, and you are woken with the answers.");
+    expect(description).toContain("The task goes on while the boss answers, and you are woken on the task with the answers.");
+    expect(description).toContain("Set stopsTheTask to true when the task cannot go on without the answer. The task then waits until the boss answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
   });
 
@@ -654,9 +655,12 @@ describe("tool catalog", () => {
       {
         method: "POST",
         path: "/api/v1/agents/me/tasks/t1/interactions",
-        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: true, options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } },
+        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: true, options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }], stopsTheTask: false } },
       },
     ]);
+    calls.length = 0;
+    await ask.call(z.object(ask.input).parse({ title: "Which name?", stopsTheTask: true, questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
+    expect(calls[0]!.body).toMatchObject({ payload: { stopsTheTask: true } });
 
     calls.length = 0;
     const suggest = CATALOG.find((t) => t.name === "suggest_tasks")!;

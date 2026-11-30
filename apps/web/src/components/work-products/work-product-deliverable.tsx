@@ -24,7 +24,7 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
 /** The open task of the work product that waits on the person. Null when none waits. */
 const waitingTask = (item: WorkProductDetail) => item.tasks.items.filter(isOpenTask).find((task) => task.waitsOnPerson) ?? null;
 
-/** The pending request that waited longest. A task usually holds one. The question about a note (Task C1) is no decision on the work. */
+/** The pending request that waited longest. A task usually holds one. A question that does not stop its task is no decision on the work. */
 const oldestPending = (requests: readonly TaskInteraction[]): TaskInteraction | null =>
   [...requests].filter((request) => request.status === "pending" && interactionHoldsTask(request.payload)).sort((a, b) => a.pendingSince.localeCompare(b.pendingSince))[0] ?? null;
 

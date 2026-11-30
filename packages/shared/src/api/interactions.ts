@@ -48,8 +48,9 @@ export const Question = z
  * `fromBlock`: the server made this from an agent's block. The agent's next question on the task replaces it.
  * `northStar`: the setup question that sets the north star. Its options are the measures, and the answer carries
  * `northStar` with the statement, the measure and the done value.
+ * `blocksTask`: false on a question that does not stop its task. See `interactionHoldsTask`.
  */
-export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional() });
+export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional(), blocksTask: z.boolean().optional() });
 
 /** What an agent reads when it asks more than 2 questions in one call. */
 export const ASK_AT_MOST_TWO = "Ask 1 or 2 questions in one call. Ask the ones that change what you do next. Ask the others when the work reaches them.";
@@ -68,8 +69,11 @@ export const AskedQuestion = z.object({
   allowOther: z.boolean().default(true),
   options: z.array(QuestionOption).min(2, ASK_WITH_OPTIONS).max(20),
 });
-/** The questions of one ask of an agent: 1 or 2. */
-export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO) });
+/**
+ * The questions of one ask of an agent: 1 or 2. `stopsTheTask` is true when the task cannot go on without the answer.
+ * The task then waits on the boss. With false, the agent goes on with the task and is woken on it with the answer.
+ */
+export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO), stopsTheTask: z.boolean().default(false) });
 
 export const ConfirmationPayload = z.object({
   prompt: Prompt,
@@ -427,6 +431,13 @@ export type InteractionCreateInput = z.input<typeof InteractionCreate>;
 export const InteractionAsk = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: AskedQuestionsPayload }), ...OTHER_REQUESTS]).meta({ id: "InteractionAsk" });
 export type InteractionAsk = z.infer<typeof InteractionAsk>;
 
+/** The request the server writes for an ask. The questions carry `blocksTask`, which every read of a task's open requests uses. */
+export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
+  if (ask.kind !== "questions") return ask;
+  const { stopsTheTask, ...payload } = ask.payload;
+  return { ...ask, payload: { ...payload, blocksTask: stopsTheTask } };
+}
+
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
 /** The answer to the setup question that sets the north star. */
 export const NorthStarAnswer = NorthStarAsked.extend({ doneValue: z.number().nullable().default(null) }).meta({ id: "NorthStarAnswer" });
@@ -493,9 +504,9 @@ export const TaskInteraction = z
 export type TaskInteraction = z.infer<typeof TaskInteraction>;
 
 /**
- * Plan 2026-11-22, Task C1: true when a request holds its task. The server's question about a note of the person
- * carries `blocksTask: false`. The person sees it and answers it, but it never blocks, holds, settles or hides
- * anything about its task. Every read that decides something about a task from its open requests uses this.
+ * True when a request holds its task. A question that an agent asked without `stopsTheTask` carries
+ * `blocksTask: false`. The person sees it and answers it, but it never blocks, holds, settles or hides anything about
+ * its task. Every read that decides something about a task from its open requests uses this.
  */
 export function interactionHoldsTask(payload: Readonly<Record<string, unknown>> | null | undefined): boolean {
   return payload?.blocksTask !== false;

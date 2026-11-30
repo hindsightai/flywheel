@@ -640,7 +640,7 @@ describe("TaskPage", () => {
    * Task 3.17: an `approve` request on a deliverable sits at the top of its task. It links to the deliverable's review,
    * and its two buttons answer the request: Approve, and Ask for a change with a note.
    */
-  /** Plan Task C1: the server's question about a note of the person. The person answers it. It does not hold the task. */
+  /** A question that does not stop its task. The person answers it. It does not hold the task. */
   describe("the question about a note", () => {
     const card = interaction({
       kind: "questions",

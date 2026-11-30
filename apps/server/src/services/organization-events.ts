@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
 import { and, eq, gte, or, sql as dsql } from "drizzle-orm";
 import type postgres from "postgres";
-import { holdsTaskSql } from "../repos/interactions";
 import { agents, agentWakeupRequests, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import {
   heldRequestFacts,
@@ -143,7 +142,7 @@ async function describeRun(db: Executor, notice: Extract<OrganizationNotice, { s
   const [waiting] = await db
     .select({ n: dsql<number>`count(*)::int` })
     .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, run.companyId), eq(taskInteractions.status, "pending"), holdsTaskSql, or(eq(taskInteractions.sourceRunId, run.id), run.taskId ? and(eq(taskInteractions.taskId, run.taskId), gte(taskInteractions.createdAt, since)) : undefined)));
+    .where(and(eq(taskInteractions.companyId, run.companyId), eq(taskInteractions.status, "pending"), or(eq(taskInteractions.sourceRunId, run.id), run.taskId ? and(eq(taskInteractions.taskId, run.taskId), gte(taskInteractions.createdAt, since)) : undefined)));
   const [documents] = await db.select({ n: dsql<number>`count(distinct ${documentRevisions.documentId})::int` }).from(documentRevisions).where(and(eq(documentRevisions.companyId, run.companyId), eq(documentRevisions.runId, run.id)));
   const [made] = run.taskId
     ? await db.select({ n: dsql<number>`count(*)::int` }).from(workProducts).where(and(eq(workProducts.companyId, run.companyId), eq(workProducts.createdByTaskId, run.taskId), gte(workProducts.createdAt, since)))

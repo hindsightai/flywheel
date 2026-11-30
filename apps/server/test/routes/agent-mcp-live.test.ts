@@ -95,9 +95,9 @@ describe("the stdio MCP server against a served app", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
-    // The question is a card in the thread, and the task shows that it waits on the person's answer.
-    expect(thread.items.filter((i: { type: string }) => i.type === "interaction")).toMatchObject([{ interaction: { title: "Which name?", status: "pending" } }]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "question_pending" });
+    // The question is a card in the thread. The agent did not say that the task cannot go on, so the task does not wait.
+    expect(thread.items.filter((i: { type: string }) => i.type === "interaction")).toMatchObject([{ interaction: { title: "Which name?", status: "pending", payload: { blocksTask: false } } }]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
     // No rule holds the hire, so nothing waits on the person for it.
     const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
     expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toEqual([]);

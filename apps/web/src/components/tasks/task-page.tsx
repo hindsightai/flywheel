@@ -136,7 +136,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const readFirst = useMemo(() => requestToReadFirst(requests.data ?? []), [requests.data]);
   // A task that exists only for a held tool call or a held hire shows who wants what, in words.
   const shownTitle = useTaskShownTitle(task, requests.data ?? [], companyId);
-  // Plan Task C1: the server's question about a note does not hold the task, so the task keeps its own status.
+  // A question that does not stop its task does not hold it, so the task keeps its own status.
   const waitsOnPerson = (requests.data ?? []).some((request) => request.status === "pending" && interactionHoldsTask(request.payload)) || (task.blockedReason !== null && isRequestWait(task.blockedReason.code));
   const readFirstKey = readFirst ? `${readFirst.request.id}:${readFirst.request.pendingSince}` : null;
   const openedFor = useRef<string | null>(null);

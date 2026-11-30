@@ -76,7 +76,7 @@ export function isOptionalRequest(payload: Record<string, unknown> | null | unde
   return payload?.optional === true;
 }
 
-/** Plan 2026-11-22, Task C1: see `requestBlocksTask`. */
+/** See `requestBlocksTask`. */
 export const blocksTask = interactionRepo.requestBlocksTask;
 
 interface QuestionPayload {

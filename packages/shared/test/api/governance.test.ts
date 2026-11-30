@@ -2,7 +2,7 @@ import { ApprovalSubject } from "../../src/api/approval-subject";
 import { BLOCKED_REASON_CODES, isNeedsYou, isNormalWait, isRequestWait } from "../../src/api/blockers";
 import { BudgetPolicyUpsert } from "../../src/api/budgets";
 import { Inbox, InboxDecision } from "../../src/api/inbox";
-import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, InteractionAsk, InteractionCreate, InteractionRespond, QuestionsPayload } from "../../src/api/interactions";
+import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, InteractionAsk, InteractionCreate, InteractionRespond, QuestionsPayload, interactionHoldsTask, requestOfAsk } from "../../src/api/interactions";
 import { CompanySecretProposal } from "../../src/api/secrets";
 import { AgentTrustPatch } from "../../src/api/trust";
 
@@ -54,7 +54,20 @@ describe("interactions", () => {
     });
 
     it("leaves the other kinds of request as they were", () => {
-      expect(InteractionAsk.safeParse({ kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } }).success).toBe(true);
+      const confirmation = InteractionAsk.parse({ kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } });
+      expect(requestOfAsk(confirmation)).toBe(confirmation);
+      expect(interactionHoldsTask(confirmation.payload)).toBe(true);
+    });
+
+    it("stops the task only when the agent says so, and the stored request carries the one mark the reads use", () => {
+      const goesOn = requestOfAsk(ask([question("q1")]).data!);
+      expect(goesOn.payload).toMatchObject({ blocksTask: false });
+      expect(goesOn.payload).not.toHaveProperty("stopsTheTask");
+      expect(interactionHoldsTask(goesOn.payload)).toBe(false);
+      const stops = requestOfAsk(InteractionAsk.parse({ kind: "questions", title: "A choice", payload: { questions: [question("q1")], stopsTheTask: true } }));
+      expect(interactionHoldsTask(stops.payload)).toBe(true);
+      // The server writes its own request with the stored form, and the mark survives the parse.
+      expect(InteractionCreate.parse(goesOn).payload).toMatchObject({ blocksTask: false });
     });
   });
 
