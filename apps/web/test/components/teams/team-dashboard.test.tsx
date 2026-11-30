@@ -126,7 +126,7 @@ describe("TeamDashboard", () => {
     const progress = await screen.findByTestId("team-progress");
     expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The function has no north star yet. The tile links to the function's settings.
-    expect(await within(outcome).findByRole("link", { name: "Set the north star" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
+    expect(await within(outcome).findByRole("link", { name: "Set it yourself" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
     expect(within(outcome).getByTestId("hypotheses")).toHaveTextContent("No hypothesis yet.");
     // PRD 4.11: the decisions follow the numbers.
     const decisions = await screen.findByTestId("decisions-from-results");

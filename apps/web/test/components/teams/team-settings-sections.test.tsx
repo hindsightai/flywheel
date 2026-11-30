@@ -59,7 +59,7 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
   it("with no north star, says so, and Set opens the form", async () => {
     const user = userEvent.setup();
     renderWith(null);
-    expect(await screen.findByText("The function has no north star.")).toBeInTheDocument();
+    expect(await screen.findByText("No north star yet. The lead proposes one for you to approve, or you can set it here.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set" }));
     expect(screen.getByRole("textbox", { name: "Statement" })).toHaveValue("");
     // Save waits for a statement and a measure.

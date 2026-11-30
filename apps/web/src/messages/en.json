@@ -4573,8 +4573,8 @@
   "outcome": {
     "northStar": {
       "title": "North star",
-      "set": "Set the north star",
-      "setDetail": "The north star is the one result the team works toward. Each goal moves it.",
+      "set": "Set it yourself",
+      "setDetail": "No north star yet. The lead researches first, then proposes one for you to approve.",
       "notRead": "Not read yet",
       "trend": "{value} a day",
       "noTrend": "Too few readings for a trend"
@@ -5076,7 +5076,7 @@
   "teamSettings": {
     "northStar": {
       "title": "North star of {name}",
-      "none": "The function has no north star.",
+      "none": "No north star yet. The lead proposes one for you to approve, or you can set it here.",
       "body": "The full picture",
       "bodyHint": "Who the work is for, what good work looks like to you, and what the team must avoid. Each agent reads it on every task.",
       "measure": "Main measure",

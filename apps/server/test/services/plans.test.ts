@@ -246,6 +246,18 @@ describe("the lead writes the plan first", () => {
     expect(lines).toContain("- Deliveries:");
     expect(lines).toContain("  - Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
     expect(planTask!.description).not.toMatch(/handed over|list_connections/);
+    // Watch competitors suggests no number for the north star.
+    expect(planTask!.description).not.toContain("Numbers the entry suggests");
+  });
+
+  it("lists the numbers the entry suggests for the north star, each with what counts", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const lines = planTask!.description.split("\n");
+    expect(lines).toContain("- Numbers the entry suggests for the north star:");
+    expect(lines).toContain("  - video-views: The views of all the videos of the channel, as YouTube Studio counts them.");
+    expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();
   });
 });
 

@@ -12,7 +12,7 @@ const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" 
 
 /**
  * PRD 5.2: the north star of one function. It shows the statement, the fuller text, and each measure with its value
- * now and its trend. With no north star, the tile links to the function's settings.
+ * now and its trend. With no north star, the tile says the lead proposes one, and links to the function's settings.
  */
 export function NorthStarTile({ northStar, measures, setHref }: { northStar: ProgressNorthStar | null; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; setHref: string }) {
   const t = useTranslations("outcome.northStar");

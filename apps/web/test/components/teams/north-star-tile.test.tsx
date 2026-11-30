@@ -41,8 +41,9 @@ describe("NorthStarTile (PRD 5.2, Task L1)", () => {
     expect(rows[1]).toHaveTextContent("Video viewsNot read yetToo few readings for a trend");
   });
 
-  it("with no north star, links to the function's settings to set one", () => {
+  it("with no north star, says the lead proposes one, and links to the function's settings to set one", () => {
     renderWithProviders(<NorthStarTile northStar={null} measures={new Map()} setHref="/c/acme/teams/video-production/settings/functions" />, { company: company() });
-    expect(screen.getByRole("link", { name: "Set the north star" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
+    expect(screen.getByTestId("north-star-tile")).toHaveTextContent("No north star yet. The lead researches first, then proposes one for you to approve.");
+    expect(screen.getByRole("link", { name: "Set it yourself" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
   });
 });

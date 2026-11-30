@@ -97,7 +97,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
   test("the person sets the north star and the pacing on the function settings screen", async ({ page }) => {
     await page.goto(settingsScreen());
     const northStar = page.getByTestId(`north-star-settings-${functionId}`);
-    await expect(northStar.getByText("The function has no north star.")).toBeVisible();
+    await expect(northStar.getByText("No north star yet. The lead proposes one for you to approve, or you can set it here.")).toBeVisible();
     await northStar.getByRole("button", { name: "Set", exact: true }).click();
     await northStar.getByRole("textbox", { name: "Statement" }).fill(STATEMENT);
     await northStar.getByRole("textbox", { name: "The full picture" }).fill(BODY);

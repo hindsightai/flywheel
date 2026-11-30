@@ -280,6 +280,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     const strategy = strategyDocumentOf(solution);
     const deliveries = solution?.deliveries ?? [];
     const firstLook = solution?.plan?.firstLook ?? null;
+    const suggested = solution?.northStar?.measures ?? [];
     return deps.tasks.openTriggered(tx, {
       companyId,
       businessFunctionId,
@@ -293,6 +294,7 @@ export function createSetupService(deps: SetupServiceDeps) {
         ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
         ...(strategy ? [["Strategy document", JSON.stringify(strategy.title)] as const, ["Skill of the strategy document", strategy.key] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
+        ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
         // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
         ["Skill", "researching-before-the-plan"],
         ["Skill", "writing-the-north-star"],
