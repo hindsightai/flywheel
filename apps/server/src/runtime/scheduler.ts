@@ -153,7 +153,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return {
       agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, pauseReason: agent.pauseReason, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
       harnessConfigured: deps.harnessConfigured(agent.harness),
-      wake: { reason: wake.reason, taskId: wake.taskId },
+      wake: { reason: wake.reason, taskId: wake.taskId, answeredAfterDone: wake.reason === "question_answered" && wake.payload.answeredAfterDone === true },
       runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
       costTodayCents: await deps.costs.spentCentsForAgentToday(agent.id, now),

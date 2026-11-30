@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ANSWERS_DOCUMENT, findSolution, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ANSWERS_DOCUMENT, findSolution, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -44,7 +44,7 @@ import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
-import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type FunctionDocumentLine, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type FunctionDocumentLine, type OpenQuestion, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
@@ -445,12 +445,27 @@ export function createExecutor(deps: ExecutorDeps) {
       if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId);
     }
     const answers: AnsweredInteraction[] = [];
+    const openQuestions: OpenQuestion[] = [];
     if (task) {
-      // Every interaction a person has resolved on this task, oldest first. A `pending` row holds the task blocked
-      // (there is nothing to read yet) and a `withdrawn` one is the agent's own retraction, so neither is rendered.
+      // Every interaction a person has resolved on this task, oldest first. A `pending` row has no answer to read yet,
+      // and a `withdrawn` one is the agent's own retraction, so neither is rendered as an answer.
       // A `change_requested` request reaches the agent through the sent-back section of its wake, so it is not rendered here.
       for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
         const i = toTaskInteraction(row);
+        // A question of an agent that still waits is a fact of the run, so the agent does not ask it again.
+        if (i.status === "pending" && i.kind === "questions" && row.requestedByAgentId) {
+          const asked = Array.isArray(i.payload.questions) ? (i.payload.questions as Array<{ prompt?: unknown; options?: unknown }>) : [];
+          openQuestions.push({
+            title: i.title,
+            askedBy: row.requestedByAgentId === run.agentId ? null : await label("agent", row.requestedByAgentId),
+            askedAt: i.createdAt,
+            stopsTheTask: interactionHoldsTask(i.payload),
+            questions: asked.map((question) => ({
+              prompt: String(question.prompt ?? ""),
+              options: Array.isArray(question.options) ? (question.options as Array<{ label?: unknown }>).map((option) => String(option.label ?? "")) : [],
+            })),
+          });
+        }
         if (i.status === "pending" || i.status === "withdrawn" || i.status === "change_requested") continue;
         answers.push({
           kind: i.kind,
@@ -593,6 +608,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
+      openQuestions,
       documents,
       functionDocuments,
       attachedDocuments,

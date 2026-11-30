@@ -36,6 +36,25 @@ describe("what the boss answered, in the prompt", () => {
     expect(at).toBeLessThan(prompt.indexOf("## Your task"));
   });
 
+  it("gives each question that still waits: what was asked, who asked, when, and that no answer has come", () => {
+    const prompt = buildRunPrompt(kinds["open-questions"]!).prompt;
+    const section = sectionNamed(prompt, "## What the boss has not answered yet");
+    expect(section.split("\n")[1]).toBe("These questions are open on this task. The boss sees each one. No answer has come yet.");
+    expect(section).toContain('### "The tone": asked by you (2026-11-26T09:30:00.000Z), no answer yet');
+    expect(section).toContain('The question: "Which tone?"\nThe options: "Plain", "Formal"\n\nThis task does not wait for the answer.');
+    expect(section).toContain('### "The price": asked by "Wren" (2026-11-26T09:40:00.000Z), no answer yet');
+    expect(section).toContain('The question: "Which price do we give?"\n\nThis task waits for the answer.');
+    expect(prompt.indexOf("## What the boss has not answered yet")).toBeLessThan(prompt.indexOf("## Your task"));
+    expect(buildRunPrompt(base).prompt).not.toContain("## What the boss has not answered yet");
+  });
+
+  it("says that the task was done before the answer came, when the boss answers a question on a done task", () => {
+    const prompt = buildRunPrompt(kinds["answered-after-the-task-was-done"]!).prompt;
+    expect(sectionNamed(prompt, "## Why you run")).toContain("The boss answered a question that you asked on this task. The task was done before the answer came.");
+    expect(prompt).not.toContain("The boss answered your request.");
+    expect(prompt).toContain('You asked: "Which tone?"');
+  });
+
   it("fences a decline's reason and each verdict's reason, and quotes the title and the boss on the heading line", () => {
     const { prompt } = buildRunPrompt({
       ...base,

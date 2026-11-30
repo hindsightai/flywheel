@@ -58,15 +58,15 @@ export const ASK_AT_MOST_TWO = "Ask 1 or 2 questions in one call. Ask the ones t
 export const ASK_WITH_OPTIONS = "Give each question at least 2 options. Turn an open question into options that you build from what you found. The boss can pick Something else and write an answer.";
 
 /**
- * A question as an agent asks it: at least 2 options, and the boss can write another answer unless the agent turns
- * that off. `Question` reads every stored question, also one with no options that the server made or an older agent asked.
+ * A question as an agent asks it: at least 2 options. The boss can always pick "Something else" and write another
+ * answer, so an agent sends no `allowOther`, and `requestOfAsk` stores it as true. `Question` reads every stored
+ * question, also one with no options that the server made, and one that an older agent asked with `allowOther` false.
  */
 export const AskedQuestion = z.object({
   id: Key,
   prompt: Prompt,
   selectionMode: z.enum(["single", "multi"]).default("single"),
   required: z.boolean().default(true),
-  allowOther: z.boolean().default(true),
   options: z.array(QuestionOption).min(2, ASK_WITH_OPTIONS).max(20),
 });
 /**
@@ -431,11 +431,14 @@ export type InteractionCreateInput = z.input<typeof InteractionCreate>;
 export const InteractionAsk = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: AskedQuestionsPayload }), ...OTHER_REQUESTS]).meta({ id: "InteractionAsk" });
 export type InteractionAsk = z.infer<typeof InteractionAsk>;
 
-/** The request the server writes for an ask. The questions carry `blocksTask`, which every read of a task's open requests uses. */
+/**
+ * The request the server writes for an ask. The questions carry `blocksTask`, which every read of a task's open
+ * requests uses. Each question carries `allowOther: true`, so the boss can write another answer.
+ */
 export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
   if (ask.kind !== "questions") return ask;
-  const { stopsTheTask, ...payload } = ask.payload;
-  return { ...ask, payload: { ...payload, blocksTask: stopsTheTask } };
+  const { stopsTheTask, questions } = ask.payload;
+  return { ...ask, payload: { questions: questions.map((question) => ({ ...question, allowOther: true })), blocksTask: stopsTheTask } };
 }
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });

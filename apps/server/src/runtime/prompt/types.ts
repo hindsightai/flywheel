@@ -101,6 +101,8 @@ export interface PromptInput {
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
+  /** Each question on this task that the boss has not answered yet. Absent when the run has no task. */
+  openQuestions?: readonly OpenQuestion[] | undefined;
   /** The documents that print in full, in this order: the function's document of the person's answers, and each document of the task. */
   documents: PromptDocument[];
   /** Each document of the run's function except the plan. The function section gives each one 1 line, with no body. */
@@ -263,6 +265,17 @@ export interface AnsweredInteraction {
   result: Record<string, unknown>;
   answeredBy: string;
   answeredAt: string;
+}
+
+/** One ask of an agent on the task that still waits for the boss: 1 or 2 questions under one title. */
+export interface OpenQuestion {
+  title: string;
+  /** The name of the agent that asked, or null when the agent of this run asked. */
+  askedBy: string | null;
+  askedAt: string;
+  /** True when the task waits for the answer. */
+  stopsTheTask: boolean;
+  questions: { prompt: string; options: string[] }[];
 }
 
 /** One rule as the prompt reads it: the sentence, what it does, and the tool it names. */

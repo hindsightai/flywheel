@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, lt, not, notInArray, or, sql } from "drizzle-orm";
 import { artifacts, documentRevisions, documents, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -74,21 +74,28 @@ export async function listInteractionsForTask(db: Executor, companyId: string, t
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
-/** Pending rows of the company on open tasks, oldest first: Waiting on you and the inbox read this. A closed task owes nothing. */
+/**
+ * Pending rows of the company, oldest first: Waiting on you and the inbox read this. A row counts on an open task.
+ * It also counts on a done task when it is a question that did not stop the task: the boss still answers it.
+ */
 export async function listPendingInteractions(db: Executor, companyId: string): Promise<InteractionRow[]> {
-  const openTask = db
+  const owedOnTask = db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.id, taskInteractions.taskId), notInArray(tasks.status, ["done", "cancelled"])));
+    .where(and(eq(tasks.id, taskInteractions.taskId), or(notInArray(tasks.status, ["done", "cancelled"]), and(eq(tasks.status, "done"), outlivesItsTaskSql))));
   return db
     .select()
     .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]), exists(openTask)))
+    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]), exists(owedOnTask)))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
-/** A task closed. Every request still pending on it is withdrawn, by nobody. Returns the effect of each, or null when it carries none. */
-export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string): Promise<(RequestEffect | null)[]> {
+/**
+ * A task closed. Each request still pending on it is withdrawn, by nobody. A task that is done keeps each question
+ * that did not stop it: the agent finished on its guess, and the boss still answers. A cancelled task keeps nothing.
+ * Returns the effect of each withdrawn request, or null when it carries none.
+ */
+export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string, closedAs: "done" | "cancelled"): Promise<(RequestEffect | null)[]> {
   const rows = await db
     .update(taskInteractions)
     .set({ status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null, resolvedById: null, updatedAt: new Date() })
@@ -97,6 +104,7 @@ export async function withdrawPendingForTask(db: Executor, companyId: string, ta
         eq(taskInteractions.companyId, companyId),
         eq(taskInteractions.taskId, taskId),
         inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]),
+        closedAs === "done" ? not(outlivesItsTaskSql) : undefined,
       ),
     )
     .returning({ payload: taskInteractions.payload });
@@ -178,6 +186,9 @@ export async function findPendingForTask(db: Executor, companyId: string, taskId
  * not stop its task changes nothing about the task.
  */
 export const holdsTaskSql = sql`coalesce(${taskInteractions.payload}->>'blocksTask', '') <> 'false'`;
+
+/** A question that did not stop its task. It stays open for the boss after the task is done. */
+const outlivesItsTaskSql = sql`(${taskInteractions.kind} = 'questions' and ${taskInteractions.payload}->>'blocksTask' = 'false')`;
 
 /** A request blocks its task when it holds the task and is not optional. An optional request holds nothing either. */
 export function requestBlocksTask(payload: Record<string, unknown> | null | undefined): boolean {

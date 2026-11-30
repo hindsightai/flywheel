@@ -299,8 +299,9 @@ export function createTaskService(deps: TaskServiceDeps) {
      * so it still makes one wake.
      */
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
-    // A closed task owes the person nothing. Its pending requests are withdrawn, and its sentence is restated.
-    const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id);
+    // Its pending requests are withdrawn, and its sentence is restated. A done task keeps each question that did
+    // not stop it, so the boss still answers a question that the agent finished on a guess for.
+    const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done");
     if (withdrawn.length > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }

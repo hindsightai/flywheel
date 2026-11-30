@@ -3,7 +3,7 @@ import { apiSection } from "../../../src/runtime/prompt/api";
 import { ALWAYS_SKILLS_CUT_NOTE } from "../../../src/runtime/prompt/skills";
 import { STAGES_IN_FULL } from "../../../src/runtime/prompt/stage";
 import { TEAM_RUNTIME_FAULTS_WORDS } from "../../../src/runtime/prompt/team-work";
-import { WAKE_FACTS } from "../../../src/runtime/prompt/wake";
+import { ANSWERED_AFTER_DONE_FACT, WAKE_FACTS } from "../../../src/runtime/prompt/wake";
 import { RAISED_SLOT_FALLBACK } from "../../../src/services/improvements";
 
 /** 1 or more marks: 1 value, or a value of several lines that the code put on 1 line. */
@@ -20,7 +20,7 @@ export const fixed = (text: string) => line(escaped(text));
 /** Each heading that a section prints. A body of a person or an agent can hold a heading: the code prints it 2 levels down. */
 export const HEADINGS: RegExp[] = [
   line(`# ${V}, ${V}(?: of ${V})?`),
-  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|The boss asked for a change|The boss sent a deliverable back|A work product waits for you to choose its next stage|What the boss answered|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
+  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|The boss asked for a change|The boss sent a deliverable back|A work product waits for you to choose its next stage|What the boss answered|What the boss has not answered yet|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
   line(`#{1,6} ${M}`),
 ];
 
@@ -70,6 +70,7 @@ export const instruction = (text: string): boolean => INSTRUCTIONS.some((pattern
  */
 export const IMPORTED: string[] = [
   ...Object.values(WAKE_FACTS),
+  ANSWERED_AFTER_DONE_FACT,
   ...apiSection({ tools: "http" } as never).filter((text) => text !== "" && !text.startsWith("## ")),
   TEAM_RUNTIME_FAULTS_WORDS,
   ALWAYS_SKILLS_CUT_NOTE,
@@ -124,6 +125,11 @@ export const FACTS: RegExp[] = [
   // answers.ts
   fixed("These are the requests you made, and what the boss did with each."),
   line(`### ${V}: (?:answered|accepted|rejected) by ${V} \\(${V}\\)`),
+  fixed("These questions are open on this task. The boss sees each one. No answer has come yet."),
+  line(`### ${V}: asked by (?:you|${V}) \\(${V}\\), no answer yet`),
+  line(`The question: ${V}`),
+  line(`The options: ${LIST}`),
+  line("This task (?:waits|does not wait) for the answer\\."),
   line(`You asked: ${V}`),
   line(`You asked for approval: ${V}`),
   line(`The boss (?:chose|ticked): ${LIST}`),

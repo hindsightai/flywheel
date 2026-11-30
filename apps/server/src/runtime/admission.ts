@@ -10,7 +10,8 @@ export interface AdmissionSnapshot {
   agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
   harnessConfigured: boolean;
-  wake: { reason: WakeReason; taskId: string | null };
+  /** `answeredAfterDone`: the boss answered a question that outlived its done task. That one wake runs on a done task. */
+  wake: { reason: WakeReason; taskId: string | null; answeredAfterDone?: boolean | undefined };
   runningRuns: number;
   runsToday: number;
   costTodayCents: number;
@@ -85,7 +86,7 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   }
   if (s.task) {
-    if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
+    if (s.task.status === "cancelled" || (s.task.status === "done" && !s.wake.answeredAfterDone)) return { kind: "drop", why: "task_closed" };
     // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
     if (s.task.status === "scheduled") return { kind: "drop", why: "task_not_started" };
     // Part E: a task written for the next stage starts when the work product enters that stage. Entry wakes its agent then.

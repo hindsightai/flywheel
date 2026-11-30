@@ -9,6 +9,9 @@ const CARRY_ON_FACT = "Your last run moved this task forward, then stopped with 
 /** A page to a lead that an agent caused: the agent blocked its task. The job causes each other page. */
 const BLOCKED_FOR_THE_LEAD_FACT = "An agent of your team blocked its task. You are the lead of the team.";
 
+/** The boss answered a question that did not stop its task, after the task was done. The run is on the done task. */
+export const ANSWERED_AFTER_DONE_FACT = "The boss answered a question that you asked on this task. The task was done before the answer came.";
+
 /** The fact of each wake reason. A sentence holds no order and no value. The line after it says who asked and when. */
 export const WAKE_FACTS: Record<WakeReason, string> = {
   assigned: "This task was assigned to you.",
@@ -68,7 +71,8 @@ export function wakeSection(input: PromptInput): string[] {
   const filedWords = filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
   const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
-  lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? WAKE_FACTS[input.wakeReason]);
+  const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
+  lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
   if (input.wakeReason === "supervision") {

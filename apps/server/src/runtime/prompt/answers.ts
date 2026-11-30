@@ -1,6 +1,6 @@
 import { arr, str } from "./payload";
 import { fence } from "./safe-text";
-import type { AnsweredInteraction, PromptInput } from "./types";
+import type { AnsweredInteraction, OpenQuestion, PromptInput } from "./types";
 
 /** The label the asking agent wrote for an id, quoted; an id whose option the payload no longer carries shows as the id. */
 function labelFor(options: unknown, id: string): string {
@@ -72,13 +72,29 @@ function renderAnswer(a: AnsweredInteraction): string[] {
   return out;
 }
 
-/** What the boss answered. */
+/** One ask that waits: who asked, when, each question with its options, and that no answer has come. */
+function renderOpenQuestion(open: OpenQuestion): string[] {
+  const out: string[] = ["", `### ${JSON.stringify(open.title)}: asked by ${open.askedBy === null ? "you" : JSON.stringify(open.askedBy)} (${open.askedAt}), no answer yet`];
+  for (const question of open.questions) {
+    out.push("", `The question: ${JSON.stringify(question.prompt)}`);
+    if (question.options.length > 0) out.push(`The options: ${question.options.map((label) => JSON.stringify(label)).join(", ")}`);
+  }
+  out.push("", open.stopsTheTask ? "This task waits for the answer." : "This task does not wait for the answer.");
+  return out;
+}
+
+/** What the boss answered, and what the boss has not answered yet. */
 export function answersSection(input: PromptInput): string[] {
   const lines: string[] = [];
   if (input.answers.length > 0) {
     // For a `question_answered` run this is why the run exists.
     lines.push("", "## What the boss answered", "These are the requests you made, and what the boss did with each.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
+  }
+  const open = input.openQuestions ?? [];
+  if (open.length > 0) {
+    lines.push("", "## What the boss has not answered yet", "These questions are open on this task. The boss sees each one. No answer has come yet.");
+    for (const question of open) lines.push(...renderOpenQuestion(question));
   }
   return lines;
 }

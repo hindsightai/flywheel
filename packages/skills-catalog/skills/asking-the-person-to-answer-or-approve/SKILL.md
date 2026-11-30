@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 16
+version: 17
 tags: [doctrine]
 builtIn: true
 ---
@@ -46,6 +46,8 @@ The boss reads each question, each request and each rule that you propose. Follo
 
 Keep working. Pick the answer you think is most likely, say in your work that it's a guess, and carry on. When the boss answers, you're woken on the task with the answer. Go back and fix whatever the answer changes.
 
+The boss can answer after the task is done. You're then woken on the done task with the answer. When the answer changes the work, open a new task for the change and say in it what the boss answered. When the answer matches your guess, end the run.
+
 Set `stopsTheTask` to true only when the work truly can't go on without the answer. The task then waits until the boss answers.
 
 ## Which tool to call
@@ -53,12 +55,12 @@ Set `stopsTheTask` to true only when the work truly can't go on without the answ
 | What you need from the boss | Tool |
 | --- | --- |
 | A choice between options that you built from what you found | `ask_user_questions` |
-| An answer in the boss's own words, before the task can go on | `block_task` with `needsPerson` set to true |
+| Something that the boss must do outside the product, or a thing that only the boss holds, before the task can go on | `block_task` with `needsPerson` set to true |
 | A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |
 
 A comment does not reach the boss. Ask with 1 of these tools.
 
-With `block_task` and `needsPerson`, write the reason as the question for the boss.
+With `block_task` and `needsPerson`, write the reason as what the boss must do or hand over. Do not ask a question this way. A question goes through `ask_user_questions`, with options.
 
 ## A rule that says "Ask me before"
 

@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { WAKE_FACTS } from "../../../src/runtime/prompt/wake";
+import { ANSWERED_AFTER_DONE_FACT, WAKE_FACTS } from "../../../src/runtime/prompt/wake";
 import { base, sectionNamed } from "./base";
 
 describe("why the run started", () => {
@@ -13,7 +13,7 @@ describe("why the run started", () => {
     expect(sectionNamed(prompt, "## Why you run")).toContain("- Asked by the server at 2026-11-26T10:00:00.000Z.");
   });
 
-  it.each(Object.entries(WAKE_FACTS))("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
+  it.each([...Object.entries(WAKE_FACTS), ["question_answered on a done task", ANSWERED_AFTER_DONE_FACT]])("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
     expect(sentence).not.toMatch(/\b(look at|finish|continue|review the|make it|plan the|look back|follow|read|call|do not|decide|operator|company)\b/i);
   });
 });

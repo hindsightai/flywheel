@@ -210,13 +210,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   /**
    * The answer is delivered by waking the asking agent; `delivery` remembers whether that worked.
    *
-   * A closed task wakes nobody. Admission drops every wake on it, so the delivery is `not_applicable`. The retry
+   * A cancelled task wakes nobody. Admission drops every wake on it, so the delivery is `not_applicable`. The retry
    * sweep then stops. Before this, each retry made a new wake on the closed task, and admission dropped each one.
+   *
+   * A done task still holds each question that did not stop it. The answer to one wakes the agent on the done task.
+   * The wake carries `answeredAfterDone`, and admission lets that one wake through. The run reads the answer, and
+   * the agent opens a new task when the answer changes the work.
    */
   async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<"pending" | "failed" | "not_applicable"> {
     if (!row.requestedByAgentId) return "failed";
     const task = await findTask(tx, row.companyId, row.taskId);
-    if (!task || task.status === "done" || task.status === "cancelled") return "not_applicable";
+    if (!task || task.status === "cancelled") return "not_applicable";
+    const answeredAfterDone = task.status === "done";
+    if (answeredAfterDone && (row.kind !== "questions" || interactionHoldsTask(row.payload))) return "not_applicable";
     /*
      * The agent that has the task does the work the answer is for. On 2026-11-19 the Producer, as lead, asked the
      * person a question on the Publisher's task. The answer woke the Producer, admission refused the wake because
@@ -230,7 +236,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       reason: "question_answered",
       detail: `interaction:${row.id}`,
       requestedBy: by,
-      payload: { interactionId: row.id },
+      payload: { interactionId: row.id, ...(answeredAfterDone ? { answeredAfterDone: true } : {}) },
     });
     return outcome.kind === "enqueued" || outcome.kind === "coalesced" || outcome.kind === "deferred" || outcome.kind === "duplicate" ? "pending" : "failed";
   }

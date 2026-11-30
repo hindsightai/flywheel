@@ -655,7 +655,7 @@ describe("tool catalog", () => {
       {
         method: "POST",
         path: "/api/v1/agents/me/tasks/t1/interactions",
-        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: true, options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }], stopsTheTask: false } },
+        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }], stopsTheTask: false } },
       },
     ]);
     calls.length = 0;

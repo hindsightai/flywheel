@@ -32,11 +32,12 @@ describe("interactions", () => {
     const question = (id: string, options = [option("a"), option("b")]) => ({ id, prompt: `Question ${id}?`, options });
     const ask = (questions: unknown[]) => InteractionAsk.safeParse({ kind: "questions", title: "A choice", payload: { questions } });
 
-    it("takes 1 or 2 questions, and the boss can write another answer unless the agent turns that off", () => {
+    it("takes 1 or 2 questions, and the boss can always write another answer, also when an agent sends allowOther false", () => {
       const two = ask([question("q1"), { ...question("q2"), allowOther: false }]);
       expect(two.success).toBe(true);
-      const questions = two.data?.kind === "questions" ? two.data.payload.questions : [];
-      expect(questions.map((q) => q.allowOther)).toEqual([true, false]);
+      const request = requestOfAsk(two.data!);
+      const questions = request.kind === "questions" ? request.payload.questions : [];
+      expect(questions.map((q) => q.allowOther)).toEqual([true, true]);
     });
 
     it("refuses a third question, and says to ask the ones that change what the agent does next", () => {

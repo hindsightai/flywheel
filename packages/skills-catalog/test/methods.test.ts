@@ -81,7 +81,7 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "When a rule holds your done for the boss"],
   ["starting-and-ending-a-task", "what the reader now has"],
   ["asking-the-person-to-answer-or-approve", "## What to ask"],
-  ["asking-the-person-to-answer-or-approve", "write the reason as the question for the boss"],
+  ["asking-the-person-to-answer-or-approve", "write the reason as what the boss must do or hand over"],
   ["asking-the-person-to-answer-or-approve", "to send out a deliverable"],
   ["starting-and-ending-a-task", "from whom"],
   ["starting-and-ending-a-task", "`blockedByTaskIds` of `block_task`"],

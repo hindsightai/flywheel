@@ -141,6 +141,18 @@ export const kinds: Record<string, PromptInput> = {
   "answered-approval-refused": with_({ wakeReason: "question_answered", answers: [{ kind: "approve", status: "rejected", title: "Send out the article", payload: { title: "Send out the article" }, result: { reason: "The price is wrong." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "answered-approval-act-failed": with_({ wakeReason: "approval_approved", answers: [{ kind: "approve", status: "accepted", title: "Send out the article", payload: { title: "Send out the article" }, result: { effectState: "failed", effectError: "The task is closed.", note: "Go." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "answered-questions": with_({ wakeReason: "question_answered", answers: [{ kind: "questions", status: "answered", title: "The tone", payload: { questions: [{ id: "q1", prompt: "Which tone?", options: [{ id: "a", label: "Plain" }, { id: "b", label: "Warm" }] }, { id: "q2", prompt: "Which length?", options: [] }] }, result: { answers: [{ questionId: "q1", optionIds: ["a"] }, { questionId: "q2", optionIds: [], otherText: "Under 800 words." }] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
+  "open-questions": with_({
+    openQuestions: [
+      { title: "The tone", askedBy: null, askedAt: "2026-11-26T09:30:00.000Z", stopsTheTask: false, questions: [{ prompt: "Which tone?", options: ["Plain", "Formal"] }] },
+      { title: "The price", askedBy: "Wren", askedAt: "2026-11-26T09:40:00.000Z", stopsTheTask: true, questions: [{ prompt: "Which price do we give?", options: [] }] },
+    ],
+  }),
+  "answered-after-the-task-was-done": with_({
+    wakeReason: "question_answered",
+    wakePayload: { interactionId: "int-1", answeredAfterDone: true },
+    task: { ...stageTaskRun.task!, status: "done" },
+    answers: [{ kind: "questions", status: "answered", title: "The tone", payload: { questions: [{ id: "q1", prompt: "Which tone?", options: [{ id: "a", label: "Plain" }, { id: "b", label: "Formal" }] }] }, result: { answers: [{ questionId: "q1", optionIds: ["a"] }] }, answeredBy: "Dana", answeredAt: "2026-11-26T11:00:00.000Z" }],
+  }),
   "answered-confirmation": with_({ wakeReason: "question_answered", answers: [{ kind: "confirmation", status: "rejected", title: "Delete the draft", payload: { prompt: "Delete the draft?" }, result: { reason: "Keep it." }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "answered-checkbox": with_({ wakeReason: "question_answered", answers: [{ kind: "checkbox_confirmation", status: "accepted", title: "The sections", payload: { prompt: "Which sections stay?", options: [{ id: "a", label: "Pricing" }, { id: "b", label: "Setup" }] }, result: { selectedOptionIds: ["a"] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "answered-verdicts": with_({ wakeReason: "question_answered", answers: [{ kind: "item_verdicts", status: "answered", title: "The headlines", payload: { prompt: "Which headlines work?", items: [{ id: "h1", label: "Prices compared" }, { id: "h2", label: "The cheap one" }] }, result: { verdicts: [{ id: "h1", verdict: "approved" }, { id: "h2", verdict: "rejected", reason: "It reads as an insult." }] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
