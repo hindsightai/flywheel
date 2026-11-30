@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 27
+version: 28
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -44,7 +44,7 @@ Follow this section for each task that you write for a stage. This covers the ne
 
 1. Read the stage that gets the task. The section "The work product" of your prompt gives the next stage in full. `list_stages` gives any other stage. A send-back needs `list_stages`, because the prompt gives no earlier stage in full.
 2. Read the description of that stage, the description of its skill, and each rule of that stage.
-3. Decide whether the task depends on the skill of that stage. It does when the skill says what the stage needs from you, or what the stage must produce. Then read the skill with `get_skill` and its slug.
+3. Decide whether the task depends on the skill of that stage. It does when the skill says what the stage needs from you, or what the stage must produce. Then read the skill with `get_skill` and its slug. The answer gives the text of `SKILL.md` and the path of each other file. Give `path` to read a file that the task depends on.
 4. Write the task.
 
 The task says 3 things:

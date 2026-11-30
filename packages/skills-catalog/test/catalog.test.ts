@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("24");
+    expect(String(playbook.frontmatter.version)).toBe("25");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -115,7 +115,7 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("27");
+    expect(String(skill.frontmatter.version)).toBe("28");
     const body = skill.files[0]!.body;
     expect(body).toContain("For each document, decide whether the assignee needs it to do this task.");
     expect(body).toContain("The prompt holds no text of a listed document.");
@@ -585,7 +585,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("19");
+      expect(String(skill().frontmatter.version)).toBe("20");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -778,15 +778,17 @@ describe("a solution's own skills", () => {
   });
 
   /**
-   * 2026-11-30: `get_skill` gives every file of a skill in 1 result. A harness refused the 85,000 characters of the
+   * 2026-11-30: `get_skill` gave every file of a skill in 1 result. A harness refused the 85,000 characters of the
    * playbook each time, so no role could read it. An agent now opens 1 file at a time from the folder of the skill.
+   * `get_skill` now gives 1 file for each call, so an agent whose prompt gives no file reads 1 file with `path`.
    */
-  it("keep each file small enough for an agent to open by itself, and send no agent to get_skill for a reference file", () => {
+  it("keep each file small enough for an agent to open by itself, and send an agent to get_skill with the path of 1 file only when its prompt gives no file", () => {
     for (const skill of [...shippedSkills(), ...allSolutionSkills()]) for (const file of skill.files) expect(file.body.length, `${skill.slug}/${file.path}`).toBeLessThan(25_000);
     for (const slug of ["working-on-the-youtube-channel", "designing-and-animating-a-video"]) {
       const main = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === slug)!.files[0]!.body;
       expect(main.length, slug).toBeLessThan(12_000);
-      expect(main, slug).toContain("Do not read a reference file with `get_skill`.");
+      expect(main, slug).toContain("Use `get_skill` only when your prompt gives no file for this skill. Give the slug of this skill and, in `path`, the path of the one file that you need.");
+      expect(main, slug).not.toContain("every file of the skill in one result");
     }
     for (const role of Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!.roles) expect(role.charter, role.key).not.toContain("get_skill");
   });

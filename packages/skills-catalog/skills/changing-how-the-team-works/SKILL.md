@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 2
+version: 3
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -48,7 +48,7 @@ Read all of the setup before you change any part of it.
 
 1. Read the plan of the function.
 2. Read each stage with `list_stages`. When the team has more than 1 function, read the stages of each function.
-3. Read the skill of each stage with `get_skill`.
+3. Read the skill of each stage with `get_skill`. The answer gives the text of `SKILL.md`, and the path and the size of each other file. Give `path` to read 1 of those files.
 4. Read the other skills of the team with `list_skills`. The answer gives the agents that have each skill.
 5. Read the rules with `list_rules`.
 6. Read the routines with `list_routines`.
@@ -94,7 +94,7 @@ When the change is right for each function that reads the skill, change the skil
 
 When the change is wrong for 1 of those functions, give the first function its own version:
 
-1. Read the skill with `get_skill`.
+1. Read the skill with `get_skill`. Read `SKILL.md` first. Then read each other file with its `path`.
 2. Write the new version as a new skill with `write_skill`. Give it a slug of its own, and that slug as the name in SKILL.md. Send every file. Say in its description which function it is for.
 3. In `agentIds` of that call, give the agents of the first function that have the earlier skill. With no `agentIds`, the new skill goes to you.
 4. Find each stage of the first function that has the earlier skill. For each one, call `update_stage` with the new slug in `skillSlug`.
@@ -108,7 +108,7 @@ A built-in skill is different. Every agent reads it, and a stage cannot take it.
 
 ## 7. Write each change
 
-Write each change to a skill as a full new version with `write_skill`. Read the current version with `get_skill` first. Change the lines that the change is about. Keep the other lines word for word.
+Write each change to a skill as a full new version with `write_skill`. Read the current version with `get_skill` first. Read `SKILL.md`, then each other file with its `path`. `write_skill` takes every file of the skill. Change the lines that the change is about. Keep the other lines word for word.
 
 Give a reason with each change.
 

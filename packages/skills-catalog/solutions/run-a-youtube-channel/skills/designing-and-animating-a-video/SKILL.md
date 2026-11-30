@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when you design, animate or add sound to a video that code draws. Read here the formats, the steps from brief to handoff, and the reference files on looks, motion and sound."
-version: 7
+version: 8
 tags: [solution, youtube, build]
 ---
 
@@ -26,7 +26,7 @@ You cannot watch or listen. Each "look" step in this skill is a still, a contact
 
 The reference files are in the folder of this `SKILL.md`. Your prompt gives the path of this file. Open one reference file at a time from that folder with your file tool, when the job in front of you needs it.
 
-Do not read a reference file with `get_skill`. `get_skill` returns every file of the skill in one result, and your harness can refuse a result of that size. Use `get_skill` only when your prompt gives no file for this skill.
+Use `get_skill` only when your prompt gives no file for this skill. Give the slug of this skill and, in `path`, the path of the one file that you need. With no `path`, `get_skill` gives the text of this `SKILL.md`, and the path and the size of each other file.
 
 | File | Read it for |
 |---|---|

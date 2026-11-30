@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 24
+version: 25
 tags: [solution, youtube]
 ---
 
@@ -15,7 +15,7 @@ The team does the work. The boss hired the team because the boss does not make v
 
 This file holds what every role needs. The work of each role and of each situation is in a reference file, in the folder `references/` beside this `SKILL.md`. Your prompt gives the path of this `SKILL.md`. Open one reference file at a time from that folder with your file tool, when the work in front of you needs it.
 
-Do not read a reference file with `get_skill`. `get_skill` returns every file of the skill in one result, and your harness can refuse a result of that size. Use `get_skill` only when your prompt gives no file for this skill.
+Use `get_skill` only when your prompt gives no file for this skill. Give the slug of this skill and, in `path`, the path of the one file that you need. With no `path`, `get_skill` gives the text of this `SKILL.md`, and the path and the size of each other file.
 
 Read the file of your role before your first task, and again when your charter points to it. The Producer follows its first task, "Write the plan", until the boss accepts the plan, and opens its file after that.
 
