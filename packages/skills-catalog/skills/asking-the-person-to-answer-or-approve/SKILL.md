@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
-description: "Open this when you cannot go on without an answer or a decision from the boss, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here which tool to call and what to read before you ask."
-version: 14
+description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
+version: 15
 tags: [doctrine]
 builtIn: true
 ---
@@ -16,6 +16,14 @@ Read the document "What the boss told the team" of your business function. The s
 
 The section "The work product" of your prompt gives the version that the boss approved. When that version is the current version, do the stage. Do not ask the boss to approve, upload or publish it again. When a rule still holds an act, the server asks the boss itself.
 
+## When to ask a question
+
+The boss's time and attention are the scarcest thing the team has. A question should take the boss a few seconds to answer.
+
+Ask when your work reaches a point that only the boss can settle. Don't ask at the start of a task, before you've looked at anything. Don't ask something you could find out yourself.
+
+Ask one question at a time, two at most. If there are six things you'd like to know, find the one or two that change what you do next, and ask those. The others can wait until the work reaches them.
+
 ## What to ask
 
 Ask the boss only about the boss's own work. That is its content, its priorities, an account of the boss, or a choice that the boss makes in the product.
@@ -26,19 +34,31 @@ Ask in the words that the boss uses. Write no status code and no tool name in a 
 
 The boss reads each question, each request and each rule that you propose. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
 
+## How to ask a question
+
+- Give options. Build them from what you found, so each one is a real possibility. The boss can always pick "Something else" and write an answer.
+- Say in one line what you found that led to the question.
+- Never ask the boss to describe or define something from nothing. Offer what you found and let the boss pick.
+- To learn what the boss cares about most, describe two or three outcomes that pull in different directions. Ask which one the boss would be least happy with, or most happy with. Make each outcome one that the boss could reasonably pick. Read the answer narrowly. It tells you what to guard against. It doesn't tell you that the boss is willing to give up the other things.
+- If the boss skipped a question earlier, you can come back to it once you have real things to show. Picking from what's in front of you is easy. Coming up with an answer from memory is hard.
+
+## While you wait for an answer
+
+Keep working. Pick the answer you think is most likely, say in your work that it's a guess, and carry on. When the boss answers, you're woken on the task with the answer. Go back and fix whatever the answer changes.
+
+Set `stopsTheTask` to true only when the work truly can't go on without the answer. The task then waits until the boss answers.
+
 ## Which tool to call
 
 | What you need from the boss | Tool |
 | --- | --- |
-| A choice from a few options | `ask_user_questions` |
+| A choice between options that you built from what you found | `ask_user_questions` |
 | An answer in the boss's own words, before the task can go on | `block_task` with `needsPerson` set to true |
 | A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |
 
 A comment does not reach the boss. Ask with 1 of these tools.
 
 With `block_task` and `needsPerson`, write the reason as the question for the boss.
-
-Put 1 or 2 questions into one `ask_user_questions` call. Give each question 2 or more options.
 
 ## A rule that says "Ask me before"
 
@@ -57,6 +77,6 @@ Do not propose a rule that repeats a guardrail or a rule of the team. Write the 
 ## Do not
 
 - Do not ask the same question in 2 places, or ask 2 people the same question.
-- Do not go ahead with what you asked about before the boss answers.
+- Do not do an act that you asked the boss to approve before the boss approves.
 - Do not ask again for what the boss answered. Read the section "What the boss answered" of your prompt, and act on the answer.
 - Do not call `request_approval` to send out a deliverable. Mark the task of its last step done with `update_task`.

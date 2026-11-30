@@ -400,10 +400,29 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("14");
+    expect(String(asking.frontmatter.version)).toBe("15");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
-    expect(body).toContain("Put 1 or 2 questions into one `ask_user_questions` call. Give each question 2 or more options.");
+    // How to ask a question: when the work reaches a point only the boss can settle, 1 or 2 at a time, with options, and the work goes on.
+    for (const method of [
+      "Ask when your work reaches a point that only the boss can settle.",
+      "Don't ask something you could find out yourself.",
+      "Ask one question at a time, two at most.",
+      "find the one or two that change what you do next",
+      "Build them from what you found, so each one is a real possibility.",
+      'The boss can always pick "Something else" and write an answer.',
+      "Say in one line what you found that led to the question.",
+      "Never ask the boss to describe or define something from nothing.",
+      "describe two or three outcomes that pull in different directions",
+      "Read the answer narrowly. It tells you what to guard against.",
+      "you can come back to it once you have real things to show",
+      "Pick the answer you think is most likely, say in your work that it's a guess, and carry on.",
+      "Go back and fix whatever the answer changes.",
+      "Set `stopsTheTask` to true only when the work truly can't go on without the answer.",
+    ]) expect(body, method).toContain(method);
+    expect(body).not.toContain("Put all your questions into one");
+    expect(body).not.toContain("Do not go ahead with what you asked about before the boss answers.");
+    expect(body).not.toContain("\u2014");
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
     expect(body).toContain("| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |");
     expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");
