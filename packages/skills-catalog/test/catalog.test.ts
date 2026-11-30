@@ -780,10 +780,10 @@ describe("choosing-search-terms-from-evidence", () => {
     expect(body).toContain("## Read what the competitors win");
   });
 
-  /** The SEO run wrote pages with no brief. The skill of the Brief stage reads the top 10 results first, and the brief goes in the deliverable. */
-  it("leaves the brief to the skill of the Brief stage, which reads the top 10 results into the deliverable document", () => {
+  /** The SEO run wrote pages with no brief. The skill of the Brief stage reads the first page of results first, and the brief goes in the deliverable. */
+  it("leaves the brief to the skill of the Brief stage, which reads the first page of results into the deliverable document", () => {
     const brief = solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "briefing-a-search-page")!.files[0]!.body;
-    expect(brief).toContain("top 10 results");
+    expect(brief).toContain("Read the results on the first page for the page's term.");
     expect(brief).toContain("deliverable document");
   });
 
@@ -794,29 +794,32 @@ describe("choosing-search-terms-from-evidence", () => {
 
 /**
  * The SEO run on the VM rewrote two posts that already got search traffic, chose them before its research came
- * back, and had no strategy. The strategy skill starts from the competitors, scores each page and leaves a page
- * that wins.
+ * back, and had no strategy. The strategy skill starts from the research and says what a strategy has to settle. It
+ * fixes no weight, count or pace: the lead finds each one for its site.
  */
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 6 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("6");
+  it("is version 7 and has a section for each part of a strategy", () => {
+    expect(skill().frontmatter.version).toBe("7");
     const body = skill().files[0]!.body;
-    for (const heading of ["Do the research first", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Name the content type", "Score each topic", "Write the strategy", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
+    for (const heading of ["Do the research first", "What the strategy has to settle", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Give each topic a content type", "Put the topics in order", "Decide how far ahead to plan", "Decide what happens to the pages the site has", "Decide the pace", "Plan the links", "Choose the numbers", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);
     }
   });
 
-  it("leaves a page that gets non-brand clicks as it is", () => {
-    expect(skill().files[0]!.body).toContain("A page that gets non-brand clicks stays as it is.");
+  it("asks for a reason from the numbers before a page that wins clicks changes", () => {
+    const body = skill().files[0]!.body;
+    expect(body).toContain("So a change to such a page needs a reason from the numbers.");
+    expect(body).toContain("Before any change, record the page's clicks and its position for each of its terms");
   });
 
-  it("scores each topic on the four weighted factors", () => {
+  it("fixes no weight, no count of pillars and no pace", () => {
     const body = skill().files[0]!.body;
-    for (const weight of ["Customer impact, 40%", "Content-market fit, 30%", "Search potential, 20%", "Resource requirements, 10%"]) {
-      expect(body, weight).toContain(weight);
-    }
+    expect(body).not.toMatch(/\d+%|3 to 5 pillars|12 topics|Tier \d/);
+    expect(body).toContain("Decide how you weigh the four before you look at any one topic");
+    expect(body).toContain("Start narrow.");
+    expect(body).toContain("No pace is right for every site.");
   });
 
   it("maps each topic to one of the four buyer stages", () => {
@@ -833,8 +836,8 @@ describe("content-strategy", () => {
 describe("writing-a-comparison-page", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "writing-a-comparison-page")!;
 
-  it("is version 2 and has a section for each format and for the facts about a competitor", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for each format and for the facts about a competitor", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     for (const heading of ["Which page for which term", "One alternative", "Many alternatives", "Ours against one competitor", "Two competitors", "What every comparison page has", "Facts about a competitor"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -850,12 +853,18 @@ describe("writing-a-comparison-page", () => {
 describe("checking-a-search-page-before-it-goes-out", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "checking-a-search-page-before-it-goes-out")!;
 
-  it("is version 3 and has a section for each rule", () => {
-    expect(skill().frontmatter.version).toBe("3");
+  it("is version 4 and has a section for each check", () => {
+    expect(skill().frontmatter.version).toBe("4");
     const body = skill().files[0]!.body;
     for (const heading of ["Where the search term goes", "The title and the description", "Links inside the site", "Links out", "Pages that compare", "Check before you pass"]) {
       expect(body, heading).toContain(`## ${heading}`);
     }
+  });
+
+  it("takes each count from the brief, the outline and the style guide", () => {
+    const body = skill().files[0]!.body;
+    expect(body).not.toMatch(/\b\d+ (to|words|characters|percent)\b|\b(two|three|four|five) (or|to)\b/);
+    expect(body).toContain("Do not count how often the term appears.");
   });
 
   it("gives no sample output", () => {
@@ -869,13 +878,14 @@ describe("checking-a-search-page-before-it-goes-out", () => {
  *
  * The run of 2026-11-12 (MYORGA-208): the article said "we", argued no message, labelled each story as an
  * illustration, and put its first product link near word 1,900. Version 2 asks for the first person, the core message
- * with its proof, no hedges, a product call to action in the first 500 words, and the seomachine length and link counts.
+ * with its proof, no hedges and an early product call to action. Version 4 takes the length, the sections and each
+ * count from the brief and the outline.
  */
 describe("writing-a-search-page", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "writing-a-search-page")!;
 
-  it("is version 3 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("3");
+  it("is version 4 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("4");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -884,14 +894,14 @@ describe("writing-a-search-page", () => {
 
   it("bans the generic openings and asks for a hook, the three moves, stories and calls to action", () => {
     const body = skill().files[0]!.body;
-    for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "two or three short stories", "Put the first one within the\nfirst 500 words"]) {
+    for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "Put short stories in the page.", "Put the first one early."]) {
       expect(body, rule).toContain(rule);
     }
   });
 
   it("asks for the first person, the core message with its proof, no hedges and no story labels", () => {
     const body = skill().files[0]!.body;
-    for (const rule of ["Use \"I\" for what that person did", "Argue the core message of the style guide", "Do not hedge.", "Do not add a line that says the story is an illustration", "A link to another", "2,000 words or more", "1 to 2 percent", "three to five pages of the site", "Do not repeat an answer that a section already gives"]) {
+    for (const rule of ["Use \"I\" for what that person did", "Argue the core message of the style guide", "Do not hedge.", "Do not add a line that says the story is an illustration", "A link to another", "Take the length from the brief.", "do not write to a word count", "Do not\nrepeat the term to reach a count.", "Do not repeat an answer that a section already gives"]) {
       expect(body, rule).toContain(rule);
     }
   });

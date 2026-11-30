@@ -1,7 +1,7 @@
 ---
 name: briefing-a-search-page
 description: "Open this when your task is the Brief stage of a page for a search term. Read here how to read what ranks for the term, and what the brief must say."
-version: 2
+version: 3
 tags: [solution, search, stage]
 requires: []
 ---
@@ -13,8 +13,10 @@ page. Your task says what the ranked list of terms found for it.
 
 ## Read what ranks
 
-Write the brief before the outline. Read the top 10 results for the page's term. Record five things for each result:
-what it answers, its length, its headings, its date and who published it.
+Write the brief before the outline. Read the results on the first page for the page's term. Nearly all clicks go to
+those results, so they show what the searcher accepts as an answer. When the first page is one kind of site that we
+cannot match, read further down until you find pages like ours. Record for each result what it answers, its length,
+its headings, its date and who published it.
 
 Record the questions searchers ask about the term. Record the features on the results page, such as answer boxes,
 question lists, videos and images.
@@ -27,8 +29,10 @@ The section "Tools you can reach" of your prompt gives each tool with its kind.
 
 ## Say what the page needs
 
-Say the gap: what none of the 10 results answers well. Then say what our page needs to win. Give its length, from
-the lengths of the results that rank. Give its sections, from the headings they share and from the gap.
+Say the gap: what none of the results you read answers well. Then say what our page needs to win. Give its length,
+from the lengths of the results that rank and from what the answer needs. A longer page does not rank better for its
+length. Give its sections, from the headings the results share and from the gap. Give the features the results page
+shows, when our page could win one.
 
 ## Write the brief
 

@@ -1,7 +1,7 @@
 ---
 name: writing-a-comparison-page
 description: "Open this when your task is a search page that compares the organization with a competitor. Read here which of the 4 formats fits the search term, and how to keep each competitor fact true."
-version: 2
+version: 3
 tags: [solution, search, competitors]
 requires: []
 ---
@@ -36,7 +36,7 @@ should not. Say what moves across in a switch and what the reader must set up ag
 
 Start with why readers look for alternatives. Then give the points a reader should check in any alternative.
 
-List 4 to 7 real alternatives. Put ours first. Give each one a section with what it does, where it is weak and
+List the real alternatives that a reader would weigh. The pages that rank for the term show how many that is. Put ours first. Give each one a section with what it does, where it is weak and
 who it fits. End with which alternative fits which reader.
 
 ## Ours against one competitor
@@ -76,4 +76,5 @@ competitor.
 Keep one fact sheet per competitor as a team document. Write it with `upsert_document`, with ownerKind `pipeline`.
 It holds what the competitor does, its prices, its strengths, its weak points and who it fits. Each fact
 carries its date. Every page takes its facts from the fact sheet, so every page says the same thing. When a fact changes,
-change the fact sheet first, then each page that uses it. Read each fact sheet again every three months.
+change the fact sheet first, then each page that uses it. Prices and features change. Read a fact sheet again before a new page uses it, when its dates are old enough
+that a price could have changed.

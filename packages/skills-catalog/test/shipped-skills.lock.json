@@ -16,8 +16,8 @@
     "sha256": "c20b3b420d521b86617dfc6d4e9a90126a20689ea85f90a37c54b44c462e795b"
   },
   "briefing-a-search-page": {
-    "version": "2",
-    "sha256": "83d5f289b441a8cf4cecc7092807ec349dc9d558bf8f5a2b73efd3b00e782e84"
+    "version": "3",
+    "sha256": "e800837ad75e162f1e082375030fabfa1335da7361fa49c6ecfaae83b83b9ce9"
   },
   "changing-how-the-team-works": {
     "version": "2",
@@ -28,16 +28,16 @@
     "sha256": "28099df3a182278b1e8fd5253ddfb8777b708b8626dbfecbabbdd060c589ebfe"
   },
   "checking-a-search-page-before-it-goes-out": {
-    "version": "3",
-    "sha256": "72086da7ca2f2d19c5f5c7ec131a753af0555023852a6a5c45cbc73079c475a7"
+    "version": "4",
+    "sha256": "3b9931526d479b2020a03ee8f346ca15c8068a317e4c5fe64ceeadfd4307a2c0"
   },
   "choosing-search-terms-from-evidence": {
     "version": "5",
     "sha256": "9288b9b31737f3715d5e9307e4988fed571749d39c152eaf0437206da97ca251"
   },
   "content-strategy": {
-    "version": "6",
-    "sha256": "583a9d0c13c74f94cd34f0fb02613968aed5c77db5263a7168a5a79a0e19ce3a"
+    "version": "7",
+    "sha256": "8e89e43f7cabe99615c17ecc23cacdc561e0e46419fdcf0052ef88738efa5810"
   },
   "designing-and-animating-a-video": {
     "version": "6",
@@ -136,8 +136,8 @@
     "sha256": "78bb7f37c72403fba8f9eee90e1a2f8988c3ae596c6900e8179637b2587f881c"
   },
   "writing-a-comparison-page": {
-    "version": "2",
-    "sha256": "e1f7d4a5250cd987ecfedd7d7b69d506c9ac11e5340041d1fa1654b826f9f003"
+    "version": "3",
+    "sha256": "82293d4ba0ce3a44f4140cf6e797a0fac2b5cfe9c07ef43234260a3a01f1ebd2"
   },
   "writing-a-newsletter-issue": {
     "version": "1",
@@ -148,8 +148,8 @@
     "sha256": "aa4f61eca1b0799e7107289ab25454c6e7f8b2435059d7e19359dfb37eba5a22"
   },
   "writing-a-search-page": {
-    "version": "3",
-    "sha256": "30131fa90bc9e95fe40d674bba49f204bd90795d03814fae76d5c37c3d901a7d"
+    "version": "4",
+    "sha256": "f1be07c5f14b6121373f71b31b4a129f94d199ad26c7f8873992b3e0e7ec0f72"
   },
   "writing-a-social-post": {
     "version": "3",

@@ -929,7 +929,7 @@ describe("the rules a pick writes", () => {
  * guardrail now. A tool that deletes asks first by its permission.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 13, holds: 1, stages: 5, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 10, measures: 2, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 10, measures: 2, rules: 12, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 4, skills: 11, measures: 1, rules: 13, holds: 1, stages: 5, types: 1 }],

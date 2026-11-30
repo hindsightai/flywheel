@@ -104,12 +104,12 @@ describe("the entries with deliverables and the outcome loop", () => {
     }
   });
 
-  it("each keep only the routines the list names, and keep the commitment", () => {
+  it("each keep only the routines the list names, and the SEO entry promises no pace", () => {
     for (const solution of withDeliverables()) {
       expect(solution.routines.map((routine) => routine.key), solution.key).toEqual(KEPT_ROUTINES[solution.key]);
       for (const strategy of solution.strategies) for (const key of strategy.routines) expect(KEPT_ROUTINES[solution.key], `${solution.key}/${strategy.key}`).toContain(key);
     }
-    expect(findSolution("automate-seo-strategy")!.promises).toMatchObject({ kind: "rate", count: 3 });
+    expect(findSolution("automate-seo-strategy")!.promises).toBeNull();
   });
 });
 
@@ -863,14 +863,13 @@ describe("the level of each slot", () => {
   });
 
   /** The content strategy is a document of the entry like any other. No article waits for it, and no plan card shows it. */
-  it("keeps the content strategy as a document of the Editor, and leaves the pages that win", () => {
+  it("keeps the content strategy as a document of the Editor, with no fixed sections and no rule on a page that wins", () => {
     const seo = findSolution("automate-seo-strategy")!;
     const strategy = seo.documents.find((doc) => doc.key === "content-strategy")!;
     expect(strategy.title).toBe("Content strategy");
     expect(strategy.writtenByRoles).toEqual(["editor"]);
-    for (const heading of ["Current state", "Content pillars", "Priority topics", "Topic cluster map", "Internal linking", "Calendar", "Metrics", "Competitive threats", "Principles"]) {
-      expect(strategy.template, heading).toContain(`## ${heading}`);
-    }
+    expect(strategy.template).not.toContain("## ");
+    expect(strategy.template).toContain("The Editor chooses the sections.");
     expect(seo).not.toHaveProperty("strategyDocument");
     expect(seo.produces.find((type) => type.key === "article")).not.toHaveProperty("needsDocument");
     const steps = seo.steps.map((step) => step.key);
@@ -880,7 +879,7 @@ describe("the level of each slot", () => {
     expect(holders("content-strategy")).toEqual(["editor", "researcher"]);
     expect(holders("writing-a-comparison-page")).toEqual(["editor", "writer", "reviewer"]);
     expect(seo.roles.find((role) => role.lead)!.charter).toContain("- No page that gets non-brand clicks changes without a fall in its numbers.");
-    expect(seo.rules).toContainEqual({ text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." });
+    expect(seo.rules.map((rule) => rule.text)).toEqual(["Hold every article for my approval before it goes out."]);
     expect(JSON.stringify(seo)).not.toMatch(/page two/i);
   });
 

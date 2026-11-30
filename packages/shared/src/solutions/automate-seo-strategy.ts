@@ -57,8 +57,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"], skill: "reviewing-a-search-page" },
     { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [], skill: "publishing-a-search-page" },
   ],
-  /** Three a week, and no more than four finished pages waiting. */
-  promises: { kind: "rate", count: 3, periodMinutes: 10_080, wipCap: 4 },
+  /** No promise. The Editor proposes the pace in the plan and sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Four numbers, and they come from two places.
    *
@@ -73,17 +73,16 @@ const definition: SolutionInput = {
     { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones whose clicks fall.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Non-brand clicks from search", does: "Agents will read the clicks from searches that do not name the brand.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Average position in search", does: "Agents will read the position of each page in the calendar.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
-    { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
+    { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", source: "count", from: "article rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard guardrails.
    *
-   * The first rule holds each article at the server. The second has no act: the agents check it. The content plan
-   * belongs to the agents, so no rule holds a change to it.
+   * The rule holds each article at the server. The content plan belongs to the agents, so no rule holds a change to
+   * it. What happens to a page the site already has is a choice of the strategy, so no rule decides it.
    */
   rules: [
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
-    { text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
   firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
@@ -102,8 +101,8 @@ const definition: SolutionInput = {
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
         "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
-        "You own the SEO strategy. It is the first part of the plan. The content strategy document holds its detail:",
-        "the pillars, the topics in order, the links and the calendar.",
+        "You own the SEO strategy. It is the first part of the plan. The content strategy document holds its detail.",
+        "You choose what that document covers, with the content-strategy skill.",
         "After the plan is accepted, the Researcher keeps the research current and you revise the strategy from it.",
         "",
         "Before the plan, research the site with the content-strategy skill and write what you find in the content",
@@ -111,7 +110,8 @@ const definition: SolutionInput = {
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
         "",
-        "You hold the cadence: three pages a week. Stop starting pages while four finished ones wait.",
+        "Propose the pace of publishing in the plan, with its reason. Before you call request_plan_approval, set the",
+        "promise with set_cadence from it. Then hold that pace. Stop starting pages while finished ones wait.",
         "",
         "You read the search numbers in Search Console and record each one. Say in the content plan which",
         "terms are working and which are not, and what you are changing because of it.",
@@ -154,7 +154,7 @@ const definition: SolutionInput = {
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
       why: "Picks the terms from evidence, so no page is written for a term nobody searches.",
       charter:
-        "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for keeps that page. Never suggest a second page for one term.",
+        "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. For a term the site already has a page for, say which page that is, so the Editor can decide what happens to it.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -262,41 +262,7 @@ const definition: SolutionInput = {
       key: "content-strategy",
       title: "Content strategy",
       writtenByRoles: ["editor"],
-      /** The sections of the content strategy in the content-strategy skill, in its order. */
-      template: [
-        "# Content strategy",
-        "",
-        "## Current state",
-        "",
-        "### What works",
-        "",
-        "### What is missing",
-        "",
-        "### Competitive pressure",
-        "",
-        "## Content pillars",
-        "",
-        "## Priority topics",
-        "",
-        "### Tier 1: the next two weeks",
-        "",
-        "### Tier 2: weeks 3 to 6",
-        "",
-        "### Tier 3: weeks 7 to 12",
-        "",
-        "## Topic cluster map",
-        "",
-        "## Internal linking",
-        "",
-        "## Calendar",
-        "",
-        "## Metrics",
-        "",
-        "## Competitive threats",
-        "",
-        "## Principles",
-        "",
-      ].join("\n"),
+      template: ["# Content strategy", "", "The Editor writes this from the research, with the content-strategy skill. The Editor chooses the sections.", ""].join("\n"),
     },
     {
       key: "content-plan",
@@ -319,7 +285,7 @@ const definition: SolutionInput = {
         "",
         "## Voice",
         "",
-        "Three or four voice traits. Under each one, two lines from our published pages that show it, and two kinds of line to avoid.",
+        "The voice traits. Under each one, lines from our published pages that show it, and the kinds of line to avoid.",
         "",
         "## Tone by page type",
         "",
@@ -335,7 +301,7 @@ const definition: SolutionInput = {
         "",
         "## Examples from our published pages",
         "",
-        "Three passages from our published pages, each with its address and why it works.",
+        "Passages from our published pages, each with its address and why it works.",
         "",
         "## Names and terms",
         "",
@@ -357,7 +323,7 @@ const definition: SolutionInput = {
       key: "link-map",
       title: "Link map",
       writtenByRoles: ["editor"],
-      template: ["# Link map", "", "The Editor fills this in during the first week.", "", "## Pillar pages", "", "## Comparison pages", "", "## Alternatives pages", "", "## Which pages link where", ""].join("\n"),
+      template: ["# Link map", "", "The Editor fills this in from the content strategy: the main page of each subject, and which pages link where.", ""].join("\n"),
     },
     {
       key: "ranked-terms",

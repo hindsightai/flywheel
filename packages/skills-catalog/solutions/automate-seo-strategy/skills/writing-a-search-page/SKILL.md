@@ -1,7 +1,7 @@
 ---
 name: writing-a-search-page
 description: "Open this when you write or revise a search page. Read here how to write the opening, the sections and the calls to action, and which edit and score passes come before review."
-version: 3
+version: 4
 tags: [solution, search, writing]
 requires: []
 ---
@@ -70,40 +70,42 @@ After the hook, write the rest of the opening in three moves:
 - Promise. Say what the reader gets from this page.
 - Preview. Say what comes next, in a sentence or a short list.
 
-Put the term in the first 100 words. Answer the searcher's question by the end of the opening. Give one reason to
-trust the page, such as the work or the data behind it. Keep the opening to 150 to 250 words.
+Put the term early in the opening. Answer the searcher's question by the end of the opening. Give one reason to
+trust the page, such as the work or the data behind it. Keep the opening short. A reader who came with a question
+wants the answer before the second screen.
 
 ## The sections
 
-Follow the approved outline. Give each H2 a job. Write four to seven H2 sections. Use H3 inside a long section.
+Follow the approved outline. Give each H2 a job. The outline gives the sections. Use H3 inside a long section.
 
 Write each section for its type:
 
-- A how-to section. Numbered steps, each one specific and possible to do. Name the common mistakes. 250 to 400
-  words.
+- A how-to section. Numbered steps, each one specific and possible to do. Name the common mistakes.
 - A comparison section. A table of the differences, specific prices and features, and who each option fits. Put
-  ours first. Never show the competitor ahead of ours. 300 to 400 words.
+  ours first. Never show the competitor ahead of ours.
 - An explanation section. Start simple and go deeper. Use one comparison to something the reader knows for a hard
-  idea. Give a concrete case. 250 to 400 words.
+  idea. Give a concrete case.
 
-Keep paragraphs to two to four sentences. Mix short sentences of 5 to 10 words with longer ones of 15 to 25 words.
-Keep 40 to 70 percent of the page as prose. A page of lists and tables gives facts and no argument. Where the
-reader would run something, give a real snippet from the official documentation and link its source. Aim for a
-reading grade of 8 to 10.
+Keep paragraphs short, because many readers scan the page on a phone. Mix short sentences with longer ones.
+Keep most of the page as prose. A page of lists and tables gives facts and no argument. Where the
+reader would run something, give a real snippet from the official documentation and link its source. Write at the reading level of the examples in the style guide.
 
-Unless the brief gives a length, write 2,000 words or more. 2,500 to 3,000 words is better. Use the term in the title,
-in the first 100 words and in two or more H2 headings. Keep it at 1 to 2 percent of the words.
-Link three to five pages of the site and two or three outside sources.
+Take the length from the brief. The Researcher reads it from the pages that rank for the term and from what the
+answer needs. Length alone does not make a page rank, so do not write to a word count. When the brief gives no
+length, ask the Editor. Use the term in the title, early in the opening and in the headings that answer it. Do not
+repeat the term to reach a count. Link the pages that the link map gives for this page, and the source of each claim
+a reader might doubt.
 
 ## Short stories
 
-Put two or three short stories in the page. A reader remembers a fact inside a story. Each story has:
+Put short stories in the page. A reader remembers a fact inside a story. The outline plans how many and where.
+A long page usually has more than one, spread out, so that no long part holds facts only. Each story has:
 
 - A specific person or team with a name.
 - A concrete situation, with dates, numbers and details.
 - An outcome that shows the point of the section.
 
-Keep each story to 50 to 150 words. Put one in or near the opening, one in the middle and one near the end.
+Keep each story to a few sentences. A story in or near the opening earns the reader's attention early.
 
 A story about a real person or customer needs a source. Never present an invented story as a real customer. An
 illustration is fine when the page does not claim it happened. Frame it as one, with "Say you" or "Picture", and
@@ -111,10 +113,10 @@ give the person a name. Do not add a line that says the story is an illustration
 
 ## Calls to action
 
-Put two or three calls to action in the page, each one tied to the section before it. Put the first one within the
-first 500 words.
+Tie each call to action to the section before it. The outline plans how many and where. Put the first one early.
+A reader who leaves halfway never sees a call at the end.
 
-- After the first section that gives value, within the first 500 words: a soft one, to see the product at work.
+- After the first section that gives value: a soft one, to see the product at work.
   A link to another page is not a call to action.
 - After a comparison or a proof section: a stronger one, to try the product.
 - At the end: the strongest one, with the reason to act now.
@@ -134,20 +136,20 @@ or find the source. Name a disagreement between sources once, in the section it 
 
 ## Questions and the close
 
-When the outline has a questions section, take four to six questions from the research: the questions people ask in
-search and in forums. Answer each one in 40 to 60 words. Put the direct answer in the first sentence.
+When the outline has a questions section, take the questions from the research: the questions people ask in
+search and in forums. Answer each one in a few sentences. Put the direct answer in the first sentence.
 
 Do not repeat an answer that a section already gives. When a section answers a question in a box, leave that
 question out of the questions section.
 
 The close adds something new. It is not only a summary.
 
-- Give three to five takeaways, each one an action.
+- Give the takeaways, each one an action.
 - Give the next steps, in the order the reader takes them.
 - Give the strongest call to action, and what removes the risk of trying.
-- Keep it to 150 to 250 words.
+- Keep it short.
 
-Add a further reading section with three or four links inside the site when the style guide asks for one.
+Add a further reading section with links inside the site when the style guide asks for one.
 
 ## Write one section at a time
 
@@ -157,7 +159,7 @@ Edit each section in this order:
 
 1. Remove filler and machine phrases: "It is important to note", "When it comes to", "In today's", "delve".
 2. Replace each vague word with a figure or a name. "Many" becomes the number and its source.
-3. Cut each paragraph to four sentences at most.
+3. Cut each long paragraph.
 4. Mix the sentence lengths.
 5. Add the voice: contractions, a question, an aside, where the style guide allows them.
 6. Make each sentence active.
@@ -170,15 +172,15 @@ Score the whole page on these, in this order of weight:
 
 - Voice. The page sounds like the examples in the style guide. No filler and no machine phrases.
 - Specifics. Figures, names, versions and short stories in place of general claims.
-- Balance. Prose is 40 to 70 percent of the page.
+- Balance. Most of the page is prose.
 - Search rules. The page checks pass.
-- Reading. Grade 8 to 10, short paragraphs, mixed sentence lengths.
+- Reading. The level of the style guide's examples, short paragraphs, mixed sentence lengths.
 
-Check the opening and the stories again: one hook in the first two sentences, the three moves after it, two or three
-stories, two or three calls to action with the first within 500 words.
+Check the opening and the stories again: one hook in the first two sentences, the three moves after it,
+and the stories and the calls to action that the outline plans, with the first call early.
 
 Check the voice again: the first person where the style guide names a person, the core message with its proof, no
 hedge, and no line that labels a story. Count the words and the links.
 
-Fix the three to five worst faults and score again. After two rounds, send the page to review with the faults that
+Fix the worst faults and score again. After two rounds, send the page to review with the faults that
 remain named.
