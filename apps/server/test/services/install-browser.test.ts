@@ -46,7 +46,7 @@ async function aBrowserWithAGoogleLogin(): Promise<{ connectionId: string; ident
     device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
     hasState: true,
     status: "signed_in",
-    statusDetail: "The boss signed in, and the page showed an account",
+    statusDetail: "The boss said that they signed in",
     lastSavedAt: new Date(),
     lastCheckedAt: new Date(),
   });

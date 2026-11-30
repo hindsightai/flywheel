@@ -186,25 +186,23 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const { companyId, id, browserId } = c.req.valid("param");
     const { result, identity } = await browsers.confirmSignIn(companyId, id, browserId);
     // The same answer the person's Save gave: each request that this saved login answers is connected, and its task done.
-    if (identity) {
-      const actor = await deps.currentActor(c);
-      await deps.accessRequests.noteSignedIn(companyId, identity, actor);
-      /*
-       * On 2026-11-25 the person signed in on MYORGA-1022 and pressed I have signed in. The Publisher had asked for the
-       * sign-in as a question, so the task stayed blocked. Each open question on this task now gets the answer.
-       */
-      const text = `I signed in to ${identity.name} in this task's Browser tab. The login is saved. Go on.`;
-      for (const asked of await deps.interactions.list(companyId, id).then((list) => list.items)) {
-        if (asked.status !== "pending" || asked.kind !== "questions") continue;
-        const parsed = QuestionsPayload.safeParse(asked.payload);
-        if (!parsed.success) continue;
-        const questions = parsed.data.questions;
-        // A question that takes only its options cannot take this answer. The person answers it.
-        if (questions.some((question) => !question.allowOther && question.options.length > 0)) continue;
-        await deps.interactions.respond(companyId, asked.id, { answers: questions.map((question) => ({ questionId: question.id, optionIds: [], otherText: text })) }, actor).catch((err) => {
-          if (!(err instanceof ConflictError)) throw err;
-        });
-      }
+    const actor = await deps.currentActor(c);
+    await deps.accessRequests.noteSignedIn(companyId, identity, actor);
+    /*
+     * On 2026-11-25 the person signed in on MYORGA-1022 and pressed I have signed in. The Publisher had asked for the
+     * sign-in as a question, so the task stayed blocked. Each open question on this task now gets the answer.
+     */
+    const text = `I signed in to ${identity.name} in this task's Browser tab. The login is saved. Go on.`;
+    for (const asked of await deps.interactions.list(companyId, id).then((list) => list.items)) {
+      if (asked.status !== "pending" || asked.kind !== "questions") continue;
+      const parsed = QuestionsPayload.safeParse(asked.payload);
+      if (!parsed.success) continue;
+      const questions = parsed.data.questions;
+      // A question that takes only its options cannot take this answer. The person answers it.
+      if (questions.some((question) => !question.allowOther && question.options.length > 0)) continue;
+      await deps.interactions.respond(companyId, asked.id, { answers: questions.map((question) => ({ questionId: question.id, optionIds: [], otherText: text })) }, actor).catch((err) => {
+        if (!(err instanceof ConflictError)) throw err;
+      });
     }
     return c.json(result, 200);
   });

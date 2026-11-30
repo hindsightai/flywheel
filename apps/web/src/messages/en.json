@@ -3870,14 +3870,7 @@
       "blockerNoAgent": "Sign in to {account} in this browser so the agents can use it.",
       "thenPress": "When you have signed in, press I have signed in.",
       "confirm": "I have signed in",
-      "checking": "Checking the page…",
-      "notYet": {
-        "sign_in_shown": "This page still shows a Sign in button. Sign in, then press I have signed in again.",
-        "blank": "This browser shows no page yet. Go to {site}, sign in, then press I have signed in again.",
-        "other_site": "This page is not on {site}. Go to {site}, then press I have signed in again.",
-        "no_account": "This page shows no account yet. Sign in, then press I have signed in again.",
-        "signed_in": "You are signed in."
-      },
+      "checking": "Saving your sign-in…",
       "doneClosed": "You are signed in to {account}. You are done.",
       "doneOpen": "You are signed in to {account}. The agents use this sign-in now.",
       "closedNotDone": "This browser closed before you pressed I have signed in. Open the ask again to sign in.",

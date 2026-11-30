@@ -237,27 +237,17 @@ describe("signing in from the Browser tab", () => {
     expect(screen.queryByText(/You are done/)).toBeNull();
   });
 
-  it("says plainly what the page shows when the sign-in did not hold, and keeps the browser open", async () => {
-    const onDone = jest.fn();
-    const calls = mockFetch(routes({ signedIn: { signedIn: false, reason: "sign_in_shown", closed: false } }));
-    renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
-    await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
-    expect(await screen.findByText("This page still shows a Sign in button. Sign in, then press I have signed in again.")).toBeInTheDocument();
-    expect(calls.filter((c) => c.url.endsWith("/signed-in"))).toHaveLength(1);
-    expect(onDone).not.toHaveBeenCalled();
-  });
-
   // 2026-11-25: the server keeps the browser open after a sign-in. The panel waited for a close and did nothing.
-  it("closes the panel when the page shows the account, with the browser left open for the agents", async () => {
+  it("closes the panel when the person says they signed in, with the browser left open for the agents", async () => {
     const onDone = jest.fn();
-    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: false } }));
+    mockFetch(routes({ signedIn: { signedIn: true, closed: false } }));
     renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
     await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
   it("on the Browser page, which has nothing to close, says the sign-in is done", async () => {
-    mockFetch(routes({ signedIn: { signedIn: true, reason: "signed_in", closed: false } }));
+    mockFetch(routes({ signedIn: { signedIn: true, closed: false } }));
     open();
     await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
     expect(await screen.findByText("You are signed in to YouTube. The agents use this sign-in now.")).toBeInTheDocument();

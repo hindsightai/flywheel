@@ -264,7 +264,6 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
   const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
   if (agentId !== null && login?.status !== "needs_sign_in") return null;
   const account = login?.name ?? t("theAccount");
-  const site = login?.origins[0] ? hostOf(login.origins[0]) : account;
 
   if (!live) {
     return (
@@ -294,7 +293,7 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-medium text-foreground">{agentName ? t("blocker", { account, agent: agentName }) : t("blockerNoAgent", { account })}</p>
         <p className="text-[13px] text-foreground" data-testid="sign-in-answer">
-          {answer && !answer.signedIn ? t(`notYet.${answer.reason}`, { site }) : t("thenPress")}
+          {t("thenPress")}
         </p>
       </div>
       <Button
@@ -306,7 +305,7 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
             onSuccess: (next) => {
               setAnswer(next);
               // On 2026-11-25 the browser stayed open after a sign-in, and the panel did nothing the person could see.
-              if (next.signedIn) onDone?.();
+              onDone?.();
             },
           });
         }}

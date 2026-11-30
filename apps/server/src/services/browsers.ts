@@ -1996,27 +1996,21 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       return identityView(updated!);
     },
     /**
-     * The person pressed "I have signed in". The login is saved from this browser, and the page open now is read
-     * with `judge`. Only a page of the login's site that shows an account counts.
+     * The person pressed "I have signed in". The server takes the word of the person. The login is saved from this
+     * browser as it is, whatever page is open: after a sign-in a site often leaves the person on a page of another
+     * site, or on a page that shows no account. The agent that asked checks in the browser afterwards.
      *
      * On 2026-11-24 the person signed in and could not tell what to do next. Save login sat at the bottom of the
      * panel, off the screen. This is now the one action that finishes a sign-in. The browser stays open.
      * The route answers the ask that waited on the login.
      */
-    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity | null }> {
+    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity }> {
       const { s, handle } = await personBrowser(companyId, taskId, browserId);
       if (!s.identityId) throw new ConflictError("This browser has no saved login to sign in");
       const identity = await requireIdentity(companyId, s.connectionId, s.identityId);
       await writeBack(s, handle, identity);
-      const page = await handle.snapshot();
-      const no = (reason: BrowserSignedIn["reason"]) => ({ result: { signedIn: false, reason, closed: false }, identity: null });
-      if (!page.url || page.url === "about:blank") return no("blank");
-      const verdict = judge(page.url, page.tree);
-      if (verdict.status !== "signed_in") return no(asksToSignIn(page.url, page.tree) ? "sign_in_shown" : "no_account");
-      const host = new URL(page.url).hostname;
-      if (!identity.origins.some((origin) => originOrNull(origin) !== null && siteOf(new URL(origin).hostname) === siteOf(host))) return no("other_site");
       const now = new Date();
-      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The boss signed in, and the page showed an account", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
+      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The boss said that they signed in", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
       // Allowed to agents, as a saved login always was once a person signed it in.
       const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
@@ -2026,8 +2020,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * then found a closed browser in the Browser tab. Agents' browsers open as tabs in this one, in the same profile.
        */
       const closed = false;
-      log.info("a person said they signed in, and the page showed an account", { companyId, identityId: identity.id, closed });
-      return { result: { signedIn: true, reason: "signed_in", closed }, identity: identityView(updated!) };
+      log.info("a person said they signed in", { companyId, identityId: identity.id, closed });
+      return { result: { signedIn: true, closed }, identity: identityView(updated!) };
     },
     /**
      * Proof that an agent is on a page now (P3.3): the fact store asks before it writes a fact saying `browser`.

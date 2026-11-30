@@ -412,7 +412,7 @@ describe("a saved login that holds answers a request", () => {
       device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
       hasState: true,
       status: "signed_in",
-      statusDetail: "The boss signed in, and the page showed an account",
+      statusDetail: "The boss said that they signed in",
       lastSavedAt: SIGNED_IN_AT,
       lastCheckedAt: SIGNED_IN_AT,
       ...state,

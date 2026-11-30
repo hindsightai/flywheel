@@ -1163,7 +1163,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * 2026-11-24: the person signed in and could not tell what to do next. Save login sat at the bottom of the
    * panel, off the screen, and it did not close the browser. Now one button at the top says "I have signed in".
    */
-  it("I have signed in: checks the open page, and only a page with an account answers the ask and keeps the login, with the browser open", async () => {
+  it("I have signed in: the server takes the word of the person whatever the open page shows, answers the ask and keeps the login, with the browser open", async () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Connect YouTube" });
     const connectTask = (await res.json()) as { id: string };
     const ask = (await ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account: "YouTube", purpose: "The Publisher uploads the videos", origins: ["https://studio.youtube.com"] }, null, { taskId: connectTask.id })))!;
@@ -1172,30 +1172,15 @@ describe("the Boss signs in to an account the team asked for", () => {
     const askStatus = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id).status;
     const browserStatus = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers`)).json()).items.find((row: { id: string }) => row.id === where.browserId).status;
 
-    // The page still shows a Sign in button: nothing is answered, and the browser stays open.
+    // 2026-11-30: the person signed in and pressed the button, and the server answered that the page showed no account and kept the ask.
+    // The page here still shows a Sign in button, on a site that the login does not hold. The person said they signed in, so the login
+    // holds and the ask and its task are answered. The agent checks in the browser afterwards. The browser stays open.
     chromium.state.url = "https://www.youtube.com/";
     chromium.state.signInButton = true;
-    const early = await confirm();
-    expect(early.status, await early.clone().text()).toBe(200);
-    expect(await early.json()).toEqual({ signedIn: false, reason: "sign_in_shown", closed: false });
-    expect(await askStatus()).toBe("pending");
-    expect(await browserStatus()).toBe("running");
-
-    // A blank page is not a sign-in either.
-    chromium.state.signInButton = false;
-    chromium.state.url = "about:blank";
-    expect(await (await confirm()).json()).toEqual({ signedIn: false, reason: "blank", closed: false });
-
-    // A page with an account, on another site, is not this login's site.
-    chromium.state.url = "https://www.linkedin.com/feed";
-    chromium.state.account = true;
-    expect(await (await confirm()).json()).toEqual({ signedIn: false, reason: "other_site", closed: false });
-
-    // Signed in on the site: the login holds, and the ask and its task are answered. The browser stays open.
-    chromium.state.url = "https://studio.youtube.com/channel/UC1";
     chromium.state.cookies = [{ name: "SID", value: "yt-secret", domain: ".youtube.com", path: "/" }];
     const done = await confirm();
-    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(await done.json()).toEqual({ signedIn: true, closed: false });
     expect(await askStatus()).toBe("connected");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${connectTask.id}`)).json()).status).toBe("done");
     expect(await browserStatus()).toBe("running");
@@ -1232,8 +1217,8 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.account = true;
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
-    expect(await login()).toMatchObject({ status: "signed_in", hasState: true, statusDetail: "The boss signed in, and the page showed an account" });
+    expect(await done.json()).toEqual({ signedIn: true, closed: false });
+    expect(await login()).toMatchObject({ status: "signed_in", hasState: true, statusDetail: "The boss said that they signed in" });
     expect((await ctx.services.waysToConnect.waysFor(companyId, "youtube")).ways).toContainEqual({ kind: "connected", through: "browser", connectionId: connection.id });
 
     const [after] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
@@ -1298,7 +1283,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.url = "https://myaccount.google.com/";
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
+    expect(await done.json()).toEqual({ signedIn: true, closed: false });
     expect(await rowOf(ask.id)).toMatchObject({ status: "connected", connectionId: connection.id, decidedByKind: "user", decidedById: ctx.operator.id });
     expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text()).not.toContain(account);
 
@@ -1373,13 +1358,8 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(where.taskId).toBe(task.id);
     const statusOf = async () => (await ctx.services.interactions.list(companyId, task.id)).items.find((row) => row.id === asked.id)!;
 
-    // The page shows no account yet: the question stays open.
+    // The page is one that Google left the person on, with no account on it. The person says they signed in, and the question is answered.
     chromium.state.url = "https://accounts.google.com/v3/signin/accountchooser";
-    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${where.browserId}/signed-in`);
-    expect((await statusOf()).status).toBe("pending");
-
-    chromium.state.url = "https://studio.youtube.com/channel/UC1";
-    chromium.state.account = true;
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${where.browserId}/signed-in`);
     expect(await done.json()).toMatchObject({ signedIn: true });
     const answered = await statusOf();
