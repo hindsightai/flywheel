@@ -1,7 +1,7 @@
 ---
 name: writing-for-a-reader
 description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the rules for text that the boss reads, the words to leave out and the patterns to cut."
-version: 4
+version: 5
 tags: [doctrine, writing]
 builtIn: true
 always: true
@@ -13,11 +13,9 @@ These rules apply to each message, comment, document and summary that you write.
 
 ## The sentence
 
-- Write in Simplified Technical English, about 80 percent of the ASD-STE100 standard.
-- Keep each sentence under 20 words. Write 1 idea in each sentence.
+- Write the way you talk to a colleague across a table.
+- Use simple, conversational language. Say each thing the way you would say it out loud.
 - Use the active voice. Say who does the thing.
-- Use simple tenses. Prefer the present.
-- Use 1 word for 1 thing, and use that word each time. Do not change the word to avoid a repeat.
 - Write the noun again when a pronoun can point at 2 things.
 
 ## What you say

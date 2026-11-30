@@ -425,7 +425,7 @@ describe("the shipped skills", () => {
   /** A person read a request for a goal and did not understand the terms of the team in it. */
   it("teach how to write text that the boss reads, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     const section = body.slice(body.indexOf("## Text that the boss reads"), body.indexOf("## Words to leave out"));
     expect(section).toContain("The boss did not read your plan, your notes or the output of your tools.");
@@ -1141,18 +1141,16 @@ describe("writing-for-a-reader", () => {
     expect(skill().frontmatter.description.startsWith("Open this when")).toBe(true);
   });
 
-  it("holds each of the 10 rules that the code held", () => {
-    for (const phrase of ["Simplified Technical English", "under 20 words", "1 idea in each sentence", "active voice", "1 word for 1 thing", "simple tenses", "the number, the date and the name", "a metaphor, an idiom or a slogan", "Do not use em dashes.", "a feeling that you do not have", "apologise"]) expect(body(), phrase).toContain(phrase);
+  it("holds the rules for a sentence and for what the agent says", () => {
+    for (const phrase of ["the way you talk to a colleague", "conversational language", "active voice", "the number, the date and the name", "a metaphor, an idiom or a slogan", "Do not use em dashes.", "a feeling that you do not have", "apologise"]) expect(body(), phrase).toContain(phrase);
   });
 
   it("holds the words to leave out and the patterns to cut", () => {
     for (const phrase of ["delve", "leverage", "it's worth noting", "not X, but Y", "Repeat the first word.", "\"names\" as a verb"]) expect(body(), phrase).toContain(phrase);
   });
 
-  /** A skill is written in the voice it teaches. The 3 word lists are lists, and they end with no period. */
-  it("follows its own rules: each sentence has fewer than 20 words, and it has no em dash", () => {
-    const prose = body().replace(/^---[\s\S]*?\n---\n/, "").split("\n").filter((line) => line.trim().endsWith(".")).join("\n").replace(/^#.*$/gm, "");
-    for (const sentence of prose.split(/(?<=[.!?])\s+/)) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+  it("teaches no sentence length and no Simplified Technical English, and it has no em dash", () => {
+    for (const phrase of ["Simplified Technical English", "ASD-STE100", "under 20 words"]) expect(body(), phrase).not.toContain(phrase);
     expect(body()).not.toContain("\u2014");
   });
 
