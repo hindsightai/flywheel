@@ -260,6 +260,66 @@ describe("the shipped skills", () => {
     });
   });
 
+  /**
+   * 2026-11-30: a lead sent a statement of 35 words with a body in labelled parts, quoted the description of its
+   * catalog entry as the choice of the boss, and proposed in the minute it asked the boss a question the north star
+   * depended on.
+   */
+  describe("writing-the-north-star", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "writing-the-north-star")!;
+    const body = () => skill().files[0]!.body;
+    const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
+
+    it("teaches a statement of one sentence and how to cut it", () => {
+      expect(String(skill().frontmatter.version)).toBe("4");
+      expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
+      const statement = part("## The statement");
+      expect(statement).toContain("The statement is one sentence.");
+      expect(statement).toContain("It says the direction the team keeps moving in and who the work is for.");
+      expect(statement).toContain("Take out anything the numbers already say.");
+      expect(statement).toContain("Take out anything the body says");
+      expect(statement).toContain("It has no finish line");
+    });
+
+    it("teaches a body of plain paragraphs with no labels: what the boss wants, what came from the answers and links, and what is a guess", () => {
+      const text = part("## The body");
+      expect(text).toContain("Write it as a few plain paragraphs, the way you would write to your boss in a message.");
+      expect(text).toContain("Use no labels and no headings for the parts.");
+      expect(text).toContain("What the boss wants, as the full picture");
+      expect(text).toContain("What you took from the boss's answers and links");
+      expect(text).toContain("What is your guess");
+    });
+
+    it("lets the lead quote only words the boss typed or picked, and never the catalog's description of the entry", () => {
+      const quote = part("## Quote only the boss");
+      expect(quote).toContain("only for words the boss typed or picked");
+      expect(quote).toContain("Never present the catalog's description of the entry as something the boss said or wants.");
+      expect(quote).toContain("The boss did not write its description.");
+    });
+
+    it("makes the lead wait for an answer the north star depends on before it proposes", () => {
+      const wait = part("## Wait for the answers it depends on");
+      expect(wait).toContain("wait for the answer");
+      expect(wait).toContain("Propose the north star after you have read the answer.");
+      expect(body().indexOf("## Wait for the answers it depends on")).toBeLessThan(body().indexOf("## The statement"));
+    });
+
+    it("keeps the full picture, several numbers, and a trade only in the boss's own words", () => {
+      expect(body()).toContain("Don't invent a trade.");
+      expect(body()).toContain("Write that the boss gives something up only when the boss said so in their own words.");
+      expect(body()).toContain("at least 1 and at most 5");
+      expect(body()).toContain("the new version replaces the one the boss sees");
+      for (const tool of ["propose_north_star_change", "declare_measure", "write_plan"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    it("names no domain and supplies no answer an agent can copy", () => {
+      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer|search)\b/i);
+      expect(body()).not.toMatch(/^[A-Z][^.\n]{0,40}:\s*$/m);
+      expect(body()).not.toContain("\u2014");
+    });
+  });
+
   it("give researching-before-the-plan, writing-the-north-star, writing-the-first-plan, changing-the-plan and changing-how-the-team-works to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
