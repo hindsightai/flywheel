@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import {
   browserIdentities,
   newId,
+  tasks,
   toolConnections,
   type Database,
   type Executor,
@@ -219,6 +220,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /**
      * The agent door. An ask to read the web is refused, because no account answers it. One open ask per account:
      * a second pending ask for the same account is the same question twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.
+     * One open ask per sign-in site also. The site is the scheme and the host of a sign-in page. An install asks for
+     * "Google" on a connect task, and a lead then asks for the same sign-in page under another name. The refusal
+     * gives the request that waits and its task, so the agent waits for that request.
      */
     async raise(
       companyId: string,
@@ -237,6 +241,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           `You have already asked for ${input.account} and nobody has answered yet`,
           { account: input.account, accessRequestId: existing.id },
         );
+      const asked = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
+      for (const pending of asked.size > 0 ? await repo.listPendingAccessRequests(db, companyId) : []) {
+        const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => asked.has(origin));
+        if (!site) continue;
+        const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
+        throw new ConflictError(
+          `The request "${pending.account}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
+          { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
+        );
+      }
       return insertWithin(db, companyId, input, by, {});
     },
 

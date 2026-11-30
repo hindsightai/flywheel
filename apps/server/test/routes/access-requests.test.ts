@@ -131,6 +131,40 @@ describe("an agent asks for an account", () => {
     expect(((await (await view(company.id)).json()) as AccessRequestView).items).toHaveLength(1);
   });
 
+  it("refuses an ask for a sign-in site that a pending request already asks for, and gives the request and its task", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const task = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/tasks`, { title: "Connect Google" })).json()) as { id: string; identifier: string };
+    const first = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, { account: "Google", purpose: "The team publishes with it.", origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id }, { taskId: task.id });
+    const second = await ask(token, { account: "YouTube (the Google sign-in of the channel)", purpose: "The Publisher uploads with it.", origins: ["https://ACCOUNTS.google.com/signin/v2?hl=en"] });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      error: {
+        message: `The request "Google" already asks the boss to sign in at https://accounts.google.com. That request is on the task ${task.identifier}, "Connect Google". Do not ask again. Wait for the boss to answer that request.`,
+        details: { accessRequestId: first!.id, taskId: task.id },
+      },
+    });
+    expect(((await (await view(company.id)).json()) as AccessRequestView).items.map((row) => row.id)).toEqual([first!.id]);
+  });
+
+  it("refuses the second ask for a sign-in site when the first request is on no task", async () => {
+    const { token } = await anAgentWhoMayAsk();
+    expect((await ask(token)).status).toBe(201);
+    const second = await ask(token, { ...STUDIO, account: "The channel" });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      error: { message: 'The request "YouTube Studio" already asks the boss to sign in at https://studio.youtube.com. Do not ask again. Wait for the boss to answer that request.' },
+    });
+  });
+
+  it("takes an ask for another sign-in site, and an ask with no sign-in site under another name", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    expect((await ask(token)).status).toBe(201);
+    expect((await ask(token, { account: "Google", purpose: STUDIO.purpose, origins: ["https://accounts.google.com"] })).status).toBe(201);
+    expect((await ask(token, { account: "Ahrefs", purpose: STUDIO.purpose, origins: [] })).status).toBe(201);
+    expect((await ask(token, { account: "Ahrefs", purpose: STUDIO.purpose, origins: [] })).status).toBe(409);
+    expect(((await (await view(company.id)).json()) as AccessRequestView).items).toHaveLength(3);
+  });
+
   it("is gated on the claim that puts a question in the operator's inbox, which an ordinary hire does not carry", async () => {
     const company = await createCompany(ctx);
     const hire = (await hireAgent(ctx, company.id, { role: "general" })) as { apiKey: { token: string } };
