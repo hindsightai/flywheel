@@ -5,7 +5,7 @@ import { createCompany, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
 import { openThePlan } from "../support/open-the-plan";
-import { requireSite, withEntry } from "../support/required-site";
+import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { isConnectRequest, setupRequestsOf } from "../support/setup-requests";
 
 let ctx: TestContext;
@@ -47,11 +47,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty-three parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-two parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "goals", "identity", "key", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -332,13 +332,13 @@ describe("an answered setup", () => {
   };
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
-  it("writes the person's words for each question into the answers document the agents read", () => withEntry(requireSite("watch-competitors"), async () => {
-    // The Start form sends one field. The site is required in this copy and left empty, so a setup task asks for it.
-    const words = ["https://hindsight.vectorize.io", "Public sources only. Never name a customer."];
-    const { body: made } = await instantiate({ name: "Battlecards", answers: { "what-we-may-say": words[1] } }, companyId, "watch-competitors");
+  it("writes the person's words for the sentence, a quick answer and a job into the answers document the agents read", () => withEntry(holdTheStart("watch-competitors"), async () => {
+    // The Start form sends the sentence and the site. The job in this copy is a setup task the person closes in words.
+    const words = ["The site is the right one.", "Help the sellers win against Mem0.", "https://hindsight.vectorize.io"];
+    const { body: made } = await instantiate({ name: "Battlecards", want: words[1], answers: { "which-site": { value: words[2] } } }, companyId, "watch-competitors");
     const base = `/api/v1/companies/${companyId}`;
     const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request));
-    expect(questions.map(({ request }) => [request.title, request.kind, request.payload.inWords])).toEqual([["Which site is ours?", "confirmation", true]]);
+    expect(questions.map(({ request }) => [request.title, request.kind])).toEqual([[HOLDING_JOB.title, "confirmation"]]);
     expect((await ctx.request("POST", `${base}/interactions/${questions[0]!.request.id}/accept`, { note: words[0] })).status).toBe(200);
     const [answers] = await ctx.db
       .select({ body: documentRevisions.body })
@@ -396,13 +396,13 @@ describe("every installed text is filled", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty plan, the standard guardrails and the hold on each deliverable. The one answer the person gives
- * becomes the lead's first task, and the task carries the answer.
+ * One agent, an empty plan, the standard guardrails and the hold on each deliverable. The sentence the person writes on the
+ * Start form is in the lead's first task.
  */
 describe("start from nothing", () => {
   const FIRST_TASK = "Read every page of our help center and list the pages that contradict each other. Spend no money.";
 
-  it("installs one lead, the empty plan, the standard guardrails, the hold on each deliverable and one question, and nothing else", async () => {
+  it("installs one lead, the empty plan, the standard guardrails, the hold on each deliverable, and nothing else", async () => {
     const { res, body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
     expect(res.status).toBe(201);
     expect(body.agentIds).toHaveLength(1);
@@ -410,6 +410,7 @@ describe("start from nothing", () => {
     expect(body.measureIds).toEqual([]);
     expect(body.kpiIds).toEqual([]);
     expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
+    // The one task is the lead's: write the plan. Nothing waits for the person.
     expect(body.taskIds).toHaveLength(1);
 
     const [team] = await ctx.db.select().from(teams).where(eq(teams.id, body.teamId));
@@ -428,8 +429,7 @@ describe("start from nothing", () => {
     const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, plan!.id));
     expect(revision?.body).toBe(startingPlan());
 
-    const owed = await setupRequestsOf(ctx, companyId, body.businessFunctionId);
-    expect(owed.map(({ task }) => task.title)).toEqual(["What do you want this team to do first?"]);
+    expect(await setupRequestsOf(ctx, companyId, body.businessFunctionId)).toEqual([]);
   });
 
   it("lets the lead hire", async () => {
@@ -438,12 +438,8 @@ describe("start from nothing", () => {
     expect(trust.canAssignTasks).toBe(true);
   });
 
-  it("gives the lead the person's answer as its first task", async () => {
-    const { body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
-    const [owed] = await setupRequestsOf(ctx, companyId, body.businessFunctionId);
-    const request = owed!.request;
-    const answered = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: FIRST_TASK });
-    expect(answered.status).toBe(200);
+  it("gives the lead the person's sentence in its first task, at install", async () => {
+    const { body } = await instantiate({ name: "From nothing", want: FIRST_TASK }, companyId, "start-from-nothing");
 
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, body.businessFunctionId));
     expect(fn?.status).toBe("running");

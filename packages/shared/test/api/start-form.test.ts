@@ -1,66 +1,53 @@
 import { describe, expect, it } from "vitest";
 import { SOLUTIONS } from "../../src/solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel";
-import { SolutionAsk, SolutionInstantiate, asksOfGoal, defaultOfAsk, goalOf, northStarOfStart } from "../../src/api/solutions";
+import { Solution, SolutionAsk, SolutionInstantiate } from "../../src/api/solutions";
 
-describe("a setup question on the Start form", () => {
-  it("needs a default when it is optional", () => {
-    expect(SolutionAsk.safeParse({ key: "subject", title: "What about?", field: { kind: "text" } }).success).toBe(false);
-    expect(SolutionAsk.safeParse({ key: "subject", title: "What about?", field: { kind: "text" }, default: "The team picks it." }).success).toBe(true);
-    expect(SolutionAsk.safeParse({ key: "site", title: "Which site?", field: { kind: "text" }, required: true }).success).toBe(true);
+describe("a quick question on the Start form", () => {
+  it("is a yes or a no, a pick or one short line", () => {
+    expect(SolutionAsk.safeParse({ key: "has-one", title: "Do you have one?", field: { kind: "yes-no" } }).success).toBe(true);
+    expect(SolutionAsk.safeParse({ key: "has-one", title: "Do you have one?", field: { kind: "yes-no", yesAsks: "Its name" } }).success).toBe(true);
+    expect(SolutionAsk.safeParse({ key: "site", title: "Which site?", field: { kind: "text" } }).success).toBe(true);
+    expect(SolutionAsk.safeParse({ key: "pick", title: "Which?", field: { kind: "choice", options: [{ key: "one", label: "One" }] } }).success).toBe(false);
   });
 
-  it("takes the key of an option as the default of a choice", () => {
-    const field = { kind: "choice", options: [{ key: "one", label: "One" }, { key: "two", label: "Two" }] };
-    expect(SolutionAsk.safeParse({ key: "pick", title: "Which?", field, default: "three" }).success).toBe(false);
-    expect(SolutionAsk.safeParse({ key: "pick", title: "Which?", field, default: "two" }).success).toBe(true);
+  it("asks about an account only with a yes or a no", () => {
+    expect(SolutionAsk.safeParse({ key: "site", title: "Which site?", field: { kind: "text" }, account: "google" }).success).toBe(false);
+    expect(SolutionAsk.safeParse({ key: "has-one", title: "Do you have one?", field: { kind: "yes-no" }, account: "google" }).success).toBe(true);
+  });
+
+  it("names a slot of its entry when it asks about an account", () => {
+    const asks = [{ key: "has-one", title: "Do you have one?", field: { kind: "yes-no" }, account: "no-such-slot" }];
+    expect(Solution.safeParse({ ...RUN_A_YOUTUBE_CHANNEL, startingWork: { ...RUN_A_YOUTUBE_CHANNEL.startingWork, asks } }).success).toBe(false);
   });
 });
 
-describe("the goals of an entry", () => {
-  it("preselects the first goal, and a key picks another", () => {
-    expect(goalOf(RUN_A_YOUTUBE_CHANNEL, null)?.key).toBe(RUN_A_YOUTUBE_CHANNEL.goals[0]!.key);
-    const last = RUN_A_YOUTUBE_CHANNEL.goals.at(-1)!;
-    expect(goalOf(RUN_A_YOUTUBE_CHANNEL, last.key)?.key).toBe(last.key);
-    expect(goalOf(RUN_A_YOUTUBE_CHANNEL, "no-such-goal")).toBeNull();
+describe("the quick questions of the entries", () => {
+  it("are at most 3 for each entry", () => {
+    for (const solution of Object.values(SOLUTIONS)) expect(solution.startingWork.asks.length, solution.key).toBeLessThanOrEqual(3);
   });
 
-  it("offers two to four goals in every entry with setup questions or a north star, and each goal with a north star reads a declared measure", () => {
+  it("ask whether the boss already has each account the work needs", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      if (solution.startingWork.asks.length === 0 && !solution.northStar) continue;
-      expect(solution.goals.length, solution.key).toBeGreaterThanOrEqual(2);
-      expect(solution.goals.length, solution.key).toBeLessThanOrEqual(4);
-      for (const goal of solution.goals) {
-        if (solution.northStar) expect(solution.northStar.measures.map((measure) => measure.key), `${solution.key} ${goal.key}`).toContain(goal.northStar?.measureKey);
-        else expect(goal.northStar, `${solution.key} ${goal.key}`).toBeNull();
-      }
+      const asked = new Set(solution.startingWork.asks.map((ask) => ask.account));
+      for (const slot of solution.startingWork.connections.filter((candidate) => candidate.level === "required")) expect(asked.has(slot.key), `${solution.key} ${slot.key}`).toBe(true);
     }
   });
 
-  it("gives a goal's own default in place of the ask's", () => {
-    const goal = RUN_A_YOUTUBE_CHANNEL.goals.find((candidate) => Object.keys(candidate.defaults).length > 0)!;
-    const [key, value] = Object.entries(goal.defaults)[0]!;
-    const ask = RUN_A_YOUTUBE_CHANNEL.startingWork.asks.find((candidate) => candidate.key === key)!;
-    expect(defaultOfAsk(ask, goal)).toBe(value);
-    expect(defaultOfAsk(ask, null)).toBe(ask.default);
-  });
-
-  it("leaves out the asks a goal omits", () => {
-    const goal = RUN_A_YOUTUBE_CHANNEL.goals.find((candidate) => candidate.omits.length > 0)!;
-    expect(asksOfGoal(RUN_A_YOUTUBE_CHANNEL, goal).map((ask) => ask.key)).not.toContain(goal.omits[0]);
-  });
-
-  it("takes the goal's north star, and the person's change over it", () => {
-    const goal = RUN_A_YOUTUBE_CHANNEL.goals[0]!;
-    expect(northStarOfStart(RUN_A_YOUTUBE_CHANNEL, goal, null)).toEqual({ fields: goal.northStar, changed: false });
-    const other = RUN_A_YOUTUBE_CHANNEL.northStar!.measures.find((measure) => measure.key !== goal.northStar!.measureKey)!;
-    const changed = northStarOfStart(RUN_A_YOUTUBE_CHANNEL, goal, { statement: "", measureKey: other.key });
-    expect(changed).toEqual({ fields: { statement: goal.northStar!.statement, measureKey: other.key }, changed: true });
+  it("ask the video channel entry for the channel, the channels to model and the format", () => {
+    const asks = RUN_A_YOUTUBE_CHANNEL.startingWork.asks;
+    expect(asks.map((ask) => ask.key)).toEqual(["has-a-channel", "channels-to-model", "which-format"]);
+    expect(asks[0]).toMatchObject({ field: { kind: "yes-no", yesAsks: "Its handle" }, account: "google" });
   });
 });
 
 describe("the start input", () => {
   it("takes nothing but the defaults", () => {
-    expect(SolutionInstantiate.parse({})).toMatchObject({ goal: null, answers: {}, northStar: null, timezone: null });
+    expect(SolutionInstantiate.parse({})).toMatchObject({ want: "", answers: {}, timezone: null });
+  });
+
+  it("takes the boss's sentence and an answer with its detail", () => {
+    const parsed = SolutionInstantiate.parse({ want: " Grow a woodworking channel. ", answers: { "has-a-channel": { value: "yes", detail: "@woodshop" } } });
+    expect(parsed).toMatchObject({ want: "Grow a woodworking channel.", answers: { "has-a-channel": { value: "yes", detail: "@woodshop" } } });
   });
 });

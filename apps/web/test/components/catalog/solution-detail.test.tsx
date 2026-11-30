@@ -8,6 +8,10 @@ import { renderWithProviders } from "@test/render";
 import { catalogRoutes, detectedHarness, runningFunction, teamId, videoSolution } from "@/components/catalog/test-fixtures";
 import { SolutionDetail } from "../../../src/components/catalog/solution-detail";
 
+/** The sentence the boss types. The button waits for it. */
+const WANT = "Grow a channel about woodworking.";
+const sayWant = async () => userEvent.type(await screen.findByRole("textbox", { name: "What do you want this team to do?" }), WANT);
+
 const made = {
   teamId,
   businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac02",
@@ -90,6 +94,7 @@ describe("SolutionDetail", () => {
   it("says how many agents it will hire, and what they run on", async () => {
     render();
     expect(await screen.findByText("3 agents on Claude Code.")).toBeInTheDocument();
+    await sayWant();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
   });
 
@@ -151,6 +156,7 @@ describe("SolutionDetail", () => {
     render("publish-a-daily-video", { solutions: [videoSolution({ roles: base.roles.map((role) => (role.key === "editor" ? { ...role, codeAccess: true } : role)) })] });
     expect(await screen.findByText("Editor runs programs on this machine to make the work.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await sayWant();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
   });
 
@@ -167,7 +173,7 @@ describe("SolutionDetail", () => {
   });
 
   it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ goals: [], northStar: null, startingWork: { jobs: [], asks: [], connections: [] } })] });
+    render("publish-a-daily-video", { solutions: [videoSolution({ northStar: null, startingWork: { jobs: [], asks: [], connections: [] } })] });
     expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
   });
 
@@ -219,68 +225,68 @@ describe("SolutionDetail", () => {
   /** The organization is the one in the path. A pick that named none built into the install's first organization. */
   it("builds the team into the organization in the path and goes to its setup queue", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await sayWant();
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production/waiting"));
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
   });
 
   /** The pick carries the chosen set, so the server hires what the figure on the button promised. */
-  /** The Boss: Start with nothing filled in is one click. The first goal is chosen, and every field has a default. */
-  it("chooses the first goal, and sends no answer and no north star when nothing is filled in", async () => {
-    const { calls } = render("publish-a-daily-video", {}, startRoutes);
-    expect(await screen.findByRole("radio", { name: /Grow the channel/ })).toBeChecked();
-    expect(screen.getByText("More views each day.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ goal: "grow", answers: {}, northStar: null, timezone: expect.any(String) });
-  });
-
-  /** A goal shows the fields it needs. The rest, and the north star, wait behind "Change the defaults". */
-  it("shows the fields the chosen goal needs, and sends what the person wrote", async () => {
-    const { calls } = render("publish-a-daily-video", {}, startRoutes);
-    await screen.findByRole("radio", { name: /Grow the channel/ });
-    expect(screen.queryByTestId("ask-what-you-sell")).toBeNull();
-    await userEvent.click(screen.getByRole("radio", { name: /Sell what I make/ }));
-    const field = screen.getByTestId("ask-what-you-sell");
-    expect(within(field).getByText("Optional")).toBeInTheDocument();
-    expect(within(field).getByText("Empty: The lead finds the offer.")).toBeInTheDocument();
-    await userEvent.type(within(field).getByRole("textbox", { name: "What do you sell?" }), "https://example.com/course");
-    // The goal's own default for the format.
-    expect(screen.getByRole("option", { name: "Default: Long form" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ goal: "sell", answers: { "what-you-sell": "https://example.com/course" }, northStar: null });
-  });
-
-  it("prefills the goal's north star behind Change the defaults, and sends the person's change", async () => {
-    const { calls } = render("publish-a-daily-video", {}, startRoutes);
-    await userEvent.click(await screen.findByText("Change the defaults"));
-    const fields = screen.getByTestId("north-star-fields");
-    expect(within(fields).getByRole("textbox", { name: "The outcome, in one sentence" })).toHaveValue("The channel gets more views each day.");
-    expect(within(fields).getByRole("combobox", { name: "The measure" })).toHaveValue("video-views");
-    await userEvent.selectOptions(within(fields).getByRole("combobox", { name: "The measure" }), "engaged-views");
-    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ northStar: { statement: "The channel gets more views each day.", measureKey: "engaged-views" } });
-  });
-
-  it("holds the button until each field needed to start holds words", async () => {
-    const entry = videoSolution();
-    render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, asks: entry.startingWork.asks.map((ask) => (ask.key === "what-it-is-about" ? { ...ask, required: true, default: "" } : ask)) } })] });
-    const field = await screen.findByTestId("ask-what-it-is-about");
-    expect(within(field).getByText("Needed to start")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
-    expect(screen.getByText("Fill in each field that is needed to start.")).toBeInTheDocument();
-    await userEvent.type(within(field).getByRole("textbox"), "Woodworking for beginners");
+  it("holds the button until the boss says what they want", async () => {
+    render("publish-a-daily-video", {}, startRoutes);
+    expect(await screen.findByRole("button", { name: "Build this team" })).toBeDisabled();
+    expect(screen.getByText("Say what you want the team to do, and it can start.")).toBeInTheDocument();
+    await sayWant();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+    expect(screen.queryByText("Say what you want the team to do, and it can start.")).toBeNull();
+  });
+
+  it("sends the sentence and no answer when the boss skips every quick question", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await sayWant();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ want: WANT, answers: {}, timezone: expect.any(String) });
+    expect(pick?.body).not.toHaveProperty("goal");
+    expect(pick?.body).not.toHaveProperty("northStar");
+  });
+
+  it("asks the quick questions, shows the short field on a yes, and sends each answer", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await sayWant();
+    const channel = screen.getByTestId("ask-has-a-channel");
+    expect(within(channel).queryByRole("textbox")).toBeNull();
+    await userEvent.click(within(channel).getByRole("radio", { name: "Yes" }));
+    await userEvent.type(within(channel).getByRole("textbox", { name: "Its handle" }), "@woodshop");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Shorts or long form?" }), "long");
+    await userEvent.type(screen.getByRole("textbox", { name: "Which channels should we model yours on?" }), "Rex Krueger");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({
+      answers: { "has-a-channel": { value: "yes", detail: "@woodshop" }, "which-format": { value: "long", detail: "" }, "channels-to-model": { value: "Rex Krueger", detail: "" } },
+    });
+  });
+
+  it("drops the short field of a yes when the boss changes the answer to no", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await sayWant();
+    const channel = screen.getByTestId("ask-has-a-channel");
+    await userEvent.click(within(channel).getByRole("radio", { name: "Yes" }));
+    await userEvent.type(within(channel).getByRole("textbox", { name: "Its handle" }), "@woodshop");
+    await userEvent.click(within(channel).getByRole("radio", { name: "No" }));
+    expect(within(channel).queryByRole("textbox")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ answers: { "has-a-channel": { value: "no", detail: "" } } });
   });
 
   it("sends the strategies that are on", async () => {
     const { calls } = render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] }, startRoutes);
     await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
@@ -352,6 +358,7 @@ describe("SolutionDetail", () => {
     await openRunsOn();
     const model = await screen.findByRole("radiogroup", { name: "Model" });
     await userEvent.click(within(model).getByRole("radio", { name: /sonnet/ }));
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
@@ -361,6 +368,7 @@ describe("SolutionDetail", () => {
   /** Untouched means the machine's own recommendation, and each role keeps the model its job asks for. */
   it("sends the detected harness and no model when nobody touches it", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await sayWant();
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"))?.body).toMatchObject({ harness: { kind: "claude_local", model: null } });
@@ -386,6 +394,7 @@ describe("SolutionDetail", () => {
     expect(within(choice).getByRole("radio", { name: "New team" })).not.toBeChecked();
     // The name field shows only while "New team" is on.
     expect(screen.queryByRole("textbox", { name: "Team name" })).not.toBeInTheDocument();
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
@@ -417,6 +426,7 @@ describe("SolutionDetail", () => {
     expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "Growth");
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
@@ -441,6 +451,7 @@ describe("SolutionDetail", () => {
     expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
     expect(within(choice).getByRole("radio", { name: "Add to New team" })).not.toBeChecked();
     expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("New team");
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
@@ -451,6 +462,7 @@ describe("SolutionDetail", () => {
   it("goes to the team the install answers with", async () => {
     render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute({ teamId: marketingTeamId, teamSlug: "marketing-team" })]);
     await waitFor(async () => expect(within(await screen.findByRole("radiogroup", { name: "Team" })).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await sayWant();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team/waiting"));
   });
@@ -466,6 +478,7 @@ describe("SolutionDetail", () => {
   it("still builds a team for a solution this organization already runs", async () => {
     render("publish-a-daily-video", { functions: [runningFunction()] });
     expect(await screen.findByText("You already run one of these")).toBeInTheDocument();
+    await sayWant();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Go to the team you already built" })).toHaveAttribute("href", "/c/acme/f/example-channel");
   });

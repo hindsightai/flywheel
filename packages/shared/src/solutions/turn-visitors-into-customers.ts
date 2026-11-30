@@ -177,7 +177,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix",
         "at a time.",
-        "The boss's answer in \"What the boss told the team\" names the site.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "Read the site and the funnel to find the step that counts as becoming a customer.",
         "Name that step and its event in the plan. It is accepted with the plan, before any test starts.",
@@ -274,28 +274,10 @@ const definition: SolutionInput = {
       template: ["# Where visitors leave", "", "## The steps a visitor takes", "", "## Where most of them stop", "", "## What we have already tried", ""].join("\n"),
     },
   ],
-  goals: [
-    {
-      key: "more-signups",
-      label: "Get more signups from the same visitors",
-      detail: "Tests on the steps before a signup.",
-    },
-    {
-      key: "find-what-stops-visitors",
-      label: "Find what stops visitors from buying",
-      detail: "Research first, then tests on the worst step.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-site",
-        title: "Which site do we test on?",
-        detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
+      { key: "which-site", title: "What's the address of the site?", field: { kind: "text" } },
+      { key: "has-product-analytics", title: "Do you already track visitors with a product analytics tool?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "product-analytics" },
     ],
     connections: [
       { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog", level: "recommended", unlocks: "The visitor to signup rate and the signup count for each test.", fallback: "The team reads the site and plans the tests. It cannot decide a test until product analytics is connected." },

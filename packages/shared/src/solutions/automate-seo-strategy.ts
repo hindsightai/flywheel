@@ -176,7 +176,7 @@ const definition: SolutionInput = {
       job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
-        "The boss's answer in \"What the boss told the team\" names the site.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You own the SEO strategy. You write it in the content strategy document.",
         "After the plan is accepted, the Researcher keeps the research current and you revise the strategy from it.",
@@ -409,7 +409,7 @@ const definition: SolutionInput = {
       template: ["# Ranked terms", "", "The Researcher writes this list in each run of the routine \"Term ranking\".", "", "## Terms the evidence supports", "", "## Terms the evidence does not support", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
       { key: "clicks-from-search", definition: "The clicks from search results to the site, as Search Console counts them." },
@@ -418,30 +418,10 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. Search ranks a new article over weeks. An article settles 28 days after it goes out, so the team plans 28 days ahead and compares 56 days. */
   pacing: { planAheadDays: 28, trendDays: 56, decisionWindowDays: 56 },
-  goals: [
-    {
-      key: "more-visitors",
-      label: "Bring more visitors from search",
-      detail: "More clicks from search results to the whole site.",
-      northStar: { statement: "More people reach the site from search results each week.", measureKey: "clicks-from-search" },
-    },
-    {
-      key: "new-buyers",
-      label: "Reach people who do not know us yet",
-      detail: "Clicks from searches that do not name the brand.",
-      northStar: { statement: "People who do not know the brand find the site through search.", measureKey: "non-brand-clicks-from-search" },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-site",
-        title: "Which site do we optimize?",
-        detail: "The team reads the site to learn who reads it and what it sells. Then it researches the subjects those readers search for.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
+      { key: "which-site", title: "What's the address of the site?", field: { kind: "text" } },
+      { key: "has-search-console", title: "Do you already use Google Search Console for it?", field: { kind: "yes-no" }, account: "search-console" },
     ],
     connections: [
       { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", kind: "search-performance", suggested: "googlesearchconsole", level: "recommended", unlocks: "Real clicks and positions for every query and page.", fallback: "The team estimates positions from web search and reads the site's own pages." },

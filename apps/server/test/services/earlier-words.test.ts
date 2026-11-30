@@ -21,6 +21,9 @@ const boss = () => ({ kind: "user" as const, id: ctx.operator.id });
 const quiet = { info: () => {} } as never;
 const start = () => followTheWordForTheOwner(ctx.db, quiet);
 
+/** A section that an install of an earlier version wrote for a field the boss left empty. This version writes none. */
+const LEFT_EMPTY = "## Shorts, long form or both?\nThe boss left this empty. The team uses the default: Shorts and long form.";
+
 /** The answers document of a new function, as this version writes it. */
 async function anAnswersDocument() {
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/solutions/run-a-youtube-channel/instantiate`, { name: "Example channel" });
@@ -49,13 +52,13 @@ describe("the texts of an earlier version, at the start of the server", () => {
     const row = await anAnswersDocument();
     expect(row.title).toBe("What the boss told the team");
     expect(row.body.startsWith("# What the boss told the team\n\nEach answer the boss gave, under the question that asked for it. Newest last.")).toBe(true);
-    expect(row.body).toContain("The boss left this empty.");
     expect(row.body).not.toMatch(/\b[Tt]he person\b/);
     expect(await start()).toEqual({ titles: 0, bodies: 0, rules: 0 });
   });
 
   it("gives the answers document of an earlier install the title and the sentences of this version, 1 time", async () => {
-    const row = await anAnswersDocument();
+    const made = await anAnswersDocument();
+    const row = { ...made, body: `${made.body}\n\n${LEFT_EMPTY}` };
     const earlier = await asTheEarlierVersionWroteIt(row);
     expect(earlier).toContain("# What the person told the team\n");
     expect(earlier).toContain("The person left this empty.");

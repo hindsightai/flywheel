@@ -352,11 +352,11 @@ describe("the twelve solutions", () => {
     expect(entry.tracks!.fields.filter((field) => field.choice)).toEqual([]);
   });
 
-  it("each ask the boss at least one question, and at most one of them is required", () => {
+  it("each ask the boss at least one quick question, and at most three", () => {
     for (const solution of twelve()) {
       const { asks, connections } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
-      expect(asks.filter((ask) => ask.required).length, solution.key).toBeLessThanOrEqual(1);
+      expect(asks.length, solution.key).toBeLessThanOrEqual(3);
       expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
       // Task 9.4: the processes of the plan hold the first work. The lead files it after the person accepts.
       expect(solution.plan!.processes.length, solution.key).toBeGreaterThan(0);
@@ -570,8 +570,11 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(field("last-checked-on")).toBeUndefined();
   });
 
-  it("declares one rule, the hold on each card", () => {
-    expect(entry().rules).toEqual([{ text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" }]);
+  it("declares two rules: the hold on each card, and what a seller may claim", () => {
+    expect(entry().rules).toEqual([
+      { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
+      { text: "Claim only facts about a competitor that have a public source. Say nothing about a competitor's people or finances." },
+    ]);
   });
 
   it("tells the Writer to keep one card per competitor current", () => {
@@ -631,11 +634,9 @@ describe("the entry that starts from nothing", () => {
     expect(entry().rules).toEqual([]);
   });
 
-  it("asks one question, in the boss's own words", () => {
+  it("asks no quick question: the boss's sentence says what the team does", () => {
     const { asks, connections } = entry().startingWork;
-    expect(asks).toHaveLength(1);
-    expect(asks[0]!.title).toBe("What do you want this team to do first?");
-    expect(asks[0]).toMatchObject({ field: { kind: "text" }, required: true });
+    expect(asks).toEqual([]);
     expect(connections).toEqual([]);
   });
 
@@ -793,7 +794,7 @@ describe("the Social distribution entry", () => {
     const entry = findSolution("distribute-content-on-social")!;
     expect(entry.rules.map((rule) => rule.text)).toContain("Post only versions of work the organization already published.");
     expect(entry.roles.find((role) => role.lead)!.charter).toMatch(/already published/);
-    expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-the-published-work-is", "which-channels"]);
+    expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-the-published-work-is", "has-social-accounts"]);
     expect(entry.identity.icon).not.toBe(findSolution("run-social-media")!.identity.icon);
   });
 });
@@ -849,24 +850,24 @@ describe("the sourcing rule", () => {
 });
 
 /** Spec §8: the level of each slot, and the asks the Start form requires. A slot is required only when the function can do nothing without it. A field asks what the person wants, so only Start from nothing requires one. */
-const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested">; blocking: string[] }> = {
-  "run-a-youtube-channel": { slots: { google: "required" }, blocking: [] },
-  "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" }, blocking: [] },
-  "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" }, blocking: [] },
-  "publish-long-form-content": { slots: { "google-analytics": "recommended" }, blocking: [] },
-  "distribute-content-on-social": { slots: { "social-accounts": "recommended", "published-work": "recommended" }, blocking: [] },
-  "turn-visitors-into-customers": { slots: { "product-analytics": "recommended" }, blocking: [] },
-  "book-qualified-meetings": { slots: { email: "recommended", booking: "recommended" }, blocking: [] },
-  "run-social-media": { slots: { "social-accounts": "recommended" }, blocking: [] },
-  "write-and-send-the-newsletter": { slots: { sender: "required" }, blocking: [] },
-  "answer-support-tickets": { slots: { "help-desk": "required", email: "recommended" }, blocking: [] },
-  "keep-documentation-up-to-date": { slots: { code: "required" }, blocking: [] },
-  "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" }, blocking: [] },
-  "order-to-cash": { slots: { crm: "required", bank: "required" }, blocking: [] },
-  "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" }, blocking: [] },
-  "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" }, blocking: [] },
-  "watch-competitors": { slots: {}, blocking: [] },
-  "look-for-investment-opportunities": { slots: { "data-source": "recommended" }, blocking: [] },
+const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested"> }> = {
+  "run-a-youtube-channel": { slots: { google: "required" } },
+  "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" } },
+  "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" } },
+  "publish-long-form-content": { slots: { "google-analytics": "recommended" } },
+  "distribute-content-on-social": { slots: { "social-accounts": "recommended", "published-work": "recommended" } },
+  "turn-visitors-into-customers": { slots: { "product-analytics": "recommended" } },
+  "book-qualified-meetings": { slots: { email: "recommended", booking: "recommended" } },
+  "run-social-media": { slots: { "social-accounts": "recommended" } },
+  "write-and-send-the-newsletter": { slots: { sender: "required" } },
+  "answer-support-tickets": { slots: { "help-desk": "required", email: "recommended" } },
+  "keep-documentation-up-to-date": { slots: { code: "required" } },
+  "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" } },
+  "order-to-cash": { slots: { crm: "required", bank: "required" } },
+  "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" } },
+  "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" } },
+  "watch-competitors": { slots: {} },
+  "look-for-investment-opportunities": { slots: { "data-source": "recommended" } },
 };
 
 describe("the level of each slot", () => {
@@ -938,15 +939,13 @@ describe("the level of each slot", () => {
 
   it("blocks the SEO entry on nothing, and the lead finds the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.startingWork.asks.filter((ask) => ask.required)).toEqual([]);
-    expect(seo.startingWork.asks.find((ask) => ask.key === "which-site")).toMatchObject({ leadDecides: true });
+    expect(seo.startingWork.asks.find((ask) => ask.key === "which-site")).toMatchObject({ field: { kind: "text" } });
     expect(seo.startingWork.connections.filter((slot) => slot.level === "required")).toEqual([]);
   });
 
-  it.each(Object.entries(LEVELS))("%s gives each slot the level it was given, and blocks only on what the first work needs", (key, want) => {
+  it.each(Object.entries(LEVELS))("%s gives each slot the level it was given", (key, want) => {
     const entry = SOLUTIONS[key]!;
     expect(Object.fromEntries(entry.startingWork.connections.map((slot) => [slot.key, slot.level]))).toEqual(want.slots);
-    expect(entry.startingWork.asks.filter((ask) => ask.required).map((ask) => ask.key)).toEqual(want.blocking);
   });
 
   it("refuses a slot that is not required and has no fallback", () => {

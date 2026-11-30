@@ -4,8 +4,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Run a YouTube channel: the first entry in the catalog.
  *
  * The entry holds what a team needs to make videos: the roles, the steps, the skills, the rules and the measures.
- * It holds no choice of one channel. The person gives the subject, the format, the handle, the goal and the
- * cadence in the setup answers. The Producer sets the team's promise and its routine times from those answers.
+ * It holds no choice of one channel. The boss says what they want in one sentence and answers three quick
+ * questions. The Producer researches the rest, and sets the team's promise and its routine times in the plan.
  *
  * Part 9, Task 9.4: the install hires the Producer. The draft plan suggests the four other roles, and the
  * Producer hires them after the plan is accepted. The rules decide whether a person accepts it.
@@ -105,7 +105,7 @@ const definition: SolutionInput = {
     { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and schedules it for its slot.", next: [] },
   ],
   /*
-   * No promise. The cadence is the person's answer. The Producer sets the promise with set_cadence from it,
+   * No promise. The Producer proposes the cadence in the plan and sets the promise with set_cadence from it,
    * before the plan is accepted.
    */
   promises: null,
@@ -261,7 +261,7 @@ const definition: SolutionInput = {
       job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
-        "The boss's answers in \"What the boss told the team\" name its handle, its subject, its format and its goal.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
@@ -270,10 +270,9 @@ const definition: SolutionInput = {
         "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
-        "The boss's answer to \"How often should the channel publish, and when?\" sets the cadence. Before you",
-        "call request_plan_approval, set the promise with set_cadence from that answer. Then set the",
-        "schedule of each routine with update_routine, so that each routine fits the cadence. When the boss gave",
-        "no cadence, propose one in the plan and set it the same way.",
+        "Propose the cadence in the plan. Before you call request_plan_approval, set the promise with",
+        "set_cadence from it. Then set the schedule of each routine with update_routine, so that each routine",
+        "fits the cadence.",
         "",
         "Read references/role-producer.md of working-on-the-youtube-channel with get_skill before your first task, and",
         "follow it. The playbook's references hold the stages of a video, the start of a channel, the style rules",
@@ -358,7 +357,7 @@ const definition: SolutionInput = {
   /*
    * Each cron is only the first schedule of its routine. It names no timezone, so the install uses the zone of the
    * person who installs. No routine runs before the plan is accepted. Before that, the Producer sets
-   * each schedule with update_routine from the person's answers. The results review runs before the weekly review
+   * each schedule with update_routine from the cadence in the plan. The results review runs before the weekly review
    * on the same day.
    */
   routines: [
@@ -458,7 +457,7 @@ const definition: SolutionInput = {
    * What is left is the one credential nobody but a person can supply, and the one answer nobody but a person
    * has.
    */
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
       { key: "video-views", definition: "The views of all the videos of the channel, as YouTube Studio counts them." },
@@ -467,50 +466,10 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A video settles 7 days after it goes out. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
-  goals: [
-    {
-      key: "monetize",
-      label: "Grow a channel so I can monetize",
-      detail: "Views and watch time, toward the YouTube Partner Program thresholds.",
-      northStar: {
-        statement: "The channel passes the YouTube Partner Program bar, then grows to 100,000 views a day.",
-        measureKey: "video-views",
-      },
-      omits: ["what-you-sell"],
-    },
-    {
-      key: "sell",
-      label: "Build an audience for my business",
-      detail: "Videos for the people who buy what your business sells. The team picks how to measure it.",
-      northStar: { statement: "The people who buy what the business sells find the channel and keep watching it.", measureKey: "video-views" },
-      shows: ["what-you-sell"],
-      defaults: {
-        "what-the-channel-is-about": "The Researcher picks subjects that the buyers of the offer search for.",
-        "which-format": "long-form",
-      },
-    },
-    {
-      key: "topic",
-      label: "Make interesting content about a topic I like",
-      detail: "Videos that keep viewers watching and bring them back.",
-      northStar: { statement: "Viewers who care about the topic watch most of each video and come back for the next one.", measureKey: "watch-time" },
-      shows: ["what-the-channel-is-about"],
-      omits: ["what-you-sell"],
-      defaults: {
-        "what-the-channel-is-about": "The Researcher proposes three topics with a growing audience. The lead picks one in the plan.",
-      },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "what-the-channel-is-about",
-        title: "What is the channel about, and who is it for?",
-        detail: "The subject and the audience. Everything the team makes comes from this answer.",
-        field: { kind: "text" },
-        default: "The Researcher picks the subject and the audience from search data and from comparable channels.",
-        leadDecides: true,
-      },
+      { key: "has-a-channel", title: "Do you already have a YouTube channel you want to use?", field: { kind: "yes-no", yesAsks: "Its handle" }, account: "google" },
+      { key: "channels-to-model", title: "Are there channels you want us to model yours on?", detail: "Names or links. Leave it empty if none come to mind.", field: { kind: "text" } },
       {
         key: "which-format",
         title: "Shorts, long form or both?",
@@ -522,30 +481,6 @@ const definition: SolutionInput = {
             { key: "both", label: "Shorts and long form" },
           ],
         },
-        default: "both",
-      },
-      {
-        key: "what-you-sell",
-        title: "What does your business sell?",
-        detail: "A link to the site, the product or the service.",
-        field: { kind: "text" },
-        default: "The lead finds the offer on the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
-      {
-        key: "which-channel",
-        title: "Which channel, under which handle?",
-        detail: "If the channel does not exist yet, give the handle you want for it.",
-        field: { kind: "text" },
-        default: "The team picks the name and the handle when it creates the channel.",
-        leadDecides: true,
-      },
-      {
-        key: "how-often-the-channel-publishes",
-        title: "How often should the channel publish, and when?",
-        detail: "How many videos a day or a week, and the times they go out. The Producer sets the team's schedule from this answer.",
-        field: { kind: "text" },
-        default: "One video a day, at a time the team picks, in the timezone {{timezone}}.",
       },
     ],
     connections: [

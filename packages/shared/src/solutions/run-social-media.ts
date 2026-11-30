@@ -172,7 +172,7 @@ const definition: SolutionInput = {
         "You are the Planner of the {{team_name}} team. You own what these accounts say.",
         "",
         "You decide each post: the subject, the network and the slot.",
-        "The boss's answers in \"What the boss told the team\" name the networks and what we post about.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
         "for before a Writer starts. Give each idea one point and the form it takes.",
         "",
@@ -314,32 +314,13 @@ const definition: SolutionInput = {
       template: ["# Targets", "", "- Networks:", "- Slots a day:", "- Work in progress cap:", "- Status:", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so setup offers no north star. The lead declares the measure when a network can be read. */
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so the entry suggests no measure for the north star. The lead declares the measure when a network can be read. */
   northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
-  goals: [
-    {
-      key: "grow-an-audience",
-      label: "Grow an audience for the organization",
-      detail: "Posts that people follow and share.",
-    },
-    {
-      key: "bring-people-to-the-offer",
-      label: "Bring people to what we sell",
-      detail: "Posts that send people to the products and services.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-networks-and-what-about",
-        title: "Which accounts should this team run, and what about?",
-        detail: "The networks, the handles and the subject.",
-        field: { kind: "text" },
-        default: "The lead proposes the networks, the handles and the subject in the plan, from the organization's site.",
-        leadDecides: true,
-      },
+      { key: "has-social-accounts", title: "Do you already have social accounts you want the team to run?", field: { kind: "yes-no", yesAsks: "Which ones" }, account: "social-accounts" },
     ],
     connections: [
       { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", kind: "social-networks", suggested: null, level: "recommended", unlocks: "The team posts and reads the comments.", fallback: "The team writes each post and gives it to you to post." },

@@ -71,6 +71,7 @@ const definition: SolutionInput = {
    */
   rules: [
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Claim only facts about a competitor that have a public source. Say nothing about a competitor's people or finances." },
   ],
   /**
    * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to our site, its own research and the
@@ -152,7 +153,7 @@ const definition: SolutionInput = {
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
         "You are the Analyst of the {{team_name}} team. You own what our sellers say about our competitors.",
-        "The boss's answers in \"What the boss told the team\" name our site and what a seller may say.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers. The rules say what a seller may claim.",
         "",
         "You keep the competitor list. Read our site to learn what we sell and who buys it.",
         "Then research which competitors those buyers compare us with. Give each competitor its reason and its source.",
@@ -268,38 +269,11 @@ const definition: SolutionInput = {
       template: ["# What we may say", "", "## Claims we can source", "", "## Claims we never make", "", "## How we name a competitor", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of published cards is an output. */
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so the entry suggests no measure for the north star. A count of published cards is an output. */
   northStar: null,
-  goals: [
-    {
-      key: "win-deals",
-      label: "Help sellers win deals against competitors",
-      detail: "A battlecard for each competitor that buyers name.",
-      shows: ["what-we-may-say"],
-    },
-    {
-      key: "know-when-they-change",
-      label: "Know when a competitor changes",
-      detail: "A note when a competitor changes its price, product or message.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-site",
-        title: "Which site is ours?",
-        detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
-      {
-        key: "what-we-may-say",
-        title: "What may a seller say about a competitor?",
-        detail: "A card is read out loud to a customer. Only the boss can say what the organization is willing to claim about somebody else.",
-        field: { kind: "text" },
-        default: "Sellers claim only facts that have a public source. They say nothing about a competitor's people or finances.",
-      },
+      { key: "which-site", title: "What's the address of your site?", field: { kind: "text" } },
     ],
     connections: [],
   },

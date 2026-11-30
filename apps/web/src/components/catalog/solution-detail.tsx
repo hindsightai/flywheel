@@ -18,7 +18,7 @@ import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { RunsOnLine, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice";
-import { NO_CHOICE, requiredFilled, StartForm, startInputOf, type StartChoice } from "@/components/catalog/start-form";
+import { NO_CHOICE, StartForm, startInputOf, wantFilled, type StartChoice } from "@/components/catalog/start-form";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
 
@@ -56,7 +56,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
   // Null until the person touches the Team field, which means the default of section 3.2 of the design.
   const [teamChosen, setTeamChosen] = useState<SolutionTeamChoice | null>(null);
-  // The goal, the fields and the north star. Empty until the person touches them, which means the entry's defaults.
+  // What the boss wants, and the quick answers. Empty until the boss types.
   const [startChoice, setStartChoice] = useState<StartChoice>(NO_CHOICE);
 
   if (solution.isPending)
@@ -92,10 +92,10 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // A new team needs a name. The button waits until the field holds one.
   const teamNamed = team.kind === "existing" || team.name.trim() !== "";
   // Spec section 8: the line counts only what blocks the start. A question is a field of the form, so only a job
-  // that blocks counts. A required field holds the button instead.
+  // that blocks counts. The button waits for the boss's sentence.
   const blockingJobs = entry.startingWork.jobs.filter((job) => job.blocks);
   const asks = blockingJobs.length;
-  const fieldsFilled = requiredFilled(entry, startChoice);
+  const wantGiven = wantFilled(startChoice);
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
   // The tally holds no suggested slot. A required one blocks the start. A recommended one can come later.
   const requiredSlots = tally.connections.filter((slot) => slot.level === "required");
@@ -225,7 +225,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
        */}
       <section className="mt-12 rounded-lg border border-border bg-card p-5 sm:p-8">
         {/* The team the function joins. Above the button, because the button builds into it. */}
-        {/* What the person is trying to do, and the fields that goal needs. Every field has a default. */}
+        {/* What the boss wants, in one sentence, and the entry's quick questions. */}
         <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
         <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="mt-6 border-b border-border pb-6" />
         <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
@@ -259,10 +259,10 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
-            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || !fieldsFilled || pick.isPending} onClick={start}>
+            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || !wantGiven || pick.isPending} onClick={start}>
               {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
             </Button>
-            {fieldsFilled ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.requiredMissing")}</p>}
+            {wantGiven ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.wantMissing")}</p>}
             <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
             {/*
              * A way to what exists already, under the button rather than in place of it.

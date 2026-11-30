@@ -59,10 +59,6 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
-    goals: [
-      { key: "grow", label: "Grow the channel", detail: "More views each day.", northStar: { statement: "The channel gets more views each day.", measureKey: "video-views" }, shows: [], omits: ["what-you-sell"], defaults: {} },
-      { key: "sell", label: "Sell what I make", detail: "Videos that point to the offer.", northStar: { statement: "Viewers go on to the offer.", measureKey: "engaged-views" }, shows: ["what-you-sell"], omits: [], defaults: { "which-format": "long" } },
-    ],
     northStar: {
       measures: [
         { key: "video-views", definition: "Each view." },
@@ -71,9 +67,9 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     },
     startingWork: {
       asks: [
-        { key: "what-it-is-about", title: "What is the channel about?", detail: "", field: { kind: "text" }, required: false, default: "The Researcher picks the subject.", leadDecides: true },
-        { key: "which-format", title: "Shorts or long form?", detail: "", field: { kind: "choice", options: [{ key: "short", label: "Shorts" }, { key: "long", label: "Long form" }] }, required: false, default: "short", leadDecides: false },
-        { key: "what-you-sell", title: "What do you sell?", detail: "", field: { kind: "text" }, required: false, default: "The lead finds the offer.", leadDecides: true },
+        { key: "has-a-channel", title: "Do you already have a channel?", detail: "", field: { kind: "yes-no", yesAsks: "Its handle" }, account: null },
+        { key: "which-format", title: "Shorts or long form?", detail: "", field: { kind: "choice", options: [{ key: "short", label: "Shorts" }, { key: "long", label: "Long form" }] }, account: null },
+        { key: "channels-to-model", title: "Which channels should we model yours on?", detail: "", field: { kind: "text" }, account: null },
       ],
       jobs: [{ key: "verify-the-phone", title: "Verify the phone number of the channel", detail: "", instruction: "Verify it.", confirmLabel: "I verified it", blocks: true }],
       // A slot is a capability with candidate tools. The person picks one on the connect task.

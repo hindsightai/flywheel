@@ -169,12 +169,12 @@ const definition: SolutionInput = {
       job: "Owns the schedule: which published piece goes to which channel and in which slot, the sign-off and the posting.",
       charter: [
         "You are the Distribution lead of the {{team_name}} team. You get the organization's published work seen.",
-        "The boss's answers in \"What the boss told the team\" name the published work and the channels.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You post only versions of work the organization already published.",
         "You pick no subject of your own. You do not answer replies or comments on our posts.",
         "",
-        "You keep the schedule. Read the published work named in the answers each day.",
+        "You keep the schedule. Read the organization's published work each day.",
         "Add each new piece to the schedule, with one version for each channel the boss named.",
         "Give each version its slot. A copy of one version on another channel reads as copied.",
         "",
@@ -242,7 +242,7 @@ const definition: SolutionInput = {
       name: "Daily schedule",
       cron: "0 8 * * *",
       ownerRole: "distribution-lead",
-      instruction: "Read the published work named in the answers. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
+      instruction: "Read the organization's published work. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
     },
     {
       key: "weekly-review",
@@ -299,43 +299,14 @@ const definition: SolutionInput = {
       template: ["# Post record", "", "One line per post: the date, the channel, the piece it comes from and the link of the post.", "", "## Skipped slots", "", "## Posted", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so setup offers no north star. The lead declares the measure when a channel can be read. */
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so the entry suggests no measure for the north star. The lead declares the measure when a channel can be read. */
   northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A social post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
-  goals: [
-    {
-      key: "reach-more-readers",
-      label: "Get each new piece in front of more readers",
-      detail: "One version of each piece for each channel.",
-    },
-    {
-      key: "bring-readers-back",
-      label: "Send readers from social back to the site",
-      detail: "Posts that make a reader click through.",
-      defaults: {
-        "which-channels": "The lead picks the channels where the readers of the site spend time.",
-      },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "where-the-published-work-is",
-        title: "Where does the organization publish its work?",
-        detail: "The site, the feed or the account where each new piece appears.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site and its feed. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
-      {
-        key: "which-channels",
-        title: "Which social channels should each piece go to?",
-        detail: "The channels and the handles. The Writer makes one version of each piece for each channel you name.",
-        field: { kind: "text" },
-        default: "The lead picks the channels from the accounts that the published work links to.",
-        leadDecides: true,
-      },
+      { key: "where-the-published-work-is", title: "Where do you publish your work?", detail: "The address of the site or the feed.", field: { kind: "text" } },
+      { key: "has-social-accounts", title: "Do you already have social accounts for this?", field: { kind: "yes-no", yesAsks: "Which ones" }, account: "social-accounts" },
     ],
     connections: [
       { key: "social-accounts", label: "Where you post", purpose: "Post each approved version, and read the engagement on each post. Sign in to each channel this team posts to.", kind: "social-networks", suggested: null, level: "recommended", unlocks: "The team posts each approved version and reads the engagement on each post.", fallback: "The team writes each version and gives it to you to post." },

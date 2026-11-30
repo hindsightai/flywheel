@@ -169,7 +169,7 @@ const definition: SolutionInput = {
       job: "Owns the topic list, which piece comes next and in which format, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Content lead of the {{team_name}} team. You own the long-form pieces this site publishes.",
-        "The boss's answer in \"What the boss told the team\" names the site.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You keep the topic list. Read the site to learn who buys from us and what we sell them.",
         "Then research what those buyers search for before they buy.",
@@ -327,7 +327,7 @@ const definition: SolutionInput = {
       template: ["# Publish record", "", "One line per piece published: the date, the format, the topic, the title and the URL.", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
       { key: "visits-to-long-form-pages", definition: "The visits to the long-form pages, as the analytics tool counts them." },
@@ -335,30 +335,10 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A long-form piece gets its visits over weeks. The team plans 28 days ahead. */
   pacing: { planAheadDays: 28 },
-  goals: [
-    {
-      key: "bring-buyers",
-      label: "Bring buyers to the site with long-form pieces",
-      detail: "Pieces on what buyers search for.",
-      northStar: { statement: "Buyers find the long-form pieces through search and read them.", measureKey: "visits-to-long-form-pages" },
-    },
-    {
-      key: "show-what-we-know",
-      label: "Show that we know our subject",
-      detail: "Deep pieces on a few subjects that readers return to.",
-      northStar: { statement: "Readers come to the long-form pieces on our main subjects and come back to them.", measureKey: "visits-to-long-form-pages" },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-site",
-        title: "Which site do we publish on?",
-        detail: "The team reads the site to learn who buys and what we sell. Then it researches what buyers search for.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
+      { key: "which-site", title: "What's the address of the site you publish on?", field: { kind: "text" } },
+      { key: "has-analytics", title: "Do you already use Google Analytics on it?", field: { kind: "yes-no" }, account: "google-analytics" },
     ],
     connections: [
       { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", kind: "web-analytics", suggested: "googleanalytics", level: "recommended", unlocks: "The visits to each long-form page, read each week.", fallback: "The team publishes and counts the pieces. It reads no visits until web analytics is connected." },

@@ -44,9 +44,9 @@ const OTHER_PLAN = ["# Plan", "", "## Who the work is for", "", "Teams that comp
  * A team from nothing, set up with the brief. The lead has a key and a run on its first task. The boss confirmed a
  * north star, unless `northStar` is false.
  */
-async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, answer: string = BRIEF, northStar = true) {
-  const made = await ctx.services.solutions.instantiate(companyId, solutionKey, { name: "Built From A Brief", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
-  await settleSetup(ctx, companyId, made.businessFunctionId, answer);
+async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, want: string = BRIEF, northStar = true) {
+  const made = await ctx.services.solutions.instantiate(companyId, solutionKey, { name: "Built From A Brief", variables: {}, want, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  await settleSetup(ctx, companyId, made.businessFunctionId);
   if (northStar) await confirmNorthStar(ctx, companyId, made.businessFunctionId);
   const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
   const lead = team!.leadAgentId!;
@@ -227,7 +227,7 @@ describe("the lead writes the plan first", () => {
   });
 
   it("gives the first look and the strategy document of the entry as facts", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": { value: "https://example.com", detail: "" } }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");

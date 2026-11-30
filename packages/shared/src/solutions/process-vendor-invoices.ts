@@ -63,7 +63,7 @@ const definition: SolutionInput = {
     { key: "received", name: "Received", ownerRole: "clerk", description: "The invoice is read: the vendor, the number, the amount and the dates.", next: ["matched"] },
     { key: "matched", name: "Matched", ownerRole: "clerk", description: "Matched to what was ordered and what arrived, or the difference is named.", next: ["approved", "queried"] },
     { key: "queried", name: "Queried", ownerRole: "controller", description: "We asked the vendor about a difference. The work waits on them.", next: ["matched"] },
-    { key: "approved", name: "Approved", ownerRole: "controller", description: "The Controller approved the invoice for payment, inside the limits in the answers.", next: ["scheduled"] },
+    { key: "approved", name: "Approved", ownerRole: "controller", description: "The Controller approved the invoice for payment, inside the limits the rules set.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "clerk", description: "In the payment run for the day the terms name.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "clerk", description: "The bank or the accounting system says the money left.", next: [] },
   ],
@@ -183,14 +183,14 @@ const definition: SolutionInput = {
         "queried with the vendor, and you name the difference in money. Give the figure.",
         "",
         "The rules say which acts wait for the boss. When an approval waits for the boss, send the match, the",
-        "difference if there is one, and what you recommend. The boss's answers in \"What the boss told the team\" name the limits.",
+        "difference if there is one, and what you recommend. The rules name what the boss approves.",
         "",
         "We approve inside three days of receiving an invoice. Say which invoices are close to that limit.",
         "",
         "Check for a second copy before you approve. The same invoice number from the same vendor twice is the",
         "most common way an organization pays twice.",
         "",
-        "We pay on the days in \"What the boss told the team\".",
+        "We pay each approved invoice on its due date, unless the boss names other days.",
         "The payment policy overrides anything you remember from another vendor.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
@@ -280,27 +280,9 @@ const definition: SolutionInput = {
       template: ["# Payment record", "", "One line per payment scheduled: the vendor, the invoice number, the amount and the day it goes.", ""].join("\n"),
     },
   ],
-  goals: [
-    {
-      key: "pay-on-time",
-      label: "Pay vendors on time",
-      detail: "Each invoice approved before it is due.",
-    },
-    {
-      key: "catch-wrong-invoices",
-      label: "Catch wrong invoices before we pay",
-      detail: "Each invoice checked against the order and the receipt.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "who-approves-what",
-        title: "Who approves an invoice, and up to what amount?",
-        detail: "The limits and the days the organization pays on.",
-        field: { kind: "text" },
-        default: "The boss approves every invoice, at any amount. The organization pays each invoice on its due date.",
-      },
+      { key: "has-accounting", title: "Do you already use accounting software?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "accounting" },
     ],
     jobs: [
       {

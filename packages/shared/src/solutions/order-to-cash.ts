@@ -176,7 +176,7 @@ const definition: SolutionInput = {
         "contact and the portal. You draft the invoice. You submit it the way that customer takes invoices. Then you",
         "chase it on the days the collection policy names, and you stop when the bank says the money arrived.",
         "",
-        "The boss's answers in \"What the boss told the team\" name our terms.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "The collection policy says when to chase, when to escalate and when to ask about a",
         "write off. The policy overrides anything you remember from another deal.",
         "",
@@ -275,35 +275,32 @@ const definition: SolutionInput = {
       template: ["# Aged debt", "", "## Outstanding", "", "## Oldest first", "", "## Slowest customers", "", "## To escalate", ""].join("\n"),
     },
   ],
-  goals: [
-    {
-      key: "get-paid-faster",
-      label: "Get paid faster",
-      detail: "Fewer days from a closed deal to cash.",
-    },
-    {
-      key: "cut-what-is-owed",
-      label: "Cut what customers owe us",
-      detail: "Chase the oldest amounts first.",
-    },
-  ],
   startingWork: {
+    asks: [
+      {
+        key: "our-payment-terms",
+        title: "What payment terms do you give customers?",
+        field: {
+          kind: "choice",
+          options: [
+            { key: "net-15", label: "Net 15" },
+            { key: "net-30", label: "Net 30" },
+            { key: "net-45", label: "Net 45" },
+            { key: "net-60", label: "Net 60" },
+            { key: "by-contract", label: "It depends on the contract" },
+          ],
+        },
+      },
+      { key: "has-a-crm", title: "Do you already track deals in a CRM?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "crm" },
+      { key: "has-a-bank-account", title: "Is there a business bank account the money arrives in?", field: { kind: "yes-no", yesAsks: "The bank" }, account: "bank" },
+    ],
     /**
-     * One ask, and the spec raises it per deal.
+     * One job, and the spec raises it per deal.
      *
      * A solution declares its starting work, and nothing in it raises a work item per deal yet. So this ships
      * as one work item the person reads once, and the Collector raises the same ask per deal from the stage
      * that needs it.
      */
-    asks: [
-      {
-        key: "our-payment-terms",
-        title: "What payment terms do we give customers?",
-        detail: "The days a customer has to pay. The Collector chases against these terms, and each invoice is drafted on them.",
-        field: { kind: "text" },
-        default: "Net 30: a customer has 30 days to pay. When a customer's contract gives other terms, the team uses the contract.",
-      },
-    ],
     jobs: [
       {
         key: "vendor-portal-sign-in",

@@ -28,13 +28,8 @@ import {
   type Solution,
   type SetupAsk,
   type SolutionAsk,
+  type StartAnswer,
   type SolutionConnection,
-  type SolutionGoal,
-  type SolutionNorthStarDefault,
-  asksOfGoal,
-  defaultOfAsk,
-  goalOf,
-  northStarOfStart,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -61,7 +56,6 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
-import { setNorthStarWithin } from "./north-stars";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -133,13 +127,12 @@ export interface PreparedPick {
   known: HarnessModels;
 }
 
-export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team" | "goal" | "answers" | "northStar" | "timezone"> & {
+export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team" | "want" | "answers" | "timezone"> & {
   strategies?: readonly string[] | null;
   harness?: SolutionInstantiate["harness"];
   team?: SolutionInstantiate["team"];
-  goal?: SolutionInstantiate["goal"];
+  want?: SolutionInstantiate["want"];
   answers?: SolutionInstantiate["answers"];
-  northStar?: SolutionInstantiate["northStar"];
   timezone?: SolutionInstantiate["timezone"];
 };
 
@@ -155,71 +148,61 @@ interface StartingItem {
   optional: boolean;
 }
 
-/** What the Start form gave, checked against the entry: the goal, the north star and the answers document text. */
-export interface StartFields {
-  goal: SolutionGoal | null;
-  northStar: { fields: SolutionNorthStarDefault; changed: boolean } | null;
-  /** The sections the install writes in "What the boss told the team". */
-  sections: string[];
-  /** The required fields the start left empty. Each one becomes a setup task that holds the start. */
-  missing: SolutionAsk[];
+/** What the lead reads under a question about an account: whether the boss said they already have it. */
+function accountLine(answer: StartAnswer | undefined): string {
+  if (!answer) return "The boss did not say whether they already have this account.";
+  if (answer.value === "no") return "The boss said they do not have this account yet.";
+  return answer.detail ? `The boss said they already have this account: ${answer.detail}` : "The boss said they already have this account.";
+}
+
+/** One answer in the words the team reads. Null for a question the boss skipped, unless it is about an account. */
+function answerLine(ask: SolutionAsk, answer: StartAnswer | undefined): string | null {
+  if (answer && answer.detail !== "" && !(ask.field.kind === "yes-no" && ask.field.yesAsks !== null && answer.value === "yes")) {
+    throw new ValidationError("That field takes no detail", { field: ask.key });
+  }
+  switch (ask.field.kind) {
+    case "yes-no": {
+      if (answer && answer.value !== "yes" && answer.value !== "no") throw new ValidationError("Answer yes or no", { field: ask.key, value: answer.value });
+      if (ask.account !== null) return accountLine(answer);
+      if (!answer) return null;
+      if (answer.value === "no") return "No.";
+      return answer.detail ? `Yes. ${ask.field.yesAsks}: ${answer.detail}` : "Yes.";
+    }
+    case "choice": {
+      if (!answer) return null;
+      const option = ask.field.options.find((candidate) => candidate.key === answer.value);
+      if (!option) throw new ValidationError("That is not one of the options of this field", { field: ask.key, value: answer.value });
+      return option.label;
+    }
+    case "text":
+      return answer?.value ?? null;
+  }
 }
 
 /**
- * The Start form's fields, checked against the entry, and the sections the team reads.
+ * The sections the install writes in "What the boss told the team": the boss's sentence, then each quick answer under
+ * its question.
  *
- * A field left empty takes its default, and its section says so. A default the lead decides tells the lead to
- * decide it. An answer to a field the entry does not show is refused, so a stale form cannot write it. The form
- * does not start without a required field. A start from elsewhere without one gets a setup task for it.
+ * A question about an account always gets a line, so the lead knows whether to ask for the connection. An answer to
+ * a question the entry does not ask is refused, so a stale form cannot write it.
  */
-export function startFieldsOf(solution: Solution, input: Pick<PickInput, "goal" | "answers" | "northStar">, values: Record<string, string>): StartFields {
-  const goalKey = input.goal ?? null;
-  const goal = goalOf(solution, goalKey);
-  if (goalKey !== null && !goal) throw new ValidationError("That is not one of the goals of this entry", { field: "goal", goal: goalKey });
-  const asks = asksOfGoal(solution, goal);
+export function startSectionsOf(solution: Pick<Solution, "startingWork">, input: Pick<PickInput, "want" | "answers">): string[] {
+  const asks = solution.startingWork.asks;
   const answers = input.answers ?? {};
   for (const key of Object.keys(answers)) {
-    if (!asks.some((ask) => ask.key === key)) throw new ValidationError("That is not one of the fields of this goal", { field: "answers", key });
+    if (!asks.some((ask) => ask.key === key)) throw new ValidationError("That is not one of the questions of this entry", { field: "answers", key });
   }
-  const change = input.northStar ?? null;
-  if (change) {
-    if (!solution.northStar) throw new ValidationError("This entry sets no north star", { field: "northStar" });
-    if (!solution.northStar.measures.some((measure) => measure.key === change.measureKey)) throw new ValidationError("The north star reads one of the measures this entry offers", { field: "measureKey", measureKey: change.measureKey });
-  }
-  const sections: string[] = [];
-  const missing: SolutionAsk[] = [];
-  if (goal) sections.push(`## The goal\n${sentence(goal.label)}${goal.detail ? ` ${sentence(goal.detail)}` : ""}`);
-  const northStar = northStarOfStart(solution, goal, change);
-  if (northStar) {
-    const { statement, measureKey } = northStar.fields;
-    const label = solution.reports.find((report, index) => measureKeyOf(report, index) === measureKey)?.name ?? measureKey;
-    const source = northStar.changed ? "The boss set it on the Start form." : "The team set it from the goal. The boss did not change it.";
-    sections.push(`## The north star\n${sentence(statement)} The measure: ${label}. ${source}`);
-  }
+  const want = (input.want ?? "").trim();
+  const sections = want === "" ? [] : [`## ${WANT_HEADING}\n${want}`];
   for (const ask of asks) {
-    const answer = (answers[ask.key] ?? "").trim();
-    const title = fillVariables(ask.title, values);
-    if (answer !== "") {
-      if (ask.field.kind === "choice") {
-        const option = ask.field.options.find((candidate) => candidate.key === answer);
-        if (!option) throw new ValidationError("That is not one of the options of this field", { field: ask.key, value: answer });
-        sections.push(`## ${title}\n${option.label}`);
-      } else sections.push(`## ${title}\n${answer}`);
-      continue;
-    }
-    if (ask.required) {
-      missing.push(ask);
-      continue;
-    }
-    const fallback = defaultOfAsk(ask, goal);
-    const words = ask.field.kind === "choice" ? (ask.field.options.find((option) => option.key === fallback)?.label ?? fallback) : fillVariables(fallback, values);
-    sections.push(ask.leadDecides ? `## ${title}\nThe boss left this empty. The lead decides it in the plan. The default: ${sentence(words)}` : `## ${title}\nThe boss left this empty. The team uses the default: ${sentence(words)}`);
+    const line = answerLine(ask, answers[ask.key]);
+    if (line !== null) sections.push(`## ${ask.title}\n${line}`);
   }
-  return { goal, northStar, sections, missing };
+  return sections;
 }
 
-/** A line that ends as a sentence. */
-const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+/** The heading of the boss's sentence in "What the boss told the team". */
+export const WANT_HEADING = "What the boss wants";
 
 /** The zone the browser sent when it is one the clock knows, else null. */
 function knownZone(zone: string | null | undefined): string | null {
@@ -514,15 +497,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Part 9, Task 9.4: the install gives no agent a task. The work starts when the plan is accepted, and the
    * lead files the first task of each process, written for its subject.
    */
-  function startingWork(solution: Solution, values: Record<string, string>, missing: readonly SolutionAsk[]): StartingItem[] {
+  function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
     const { jobs, connections } = solution.startingWork;
     const items: StartingItem[] = [];
-    // A required field the start left empty. Nothing can start without it, so its task holds the start.
-    for (const ask of missing) {
-      const title = fillVariables(ask.title, values);
-      const description = fillVariables(ask.detail, values);
-      items.push({ title, description, ask: { instruction: description || title, confirmLabel: "Save the answer", inWords: true }, connection: null, optional: false });
-    }
     // A job only a person can do. The questions are fields of the Start form and make no task.
     for (const job of jobs) {
       items.push({
@@ -629,8 +606,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
     const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name, timezone: zone };
-    // The Start form's fields, checked before anything is written.
-    const started = startFieldsOf(solution, input, values);
+    // The boss's sentence and quick answers, checked before anything is written.
+    const told = startSectionsOf(solution, input);
 
     const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
     const teamId = team.id;
@@ -805,12 +782,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       kpiIds.push(kpi.id);
     }
 
-    // PRD 4.1: the north star comes from the goal, with the person's change. Nobody is asked for it. It reads a measure written above.
-    if (started.northStar) {
-      const { statement, measureKey } = started.northStar.fields;
-      await setNorthStarWithin(tx, companyId, businessFunctionId, { statement, body: null, measureKeys: [measureKey] }, actor);
-    }
-
     const routineIds: string[] = [];
     // A routine belonging to a strategy nobody switched on ships disabled: the team is not asked for work the
     // person said they did not want.
@@ -886,7 +857,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ownerId: pipeline.id,
         key: ANSWERS_DOCUMENT.key,
         title: ANSWERS_DOCUMENT.title,
-        body: [`# ${ANSWERS_DOCUMENT.title}\n\nEach answer the boss gave, under the question that asked for it. Newest last.`, ...started.sections].join("\n\n"),
+        body: [`# ${ANSWERS_DOCUMENT.title}\n\nEach answer the boss gave, under the question that asked for it. Newest last.`, ...told].join("\n\n"),
         summary: `Started by ${solution.identity.name}`,
       },
       actor,
@@ -899,7 +870,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
 
     const taskIds: string[] = [];
-    const work = startingWork(solution, values, started.missing);
+    const work = startingWork(solution, values);
     // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
     const owesThePerson = work.some((item) => !item.optional);
     for (const { title, description, ask, connection, optional } of work) {

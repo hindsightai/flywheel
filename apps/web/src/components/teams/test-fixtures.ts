@@ -359,7 +359,6 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
-    goals: [],
     startingWork: { jobs: [], asks: [], connections: [{ key: "youtube", label: "YouTube", level: "required", unlocks: "The uploads.", fallback: "", purpose: "Upload, schedule, comments", needs: null, kind: "video-hosting", suggested: "youtube" }] },
     ...overrides,
     /*

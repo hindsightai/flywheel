@@ -162,7 +162,7 @@ const definition: SolutionInput = {
       job: "Owns the bar and the answers: what each role needs, who moves on, and who is told no.",
       charter: [
         "You are the Recruiter of the {{team_name}} team. You own how this organization reads applications.",
-        "The boss's answers in \"What the boss told the team\" name the open roles.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You write the bar for each open role before anybody screens: what the role needs, what it does not, and",
         "what counts as evidence. A bar nobody wrote down is a bar that moves between applicants.",
@@ -275,34 +275,9 @@ const definition: SolutionInput = {
       template: ["# Interview record", "", "One line per interview booked: the applicant, the role, the date, and who is on the panel.", ""].join("\n"),
     },
   ],
-  goals: [
-    {
-      key: "fill-roles-faster",
-      label: "Fill open roles faster",
-      detail: "Fewer days from an application to an interview.",
-    },
-    {
-      key: "interview-strong-applicants",
-      label: "Interview only strong applicants",
-      detail: "Each applicant screened against the bar of the role.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "what-the-bar-is",
-        title: "What does each open role need?",
-        detail: "The roles open, what each one needs, and what counts as evidence.",
-        field: { kind: "text" },
-        default: "The team reads what each open role needs from its job posting. It asks the boss only when a role has no posting.",
-      },
-      {
-        key: "who-is-on-the-panel",
-        title: "Who interviews, and when are they free?",
-        detail: "The Coordinator cannot offer a time until it can read the panel's calendar, and only the boss can say who the panel is.",
-        field: { kind: "text" },
-        default: "The Coordinator asks for the panel before it offers the first interview time.",
-      },
+      { key: "has-applicant-tracking", title: "Do you already use an applicant tracking system?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "applicant-tracking" },
     ],
     connections: [
       { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", kind: "calendar", suggested: "googlecalendar", level: "recommended", unlocks: "The team reads the panel's free times and books each interview.", fallback: "The team proposes interview times. The boss puts them on the calendar." },

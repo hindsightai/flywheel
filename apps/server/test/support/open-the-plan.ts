@@ -8,8 +8,8 @@ import type { TestContext } from "./harness";
 import { settleSetup } from "./setup-requests";
 
 /**
- * The boss confirmed a north star for the function, which the server needs before it takes a plan. An entry that
- * installs a north star has one already. Any other function gets one on its first measure, set by the boss.
+ * The boss confirmed a north star for the function, which the server needs before it takes a plan. A function that
+ * has one keeps it. Any other function gets one on its first measure, set by the boss.
  */
 export async function confirmNorthStar(ctx: TestContext, companyId: string, businessFunctionId: string): Promise<void> {
   if (await ctx.services.northStars.get(companyId, businessFunctionId)) return;

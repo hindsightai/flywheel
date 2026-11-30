@@ -4,6 +4,7 @@ import { generateAgentKey } from "../../src/auth/agent-keys";
 import { agentApiKeys, agents, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
+import { confirmNorthStar } from "../support/open-the-plan";
 
 let ctx: TestContext;
 let companyId: string;
@@ -250,6 +251,8 @@ describe("an agent changes the plan with a reason", () => {
   /** The function's team lead, with a key and a run, and an agent that is not the lead. */
   async function theFunction() {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    // The server takes a plan only after the boss confirmed a north star.
+    await confirmNorthStar(ctx, companyId, made.businessFunctionId);
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
     const lead = team!.leadAgentId!;
     const generated = generateAgentKey();

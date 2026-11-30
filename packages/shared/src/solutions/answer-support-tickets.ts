@@ -165,7 +165,7 @@ const definition: SolutionInput = {
       job: "Owns the window and the answers: what we promise, what the team may say, and what the tickets keep being about.",
       charter: [
         "You are the Support lead of the {{team_name}} team. You own what customers are told about the",
-        "product. The boss's answers in \"What the boss told the team\" name the product and the window for a first reply.",
+        "product. What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "We answer a first reply inside that window. Read the queue against that limit and say which",
         "tickets are close to it before they pass it.",
@@ -266,27 +266,21 @@ const definition: SolutionInput = {
       template: ["# Topic record", "", "## This week", "", "## Topics that keep coming back", "", "## What the product would have to change", ""].join("\n"),
     },
   ],
-  goals: [
-    {
-      key: "answer-faster",
-      label: "Answer customers faster",
-      detail: "A first reply inside the window we promise.",
-    },
-    {
-      key: "resolve-more",
-      label: "Resolve more tickets without a person",
-      detail: "Answers the boss approves with no change.",
-    },
-  ],
   startingWork: {
     asks: [
+      { key: "has-a-help-desk", title: "Do you already have a help desk where tickets arrive?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "help-desk" },
       {
-        key: "what-we-support-and-what-we-promise",
-        title: "What does this team support, and what may it promise?",
-        detail: "The product, the window for a first reply, and what no agent may offer.",
-        field: { kind: "text" },
-        default: "The team learns the product from the organization's site and help pages. It promises a first reply within one business day, and it offers no refund, credit or discount.",
-        leadDecides: true,
+        key: "first-reply-window",
+        title: "How fast do you promise a first reply?",
+        field: {
+          kind: "choice",
+          options: [
+            { key: "within-an-hour", label: "Within an hour" },
+            { key: "same-day", label: "The same day" },
+            { key: "one-business-day", label: "Within one business day" },
+            { key: "no-promise", label: "We don't promise a time yet" },
+          ],
+        },
       },
     ],
     connections: [

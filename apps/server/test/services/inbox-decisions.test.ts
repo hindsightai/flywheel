@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { accessRequests } from "@hindsight-os/db";
 import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { requireSite, withEntry } from "../support/required-site";
+import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { setupRequestsOf } from "../support/setup-requests";
 
 let ctx: TestContext;
@@ -153,10 +153,10 @@ describe("the decisions inbox", () => {
  * Part 1, Task 5: a recommended connection is not something the person owes.
  *
  * The Search Console connect task carries an optional setup request and a sign-in. Neither is a decision, and the
- * task is not an item. The blocking site request, in a copy of the entry that requires the site, is still a decision.
+ * task is not an item. The blocking request of a job, in a copy of the entry with a job that blocks, is still a decision.
  */
 describe("an optional setup request in the inbox", () => {
-  it("leaves out the optional connect request, its sign-in and its task, and keeps the blocking request", () => withEntry(requireSite("automate-seo-strategy"), async () => {
+  it("leaves out the optional connect request, its sign-in and its task, and keeps the blocking request", () => withEntry(holdTheStart("automate-seo-strategy"), async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const made = await ctx.services.solutions.instantiate(company.id, "automate-seo-strategy", { name: "", variables: {} }, { kind: "user", id: ctx.operator.id });
     const owed = await setupRequestsOf(ctx, company.id, made.businessFunctionId);
@@ -167,7 +167,7 @@ describe("an optional setup request in the inbox", () => {
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     const decisions = inbox.decisions as { kind: string; interaction?: { title: string }; request?: { taskId: string | null } }[];
-    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title).sort()).toEqual(["Which site do we optimize?"]);
+    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title).sort()).toEqual([HOLDING_JOB.title]);
     expect(decisions.filter((d) => d.kind === "access_request" && d.request?.taskId === connect.task.id)).toEqual([]);
     const items = inbox.items as { task: { id: string } }[];
     expect(items.map((item) => item.task.id)).not.toContain(connect.task.id);

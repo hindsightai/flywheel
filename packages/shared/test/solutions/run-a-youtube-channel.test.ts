@@ -203,35 +203,20 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Five pieces of setup: one sign-in and four answers.
-   *
    * An agent makes the channel under the business Google login. The channel, its handle and its verification are
-   * never a step for the person. `hindsight-os media install` puts the media tools on the machine, so the person
-   * connects nothing for them. So the person signs in once. Every other question is an optional field of the Start
-   * form, with a default the team uses when it is empty.
+   * never a step for the boss. `hindsight-os media install` puts the media tools on the machine, so the boss
+   * connects nothing for them. The Start form asks three quick questions, and the boss may skip each one.
    */
-  it("asks nothing that holds the start, and needs one account signed in", () => {
+  it("asks three quick questions, and names one account", () => {
     const { asks, jobs, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
-    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "which-format", "what-you-sell", "which-channel", "how-often-the-channel-publishes"]);
-    expect(asks.filter((ask) => ask.required)).toEqual([]);
+    expect(asks.map((ask) => [ask.key, ask.field.kind])).toEqual([
+      ["has-a-channel", "yes-no"],
+      ["channels-to-model", "text"],
+      ["which-format", "choice"],
+    ]);
     expect(jobs).toEqual([]);
-    // Empty, the Researcher picks the subject. The format is Shorts and long form. The cadence is one video a day.
-    expect(asks[0]).toMatchObject({ leadDecides: true, default: expect.stringContaining("Researcher") });
-    expect(asks[1]).toMatchObject({ field: { kind: "choice" }, default: "both" });
-    expect(asks[4]!.default).toContain("One video a day");
-    expect(asks[4]!.default).toContain("{{timezone}}");
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);
     expect(connections[0]).toMatchObject({ kind: "video-hosting", suggested: "youtube" });
-  });
-
-  it("offers three goals, and each sets its own north star", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.goals.map((goal) => [goal.key, goal.northStar?.measureKey])).toEqual([
-      ["monetize", "video-views"],
-      ["sell", "video-views"],
-      ["topic", "watch-time"],
-    ]);
-    // Only the goal to sell shows the field for the offer.
-    expect(RUN_A_YOUTUBE_CHANNEL.goals.filter((goal) => !goal.omits.includes("what-you-sell")).map((goal) => goal.key)).toEqual(["sell"]);
   });
 
   it("reads three numbers from a page, and holds each video for approval", () => {

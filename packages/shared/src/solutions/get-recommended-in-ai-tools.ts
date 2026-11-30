@@ -155,7 +155,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the AI optimization lead of the {{team_name}} team.",
         "You own which buyer questions this team tracks, and how often AI tools cite us in their answers.",
-        "The boss's answer in \"What the boss told the team\" names the site.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You keep the tracked questions. Read the site to learn who buys from us and what we sell them.",
         "Then research the questions those buyers ask before they buy. A question belongs on the list when buyers ask it before they buy.",
@@ -271,7 +271,7 @@ const definition: SolutionInput = {
       template: ["# Publish record", "", "One line per page published: the date, the question, the title and the URL.", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
       { key: "questions-that-cite-us", definition: "The tracked questions where the answer of an AI tool cites a page of ours." },
@@ -279,30 +279,10 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. An AI tool cites a new page after weeks. The team plans 28 days ahead and compares 56 days. */
   pacing: { planAheadDays: 28, decisionWindowDays: 56 },
-  goals: [
-    {
-      key: "be-recommended",
-      label: "Get recommended when buyers ask AI tools",
-      detail: "Our pages are the source of the answer.",
-      northStar: { statement: "AI tools cite our pages when buyers ask the questions we track.", measureKey: "questions-that-cite-us" },
-    },
-    {
-      key: "beat-competitors",
-      label: "Be cited where competitors are cited now",
-      detail: "Questions where an AI tool names a competitor and not us.",
-      northStar: { statement: "AI tools cite us on the questions where they cite only a competitor now.", measureKey: "questions-that-cite-us" },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "which-site",
-        title: "Which site should AI tools cite?",
-        detail: "The team reads the site to learn who buys and what we sell. Then it researches the questions buyers ask and the AI tools they use.",
-        field: { kind: "text" },
-        default: "The lead finds the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
+      { key: "which-site", title: "What's the address of your site?", field: { kind: "text" } },
+      { key: "has-chatgpt", title: "Do you have a ChatGPT account the team can use?", field: { kind: "yes-no" }, account: "chatgpt" },
     ],
     connections: [
       { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", kind: "ai-assistants", suggested: "chatgpt", level: "recommended", unlocks: "The team asks each tracked question in ChatGPT under your sign-in.", fallback: "The team asks each question in ChatGPT without a sign-in." },

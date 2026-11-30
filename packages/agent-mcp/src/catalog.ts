@@ -248,16 +248,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "install_catalog_entry",
     title: "Install a catalog entry",
     description:
-      "Install an entry of the catalog, as the boss's pick does. The install makes the function, hires its team and writes the rules that every team starts with. Only the lead of a team or a function may do this. Give solutionKey and the reason in 3 sentences at most. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason"),
+      "Install an entry of the catalog, as the boss's pick does. The install makes the function, hires its team and writes the rules that every team starts with. Only the lead of a team or a function may do this. Give solutionKey and the reason in 3 sentences at most. Give want: what the boss wants from the new team, in the boss's own words. The new lead plans from it. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason"),
     input: {
       solutionKey: z.string().min(1).max(120),
+      want: z.string().trim().min(1).max(2000),
       name: z.string().max(120).optional(),
       team: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: z.string().min(1).max(120) }), z.object({ kind: z.literal("existing"), teamId: Id })]).optional(),
       reason: z.string().min(1).max(2000),
     },
     claims: [],
     sideEffect: "write",
-    call: (a, api) => api("POST", "/api/v1/agents/me/solutions/install", { solutionKey: a.solutionKey, ...(a.name === undefined ? {} : { name: a.name }), team: a.team ?? null, reason: a.reason }),
+    call: (a, api) => api("POST", "/api/v1/agents/me/solutions/install", { solutionKey: a.solutionKey, want: a.want, ...(a.name === undefined ? {} : { name: a.name }), team: a.team ?? null, reason: a.reason }),
   }),
   define({ name: "ask_user_questions", title: "Ask the boss", description: "Ask the boss 1 or 2 questions on a task. The boss sees them in Waiting on you. The task goes on while the boss answers, and you are woken on the task with the answers. Set stopsTheTask to true when the task cannot go on without the answer. The task then waits until the boss answers. Give title and questions. Each question has an id, a prompt and 2 or more options. Give selectionMode: single for 1 option, or multi for several. The boss can always pick Something else and write an answer." + personReads("the title, each prompt and each label"), input: { taskId: Id.optional(), title: z.string().min(1).max(200), questions: z.array(z.object({ id: z.string().min(1).max(64), prompt: z.string().min(1).max(4000), selectionMode: z.enum(["single", "multi"]).default("single"), options: z.array(z.object({ id: z.string().min(1).max(64), label: z.string().min(1).max(200) })).min(2, ASK_WITH_OPTIONS).max(20) })).min(1).max(2, ASK_AT_MOST_TWO), stopsTheTask: z.boolean().default(false) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/interactions`, { kind: "questions", title: a.title, payload: { questions: a.questions, stopsTheTask: a.stopsTheTask } }) }),
   // `subject` is the thing itself, so the operator decides from the card. `hire`, `budget_override`, and `unrenderable`

@@ -298,10 +298,10 @@ describe("GET .../progress, the outcome of the function", () => {
   const DAY_MS = 86_400_000;
   const dayAt = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
 
-  it("answers the north star of the entry's first goal, and no goal, no hypothesis and no next start for a new function", async () => {
+  it("answers no north star, no goal, no hypothesis and no next start for a new function", async () => {
     const { body } = await progress();
-    // The install sets the north star from the goal. Nobody has read the measure yet.
-    expect(body).toMatchObject({ northStar: { measureKeys: ["video-views"] }, goals: [], hypotheses: [], nextStartsAt: null });
+    // The install sets no north star. The lead proposes it.
+    expect(body).toMatchObject({ northStar: null, goals: [], hypotheses: [], nextStartsAt: null });
   });
 
   it("gives the north star with its values, each open goal with its pace and hypothesis, the hypotheses, and the next start", async () => {

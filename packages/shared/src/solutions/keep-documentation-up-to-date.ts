@@ -163,7 +163,7 @@ const definition: SolutionInput = {
       job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
       charter: [
         "You are the Documentation lead of the {{team_name}} team. You own what the documentation says.",
-        "The boss's answers in \"What the boss told the team\" name the product and where the pages live.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "",
         "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
         "before a page three levels down, because a wrong first page loses the reader entirely.",
@@ -278,36 +278,16 @@ const definition: SolutionInput = {
       template: ["# Style guide", "", "## Who reads this", "", "## How a page is shaped", "", "## How examples are written", "", "## Words we do not use", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
       { key: "open-documentation-issues", definition: "The documentation issues that are open. Fewer is better." },
     ],
   },
-  goals: [
-    {
-      key: "keep-it-current",
-      label: "Keep the documentation right after each release",
-      detail: "Every page matches the product.",
-      northStar: { statement: "Every page of the documentation matches the product after each release.", measureKey: "open-documentation-issues" },
-    },
-    {
-      key: "fill-the-gaps",
-      label: "Fill the gaps that readers find",
-      detail: "A page for each question readers bring.",
-      northStar: { statement: "Readers find a page for each question they bring to the documentation.", measureKey: "open-documentation-issues" },
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "where-the-documentation-lives",
-        title: "Where does the documentation live, and who reads it?",
-        detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is.",
-        field: { kind: "text" },
-        default: "The lead finds the pages in the connected repository and on the organization's site. It asks the boss only when it finds none.",
-        leadDecides: true,
-      },
+      { key: "where-the-documentation-lives", title: "What's the address of the documentation?", field: { kind: "text" } },
+      { key: "has-a-repository", title: "Are the pages in a GitHub repository?", field: { kind: "yes-no", yesAsks: "The repository" }, account: "code" },
     ],
     connections: [
       { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", kind: "code", suggested: "github", level: "required", unlocks: "The team reads each merged change and finds the pages it touched." },

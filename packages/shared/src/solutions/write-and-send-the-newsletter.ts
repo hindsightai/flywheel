@@ -83,6 +83,7 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every issue for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you add or remove people from the list." },
+    { text: "Ask me which list an issue goes to before the first send." },
   ],
   /**
    * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
@@ -286,37 +287,11 @@ const definition: SolutionInput = {
       template: ["# Send record", "", "## Skipped weeks", "", "## Sent", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the opens the plan names, so setup offers no north star. The lead declares the measure when a sending tool can be read. */
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the opens the plan names, so the entry suggests no measure for the north star. The lead declares the measure when a sending tool can be read. */
   northStar: null,
-  goals: [
-    {
-      key: "keep-readers-informed",
-      label: "Keep subscribers informed",
-      detail: "Issues that readers open and read.",
-    },
-    {
-      key: "turn-readers-into-customers",
-      label: "Turn readers into customers",
-      detail: "Issues that end with one clear next step.",
-    },
-  ],
   startingWork: {
     asks: [
-      {
-        key: "what-the-newsletter-is-about",
-        title: "What should the newsletter be about, and who is on the list?",
-        detail: "The subject, the reader, and what you want them to do.",
-        field: { kind: "text" },
-        default: "The lead proposes the subject, the reader and the call to action in the plan, from the organization's site.",
-        leadDecides: true,
-      },
-      {
-        key: "confirm-the-list",
-        title: "Confirm which list the issue goes to",
-        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. Only the boss can say which list is the right one.",
-        field: { kind: "text" },
-        default: "The team sends no issue until the boss names the list. The lead asks for it before the first send.",
-      },
+      { key: "has-a-sending-tool", title: "Do you already send email to a list with a tool such as Mailchimp?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "sender" },
     ],
     connections: [
       { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", kind: "email-marketing", suggested: "mailchimp", level: "required", unlocks: "The team sends each approved issue to the list and reads the open rate." },

@@ -200,7 +200,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Principal of the {{team_name}} team. You own what this fund looks at.",
         "",
-        "The boss's answers in \"What the boss told the team\" name our sectors and our cheque size.",
+        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
         "You keep the rules current: what we",
         "invest in, what we do not, and what would make us change our mind.",
         "",
@@ -313,30 +313,25 @@ const definition: SolutionInput = {
       template: ["# Source record", "", "One block per source: what it produced, and the companies from it that we looked into.", ""].join("\n"),
     },
   ],
-  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of screened opportunities is an output. */
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so the entry suggests no measure for the north star. A count of screened opportunities is an output. */
   northStar: null,
-  goals: [
-    {
-      key: "find-deals-that-fit",
-      label: "Find deals that fit our thesis",
-      detail: "Fewer deals, each one a close fit.",
-    },
-    {
-      key: "screen-more-deals",
-      label: "Screen more deals in less time",
-      detail: "A wide search, screened fast against the rules.",
-    },
-  ],
   startingWork: {
     asks: [
       {
-        key: "what-the-rules-are",
-        title: "What do we invest in, and what do we always pass on?",
-        detail: "The sectors, the stage, the cheque size and the rules.",
-        field: { kind: "text" },
-        default: "The lead proposes the sectors, the stage, the cheque size and the rules in the plan. The team screens nothing until the boss confirms them.",
-        leadDecides: true,
+        key: "which-stage",
+        title: "What stage do you invest at?",
+        field: {
+          kind: "choice",
+          options: [
+            { key: "pre-seed", label: "Pre-seed" },
+            { key: "seed", label: "Seed" },
+            { key: "series-a", label: "Series A" },
+            { key: "series-b-or-later", label: "Series B or later" },
+            { key: "any-stage", label: "Any stage" },
+          ],
+        },
       },
+      { key: "has-a-data-source", title: "Do you already pay for a source of funding data?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "data-source" },
     ],
     connections: [
       { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", kind: "market-data", suggested: null, level: "recommended", unlocks: "The team reads funding records and filings from one source.", fallback: "The team reads public filings and news on the web." },
