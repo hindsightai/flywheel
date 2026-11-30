@@ -61,8 +61,9 @@ describe("standard guardrails", () => {
     expect(ORGANIZATION_GUARDRAILS).toEqual([{ key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" }]);
   });
 
-  it("has 1 default rule with no act: an agent never writes what the boss decided", () => {
-    expect(ORGANIZATION_DEFAULT_RULES).toEqual([{ key: "what-a-person-decided", text: "Never write that the boss approved, accepted or decided something. You know only what the boss wrote." }]);
+  /** 2026-11-30: the rule without "unless you can see" made a lead delete "the boss confirmed" about a north star the boss approved on a card. */
+  it("has 1 default rule with no act: an agent writes that the boss decided something only when it can see the decision", () => {
+    expect(ORGANIZATION_DEFAULT_RULES).toEqual([{ key: "what-a-person-decided", text: "Never write that the boss approved, accepted or decided something unless you can see the approval or the answer. You know only what the boss wrote or decided in the product." }]);
   });
 
   it("holds a retirement of an agent", () => {
