@@ -10,14 +10,13 @@ import { LineDiffView } from "@/components/documents/line-diff-view";
 import { Markdown } from "@/components/markdown";
 import { PlanSubject } from "@/components/business-functions/plan-subject";
 import { ToolCallValues } from "@/components/tasks/held-request";
-import { NorthStarProposal, type NorthStarChange } from "@/components/tasks/north-star-proposal";
 
 /**
  * The thing an `approve` request asks about, rendered as the thing: a post, a document, a hire, a tool call.
  *
  * The server writes the subject on the request. The request card on the task shows it above its buttons.
  */
-export function RequestSubject({ subject, compact = false, tests, northStarReason, northStarChange }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined; northStarReason?: string | null | undefined; northStarChange?: NorthStarChange | null | undefined }) {
+export function RequestSubject({ subject, compact = false, tests }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("interactions.subject");
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
@@ -65,8 +64,6 @@ export function RequestSubject({ subject, compact = false, tests, northStarReaso
       {subject.kind === "plan" && subject.northStar ? <NorthStarCard testId="plan-north-star" heading={t("northStarOfPlan")} measuresLabel={t("northStarMeasures")} star={subject.northStar} /> : null}
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
       {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
-
-      {subject.kind === "north_star" ? <NorthStarProposal subject={subject} reason={northStarReason} change={northStarChange} /> : null}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">

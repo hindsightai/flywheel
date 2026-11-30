@@ -1,17 +1,93 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { ApprovalSubject } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
+import { Badge, Button, Label, Textarea, cn } from "@hindsight-os/ui";
+import { useAcceptInteraction, useRequestChange } from "@/lib/api/interactions";
+import { useAgentLabel } from "@/components/actor-chip";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
+import { Actions } from "@/components/tasks/interaction-card";
 
 type NorthStarSubject = Extract<ApprovalSubject, { kind: "north_star" }>;
+type NorthStarEffect = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "change_north_star" }>;
+
+/** The proposal a request for a north star holds: the change a yes writes, and the north star as the card shows it. */
+interface NorthStarAsk {
+  effect: NorthStarEffect;
+  subject: NorthStarSubject;
+}
+
+/** The proposal of a request whose yes sets or changes the north star, or null for every other request. */
+export function northStarAskOf(interaction: TaskInteraction): NorthStarAsk | null {
+  const parsed = ApprovePayload.safeParse(interaction.payload);
+  if (!parsed.success) return null;
+  const { effect, subject } = parsed.data;
+  return effect?.kind === "change_north_star" && subject?.kind === "north_star" ? { effect, subject } : null;
+}
 
 /** What the card says of a proposal that changed while its request was open: who changed it, and whether a note of the boss came first. */
-export interface NorthStarChange {
+interface NorthStarChange {
   agent: string;
   afterNote: boolean;
+}
+
+/**
+ * The card of a request to set or change the north star. It shows the proposal and the 2 answers: "Approve", and
+ * "Ask for a change" with a note. It leaves out the words of the server, the rule, what each answer does, the chain of
+ * the approval and the stop of the rule: the boss confirms every north star.
+ *
+ * `pageTitle` is the title of the page the card is on. When the header of the page shows the same title, the card shows
+ * its title only on a narrow window, where the header cuts the title of the page.
+ */
+export function NorthStarRequest({ interaction, companyId, ask, pageTitle }: { interaction: TaskInteraction; companyId: string; ask: NorthStarAsk; pageTitle: string | null | undefined }) {
+  const t = useTranslations("interactions");
+  const accept = useAcceptInteraction(companyId);
+  const change = useRequestChange(companyId);
+  const [note, setNote] = useState<string | null>(null);
+  const busy = accept.isPending || change.isPending;
+  const agentLabel = useAgentLabel(companyId);
+  const changedBy = agentLabel({ id: ask.effect.agentId });
+  // The proposal changed when a later one replaced it while it waited, or when the team proposed again on a note.
+  const changed = changedBy && (ask.effect.asks.length > 1 || interaction.changesRequested > 0) ? { agent: changedBy, afterNote: interaction.changesRequested > 0 } : null;
+  const title = interaction.title;
+
+  return (
+    <article aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
+      <h3 className={cn("text-[13px] font-semibold leading-[19px] text-foreground", pageTitle?.trim() === title.trim() && "lg:hidden")}>{title}</h3>
+      <div className="flex flex-col gap-3">
+        <NorthStarProposal subject={ask.subject} reason={ask.effect.reason} change={changed} />
+      </div>
+      {note === null ? null : (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
+          <Textarea id={`interaction-${interaction.id}-note`} rows={3} autoFocus placeholder={t("changeNotePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
+        </div>
+      )}
+      <Actions>
+        {note === null ? (
+          <>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote("")}>
+              {t("askForAChange")}
+            </Button>
+            <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+              {t("approve")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
+              {t("cancel")}
+            </Button>
+            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { note: note.trim() } })}>
+              {t("sendTheChange")}
+            </Button>
+          </>
+        )}
+      </Actions>
+    </article>
+  );
 }
 
 /** The measures of a north star in order, as one row of names. */
@@ -37,7 +113,7 @@ function Measures({ measures }: { measures: NorthStarSubject["proposed"]["measur
  * row. The reason of the team is behind "Why". A function that has a north star shows its statement, its whole body and
  * its measures above the proposal, so the boss compares the two. A function with none shows no box for it.
  */
-export function NorthStarProposal({ subject, reason = null, change = null }: { subject: NorthStarSubject; reason?: string | null | undefined; change?: NorthStarChange | null | undefined }) {
+function NorthStarProposal({ subject, reason, change }: { subject: NorthStarSubject; reason: string; change: NorthStarChange | null }) {
   const t = useTranslations("interactions.subject");
   const { proposed, current } = subject;
   return (
@@ -75,7 +151,7 @@ export function NorthStarProposal({ subject, reason = null, change = null }: { s
         ) : null}
         <Measures measures={proposed.measures} />
       </section>
-      {reason?.trim() ? (
+      {reason.trim() ? (
         <Disclosure label={t("northStarWhy")} className="gap-2">
           <div data-testid="north-star-reason">
             <Markdown topHeading={4} className="text-muted-foreground">

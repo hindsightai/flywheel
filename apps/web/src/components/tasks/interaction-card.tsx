@@ -9,12 +9,12 @@ import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useCan } from "@/lib/api/me";
 import { useCreateRule } from "@/lib/api/rules";
-import { useAgentLabel } from "@/components/actor-chip";
 import { Disclosure } from "@/components/disclosure";
 import { AskOnce } from "@/components/teams/ask-once";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
+import { NorthStarRequest, northStarAskOf } from "@/components/tasks/north-star-proposal";
 import { ActAnswers, HeldRequestBody, RuleSection, isYours, stillHolds, useHoldingRule, useRequestWords, useToolCallAnswers } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { StopAskingConfirm, TrustOffer, stoppedAskingKey, type OfferedRule } from "@/components/teams/stop-asking";
@@ -23,14 +23,10 @@ import { BlockedRequest } from "@/components/tasks/blocked-request";
 type Verdict = "approve" | "reject" | "defer";
 
 /** The card's frame: the question once, at the top, and whatever answers it underneath. */
-/**
- * The frame of a card. `titleOnPage` says that the header of the page shows the same title. The card then shows its
- * title only on a narrow window, where the header cuts the title of the page.
- */
-function Shell({ title, titleOnPage = false, children }: { title: string; titleOnPage?: boolean; children: React.ReactNode }) {
+function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <article aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
-      <h3 className={cn("text-[13px] font-semibold leading-[19px] text-foreground", titleOnPage && "lg:hidden")}>{title}</h3>
+      <h3 className="text-[13px] font-semibold leading-[19px] text-foreground">{title}</h3>
       {children}
     </article>
   );
@@ -40,7 +36,7 @@ function Shell({ title, titleOnPage = false, children }: { title: string; titleO
  * The buttons of a form. They stay at the foot of the scroll area while a long form passes under them, so a person
  * who reads the top of a long plan can still reach the decision. The negative margins take the card's padding.
  */
-function Actions({ children, className }: { children: React.ReactNode; className?: string }) {
+export function Actions({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div data-testid="form-actions" className={cn("sticky bottom-0 z-10 -mx-[21px] -mb-[21px] flex flex-wrap justify-end gap-2 rounded-b-lg border-t border-border bg-card px-[21px] py-3", className)}>{children}</div>;
 }
 
@@ -84,13 +80,15 @@ export function InteractionCard({
   hideAccept?: boolean | undefined;
   /** The team's slug. An answered setup request with a slug says what the answer did, with links. */
   slug?: string | null | undefined;
-  /** The title of the page the card is on. A proposal of the north star with the same title shows its title only on a narrow window. */
+  /** The title of the page the card is on. The card of a north star reads it. */
   pageTitle?: string | null | undefined;
 }) {
   if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} slug={slug} />;
   switch (interaction.kind) {
-    case "approve":
-      return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} pageTitle={pageTitle} />;
+    case "approve": {
+      const northStar = northStarAskOf(interaction);
+      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} /> : <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
+    }
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
     case "confirmation":
@@ -109,7 +107,7 @@ export function InteractionCard({
  *
  * The card names the act, shows the thing, and draws the chain. A deliverable it sends out links to its review screen.
  */
-function ApproveForm({ interaction, companyId, reviewHref, pageTitle }: { interaction: TaskInteraction; companyId: string; reviewHref: string | null; pageTitle: string | null | undefined }) {
+function ApproveForm({ interaction, companyId, reviewHref }: { interaction: TaskInteraction; companyId: string; reviewHref: string | null }) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -129,16 +127,7 @@ function ApproveForm({ interaction, companyId, reviewHref, pageTitle }: { intera
   const { held, agentName, title } = useRequestWords(interaction, companyId);
   // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
   const act = heldActOf(interaction.payload);
-  /*
-    A proposal of the north star shows the proposal and the buttons. It leaves out the words of the server, the rule,
-    what each answer does, the chain of the approval and the stop of the rule: the boss confirms every north star.
-  */
-  const northStar = effect?.kind === "change_north_star" ? effect : null;
-  const agentLabel = useAgentLabel(companyId);
-  const changedBy = northStar ? agentLabel({ id: northStar.agentId }) : null;
-  // The proposal changed when a later one replaced it while it waited, or when the team proposed again on a note.
-  const northStarChange = northStar && changedBy && (northStar.asks.length > 1 || interaction.changesRequested > 0) ? { agent: changedBy, afterNote: interaction.changesRequested > 0 } : null;
-  const rule = useHoldingRule(companyId, act && !northStar ? (payload?.ruleId ?? null) : null);
+  const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
   const answers = useToolCallAnswers(interaction.payload, held, companyId);
   const ruleText = rule.current?.text ?? ruleTextOf(payload?.detail);
   const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
@@ -149,7 +138,7 @@ function ApproveForm({ interaction, companyId, reviewHref, pageTitle }: { intera
   const fixLocked = runtimeFix !== null && !mayConfigure;
 
   return (
-    <Shell title={runtimeFix ? t("runtimeFix.title", { agent: runtimeFix.agentName }) : title} titleOnPage={northStar !== null && pageTitle?.trim() === title.trim()}>
+    <Shell title={runtimeFix ? t("runtimeFix.title", { agent: runtimeFix.agentName }) : title}>
       {runtimeFix ? (
         <>
           <p className="text-[13px] leading-[19px] text-muted-foreground">{t("runtimeFix.body", { agent: runtimeFix.agentName })}</p>
@@ -162,21 +151,21 @@ function ApproveForm({ interaction, companyId, reviewHref, pageTitle }: { intera
       ) : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !held && !runtimeFix && !northStar ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
-      {act && !held && !northStar ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
+      {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
-      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} northStarReason={northStar?.reason} northStarChange={northStarChange} /> : null}
+      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
         </Link>
       ) : null}
-      {northStar ? null : <ApprovalChain request={interaction} />}
+      <ApprovalChain request={interaction} />
       {/*
         Every held request can stop its rule here. A held call allows its one tool in the answers below, so it shows the
         stop of the whole rule only once the rule offers it.
       */}
-      {act && payload?.ruleId && !northStar ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
+      {act && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
