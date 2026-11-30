@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsight-os/db";
-import { pacingOf, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
+import { pacingOf, type Actor, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow, type FunctionLock } from "../repos/business-functions";
@@ -35,6 +35,7 @@ export function toNorthStar(row: NorthStarRow): NorthStar {
     measureKeys: row.measureKeys,
     doneValue: row.doneValue,
     status: row.status,
+    confirmedByUserId: row.confirmedByUserId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -80,8 +81,13 @@ export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields)
  * It locks the function row, so two writes run one after the other. It ends the active north star and writes the new
  * one. Fields equal to the active north star change nothing. Null when the function no longer exists. The setup answer
  * path passes `no key update` as the lock.
+ *
+ * A north star is written only once it is confirmed, so a function with an active north star has a confirmed one.
+ * `by` is who made the write happen. The row keeps a person: the boss who set it, approved it or picked its goal on
+ * the Start form. It keeps nobody when no rule asked the boss, which is an agent's own change or a request that a
+ * dropped rule let go. A change the boss has not answered stays in its request.
  */
-export async function setNorthStarWithin(tx: Executor, companyId: string, businessFunctionId: string, fields: NorthStarFields, lock: FunctionLock = "update"): Promise<NorthStar | null> {
+export async function setNorthStarWithin(tx: Executor, companyId: string, businessFunctionId: string, fields: NorthStarFields, by: Actor, lock: FunctionLock = "update"): Promise<NorthStar | null> {
   const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId, lock);
   if (!fn) return null;
   await requireDeclaredMeasures(tx, companyId, fn.id, fields.measureKeys);
@@ -91,7 +97,7 @@ export async function setNorthStarWithin(tx: Executor, companyId: string, busine
   if (active) await tx.update(northStars).set({ status: "ended", updatedAt: now }).where(eq(northStars.id, active.id));
   const [row] = await tx
     .insert(northStars)
-    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), body: bodyOf(fields.body), measureKey: fields.measureKeys[0]!, doneValue: fields.doneValue ?? null, status: "active", createdAt: now, updatedAt: now })
+    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), body: bodyOf(fields.body), measureKey: fields.measureKeys[0]!, doneValue: fields.doneValue ?? null, status: "active", confirmedByUserId: by.kind === "user" ? by.id : null, createdAt: now, updatedAt: now })
     .returning();
   await tx.insert(northStarMeasures).values(fields.measureKeys.map((measureKey, position) => ({ northStarId: row!.id, position, measureKey })));
   return toNorthStar({ ...row!, measureKeys: [...fields.measureKeys] });
@@ -174,10 +180,10 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
       return row ? toNorthStar(row) : null;
     },
 
-    /** The person sets the north star. It takes effect at once. */
-    async set(companyId: string, businessFunctionId: string, input: NorthStarSet): Promise<NorthStar> {
+    /** The person sets the north star. It takes effect at once, and the person is who confirmed it. */
+    async set(companyId: string, businessFunctionId: string, input: NorthStarSet, by: Actor): Promise<NorthStar> {
       await requireFunction(companyId, businessFunctionId);
-      const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input));
+      const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input, by));
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
       log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKeys: set.measureKeys });
       return set;

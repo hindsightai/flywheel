@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Rule, TaskInteraction } from "@hindsight-os/shared";
@@ -216,7 +216,7 @@ describe("InteractionCard", () => {
   /** The card of each of these held acts says what Approve and Decline do. The words of the server say only what the agents ask. */
   it.each([
     ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }, "Approve: the settings change as shown above.", "Decline: the settings stay as they are."],
-    ["change_north_star", { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", measureKey: "readers", doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", measureKey: "readers", doneValue: null }, reason: "Readers matter more." }] }, 'Approve: the team works toward "More readers".', "Decline: the north star stays as it is."],
+    ["change_north_star", { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", body: null, measureKeys: ["readers"], doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", body: null, measureKeys: ["readers"], doneValue: null }, reason: "Readers matter more." }] }, 'Approve: the team works toward "More readers".', "Ask for a change: the north star stays as it is, and the team proposes it again from your note."],
     ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }, "Approve: the hypothesis is marked Held.", "Decline: the hypothesis stays as it is."],
     ["decide_goal", { kind: "decide_goal", businessFunctionId: ids.project, goalId: ids.task1, status: "met", agentId: ids.writer, reason: "Readers reached 200.", asks: [{ agentId: ids.writer, status: "met", reason: "Readers reached 200." }] }, "Approve: the goal ends as met.", "Decline: the team keeps working on this goal."],
     ["schedule_work", { kind: "schedule_work", businessFunctionId: ids.project, agentId: ids.writer, asks: [{ agentId: ids.writer, taskId: ids.task1, startsAt: null }] }, "Approve: the schedule changes as shown above.", "Decline: the schedule stays as it is."],
@@ -247,13 +247,43 @@ describe("InteractionCard", () => {
   /** The server refuses a change on these held acts with 409. The card offers a decline in its place. */
   it.each([
     ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }],
-    ["change_north_star", { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", measureKey: "readers", doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", measureKey: "readers", doneValue: null }, reason: "Readers matter more." }] }],
     ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }],
   ])("offers a decline in place of a change on a held %s", async (_kind, effect) => {
     const calls = open(interaction({ kind: "approve", title: "A held act", payload: { title: "A held act", detail: "The lead asks.", effect } }));
     expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
+  });
+
+  it("shows the north star an agent proposes beside the one the function has now, and sends it back with a note", async () => {
+    const effect = { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", body: "For people who buy.", measureKeys: ["readers", "replies"], doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", body: null, measureKeys: ["readers"], doneValue: null }, reason: "Readers matter more." }] };
+    const subject = {
+      kind: "north_star",
+      businessFunctionId: ids.project,
+      proposed: { statement: "More readers", body: "For people who buy.\n\nNo page that reads like an advert.", measures: [{ key: "readers", name: "Readers" }, { key: "replies", name: "Replies" }] },
+      current: { statement: "More views", body: null, measures: [{ key: "views", name: "Views" }] },
+    };
+    const calls = open(interaction({ kind: "approve", title: "Change the north star: Site", payload: { title: "Change the north star: Site", detail: "Agents of the team ask to change the north star of Site.", effect, subject } }));
+    const proposed = screen.getByTestId("north-star-proposed");
+    expect(proposed).toHaveTextContent("The north star the team proposes");
+    expect(proposed).toHaveTextContent("More readers");
+    expect(proposed).toHaveTextContent("No page that reads like an advert.");
+    expect(within(proposed).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Readers", "Replies"]);
+    const current = screen.getByTestId("north-star-current");
+    expect(current).toHaveTextContent("The north star now");
+    expect(current).toHaveTextContent("More views");
+    expect(within(current).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Views"]);
+    expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ask for a change" }));
+    await userEvent.type(screen.getByRole("textbox"), "The readers must be buyers.");
+    await userEvent.click(screen.getByRole("button", { name: "Send it back" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("request-change"))?.body).toEqual({ note: "The readers must be buyers." }));
+  });
+
+  it("says so when the function has no north star yet", () => {
+    const subject = { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: "More readers", body: null, measures: [{ key: "readers", name: "Readers" }] }, current: null };
+    open(interaction({ kind: "approve", title: "Change the north star: Site", payload: { title: "Change the north star: Site", detail: "Agents of the team ask to change the north star of Site.", effect: { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", body: null, measureKeys: ["readers"], doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", body: null, measureKeys: ["readers"], doneValue: null }, reason: "Readers matter more." }] }, subject } }));
+    expect(screen.getByTestId("north-star-current")).toHaveTextContent("The function has no north star yet.");
   });
 
   /** Part E, Task E3b: a runtime fault with one fix. The card asks in plain words and keeps the raw error under Details. */

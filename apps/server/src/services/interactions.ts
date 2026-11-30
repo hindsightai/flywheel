@@ -591,7 +591,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
               ? "request_plan_approval"
               : payload.effect?.kind === "write_skill"
                 ? "write_skill"
-                : "request_approval";
+                : payload.effect?.kind === "change_north_star"
+                  ? "propose_north_star_change"
+                  : "request_approval";
       const asked = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
       /*
        * Spec 2026-11-03, rule 5: a held task sent back moves its work product back to the reworker's earlier stage,

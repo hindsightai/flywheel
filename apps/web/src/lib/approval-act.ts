@@ -9,7 +9,8 @@ import { isCodeArgument, toolDisplayName, type ApprovalSubject } from "@hindsigh
  * agent wrote and the subject is what the server will act on.
  *
  * Returns the message key and its values, so the copy stays in `en.json` and this stays testable. `null` means
- * there is nothing honest to say, because the subject is unrenderable.
+ * there is nothing honest to say, because the subject is unrenderable, or that the card of a held act says what each
+ * answer does in its own section.
  */
 export interface ApprovalAct {
   key: string;
@@ -41,6 +42,7 @@ export function approvalAct(subject: ApprovalSubject, formatAt: (iso: string) =>
       // A code runner does what its code does, so nobody can say it cannot be undone. A destructive call says so.
       if (subject.argumentsPreview.some((argument) => isCodeArgument(argument.key))) return { key: "act.toolCallCode", values: { connection: subject.connectionName } };
       return { key: subject.riskLevel === "destructive" ? "act.toolCallDestructive" : "act.toolCall", values: { tool: subject.label ?? toolDisplayName(subject.toolName), connection: subject.connectionName } };
+    case "north_star":
     case "unrenderable":
       return null;
   }

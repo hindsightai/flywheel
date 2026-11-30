@@ -1234,9 +1234,9 @@ describe("OpenAPI document", () => {
     expect(Object.keys(doc.components.schemas).sort()).toEqual([...components].sort());
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
-    // Five kinds of decision reach the inbox. Task 3.18: a request on a task is one kind. A request shows one of seven subjects. Part 9 adds the plan.
+    // Five kinds of decision reach the inbox. Task 3.18: a request on a task is one kind. A request shows one of eight subjects. Part 9 adds the plan. A held change of the north star adds the north star.
     expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(5);
-    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(7);
+    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(8);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

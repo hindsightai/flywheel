@@ -326,7 +326,8 @@ describe("picking a solution", () => {
   it("sets the north star of the first goal, and asks nobody for it", async () => {
     const star = await ctx.services.northStars.get(companyId, made.businessFunctionId);
     const { statement, measureKey, doneValue } = RUN_A_YOUTUBE_CHANNEL.goals[0]!.northStar!;
-    expect(star).toMatchObject({ statement, body: null, measureKeys: [measureKey], doneValue });
+    // The person who picked the goal on the Start form is who confirmed it.
+    expect(star).toMatchObject({ statement, body: null, measureKeys: [measureKey], doneValue, confirmedByUserId: ctx.operator.id });
   });
 
   it("writes the goal, the north star and each default in the answers document, marked as defaults", async () => {

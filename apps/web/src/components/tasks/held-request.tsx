@@ -307,12 +307,12 @@ export function RuleSection({ act, text, href, yours }: { act: ActKind; text: st
   );
 }
 
-/** The held acts whose card says what each answer does, with the 2 lines of each one. A goal has 2 pairs. */
+/** The held acts whose card says what each answer does, with the 2 lines of each one. A goal has 2 pairs. The second line of a north star is of "Ask for a change", the answer its card offers. */
 const ACT_ANSWERS = {
   set_goal: ["approveNewGoal", "declineNewGoal"],
   change_goal: ["approveGoalChange", "declineGoalChange"],
   decide_goal: ["approveGoalEnd", "declineGoalEnd"],
-  change_north_star: ["approveNorthStar", "declineNorthStar"],
+  change_north_star: ["approveNorthStar", "askNorthStarChange"],
   decide_hypothesis: ["approveHypothesis", "declineHypothesis"],
   change_pacing: ["approvePacing", "declinePacing"],
   schedule_work: ["approveSchedule", "declineSchedule"],

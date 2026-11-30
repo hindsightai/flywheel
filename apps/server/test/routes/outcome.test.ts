@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, taskInteractions } from "@hindsight-os/db";
 import { MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -47,7 +47,7 @@ describe("PUT .../business-functions/{id}/north-star", () => {
   it("creates the active north star, and a second PUT ends the first one", async () => {
     const first = await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"], doneValue: 5000 });
     expect(first.status, await first.clone().text()).toBe(200);
-    expect(await first.json()).toMatchObject({ statement: "More readers each week", body: null, measureKeys: ["readers"], doneValue: 5000, status: "active" });
+    expect(await first.json()).toMatchObject({ statement: "More readers each week", body: null, measureKeys: ["readers"], doneValue: 5000, status: "active", confirmedByUserId: ctx.operator.id });
     const second = await ctx.request("PUT", northStarUrl(), { statement: "More sign-ups", measureKeys: ["sign-ups"] });
     expect(second.status, await second.clone().text()).toBe(200);
     expect(await second.json()).toMatchObject({ statement: "More sign-ups", measureKeys: ["sign-ups"], doneValue: null, status: "active" });
@@ -156,8 +156,44 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(detail).toContain("Agents of the team ask to change the north star of Site.");
     expect(detail).toContain('- Editor asks to set the north star to "More sign-ups". The measure is "Sign-ups". The north star is done at 300. The reason: ');
     for (const words of ["read on sign-ups", "A yes"]) expect(detail, words).not.toContain(words);
+    // The card shows the north star the agent proposes beside the one the function has now.
+    expect((request!.payload as { subject: unknown }).subject).toEqual({
+      kind: "north_star",
+      businessFunctionId: functionId,
+      proposed: { statement: "More sign-ups", body: null, measures: [{ key: "sign-ups", name: "Sign-ups" }] },
+      current: { statement: "More readers each week", body: null, measures: [{ key: "readers", name: "Readers" }] },
+    });
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
-    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 });
+    // The person who approved is who confirmed the north star.
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300, confirmedByUserId: ctx.operator.id });
+  });
+
+  it("the boss sends the proposal back with a note, and the next proposal waits on the boss in the same request", async () => {
+    await guardrail();
+    expect((await change(lead, { body: "For people who buy.", measureKeys: ["sign-ups", "readers"] })).status).toBe(202);
+    const [request] = await requests();
+    const sent = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/request-change`, { note: "Readers come first." });
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    expect(await active()).toMatchObject({ statement: "More readers each week" });
+    expect((await requests())[0]).toMatchObject({ id: request!.id, status: "change_requested" });
+    // The lead is woken with the note, and the wake gives the tool that proposes again.
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id));
+    expect(wakes.map((wake) => (wake.payload as { sentBack?: { note: string; again: string } }).sentBack)).toContainEqual(expect.objectContaining({ note: "Readers come first.", again: "propose_north_star_change" }));
+    const again = await change(lead, { statement: "More readers who sign up", body: "For people who buy.", measureKeys: ["readers", "sign-ups"], reason: "The boss put readers first." });
+    expect(again.status, await again.clone().text()).toBe(202);
+    const held = await requests();
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({
+      id: request!.id,
+      status: "pending",
+      payload: {
+        effect: { change: { statement: "More readers who sign up", measureKeys: ["readers", "sign-ups"] }, asks: [{ agentId: lead.id, reason: "The boss put readers first." }] },
+        subject: { proposed: { statement: "More readers who sign up", body: "For people who buy.", measures: [{ key: "readers", name: "Readers" }, { key: "sign-ups", name: "Sign-ups" }] } },
+      },
+    });
+    expect((held[0]!.payload as { effect: { asks: unknown[] } }).effect.asks).toHaveLength(1);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await active()).toMatchObject({ statement: "More readers who sign up", body: "For people who buy.", measureKey: "readers", confirmedByUserId: ctx.operator.id });
   });
 
   it("a second ask while one waits keeps both asks in the one request", async () => {
@@ -175,7 +211,8 @@ describe("POST /agents/me/north-star/changes", () => {
     const res = await change(lead);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ held: false, request: null });
-    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 });
+    // No rule asked the boss, so the row keeps nobody as the one who confirmed it.
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300, confirmedByUserId: null });
     expect(await requests()).toHaveLength(0);
   });
 

@@ -21,7 +21,7 @@ const BUTTON_OF_LINE: Readonly<Record<string, keyof typeof messages.interactions
   approveGoalEnd: "approve",
   declineGoalEnd: "decline",
   approveNorthStar: "approve",
-  declineNorthStar: "decline",
+  askNorthStarChange: "askForAChange",
   approveHypothesis: "approve",
   declineHypothesis: "decline",
   approvePacing: "approve",
@@ -33,8 +33,8 @@ const BUTTON_OF_LINE: Readonly<Record<string, keyof typeof messages.interactions
 describe("the lines of What your answer does", () => {
   const held: Record<string, unknown> = messages.interactions.held;
 
-  it("has a button for each line that says what an approve or a decline does", () => {
-    const lines = Object.keys(held).filter((key) => /^(approve|decline)/u.test(key));
+  it("has a button for each line that says what an approve, a decline or a change asked does", () => {
+    const lines = Object.keys(held).filter((key) => /^(approve|decline|ask)/u.test(key));
     expect(lines.filter((key) => !(key in BUTTON_OF_LINE))).toEqual([]);
   });
 

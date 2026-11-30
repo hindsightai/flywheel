@@ -1674,7 +1674,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
   }
 
   it("creates the six tables with the columns of PRD section 6", async () => {
-    expect(await columnNames("north_stars")).toEqual(["body", "business_function_id", "company_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
+    expect(await columnNames("north_stars")).toEqual(["body", "business_function_id", "company_id", "confirmed_by_user_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
     expect(await columnNames("north_star_measures")).toEqual(["measure_key", "north_star_id", "position"]);
     expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
     expect(await columnNames("goals")).toEqual(

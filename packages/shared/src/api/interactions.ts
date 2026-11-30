@@ -305,7 +305,7 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   cancel_task: false,
   change_testing: false,
   change_pacing: false,
-  change_north_star: false,
+  change_north_star: true,
   decide_hypothesis: false,
   set_goal: false,
   decide_goal: false,

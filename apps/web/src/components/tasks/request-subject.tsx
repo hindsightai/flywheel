@@ -63,6 +63,21 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
       {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
 
+      {/* The north star an agent proposes, beside the one the function has now, so the boss reads what changes. */}
+      {subject.kind === "north_star" ? (
+        <div className="grid gap-3 sm:grid-cols-2" data-testid="north-star-subject">
+          <NorthStarCard testId="north-star-proposed" heading={t("northStarProposed")} measuresLabel={t("northStarMeasures")} star={subject.proposed} />
+          {subject.current ? (
+            <NorthStarCard testId="north-star-current" heading={t("northStarCurrent")} measuresLabel={t("northStarMeasures")} star={subject.current} />
+          ) : (
+            <Card className="flex flex-col gap-2 p-[17px]" data-testid="north-star-current">
+              <h3 className="text-[12px] font-medium text-muted-foreground">{t("northStarCurrent")}</h3>
+              <p className="text-[13px] text-muted-foreground">{t("northStarNone")}</p>
+            </Card>
+          )}
+        </div>
+      ) : null}
+
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">
           <p className="text-[13px] font-semibold text-foreground">{subject.action}</p>
@@ -94,5 +109,24 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
         </Card>
       ) : null}
     </div>
+  );
+}
+
+type NorthStarShown = Extract<ApprovalSubjectData, { kind: "north_star" }>["proposed"];
+
+/** One north star on the card: the line, the fuller text, and the name of each measure in order. */
+function NorthStarCard({ testId, heading, measuresLabel, star }: { testId: string; heading: string; measuresLabel: string; star: NorthStarShown }) {
+  return (
+    <Card className="flex flex-col gap-2 p-[17px]" data-testid={testId}>
+      <h3 className="text-[12px] font-medium text-muted-foreground">{heading}</h3>
+      <p className="text-[13px] font-semibold text-foreground">{star.statement}</p>
+      {star.body ? <Markdown>{star.body}</Markdown> : null}
+      <p className="text-[12px] text-muted-foreground">{measuresLabel}</p>
+      <ul className="list-disc pl-5 text-[13px] leading-[19px] text-foreground">
+        {star.measures.map((measure) => (
+          <li key={measure.key}>{measure.name}</li>
+        ))}
+      </ul>
+    </Card>
   );
 }

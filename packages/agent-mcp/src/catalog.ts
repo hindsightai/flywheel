@@ -369,12 +369,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "read",
     call: (a, api) => api("GET", `/api/v1/agents/me/north-star?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}`),
   }),
-  // propose_north_star_change: an agent of the team changes the north star. The rules decide whether a person approves first.
+  // propose_north_star_change: an agent of the team proposes the whole north star. The rules decide whether a person approves first.
   define({
     name: "propose_north_star_change",
     title: "Change the north star",
     description:
-      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement in one line, the body with the fuller text or null, measureKeys with 1 to 5 measures the function declares, the doneValue of the first measure or null, and the reason in 3 sentences at most. The pace and the trend of the team read the first measure. A measure the function does not declare is refused: declare it first with declare_measure. The change ends the north star of today and sets the new one. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the statement, the body and the reason"),
+      "Propose the north star of your business function: the full picture of what the boss wants from the team. Any agent of the function's team may do this. Give businessFunctionId. Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null. Give measureKeys: 1 to 5 measures the function declares, the numbers that show whether the team gets closer. The pace and the trend of the team read the first one. A measure the function does not declare is refused: declare it first with declare_measure. Give the doneValue of the first measure or null, and the reason in 3 sentences at most. The rules decide whether the boss approves first. When the boss must approve, the answer says so, and the north star of today stays until the boss approves. The boss approves it or sends it back with a note. You are woken when the boss decides. After a note, change what the note says and call this tool again." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),

@@ -332,7 +332,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
     if (northStar && task.businessFunctionId) {
       const { statement, measureKey, doneValue } = northStar.fields;
-      await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue }, "no key update");
+      await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue }, by, "no key update");
     }
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the

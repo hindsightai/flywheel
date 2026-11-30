@@ -1009,6 +1009,13 @@
       "when": 1796015024859,
       "tag": "0143_north_star_body_and_measures",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796016316463,
+      "tag": "0144_north_star_confirmed_by",
+      "breakpoints": true
     }
   ]
 }

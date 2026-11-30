@@ -1204,6 +1204,10 @@
         "toolCallCode": "Run the code below through {connection}, against the real account. Hindsight OS cannot tell from the code what it changes."
       },
       "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
+      "northStarProposed": "The north star the team proposes",
+      "northStarCurrent": "The north star now",
+      "northStarNone": "The function has no north star yet.",
+      "northStarMeasures": "The numbers that show whether the team gets closer",
       "postImageAlt": "Image attached to the post"
     },
     "held": {
@@ -1292,7 +1296,7 @@
       "approveGoalEnd": "Approve: the goal ends as {status, select, met {met} missed {missed} other {dropped}}.",
       "declineGoalEnd": "Decline: the team keeps working on this goal.",
       "approveNorthStar": "Approve: the team works toward \"{statement}\".",
-      "declineNorthStar": "Decline: the north star stays as it is.",
+      "askNorthStarChange": "Ask for a change: the north star stays as it is, and the team proposes it again from your note.",
       "approveHypothesis": "Approve: the hypothesis is marked {status}.",
       "declineHypothesis": "Decline: the hypothesis stays as it is.",
       "approvePacing": "Approve: the settings change as shown above.",

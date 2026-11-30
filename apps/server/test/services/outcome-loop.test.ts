@@ -435,7 +435,7 @@ describe("the outcome loop on the database", () => {
         await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure!.id, businessFunctionId: functionId, workProductId, value: String(value), source: "agent", readAt: new Date(Date.now() - (values.length - 1 - n + lastDaysAgo) * DAY_MS) });
       }
     };
-    const northStar = (doneValue: number | null = null) => ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue });
+    const northStar = (doneValue: number | null = null) => ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue }, { kind: "user", id: ctx.operator.id });
     const reviewTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, GOAL_REVIEW_TITLE)));
     const doneTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, DONE_VALUE_TITLE)));
 
@@ -463,7 +463,7 @@ describe("the outcome loop on the database", () => {
 
     it("the row of a north star with several measures holds the values of the first one", async () => {
       await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "replies", name: "Replies", source: "agent", from: "An agent of the team" }));
-      await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["replies", "readers"], doneValue: null });
+      await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["replies", "readers"], doneValue: null }, { kind: "user", id: ctx.operator.id });
       await readings([100, 110, 120]);
       await ctx.services.outcomeLoop.daily(new Date());
       expect(await ctx.db.select().from(northStarDays)).toMatchObject([{ day: today(), current: null, trend: null }]);
@@ -564,7 +564,7 @@ describe("the outcome loop on the database", () => {
   describe("the strategy review", () => {
     const strategyTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, STRATEGY_REVIEW_TITLE)));
     const withNorthStar = async () => {
-      const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue: null });
+      const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue: null }, { kind: "user", id: ctx.operator.id });
       return set.id;
     };
     const readingsOf = async (values: number[]) => {

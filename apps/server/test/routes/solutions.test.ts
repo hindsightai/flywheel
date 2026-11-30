@@ -208,7 +208,7 @@ describe("the bank of an installed team", () => {
     await waitFor("Sales teams that compare memory tools.\nThey read one card before a call.");
     expect(mission()).toBe("Sales teams that compare memory tools.\nThey read one card before a call.");
     await ctx.services.facts.define(companyId, body.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
-    await ctx.services.northStars.set(companyId, body.businessFunctionId, { statement: "Sales teams read a card before each call.", body: null, measureKeys: ["cards-read"], doneValue: 100 });
+    await ctx.services.northStars.set(companyId, body.businessFunctionId, { statement: "Sales teams read a card before each call.", body: null, measureKeys: ["cards-read"], doneValue: 100 }, { kind: "user", id: ctx.operator.id });
     await ctx.services.documents.revise(companyId, plan.id, { body: `${other}\n`, summary: "The north star is set." }, by);
     await waitFor("Sales teams read a card before each call.");
     expect(mission()).toBe("Sales teams read a card before each call.");

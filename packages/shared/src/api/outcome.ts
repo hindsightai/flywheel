@@ -37,6 +37,11 @@ export const NorthStar = z
     /** The value at which the outcome is delivered. Null for a north star with no end. */
     doneValue: z.number().nullable(),
     status: NorthStarStatus,
+    /**
+     * The person who confirmed it: who set it, approved it, or picked its goal on the Start form. Null when no rule
+     * asked a person. A north star exists only once it is confirmed, and `createdAt` is when.
+     */
+    confirmedByUserId: Id.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

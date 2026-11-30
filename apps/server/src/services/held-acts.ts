@@ -250,6 +250,12 @@ async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<Bu
   return `Agents of the team ask to change the north star of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
+/** A north star as the card shows it, with the name of each measure. A measure the function no longer declares shows its key. */
+async function northStarShown(tx: Executor, businessFunctionId: string, star: Pick<NorthStarFields, "statement" | "body" | "measureKeys">) {
+  const declared = await measuresByKeys(tx, businessFunctionId, [...star.measureKeys]);
+  return { statement: star.statement, body: star.body?.trim() || null, measures: star.measureKeys.map((key) => ({ key, name: declared.find((measure) => measure.key === key)?.name ?? key })) };
+}
+
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
 const HYPOTHESIS_SAME = "The hypothesis has these values already. Nothing changed.";
 
@@ -471,7 +477,7 @@ interface HeldActServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
-  requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
+  requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNewWithin">;
   moves: Pick<StageMoves, "stopWithin">;
@@ -504,6 +510,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    */
   async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
+    // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
+    if (open?.status === "change_requested") return deps.requests.reopenWithin(tx, companyId, open.id, { title: payload.title, payload: { ...payload, closesTask: true } });
     if (open) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
@@ -790,9 +798,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
-     * change_north_star. An agent of the function's team changes its north star. Any agent of the team may ask. An
-     * active `change_north_star` rule holds the change for a person. A second ask while one waits replaces the north
-     * star of that request and adds its reason to the asks.
+     * change_north_star. An agent of the function's team proposes its whole north star: the statement, the body and
+     * the measures. Any agent of the team may ask. An active `change_north_star` rule holds the change for a person,
+     * who approves it or sends it back with a note. A second ask while one waits replaces the north star of that
+     * request and adds its reason to the asks. An ask after the person sent the request back makes it wait again.
      */
     async changeNorthStar(agent: ActingAgent, input: NorthStarChange): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
@@ -806,12 +815,15 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
         if (!rule) {
-          await setNorthStarWithin(tx, companyId, fn.id, change);
+          await setNorthStarWithin(tx, companyId, fn.id, change, { kind: "agent", id: agentId });
           return { kind: "done" as const };
         }
-        const waiting = waitingEffectOf(open, "change_north_star");
+        // The boss answered the asks of a request that was sent back, so the next ask starts the list again.
+        const waiting = open?.status === "change_requested" ? null : waitingEffectOf(open, "change_north_star");
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
+        const current = await activeNorthStarOf(tx, companyId, fn.id);
+        const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
@@ -1132,7 +1144,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!(await setPacingWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the pacing did not change.");
           return null;
         case "change_north_star": {
-          const set = await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change);
+          const set = await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change, by);
           if (!set) throw new Error("That business function no longer exists, so the north star did not change.");
           return null;
         }

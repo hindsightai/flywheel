@@ -5112,6 +5112,11 @@ export const northStars = hos.table(
     /** The value at which the north star is reached. Null for a north star with no end. */
     doneValue: doublePrecision("done_value"),
     status: northStarStatus("status").notNull().default("active"),
+    /**
+     * The person who confirmed the north star: who set it, approved it, or picked its goal on the Start form. Null
+     * when no rule asked a person, and for a row written before the column. `createdAt` is when.
+     */
+    confirmedByUserId: uuid("confirmed_by_user_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

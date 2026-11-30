@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Id } from "../domain/slug";
+import { NorthStarBody, NorthStarStatement } from "../domain/north-star";
+import { Id, Slug } from "../domain/slug";
 
 const Title = z.string().trim().min(1).max(200);
 
@@ -10,6 +11,9 @@ const Title = z.string().trim().min(1).max(200);
 export const ARGUMENT_PREVIEW_CHARS = 4000;
 /** The cut that requests made before 2026-11-06 used. */
 export const OLD_ARGUMENT_PREVIEW_CHARS = 500;
+
+/** A north star as a card shows it: the line, the fuller text, and the name of each measure in order. */
+const NorthStarShown = z.object({ statement: NorthStarStatement, body: NorthStarBody.nullable(), measures: z.array(z.object({ key: Slug, name: z.string().min(1).max(200) })).min(1) });
 
 /**
  * What is actually being approved, in a form the web can render as the thing itself (roadmap allowed enhancement 2).
@@ -44,6 +48,8 @@ export const ApprovalSubject = z
       /** The strategy the lead wrote before the plan, when the entry names one. It is accepted with the plan. */
       strategy: z.object({ documentId: Id, title: Title, body: z.string().max(500000) }).nullable().default(null),
     }),
+    /** A north star as an agent proposes it, with the north star the function has now. Null for a function with none. */
+    z.object({ kind: z.literal("north_star"), businessFunctionId: Id, proposed: NorthStarShown, current: NorthStarShown.nullable() }),
     /** An action on a task, in one sentence, with the task it acts on. */
     z.object({ kind: z.literal("task_action"), action: z.string().trim().min(1).max(500), taskIdentifier: z.string().trim().min(1).max(32), taskTitle: Title, taskId: Id.nullable().default(null) }),
     /** A hire: its name, role, title and charter. */

@@ -809,7 +809,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // PRD 4.1: the north star comes from the goal, with the person's change. Nobody is asked for it. It reads a measure written above.
     if (started.northStar) {
       const { statement, measureKey, doneValue } = started.northStar.fields;
-      await setNorthStarWithin(tx, companyId, businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue });
+      await setNorthStarWithin(tx, companyId, businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue }, actor);
     }
 
     const routineIds: string[] = [];

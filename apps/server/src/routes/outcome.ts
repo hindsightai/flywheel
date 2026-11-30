@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, PlanNeeds, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
-import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
+import { requireAgentPrincipal, requireRun, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
 import type { HeldActService } from "../services/held-acts";
@@ -35,7 +35,7 @@ const r = {
     method: "put",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/north-star",
     tags: ["Business functions"],
-    summary: "The boss sets the north star of a function. It ends the active north star and writes the new one",
+    summary: "The boss sets the north star of a function: the statement, the body and the measures. It ends the active north star and writes the new one, confirmed by the boss",
     request: { params: CompanyScopedIdParam, ...body(NorthStarSet) },
     responses: {
       200: json("The active north star", NorthStar),
@@ -60,7 +60,7 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/north-star/changes",
     tags: ["Agent (plan)"],
-    summary: "propose_north_star_change: an agent of the team changes the north star. A rule with the act change_north_star holds the change for the boss",
+    summary: "propose_north_star_change: an agent of the team proposes the north star: the statement, the body and the measures. A rule with the act change_north_star holds it for the boss, who approves it or sends it back with a note",
     request: body(NorthStarChange),
     responses: {
       200: json("The north star changed, or it had these values already", HeldActResult),
@@ -275,7 +275,8 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.set, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.northStars.set(companyId, id, c.req.valid("json")), 200);
+    const user = await requireUser(deps.principal, c);
+    return c.json(await deps.northStars.set(companyId, id, c.req.valid("json"), { kind: "user", id: user.id }), 200);
   });
   app.openapi(r.read, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
