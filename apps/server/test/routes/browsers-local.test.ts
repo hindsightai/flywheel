@@ -1008,7 +1008,7 @@ describe("the Boss signs in to an account the team asked for", () => {
 
     // "I have signed in" answers the ask.
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toMatchObject({ signedIn: true });
+    expect(done.status).toBe(204);
     expect(await statusOf()).toBe("connected");
   });
 
@@ -1179,8 +1179,8 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.signInButton = true;
     chromium.state.cookies = [{ name: "SID", value: "yt-secret", domain: ".youtube.com", path: "/" }];
     const done = await confirm();
-    expect(done.status, await done.clone().text()).toBe(200);
-    expect(await done.json()).toEqual({ signedIn: true, closed: false });
+    expect(done.status, await done.clone().text()).toBe(204);
+    expect(await done.text()).toBe("");
     expect(await askStatus()).toBe("connected");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${connectTask.id}`)).json()).status).toBe("done");
     expect(await browserStatus()).toBe("running");
@@ -1217,7 +1217,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.account = true;
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toEqual({ signedIn: true, closed: false });
+    expect(done.status).toBe(204);
     expect(await login()).toMatchObject({ status: "signed_in", hasState: true, statusDetail: "The boss said that they signed in" });
     expect((await ctx.services.waysToConnect.waysFor(companyId, "youtube")).ways).toContainEqual({ kind: "connected", through: "browser", connectionId: connection.id });
 
@@ -1283,7 +1283,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     chromium.state.url = "https://myaccount.google.com/";
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toEqual({ signedIn: true, closed: false });
+    expect(done.status).toBe(204);
     expect(await rowOf(ask.id)).toMatchObject({ status: "connected", connectionId: connection.id, decidedByKind: "user", decidedById: ctx.operator.id });
     expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text()).not.toContain(account);
 
@@ -1361,7 +1361,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     // The page is one that Google left the person on, with no account on it. The person says they signed in, and the question is answered.
     chromium.state.url = "https://accounts.google.com/v3/signin/accountchooser";
     const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${where.browserId}/signed-in`);
-    expect(await done.json()).toMatchObject({ signedIn: true });
+    expect(done.status).toBe(204);
     const answered = await statusOf();
     expect(answered.status).toBe("answered");
     expect(JSON.stringify(answered.result)).toContain("I signed in to Channel in this task's Browser tab.");

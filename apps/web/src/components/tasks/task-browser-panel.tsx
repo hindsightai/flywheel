@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BROWSER_VIEWPORT_PRESETS, type BrowserSignedIn, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
@@ -260,15 +260,16 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
   const asks = useAccessRequests(companyId);
   const agents = useAgents(companyId);
   const confirm = useConfirmSignIn(companyId, taskId);
-  const [answer, setAnswer] = useState<BrowserSignedIn | null>(null);
+  // True once the person pressed "I have signed in" and the server took it.
+  const [saidSignedIn, setSaidSignedIn] = useState(false);
   const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
   if (agentId !== null && login?.status !== "needs_sign_in") return null;
   const account = login?.name ?? t("theAccount");
 
   if (!live) {
     return (
-      <div data-testid="sign-in-status" data-done={answer?.signedIn ? "true" : "false"} className={answer?.signedIn ? "rounded-[10px] border border-success/40 bg-success/10 px-3 py-2" : "rounded-[10px] border border-border/60 bg-muted/30 px-3 py-2"}>
-        <p className="text-[13px] text-foreground">{answer?.signedIn ? t("doneClosed", { account }) : t("closedNotDone", { account })}</p>
+      <div data-testid="sign-in-status" data-done={saidSignedIn ? "true" : "false"} className={saidSignedIn ? "rounded-[10px] border border-success/40 bg-success/10 px-3 py-2" : "rounded-[10px] border border-border/60 bg-muted/30 px-3 py-2"}>
+        <p className="text-[13px] text-foreground">{saidSignedIn ? t("doneClosed", { account }) : t("closedNotDone", { account })}</p>
       </div>
     );
   }
@@ -280,7 +281,7 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
   const agentName = blockedId ? (agents.data?.find((row) => row.id === blockedId)?.name ?? null) : null;
 
   // A sign-in that held. The browser stays open for the agents, so the line says done here and the panel closes.
-  if (answer?.signedIn) {
+  if (saidSignedIn) {
     return (
       <div data-testid="sign-in-status" data-done="true" className="rounded-[10px] border border-success/40 bg-success/10 px-3 py-2">
         <p className="text-[13px] text-foreground">{t("doneOpen", { account })}</p>
@@ -302,8 +303,8 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
         onClick={() => {
           if (!browserId) return;
           confirm.mutate(browserId, {
-            onSuccess: (next) => {
-              setAnswer(next);
+            onSuccess: () => {
+              setSaidSignedIn(true);
               // On 2026-11-25 the browser stayed open after a sign-in, and the panel did nothing the person could see.
               onDone?.();
             },

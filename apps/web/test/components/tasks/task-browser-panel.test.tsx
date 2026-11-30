@@ -204,7 +204,7 @@ describe("signing in from the Browser tab", () => {
   const identityId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a92";
   const identities = api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`);
   const login = (status: "needs_sign_in" | "signed_in") => ({ id: identityId, connectionId: ids.connection, name: "YouTube", origins: ["https://studio.youtube.com"], checkUrl: "https://studio.youtube.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status, statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" });
-  const routes = (input: { status?: "needs_sign_in" | "signed_in"; agentId?: string | null; signedIn?: unknown } = {}): MockRoute[] => [
+  const routes = (input: { status?: "needs_sign_in" | "signed_in"; agentId?: string | null; signedIn?: boolean } = {}): MockRoute[] => [
     { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, agentId: input.agentId ?? null, identityId })] } },
     { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
     { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
@@ -212,7 +212,7 @@ describe("signing in from the Browser tab", () => {
     { path: identities, body: { items: [login(input.status ?? "needs_sign_in")] } },
     { path: api(`/companies/${ids.company}/access-requests`), body: { items: [accessRequest({ account: "YouTube", origins: ["https://studio.youtube.com"] })], browserConnectionId: ids.connection } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: [cmo(), writer({ name: "Publisher" })] } },
-    ...(input.signedIn ? [{ method: "POST" as const, path: `${base}/${browserId}/signed-in`, status: 200, body: input.signedIn }] : []),
+    ...(input.signedIn ? [{ method: "POST" as const, path: `${base}/${browserId}/signed-in`, status: 204 }] : []),
   ];
 
   /**
@@ -240,14 +240,14 @@ describe("signing in from the Browser tab", () => {
   // 2026-11-25: the server keeps the browser open after a sign-in. The panel waited for a close and did nothing.
   it("closes the panel when the person says they signed in, with the browser left open for the agents", async () => {
     const onDone = jest.fn();
-    mockFetch(routes({ signedIn: { signedIn: true, closed: false } }));
+    mockFetch(routes({ signedIn: true }));
     renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
     await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
   it("on the Browser page, which has nothing to close, says the sign-in is done", async () => {
-    mockFetch(routes({ signedIn: { signedIn: true, closed: false } }));
+    mockFetch(routes({ signedIn: true }));
     open();
     await userEvent.click(await screen.findByRole("button", { name: "I have signed in" }));
     expect(await screen.findByText("You are signed in to YouTube. The agents use this sign-in now.")).toBeInTheDocument();

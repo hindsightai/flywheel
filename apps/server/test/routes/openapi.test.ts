@@ -568,7 +568,6 @@ describe("OpenAPI document", () => {
       "BrowserSaveLogin",
       "BrowserSettings",
       "BrowserSignIn",
-      "BrowserSignedIn",
       "BrowserViewer",
       "BrowserViewportRequest",
       "BrowserWindow",

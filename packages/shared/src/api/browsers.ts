@@ -241,12 +241,6 @@ export const BrowserSaveLogin = z
   .refine((v) => Boolean(v.identityId) !== Boolean(v.name), { message: "Name a new identity, or pick one that exists" })
   .meta({ id: "BrowserSaveLogin" });
 export type BrowserSaveLogin = z.infer<typeof BrowserSaveLogin>;
-/**
- * The answer to "I have signed in". The server takes the word of the person and saves the login from the browser as
- * it is. `closed` is true when the server closed the person's sign-in browser after the sign-in.
- */
-export const BrowserSignedIn = z.object({ signedIn: z.literal(true), closed: z.boolean() }).meta({ id: "BrowserSignedIn" });
-export type BrowserSignedIn = z.infer<typeof BrowserSignedIn>;
 /** Where a person goes to sign an identity in: a browser on the company's sign-in task, already at the site. */
 export const BrowserSignIn = z.object({ taskId: Id, taskIdentifier: z.string(), browserId: Id }).meta({ id: "BrowserSignIn" });
 export type BrowserSignIn = z.infer<typeof BrowserSignIn>;

@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserSignedIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -2004,7 +2004,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
      * panel, off the screen. This is now the one action that finishes a sign-in. The browser stays open.
      * The route answers the ask that waited on the login.
      */
-    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<{ result: BrowserSignedIn; identity: BrowserIdentity }> {
+    async confirmSignIn(companyId: string, taskId: string, browserId: string): Promise<BrowserIdentity> {
       const { s, handle } = await personBrowser(companyId, taskId, browserId);
       if (!s.identityId) throw new ConflictError("This browser has no saved login to sign in");
       const identity = await requireIdentity(companyId, s.connectionId, s.identityId);
@@ -2019,9 +2019,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * The browser stays open. On 2026-11-25 the close after a sign-in lost the person's Google cookies, and the person
        * then found a closed browser in the Browser tab. Agents' browsers open as tabs in this one, in the same profile.
        */
-      const closed = false;
-      log.info("a person said they signed in", { companyId, identityId: identity.id, closed });
-      return { result: { signedIn: true, closed }, identity: identityView(updated!) };
+      log.info("a person said they signed in", { companyId, identityId: identity.id });
+      return identityView(updated!);
     },
     /**
      * Proof that an agent is on a page now (P3.3): the fact store asks before it writes a fact saying `browser`.
