@@ -542,7 +542,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("18");
+    expect(String(asking.frontmatter.version)).toBe("19");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     // How to ask a question: when the work reaches a point only the boss can settle, 1 or 2 at a time, with options, and the work goes on.

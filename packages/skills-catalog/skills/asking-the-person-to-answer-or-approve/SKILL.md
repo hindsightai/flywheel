@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 18
+version: 19
 tags: [doctrine]
 builtIn: true
 ---
@@ -26,7 +26,7 @@ Look first with what the team has.
 
 An answer of a tool about "my account" is one view of a sign-in. The same sign-in can reach more in the browser than that answer shows. Do not conclude from that answer alone that the sign-in is the wrong one.
 
-Ask only for what the look showed is missing. Say in the question which page you opened and what the page showed.
+Ask only for what the look showed is missing. When the saved login cannot reach what the work needs, call `request_access` again and give `seenInBrowser`: which page you opened and what the page showed. In a question about a sign-in, say the same.
 
 ## When to ask a question
 

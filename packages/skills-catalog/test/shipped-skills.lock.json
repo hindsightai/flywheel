@@ -8,12 +8,12 @@
     "sha256": "c87d2f5d6ec89261cd1fc21a3e490e2f36945e0620d907156034f5fbc53ceed5"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "18",
-    "sha256": "c21423359ac89419d2e1f25385ac1e053455ba4dcd0c776a7079a0a84c67983d"
+    "version": "19",
+    "sha256": "21e9b921a1d8303065a79c37697e792e5bd6618a6a3a183a729931e450e2f1f4"
   },
   "asking-the-person-to-connect-a-tool": {
-    "version": "7",
-    "sha256": "1bb26af0048a5c1e9762f45ccad1ecd1e35ead9a22d0f4c791770bf17864baea"
+    "version": "8",
+    "sha256": "1f3200f42b5118aaeafbd7fcc57995a9239f8517e0e679172d3bc09dc71c2d21"
   },
   "briefing-a-search-page": {
     "version": "3",

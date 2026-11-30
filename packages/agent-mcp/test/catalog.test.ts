@@ -697,13 +697,15 @@ describe("tool catalog", () => {
     expect(ask.stub).toBeUndefined();
     expect(ask.claims).toEqual(["tools:request"]);
     expect(ask.sideEffect).toBe("write");
-    expect(Object.keys(ask.input).sort()).toEqual(["account", "identity", "kind", "origins", "purpose"]);
+    expect(Object.keys(ask.input).sort()).toEqual(["account", "identity", "kind", "origins", "purpose", "seenInBrowser"]);
     expect(ask.description).toMatch(/account the team needs/i);
     expect(ask.description).toMatch(/request_credential/);
     // 2026-11-30: a lead asked for a new sign-in and never opened the browser with the saved login.
     expect(ask.description).toContain("The page in the browser shows what that sign-in reaches.");
     expect(ask.description).toContain("The boss expects an ask only for what that page shows is missing.");
-    expect(ask.description).toContain("purpose also says which page the browser opened and what the page showed");
+    // 2026-11-30: a saved login closed a request for an account that the login could not reach, and each further ask was refused.
+    expect(ask.description).toContain("Give seenInBrowser when a saved login already signs in to the site: which page the browser opened with that saved login, and what the page showed.");
+    expect(ask.description).toContain("With seenInBrowser, the ask goes to the boss");
     expect(ask.description).not.toMatch(/YouTube|Stripe|Studio/);
     expect(ask.description).toMatch(/identity/);
     expect(ask.description).toMatch(/kind/);
@@ -723,6 +725,9 @@ describe("tool catalog", () => {
       { account: "web analytics", purpose: "Read the visits.", origins: [], kind: "web-analytics" },
     ]);
     expect(z.object(ask.input).safeParse({ account: "x", purpose: "y", kind: "no-such-kind" }).success).toBe(false);
+    calls.length = 0;
+    await ask.call(z.object(ask.input).parse({ account: "A channel", purpose: "Upload the videos.", identity: "youtube", seenInBrowser: "The page showed another channel." }), api, env);
+    expect(calls[0]!.body).toEqual({ account: "A channel", purpose: "Upload the videos.", origins: [], identity: "youtube", seenInBrowser: "The page showed another channel." });
   });
 
   it("request_credential is live, asks at the governance door for the bound task, and needs tools:request", async () => {

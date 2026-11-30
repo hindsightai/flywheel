@@ -114,6 +114,10 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-the-person-to-answer-or-approve", "Ask only for what the look showed is missing."],
   ["asking-the-person-to-connect-a-tool", "## When a sign-in looks like the wrong one"],
   ["asking-the-person-to-connect-a-tool", "Say which page you opened and what the page showed."],
+  // 2026-11-30: a saved login closed a request for an account that the login could not reach.
+  ["asking-the-person-to-answer-or-approve", "call `request_access` again and give `seenInBrowser`"],
+  ["asking-the-person-to-connect-a-tool", "call `request_access` again and give `seenInBrowser`"],
+  ["asking-the-person-to-connect-a-tool", "open the browser again and check that the page shows the account"],
   ["writing-the-first-plan", "in the browser with a saved login"],
   ["reviewing-the-strategy", "## When a goal reaches its end day"],
   ["reviewing-the-strategy", "`change_scheduled_work`"],

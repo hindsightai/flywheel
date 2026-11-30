@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the boss to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
-version: 7
+version: 8
 tags: [doctrine, access]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -28,7 +28,7 @@ When you have the `browser_` tools, do not ask for a new sign-in before you look
 
 An answer of a tool about "my account" is one view of a sign-in. The same sign-in can reach more in the browser than that answer shows.
 
-When the page shows that the sign-in cannot reach what the work needs, ask the boss with `ask_user_questions`. Ask only for what is missing. Say which page you opened and what the page showed. `request_access` refuses an account that a saved login already signs in to.
+When the page shows that the sign-in cannot reach what the work needs, call `request_access` again and give `seenInBrowser`. Ask only for what is missing. Say which page you opened and what the page showed. `request_access` refuses an account that a saved login already signs in to when you give no `seenInBrowser`. With `seenInBrowser`, the request goes to the boss. When the boss answers, open the browser again and check that the page shows the account before you rely on it.
 
 ## While you wait
 
