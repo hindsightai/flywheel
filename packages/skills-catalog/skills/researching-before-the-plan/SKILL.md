@@ -1,14 +1,24 @@
 ---
 name: researching-before-the-plan
 description: "Open this when you lead a business function that has no accepted plan yet. Read here how to find out what the boss wants and what already works, before you plan anything."
-version: 2
+version: 3
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
 
 # Researching before the plan
 
-The boss gave you a sentence about what they want. That isn't enough to plan from, and you shouldn't guess the rest. People who do this kind of work well already know a lot about how to get the result. Find that out before you invent anything.
+The boss chose what this team does, and may have given you a few answers with it. That isn't enough to plan from, and you shouldn't guess the rest. People who do this kind of work well already know a lot about how to get the result. Find that out before you invent anything.
+
+## Start from what the boss gave
+
+Read "What the boss told the team" before you do anything else. It says what the boss chose, and it holds each answer the boss gave at the start. Your first task quotes it.
+
+- Each answer comes with a note that says what to do with it. Do that first.
+- Open every link and every handle the boss gave, and read what is there, before you look for anything else.
+- When the boss gave examples they like, study those before you look for others.
+- When the boss left an answer empty, read its note anyway. It often says where to start without the answer.
+- Don't ask the boss for something that a link they gave already shows. Read it there.
 
 ## Start working right away
 
