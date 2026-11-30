@@ -10,6 +10,7 @@ import { findFunction, updateFunction } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
+import type { RecordAnswer } from "./answers-document";
 import type { TaskService } from "./tasks";
 import { waitsForStage } from "./stage-graph";
 import { setNorthStarWithin } from "./north-stars";
@@ -143,8 +144,8 @@ export interface SetupServiceDeps {
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
     doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean>;
   };
-  /** The function's answers document, written in the same transaction as the close. */
-  documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
+  /** Writes the answer into the function's answers document, in the same transaction as the close. */
+  recordAnswerWithin: RecordAnswer;
   /** Closes the setup request a sign-in answered, and lifts the code it put on the task. */
   interactions: { settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> };
   now?: () => Date;
@@ -180,32 +181,8 @@ export async function catchUpRoutines(tx: Executor, companyId: string, businessF
 }
 
 export function createSetupService(deps: SetupServiceDeps) {
-  const { log } = deps;
+  const { log, recordAnswerWithin } = deps;
   const now = deps.now ?? (() => new Date());
-
-  /**
-   * The answer, into the function's answers document.
-   *
-   * Work under no function, or a function with no answers document (made before this), writes nothing. A close
-   * with no actor writes nothing and logs it, so a future caller cannot drop an answer in silence.
-   */
-  async function recordAnswerWithin(tx: Executor, companyId: string, work: { id: string; title: string; businessFunctionId: string | null }, resolution: string, actor: RequestActor | null): Promise<void> {
-    if (!work.businessFunctionId) return;
-    if (!actor) {
-      log.warn("answer not recorded: no actor", { companyId, workId: work.id });
-      return;
-    }
-    const fn = await findFunction(tx, companyId, work.businessFunctionId);
-    if (!fn?.pipelineId) return;
-    const [doc] = await tx
-      .select({ id: documents.id })
-      .from(documents)
-      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, ANSWERS_DOCUMENT.key)))
-      .limit(1);
-    if (!doc) return;
-    const stamp = now().toISOString().slice(0, 16).replace("T", " ");
-    await deps.documents.appendWithin(tx, companyId, doc.id, `## ${work.title}\n${resolution}\n\n_Answered ${stamp} UTC_`, `Answered: ${work.title}`, actor);
-  }
 
   /**
    * The function starts when nothing is owed to a person.
@@ -381,7 +358,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
   }
 
-  return { recordAnswerWithin, startFunctionIfNothingOwed, assignPlanWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
+  return { startFunctionIfNothingOwed, assignPlanWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
 }
 
 export type SetupService = ReturnType<typeof createSetupService>;

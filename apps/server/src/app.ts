@@ -190,6 +190,7 @@ import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
+import { createAnswerRecorder } from "./services/answers-document";
 import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } from "./services/interactions";
 import { createPlanService } from "./services/plans";
 import { createHeldActService } from "./services/held-acts";
@@ -480,10 +481,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef });
   const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
+  // Every answer of the boss goes into "What the boss told the team": a setup answer, a connection, and the answer to a question of an agent.
+  const recordAnswerWithin = createAnswerRecorder({ log: deps.log, documents });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef, recordAnswerWithin });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
-  const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
+  const setup = createSetupService({ log: deps.log, tasks, recordAnswerWithin, interactions });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
@@ -553,7 +556,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets, apps: connectorApps });
   // The access requests are built later. A connect task raises a sign-in only after the server is up.
   const connectTaskAccessRef: Pick<ReturnType<typeof createAccessRequestService>, "raiseWithin"> = { raiseWithin: notBuiltYet };
-  const connectTasks = createConnectTasksService({ db: deps.db, waysToConnect, setup, connectorApps, connectorConnect, accessRequests: connectTaskAccessRef });
+  const connectTasks = createConnectTasksService({ db: deps.db, waysToConnect, setup, recordAnswerWithin, connectorApps, connectorConnect, accessRequests: connectTaskAccessRef });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });

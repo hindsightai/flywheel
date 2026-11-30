@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { toAccessRequest } from "../repos/access-requests";
 import { lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
+import type { RecordAnswer } from "./answers-document";
 import type { SetupService } from "./setup";
 import type { ConnectorAppsService } from "./connector-apps";
 import type { ConnectorConnectService } from "./connector-connect";
@@ -16,7 +17,9 @@ type TaskRow = typeof tasks.$inferSelect;
 export interface ConnectTasksServiceDeps {
   db: Executor;
   waysToConnect: Pick<WaysToConnectService, "toolsOfKind" | "toolkitsOfKind" | "waysFor">;
-  setup: Pick<SetupService, "signInDecidedWithin" | "recordAnswerWithin">;
+  setup: Pick<SetupService, "signInDecidedWithin">;
+  /** Writes a connection into the function's answers document. */
+  recordAnswerWithin: RecordAnswer;
   /** Asks Composio about the kind's tools before the task shows them. Optional: a test may leave it out. */
   connectorApps?: Pick<ConnectorAppsService, "checkToolkits">;
   /** Lists the accounts an aggregator holds for a tool, so the team's account is checked before it is saved. */
@@ -218,7 +221,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
         // The answers document takes the company lock, and the company row comes before the task row.
         await lockCompany(tx, companyId);
         await tx.update(tasks).set({ setupConnection: connection, updatedAt: new Date() }).where(and(eq(tasks.id, task.id), eq(tasks.companyId, companyId)));
-        await deps.setup.recordAnswerWithin(tx, companyId, { id: task.id, title: connectionHeading(tool), businessFunctionId: task.businessFunctionId }, connectionAnswer(tool, connection), by);
+        await deps.recordAnswerWithin(tx, companyId, { id: task.id, title: connectionHeading(tool), businessFunctionId: task.businessFunctionId }, connectionAnswer(tool, connection), by);
       });
       return view(companyId, taskId);
     },

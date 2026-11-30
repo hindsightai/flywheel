@@ -35,6 +35,7 @@ import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 import { answerOutcomeOf } from "./answer-outcome";
+import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
 
@@ -67,6 +68,8 @@ export interface InteractionServiceDeps {
   toolCalls?: HeldCallSeam;
   /** The router gets a person's verdict or answer with a note after the commit. The router is built later. */
   notes?: NoteRouter | undefined;
+  /** Writes the answer to a question of an agent into "What the boss told the team" of the task's business function. */
+  recordAnswerWithin: RecordAnswer;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -116,6 +119,17 @@ const labelOf = (options: unknown, id: string): string => {
   return hit ? str(hit.label) || id : id;
 };
 
+/** Each question of a questions request with what the person chose or wrote. The answer is empty when the person gave none. */
+function questionsAnswered(payload: Record<string, unknown>, result: Record<string, unknown>): Array<{ prompt: string; answer: string }> {
+  return arr(payload.questions).map((raw) => {
+    const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
+    const given = arr(result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
+    const chosen = arr(given?.optionIds).map((id) => labelOf(q.options, str(id)));
+    const other = str(given?.otherText).trim();
+    return { prompt: str(q.prompt), answer: [chosen.join(", "), other].filter(Boolean).join(". ") };
+  });
+}
+
 /**
  * A person's answer in words. The question and what the person chose or wrote.
  *
@@ -126,13 +140,7 @@ export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | 
   const out = [`The boss answered "${row.title}".`];
   switch (row.kind) {
     case "questions":
-      for (const raw of arr(payload.questions)) {
-        const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
-        const given = arr(result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
-        const chosen = arr(given?.optionIds).map((id) => labelOf(q.options, str(id)));
-        const other = str(given?.otherText).trim();
-        out.push(`Question: ${str(q.prompt)}`, `Answer: ${[chosen.join(", "), other].filter(Boolean).join(". ") || "no answer"}`);
-      }
+      for (const { prompt, answer } of questionsAnswered(payload, result)) out.push(`Question: ${prompt}`, `Answer: ${answer || "no answer"}`);
       break;
     case "confirmation":
     case "checkbox_confirmation": {
@@ -227,6 +235,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return outcome.kind === "enqueued" || outcome.kind === "coalesced" || outcome.kind === "deferred" || outcome.kind === "duplicate" ? "pending" : "failed";
   }
 
+  /**
+   * The boss answered a question that an agent asked. Each question and its answer go into "What the boss told the
+   * team" of the task's business function, so later runs and the other agents read them. A task under no function
+   * writes nothing, and a question the boss left without an answer writes nothing.
+   */
+  async function recordAgentQuestionWithin(tx: Executor, row: repo.InteractionRow, result: Record<string, unknown>, by: Actor): Promise<void> {
+    const task = await findTask(tx, row.companyId, row.taskId);
+    if (!task?.businessFunctionId) return;
+    for (const { prompt, answer } of questionsAnswered(row.payload, result)) {
+      if (answer) await deps.recordAnswerWithin(tx, row.companyId, { id: task.id, title: prompt.replace(/\s+/g, " ").trim(), businessFunctionId: task.businessFunctionId }, answer, by);
+    }
+  }
+
   /** Suggested tasks the operator ticked become real tasks, parented to the asking task, in the same transaction. */
   const createSuggested = (selected: readonly string[] | undefined) => async (tx: Executor, row: repo.InteractionRow, by: Actor) => {
     if (row.kind !== "suggested_tasks") return;
@@ -271,6 +292,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       refuseApprove(row);
       const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
       const startedTaskId = setupOutcome ? setupOutcome.startedTaskId : null;
+      // Before the wake and the release, which lock the task: the answers document takes the company lock, and the company row comes first.
+      if (status === "answered" && row.kind === "questions" && row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await recordAgentQuestionWithin(tx, row, result, by);
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
       const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
