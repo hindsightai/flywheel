@@ -112,12 +112,14 @@ function WaitingBand({ count, oldestSince }: { count: number; oldestSince: strin
   const rows = waitingRows(queue.data?.groups ?? []);
   const first = rows[0];
   const toApprove = rows.filter((row) => row.kind === "request" && row.request.verb === "approve").length;
-  // The split by verb shows only when the queue holds the same items as the total, so the two never disagree.
+  // A sign-in is not approved and not answered, so the split by verb leaves it out.
+  const toDecide = rows.filter((row) => row.kind !== "signIn").length;
+  // The split by verb shows only when it holds the same items as the total, so the two never disagree.
   const sub =
     count === 0 || oldestSince === null
       ? tt("waitingNone")
-      : rows.length === count
-        ? waitingSplit(tt, toApprove, rows.length - toApprove, oldestSince)
+      : toDecide === count
+        ? waitingSplit(tt, toApprove, toDecide - toApprove, oldestSince)
         : t("waitingOldest", { age: ageText(tt, oldestSince) });
   const workProduct = first?.kind === "request" ? (tasks.find((item) => item.id === first.request.taskId)?.workProduct ?? null) : null;
   const waitingPath = companyHref(company.slug, "waiting");

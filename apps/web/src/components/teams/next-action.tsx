@@ -2,23 +2,25 @@
 
 import { ArrowRight, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useWaitingWords, waitingAction, waitingHref, waitingRuleHref } from "@/components/teams/waiting-card";
+import { useWaitingWords, waitingAction, waitingHref, waitingRuleHref, waitingSignInHref } from "@/components/teams/waiting-card";
 import { useApprovedInARow } from "@/components/teams/stop-asking";
 
-/** One thing that waits on the person: a request on a task, or a rule an agent proposed. */
+/** One thing that waits on the person: a request on a task, a rule an agent proposed, or a sign-in an agent asked for. */
 export type WaitingRow =
   | { kind: "request"; id: string; since: string; request: WaitingQuestion; functionName: string | null }
-  | { kind: "rule"; id: string; since: string; rule: WaitingRule; functionName: string | null };
+  | { kind: "rule"; id: string; since: string; rule: WaitingRule; functionName: string | null }
+  | { kind: "signIn"; id: string; since: string; signIn: WaitingSignIn; functionName: string | null };
 
-/** Every request and proposed rule of the groups, oldest first. */
+/** Every request, proposed rule and sign-in of the groups, oldest first. The count of the queue counts the same rows. */
 export function waitingRows(groups: readonly WaitingGroup[]): WaitingRow[] {
   return groups
     .flatMap((group) => [
       ...group.questions.map((request) => ({ kind: "request" as const, id: request.id, since: request.since, request, functionName: group.businessFunctionName })),
       ...group.rules.map((rule) => ({ kind: "rule" as const, id: rule.id, since: rule.since, rule, functionName: group.businessFunctionName })),
+      ...group.signIns.map((signIn) => ({ kind: "signIn" as const, id: signIn.id, since: signIn.since, signIn, functionName: group.businessFunctionName })),
     ])
     .sort((a, b) => a.since.localeCompare(b.since));
 }
@@ -57,7 +59,7 @@ export function NextAction({
   slug: string;
   moreHref: string;
   row: WaitingRow;
-  /** The work product the request's task is a step of. Null for a one-off task and for a rule. */
+  /** The work product the request's task is a step of. Null for a one-off task, for a rule and for a sign-in. */
   workProduct: TaskWorkProduct | null;
   more: number;
 }) {
@@ -68,9 +70,11 @@ export function NextAction({
   // What the person must do comes first. The task's name follows in the line under it.
   // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
   const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", taskIdentifier: "", held: null, agentName: null, reads: null }, null, workProduct);
-  const title = row.kind === "request" ? words.title : row.rule.text;
+  const title = row.kind === "request" ? words.title : row.kind === "rule" ? row.rule.text : tw("signInTitle", { account: row.signIn.account });
   // The line sits inside a sentence that adds its own full stop. A title that names the work already says it.
-  const task = words.namesWork ? null : ((workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null);
+  // A sign-in has no task, so its line is what the team does with the account.
+  const line = row.kind === "signIn" ? row.signIn.purpose : words.namesWork ? null : (workProduct?.title ?? words.line);
+  const task = line?.replace(/[.\s]+$/u, "") ?? null;
   const sub =
     row.kind === "rule"
       ? row.rule.offers.length > 0
@@ -85,8 +89,8 @@ export function NextAction({
         : row.functionName
           ? t("nextSub", { task, fn: row.functionName, age })
           : t("nextSubNoFunction", { task, age });
-  const href = row.kind === "request" ? waitingHref(slug, row.request) : waitingRuleHref(slug, row.rule);
-  const action = row.kind === "rule" ? (row.rule.offers.length > 0 ? tw("seeRule") : t("nextDecide")) : waitingAction(tw, row.request, workProduct);
+  const href = row.kind === "request" ? waitingHref(slug, row.request) : row.kind === "rule" ? waitingRuleHref(slug, row.rule) : waitingSignInHref(slug, row.signIn);
+  const action = row.kind === "rule" ? (row.rule.offers.length > 0 ? tw("seeRule") : t("nextDecide")) : row.kind === "signIn" ? tw("verbSignIn") : waitingAction(tw, row.request, workProduct);
   return (
     <div data-testid="next-action" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
       <div className="flex min-w-0 items-center gap-4">

@@ -33,6 +33,17 @@ describe("OverviewPage", () => {
     expect(within(band).getByRole("link", { name: "Open Waiting on you" })).toHaveAttribute("href", "/c/acme/waiting");
   });
 
+  it("names a sign-in as Next for you when only a sign-in waits, and does not count it as a thing to answer", async () => {
+    const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };
+    render(overview({ waitingCount: 1, oldestWaitingSince: signIn.since }), [waitingGroup({ questions: [], signIns: [signIn] })]);
+    const band = await screen.findByRole("region", { name: "Waiting on you" });
+    const next = await within(band).findByTestId("next-action");
+    expect(next).toHaveTextContent("Sign in to YouTube channel @example");
+    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/c/acme/connectors#access-request-${signIn.id}`);
+    expect(within(band).getByText(/^The oldest has waited \d+ days?\.$/)).toBeInTheDocument();
+    expect(within(band).queryByText(/to answer/)).toBeNull();
+  });
+
   it("says plainly when nothing waits, and shows no Next for you", async () => {
     render(overview({ waitingCount: 0, oldestWaitingSince: null, teams: [overviewTeam({ waitingCount: 0, oldestWaitingSince: null })] }), []);
     const band = await screen.findByRole("region", { name: "Waiting on you" });

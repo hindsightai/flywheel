@@ -109,6 +109,18 @@ describe("TeamDashboard", () => {
     expect(within(next).getByRole("link", { name: "1 more waits on you" })).toBeInTheDocument();
   });
 
+  /** The first run of a real lead, 2026-11-30: the lead asked for a sign-in, and Home said "Waits on you" above "Nothing waits on you". */
+  it("names a sign-in an agent asked for as the next thing to do, and does not say that nothing waits", async () => {
+    const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };
+    render({ groups: [waitingGroup({ questions: [], signIns: [signIn] })] });
+    const next = await screen.findByTestId("next-action");
+    expect(next).toHaveTextContent("Sign in to YouTube channel @example");
+    expect(next).toHaveTextContent("The team uploads to the channel.");
+    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/c/acme/connectors#access-request-${signIn.id}`);
+    expect(screen.queryByTestId("nothing-waits")).toBeNull();
+    expect(screen.queryByText("Nothing waits on you")).toBeNull();
+  });
+
   /** When nothing waits, the first block says so in one plain line. */
   it("says that nothing waits on you when the queue is empty", async () => {
     render({ groups: [] });
