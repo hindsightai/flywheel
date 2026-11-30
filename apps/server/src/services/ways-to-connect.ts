@@ -1,21 +1,13 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsight-os/db";
 import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
+import { loginAnswers, loginHolds } from "./saved-login-answers";
 
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
 const BY_IDENTITY = new Map(ALL.map((entry) => [entry.identity, entry]));
 const AGGREGATORS: readonly ConnectAggregator[] = ["composio", "arcade"];
-
-const originOf = (url: string | null | undefined): string | null => {
-  if (!url) return null;
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-};
 
 const toolkitKey = (provider: string, toolkit: string): string => `${provider}:${toolkit.toLowerCase()}`;
 
@@ -24,7 +16,8 @@ interface Held {
   direct: Map<string, string>;
   /** By provider and toolkit, as `composio:youtube`. Two aggregators may name a toolkit the same way. */
   toolkits: Map<string, string>;
-  logins: Map<string, string>;
+  /** The saved logins that hold a session. */
+  logins: Array<{ id: string; connectionId: string; origins: string[] }>;
   aggregators: Set<string>;
 }
 
@@ -38,18 +31,16 @@ async function heldBy(db: Executor, companyId: string): Promise<Held> {
       .innerJoin(toolConnections, eq(toolConnections.id, connectorAppSnapshots.connectionId))
       .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
       .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.status, "connected"))),
-    // A saved login connects only once it holds a session. The sign-in makes the row first, empty, and a check marks
-    // a lapsed one `needs_sign_in`. Neither signs the team in.
     db
-      .select({ origins: browserIdentities.origins, connectionId: browserIdentities.connectionId })
+      .select({ id: browserIdentities.id, origins: browserIdentities.origins, connectionId: browserIdentities.connectionId, hasState: browserIdentities.hasState, status: browserIdentities.status })
       .from(browserIdentities)
-      .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.hasState, true), ne(browserIdentities.status, "needs_sign_in"))),
+      .where(eq(browserIdentities.companyId, companyId)),
     db.select({ provider: aggregatorAccounts.provider }).from(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.status, "connected"))),
   ]);
   return {
     direct: new Map(direct.map((row) => [connectorIdentity(row.name), row.id])),
     toolkits: new Map(snapshots.map((row) => [toolkitKey(row.provider, row.toolkit), row.connectionId])),
-    logins: new Map(logins.flatMap((row) => row.origins.map((origin) => [originOf(origin) ?? origin, row.connectionId] as const))),
+    logins: logins.filter(loginHolds),
     aggregators: new Set(accounts.map((row) => row.provider)),
   };
 }
@@ -65,8 +56,9 @@ function waysOf(entry: ConnectorDefinition, held: Held): ToolWays {
     const connectionId = toolkit ? held.toolkits.get(toolkitKey(provider, toolkit)) : undefined;
     if (connectionId) ways.push({ kind: "connected", through: provider, connectionId });
   }
-  const login = held.logins.get(originOf(entry.signInUrl) ?? "");
-  if (login) ways.push({ kind: "connected", through: "browser", connectionId: login });
+  // The same rule answers a request for this tool.
+  const login = held.logins.find((row) => loginAnswers(row, { identityId: null, origins: [], identity: entry.identity }));
+  if (login) ways.push({ kind: "connected", through: "browser", connectionId: login.connectionId });
   // An aggregator the tool is already connected through is not offered again.
   const through = new Set(ways.map((way) => (way.kind === "connected" ? way.through : null)));
   for (const provider of AGGREGATORS) if (entry.toolkits[provider] && !through.has(provider)) ways.push({ kind: "aggregator", provider, held: held.aggregators.has(provider) });

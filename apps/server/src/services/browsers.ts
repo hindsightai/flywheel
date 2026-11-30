@@ -84,10 +84,10 @@ export interface BrowserServiceDeps {
    */
   publicUrl?: string | undefined;
   /**
-   * A saved login a check found signed in answers the asks for its sites, as the person's Save does. The access
+   * A saved login a check found signed in answers the requests it covers, as the person's Save does. The access
    * requests are built after this service, so app.ts sets `note` once both exist.
    */
-  signedIn?: { note?: (companyId: string, connectionId: string, origins: readonly string[]) => Promise<unknown> } | undefined;
+  signedIn?: { note?: (companyId: string, login: { id: string; connectionId: string; origins: readonly string[] }) => Promise<unknown> } | undefined;
   /** Part E, Task E5: how long a start at the browser limit waits for a browser to close. Tests set 0. */
   limitWaitMs?: number | undefined;
 }
@@ -776,7 +776,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     for (const row of rows.filter((r) => r.origins.some((o) => originOrNull(o) === origin))) {
       await writeBack(s, handle, row);
       const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id)).returning();
-      if (updated) await deps.signedIn?.note?.(s.companyId, s.connectionId, updated.origins);
+      if (updated) await deps.signedIn?.note?.(s.companyId, updated);
       log.info("a saved login holds again: a browser showed its site signed in", { companyId: s.companyId, identityId: row.id, origin });
     }
   }
@@ -1947,7 +1947,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const now = new Date();
       const [updated] = await db.update(browserIdentities).set({ status: verdict.status, statusDetail: verdict.detail, lastCheckedAt: now, ...(verdict.status === "signed_in" ? { lastSavedAt: now } : {}), updatedAt: now }).where(eq(browserIdentities.id, id)).returning();
       // A login that now holds answers the asks that waited on it, as the person's Save does.
-      if (verdict.status === "signed_in" && row.status !== "signed_in") await deps.signedIn?.note?.(companyId, connectionId, updated!.origins);
+      if (verdict.status === "signed_in" && row.status !== "signed_in") await deps.signedIn?.note?.(companyId, updated!);
       return identityView(updated!);
     },
     /** A browser for a person to sign in with, on the company's sign-in task, already at the site. */

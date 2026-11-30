@@ -969,7 +969,10 @@ describe("the Boss signs in to an account the team asked for", () => {
     const answered = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id);
     expect(answered).toMatchObject({ status: "connected", connectionId: connection.id });
 
-    // A second ask for the same site signs in to the login that exists rather than making a second one.
+    // A second ask for the same site is refused while the login holds: the account is connected already.
+    await expect(askFor(companyId, "YouTube analytics", ["https://studio.youtube.com/analytics"])).rejects.toThrow('YouTube analytics is already connected. The saved login "YouTube Studio"');
+    // Once the login needs a sign-in, the ask signs in to the login that exists rather than making a second one.
+    await ctx.db.update(browserIdentities).set({ status: "needs_sign_in" }).where(eq(browserIdentities.id, where.identityId));
     const again = await askFor(companyId, "YouTube analytics", ["https://studio.youtube.com/analytics"]);
     const second = await signIn(companyId, again.id);
     expect(second.status).toBe(200);
@@ -1203,6 +1206,37 @@ describe("the Boss signs in to an account the team asked for", () => {
     const order = chromium.state.commands.map((c) => c.method);
     expect(order.indexOf("Network.setCookies")).toBeLessThan(order.indexOf("Page.navigate"));
     expect(chromium.state.cookies.map((c) => c.value)).toContain("yt-secret");
+  });
+
+  /**
+   * 2026-11-30: the lead asked for "YouTube sign-in that manages the channel @generatedgeniusai" with the tool youtube
+   * and the site studio.youtube.com. The web sent the sign-in page of YouTube, accounts.google.com. The person signed
+   * in and pressed I have signed in two times. The request stayed in Waiting on you.
+   */
+  it("I have signed in answers a request for a tool when the person signed in on the sign-in page of that tool", async () => {
+    const account = "YouTube sign-in that manages the channel @generatedgeniusai";
+    const ask = await ctx.services.accessRequests.raise(companyId, { account, purpose: "The Publisher uploads the videos", origins: ["https://studio.youtube.com"], identity: "youtube" }, { kind: "agent", id: agent.id });
+    const where = await (await signIn(companyId, ask.id, { url: "https://accounts.google.com" })).json();
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${where.identityId}`, { name: "Google" });
+    const login = async () => (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId)!;
+    expect(await login()).toMatchObject({ name: "Google", origins: ["https://accounts.google.com"] });
+    const [row] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+    expect(row).toMatchObject({ status: "pending", identityId: where.identityId, identity: "youtube", origins: ["https://studio.youtube.com"], taskId: null });
+
+    chromium.state.url = "https://myaccount.google.com/";
+    chromium.state.account = true;
+    chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
+    const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
+    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
+    expect(await login()).toMatchObject({ status: "signed_in", hasState: true, statusDetail: "The boss signed in, and the page showed an account" });
+    expect((await ctx.services.waysToConnect.waysFor(companyId, "youtube")).ways).toContainEqual({ kind: "connected", through: "browser", connectionId: connection.id });
+
+    const [after] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+    expect(after).toMatchObject({ status: "connected", connectionId: connection.id });
+    const waiting = await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text();
+    expect(waiting).not.toContain(account);
+    const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).text();
+    expect(inbox).not.toContain(account);
   });
 
   it("closes the connect task the ask names, and closes a declined one as skipped", async () => {

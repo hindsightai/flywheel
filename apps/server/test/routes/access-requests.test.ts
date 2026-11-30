@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { accessRequests, browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView } from "@hindsight-os/shared";
 import { asAgent, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -384,5 +384,141 @@ describe("an ask that names a tool or a kind", () => {
     await aSavedLogin(company.id, "HubSpot", ["https://app.hubspot.com"]);
     await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com"] });
     expect((await firstRequest(company.id)).sameLogin).toBeNull();
+  });
+});
+
+/**
+ * 2026-11-30: the lead asked for YouTube with the tool youtube and the site studio.youtube.com. The person signed in
+ * at accounts.google.com, the sign-in page of YouTube. The Connectors page said YouTube was connected through the
+ * browser, and the request stayed in Waiting on you.
+ */
+describe("a saved login that holds answers a request", () => {
+  const ACCOUNT = "YouTube sign-in that manages the channel @generatedgeniusai";
+  const YOUTUBE = { account: ACCOUNT, purpose: "The Publisher uploads the videos.", origins: ["https://studio.youtube.com"], identity: "youtube" };
+  const SIGNED_IN_AT = new Date("2026-11-30T19:13:10.000Z");
+
+  /** The Google login of the browser connection, inserted straight in. It holds a session unless the test says no. */
+  async function aGoogleLogin(companyId: string, state: Partial<typeof browserIdentities.$inferInsert> = {}): Promise<{ connectionId: string; identityId: string }> {
+    const connectionId = await aConnectionNamed(companyId, "Browser", "https://api.browser-use.com/api/v4");
+    const identityId = newId();
+    await ctx.db.insert(browserIdentities).values({
+      id: identityId,
+      companyId,
+      connectionId,
+      name: "Google",
+      origins: ["https://accounts.google.com"],
+      checkUrl: "https://accounts.google.com/",
+      device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+      hasState: true,
+      status: "signed_in",
+      statusDetail: "The boss signed in, and the page showed an account",
+      lastSavedAt: SIGNED_IN_AT,
+      lastCheckedAt: SIGNED_IN_AT,
+      ...state,
+    });
+    return { connectionId, identityId };
+  }
+  /** A request that waits, inserted straight in, as a release before this one left it. */
+  async function aWaitingRequest(companyId: string, agentId: string, row: Partial<typeof accessRequests.$inferInsert> = {}): Promise<string> {
+    const id = newId();
+    await ctx.db.insert(accessRequests).values({ id, companyId, account: ACCOUNT, purpose: YOUTUBE.purpose, origins: YOUTUBE.origins, identity: "youtube", requestedByKind: "agent", requestedById: agentId, status: "pending", ...row });
+    return id;
+  }
+  const rowOf = async (id: string) => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id)))[0]!;
+  const waitingText = async (companyId: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text();
+
+  it("closes the request of the live install when the person reads Waiting on you, one time", async () => {
+    const { company, agent } = await anAgentWhoMayAsk();
+    const { connectionId, identityId } = await aGoogleLogin(company.id);
+    const id = await aWaitingRequest(company.id, agent.id, { identityId });
+
+    expect(await waitingText(company.id)).not.toContain(ACCOUNT);
+    const closed = await rowOf(id);
+    expect(closed).toMatchObject({ status: "connected", connectionId, decidedByKind: "system" });
+    expect(await waitingText(company.id)).not.toContain(ACCOUNT);
+    expect((await rowOf(id)).decidedAt).toEqual(closed.decidedAt);
+  });
+
+  it("closes the request when the person reads the inbox, and when the person reads the Connectors page", async () => {
+    const { company, agent } = await anAgentWhoMayAsk();
+    const { connectionId } = await aGoogleLogin(company.id);
+    const first = await aWaitingRequest(company.id, agent.id);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).text()).not.toContain(ACCOUNT);
+    expect(await rowOf(first)).toMatchObject({ status: "connected", connectionId });
+
+    const second = await aWaitingRequest(company.id, agent.id);
+    const items = ((await (await view(company.id)).json()) as AccessRequestView).items;
+    expect(items.find((item) => item.id === second)).toMatchObject({ status: "connected", connectionId });
+  });
+
+  it("tells the agent on its own read that the request is connected", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const { connectionId } = await aGoogleLogin(company.id);
+    const id = await aWaitingRequest(company.id, agent.id);
+    const items = ((await (await mine(token)).json()) as { items: AccessRequest[] }).items;
+    expect(items.find((item) => item.id === id)).toMatchObject({ status: "connected", connectionId });
+  });
+
+  it("answers by each of three matches: the saved login of the request, a site of the request, the sign-in page of the tool", async () => {
+    const { company, agent } = await anAgentWhoMayAsk();
+    const { identityId } = await aGoogleLogin(company.id);
+    const byLogin = await aWaitingRequest(company.id, agent.id, { account: "By login", identity: null, origins: ["https://studio.youtube.com"], identityId });
+    const bySite = await aWaitingRequest(company.id, agent.id, { account: "By site", identity: null, origins: ["https://accounts.google.com/signin"] });
+    const byTool = await aWaitingRequest(company.id, agent.id, { account: "By tool", identity: "youtube", origins: [] });
+    const other = await aWaitingRequest(company.id, agent.id, { account: "Other site", identity: "slack", origins: ["https://app.slack.com"] });
+    await waitingText(company.id);
+    for (const id of [byLogin, bySite, byTool]) expect(await rowOf(id)).toMatchObject({ status: "connected" });
+    expect(await rowOf(other)).toMatchObject({ status: "pending" });
+  });
+
+  it("leaves a request for a kind of tool to the person, who picks the tool", async () => {
+    const { company, agent } = await anAgentWhoMayAsk();
+    await aGoogleLogin(company.id);
+    const id = await aWaitingRequest(company.id, agent.id, { account: "A video host", identity: null, kind: "video-hosting", origins: [] });
+    expect(await waitingText(company.id)).toContain("A video host");
+    expect(await rowOf(id)).toMatchObject({ status: "pending" });
+  });
+
+  it("leaves the request when the saved login needs a sign-in, and when it holds no session yet", async () => {
+    const { company, agent } = await anAgentWhoMayAsk();
+    await aGoogleLogin(company.id, { status: "needs_sign_in" });
+    const id = await aWaitingRequest(company.id, agent.id);
+    expect(await waitingText(company.id)).toContain(ACCOUNT);
+    expect(await rowOf(id)).toMatchObject({ status: "pending" });
+
+    const next = await anAgentWhoMayAsk({ name: "Second", slug: "second" });
+    await aGoogleLogin(next.company.id, { hasState: false, status: "unknown" });
+    const empty = await aWaitingRequest(next.company.id, next.agent.id);
+    expect(await waitingText(next.company.id)).toContain(ACCOUNT);
+    expect(await rowOf(empty)).toMatchObject({ status: "pending" });
+  });
+
+  it("refuses request_access for a tool that a saved login already signs in, and says what the agent does next", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    await aGoogleLogin(company.id);
+    const refused = await ask(token, YOUTUBE);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toBe(
+      `${ACCOUNT} is already connected. The saved login "Google" on the connection "Browser" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and do the work. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question exactly what is wrong.`,
+    );
+    expect(await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, company.id))).toHaveLength(0);
+  });
+
+  it("refuses request_access for a site that a saved login already signs in, and takes one for another site", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    await aGoogleLogin(company.id);
+    const refused = await ask(token, { account: "Google", purpose: "Read the mail.", origins: ["https://accounts.google.com/signin"] });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("Google is already connected.");
+    expect((await ask(token, { account: "Slack", purpose: "Post the report.", origins: ["https://app.slack.com"], identity: "slack" })).status).toBe(201);
+  });
+
+  it("closes a request that waits and refuses the next one, when the agent asks again for the same account", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    await aGoogleLogin(company.id);
+    const id = await aWaitingRequest(company.id, agent.id);
+    const refused = await ask(token, YOUTUBE);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("is already connected.");
+    expect(await rowOf(id)).toMatchObject({ status: "connected" });
   });
 });

@@ -10,6 +10,7 @@ import {
 import {
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
+  SYSTEM_ACTOR,
   asksToReadTheWeb,
   skippedResolution,
   type AccessRequest,
@@ -28,6 +29,7 @@ import { findCompanyById } from "../repos/companies";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
+import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
 import type { WaysToConnectService } from "./ways-to-connect";
@@ -62,6 +64,16 @@ export interface AccessRequestDeps {
 /** An ask as a caller writes it. A solution's ask names no tool and no kind. */
 type AskInput = Omit<AccessRequestCreate, "identity" | "kind"> & Partial<Pick<AccessRequestCreate, "identity" | "kind">>;
 
+/**
+ * What an agent reads when it asks for an account that a saved login already signs in. The request would wait for a
+ * sign-in that the person already did.
+ */
+function alreadyConnected(account: string, login: SavedLogin, connectionName: string): string {
+  const sites = login.origins.join(", ");
+  const when = login.lastSavedAt ? ` The last sign-in was saved at ${login.lastSavedAt.toISOString()}.` : "";
+  return `${account} is already connected. The saved login "${login.name}" on the connection "${connectionName}" signs in at ${sites}.${when} Open the browser with that saved login and do the work. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question exactly what is wrong.`;
+}
+
 /** The last two labels of a host: `calendar.google.com` and `accounts.google.com` share `google.com`. */
 function accountDomainOf(origin: string): string | null {
   try {
@@ -74,7 +86,14 @@ function accountDomainOf(origin: string): string | null {
 /** The most sites one saved login holds. `BrowserIdentityPatch` in the shared schema has the same limit. */
 const MAX_LOGIN_SITES = 12;
 
-type SavedLogin = { id: string; name: string; connectionId: string; origins: string[] };
+type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null };
+
+/** The saved login a person finished a sign-in on. */
+export interface SignedInLogin {
+  id: string;
+  connectionId: string;
+  origins: readonly string[];
+}
 
 /**
  * A saved login whose sites share an account domain with an asked site, and that does not hold the asked site.
@@ -146,16 +165,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return row;
   }
 
-  /** A URL cut down to its origin, which is what a saved login is matched on. Null for anything that is not a URL. */
-  function originOf(url: string | null | undefined): string | null {
-    if (!url) return null;
-    try {
-      return new URL(url).origin;
-    } catch {
-      return null;
-    }
-  }
-
   /** One ask, written. The agent door and the solution both use this, so the row is shaped in one place. */
   async function insertWithin(
     executor: Executor,
@@ -195,9 +204,46 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   async function savedLogins(executor: Executor, companyId: string): Promise<SavedLogin[]> {
     return executor
-      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins })
+      .select({
+        id: browserIdentities.id,
+        name: browserIdentities.name,
+        connectionId: browserIdentities.connectionId,
+        origins: browserIdentities.origins,
+        hasState: browserIdentities.hasState,
+        status: browserIdentities.status,
+        lastSavedAt: browserIdentities.lastSavedAt,
+      })
       .from(browserIdentities)
       .where(eq(browserIdentities.companyId, companyId));
+  }
+
+  /**
+   * Each pending request that one of these saved logins answers closes as connected by the connection of that login.
+   * A request that somebody decided first keeps that decision.
+   */
+  async function answerWith(companyId: string, logins: readonly SignedInLogin[], by: Actor): Promise<AccessRequest[]> {
+    const answered: AccessRequest[] = [];
+    if (logins.length === 0) return answered;
+    for (const row of await repo.listPendingAccessRequests(db, companyId)) {
+      const login = logins.find((held) => loginAnswers(held, row));
+      if (!login) continue;
+      try {
+        answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
+      } catch (err) {
+        if (!(err instanceof ConflictError)) throw err;
+      }
+    }
+    return answered;
+  }
+
+  /**
+   * Closes each pending request that a saved login with a session already answers. Each read of the requests runs
+   * this first, so no page shows a request that waits beside a tool that the same page calls connected.
+   *
+   * On 2026-11-30 a request for YouTube waited while the saved login of its sign-in page was signed in.
+   */
+  async function answerHeld(companyId: string): Promise<void> {
+    await answerWith(companyId, (await savedLogins(db, companyId)).filter(loginHolds), SYSTEM_ACTOR);
   }
 
   /** The person's read of one ask: the ways to connect what it names, and the saved login question. */
@@ -223,6 +269,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * One open ask per sign-in site also. The site is the scheme and the host of a sign-in page. An install asks for
      * "Google" on a connect task, and a lead then asks for the same sign-in page under another name. The refusal
      * gives the request that waits and its task, so the agent waits for that request.
+     * An ask that a saved login with a session already answers is refused before those two. The refusal gives the
+     * saved login, and tells the agent to ask the boss a question when that sign-in cannot do the work.
      */
     async raise(
       companyId: string,
@@ -231,6 +279,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
+      const logins = (await savedLogins(db, companyId)).filter(loginHolds);
+      await answerWith(companyId, logins, SYSTEM_ACTOR);
+      const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
+      const held = logins.find((login) => loginAnswers(login, wanted));
+      if (held) {
+        const connection = await requireConnection(db, companyId, held.connectionId);
+        throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
+      }
       const existing = await repo.findPendingByAccount(
         db,
         companyId,
@@ -276,6 +332,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** Everything this company has asked for and where each stands, oldest first. */
     async list(companyId: string): Promise<AccessRequest[]> {
       await requireCompany(companyId);
+      await answerHeld(companyId);
       return (await repo.listAccessRequests(db, companyId)).map(
         repo.toAccessRequest,
       );
@@ -283,6 +340,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
     async pending(companyId: string): Promise<AccessRequest[]> {
+      await answerHeld(companyId);
       return (await repo.listPendingAccessRequests(db, companyId)).map(
         repo.toAccessRequest,
       );
@@ -291,6 +349,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
     async view(companyId: string): Promise<AccessRequestView> {
       await requireCompany(companyId);
+      await answerHeld(companyId);
       const [items, browser, logins] = await Promise.all([
         repo.listAccessRequests(db, companyId),
         browserConnectionId(companyId),
@@ -366,9 +425,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        */
       const existing =
         identities.find((identity) => identity.id === row.identityId) ??
-        identities.find((identity) =>
-          identity.origins.some((origin) => sites.includes(origin)),
-        );
+        identities.find((identity) => loginAnswers(identity, { identityId: null, origins: sites, identity: null }));
       const identity =
         existing ??
         (await deps.browsers.createIdentity(companyId, connectionId, {
@@ -426,43 +483,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     },
 
     /**
-     * A person signed in through a live browser, and the login covers these sites.
-     *
-     * Every pending ask for one of those sites is answered by that connection, in the same words as the button:
-     * the Chief reads "Connected X as Y" on her conversation and stops waiting. Without this the Boss signs in,
-     * sees it work, and the team still believes it has no account.
-     *
-     * A race loses to whoever decided first, which is the right answer: that ask already has one.
+     * A person finished a sign-in on a saved login. Each pending request that the login answers closes as connected
+     * by the connection of the login. Without this the person signs in, sees it work, and the team still waits.
      */
-    async noteSignedIn(
-      companyId: string,
-      connectionId: string,
-      origins: readonly string[],
-      by: Actor,
-    ): Promise<AccessRequest[]> {
-      const sites = new Set(
-        origins.flatMap((origin) => originOf(origin) ?? []),
-      );
-      if (sites.size === 0) return [];
-      const answered: AccessRequest[] = [];
-      for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-        if (!row.origins.some((origin) => sites.has(originOf(origin) ?? "")))
-          continue;
-        try {
-          answered.push(
-            await decideRequest(
-              companyId,
-              row.id,
-              { status: "connected", connectionId },
-              by,
-            ),
-          );
-        } catch (err) {
-          if (!(err instanceof ConflictError)) throw err;
-        }
-      }
-      return answered;
-    },
+    noteSignedIn: (companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> => answerWith(companyId, [login], by),
+
+    /** What the Waiting on you page runs before it reads the requests that wait. */
+    answerHeld,
   };
 
   async function decideRequest(

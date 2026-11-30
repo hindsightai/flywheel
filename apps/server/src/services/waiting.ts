@@ -6,12 +6,15 @@ import { listPendingAccessRequests } from "../repos/access-requests";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
+import type { AccessRequestService } from "./access-requests";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
 import { isOptionalRequest } from "./setup";
 import { offerCountsOf, withLiveOffers, withOffer } from "./rule-holds";
 
 export interface WaitingServiceDeps {
   db: Database;
+  /** Closes each sign-in request that a saved login already answers, before the queue reads the requests. */
+  accessRequests: Pick<AccessRequestService, "answerHeld">;
 }
 
 /**
@@ -194,6 +197,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
      */
     async list(companyId: string, now: Date = new Date()): Promise<WaitingQueue> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
+      await deps.accessRequests.answerHeld(companyId);
       const asked = await requests(companyId, now);
       const functions = await listFunctions(db, companyId);
       const proposed = await proposedRules(companyId, functions);

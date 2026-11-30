@@ -681,7 +681,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
-  browserSignedIn.note = (companyId, connectionId, origins) => accessRequests.noteSignedIn(companyId, connectionId, origins, SYSTEM_ACTOR);
+  browserSignedIn.note = (companyId, login) => accessRequests.noteSignedIn(companyId, login, SYSTEM_ACTOR);
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
@@ -707,7 +707,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
-  const waiting = createWaitingService({ db: deps.db });
+  const waiting = createWaitingService({ db: deps.db, accessRequests });
   /**
    * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a
    * solution writes both, so they are built before the solution service that writes through them.

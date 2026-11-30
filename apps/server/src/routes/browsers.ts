@@ -178,18 +178,17 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.saveLogin, async (c) => {
     const { companyId, id, browserId } = c.req.valid("param");
     const identity = await browsers.saveLogin(companyId, id, browserId, c.req.valid("json"));
-    // The person signed in, so an ask that was waiting on one of these sites is answered. The Chief is told in
-    // the same words the button uses, and stops waiting for an account that now works.
-    await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, await deps.currentActor(c));
+    // The person signed in, so each request that this saved login answers is connected.
+    await deps.accessRequests.noteSignedIn(companyId, identity, await deps.currentActor(c));
     return c.json(identity, 200);
   });
   app.openapi(r.signedIn, async (c) => {
     const { companyId, id, browserId } = c.req.valid("param");
     const { result, identity } = await browsers.confirmSignIn(companyId, id, browserId);
-    // The same answer the person's Save gave: an ask that waited on one of these sites is connected, and its task done.
+    // The same answer the person's Save gave: each request that this saved login answers is connected, and its task done.
     if (identity) {
       const actor = await deps.currentActor(c);
-      await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, actor);
+      await deps.accessRequests.noteSignedIn(companyId, identity, actor);
       /*
        * On 2026-11-25 the person signed in on MYORGA-1022 and pressed I have signed in. The Publisher had asked for the
        * sign-in as a question, so the task stayed blocked. Each open question on this task now gets the answer.
