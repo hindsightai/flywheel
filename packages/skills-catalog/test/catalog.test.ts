@@ -294,6 +294,38 @@ describe("the shipped skills", () => {
     });
   });
 
+  describe("reviewing-the-strategy", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "reviewing-the-strategy")!;
+    const body = () => skill().files[0]!.body;
+
+    it("teaches a routine check twice a week that most often changes nothing", () => {
+      expect(String(skill().frontmatter.version)).toBe("13");
+      expect(body()).toContain('The server opens "Review the strategy" for you about twice a week.');
+      expect(body()).toContain("most reviews end with nothing changed or with one small adjustment");
+      expect(body()).toContain("Only one review is open at a time.");
+      expect(body()).toContain("One low reading is no reason to change the strategy.");
+      expect(body()).toContain("An early reading is early.");
+      expect(body()).toContain("A larger change needs more evidence than a smaller one.");
+      expect(body()).toContain("send the boss nothing");
+      // The server opens the review on its time. The skill gives no other rhythm and no judgement of the server.
+      expect(body()).not.toMatch(/the time between reviews passed|28 days|on pace|behind/i);
+    });
+
+    it("gives the sizes of a response from the smallest, each with its tools", () => {
+      const sizes = body().slice(body().indexOf("## 4. Choose the smallest response that fits"), body().indexOf("## 5."));
+      const order = ["Change nothing.", "`schedule_work`", "`change_goal`", "`write_plan`"].map((text) => sizes.indexOf(text));
+      expect(order.every((at) => at >= 0)).toBe(true);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      for (const tool of ["read_north_star", "list_goals", "read_progress", "list_work_products", "get_work_product", "list_hypotheses", "decide_hypothesis", "list_deliverable_types", "change_scheduled_work", "decide_goal", "set_goal", "propose_hypothesis", "create_task", "ask_user_questions", "report_progress"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    it("supplies no answer an agent can copy, names no domain, and has no em dash", () => {
+      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|search)\b/i);
+      expect(body()).not.toContain("\u2014");
+    });
+  });
+
   describe("keeping-hypotheses", () => {
     const body = () => shippedSkills().find((skill) => skill.slug === "keeping-hypotheses")!.files[0]!.body;
 
@@ -854,8 +886,8 @@ describe("choosing-search-terms-from-evidence", () => {
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 7 and has a section for each part of a strategy", () => {
-    expect(skill().frontmatter.version).toBe("7");
+  it("is version 8 and has a section for each part of a strategy", () => {
+    expect(skill().frontmatter.version).toBe("8");
     const body = skill().files[0]!.body;
     for (const heading of ["Do the research first", "What the strategy has to settle", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Give each topic a content type", "Put the topics in order", "Decide how far ahead to plan", "Decide what happens to the pages the site has", "Decide the pace", "Plan the links", "Choose the numbers", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);

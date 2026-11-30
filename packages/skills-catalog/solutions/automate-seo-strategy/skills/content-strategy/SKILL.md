@@ -1,7 +1,7 @@
 ---
 name: content-strategy
 description: "Open this when you work out what a site should publish to be found in search, or when you review that. Read here what a content strategy has to settle, what is normal for each part and why, and how to find the answer that fits this site."
-version: 7
+version: 8
 tags: [solution, search, strategy]
 requires: []
 ---
@@ -147,10 +147,12 @@ A page goes through steps on its way to a result: search engines index it, they 
 
 ## Keep the strategy current
 
-Review the strategy once a month against the numbers. Read the clicks and the position of each page since the last
-review. Move topics up or down the list by what the numbers show. Judge new topics the same way as the others.
+The server opens a review of the strategy for the lead about twice a week. The skill `reviewing-the-strategy` gives
+the method. In each review, read the clicks and the position of each page since the last review. Most reviews change
+nothing. Move a topic up or down the list when several readings show the same direction. Judge new topics the same
+way as the others.
 
-Write what changed in the strategy and why. Give the figure behind each change.
+When the strategy changes, write what changed and why. Give the figure behind each change.
 
 The next pages come from the ordered list in the strategy and from the last revision of the document `ranked-terms`. Put 1 item on the
 schedule for each page. Give the item the search term as the field `search-term`.

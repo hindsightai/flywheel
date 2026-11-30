@@ -36,8 +36,8 @@
     "sha256": "9288b9b31737f3715d5e9307e4988fed571749d39c152eaf0437206da97ca251"
   },
   "content-strategy": {
-    "version": "7",
-    "sha256": "8e89e43f7cabe99615c17ecc23cacdc561e0e46419fdcf0052ef88738efa5810"
+    "version": "8",
+    "sha256": "5d20be4a1a5ad90f8b324e3671babd9bcb30b854a2b34884f36f0570411702d0"
   },
   "designing-and-animating-a-video": {
     "version": "6",
@@ -100,8 +100,8 @@
     "sha256": "c19824ad7427a80232f416ae1a63e4d66da75b07d8197e54707159576c8e3b8b"
   },
   "reviewing-the-strategy": {
-    "version": "12",
-    "sha256": "0f4a25b222d99a05ed96c1aee9e63a4bce58a3cf923d27fd5a54a355b8a9554f"
+    "version": "13",
+    "sha256": "da56823dc0495e2ad0c27071fd7e3a6cec14e7cf94da1f03c01401dca03ee62a"
   },
   "running-a-test-on-a-page": {
     "version": "3",
