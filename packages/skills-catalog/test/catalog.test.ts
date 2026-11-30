@@ -96,7 +96,7 @@ describe("the shipped skills", () => {
   /** 2026-11-30: a lead gave itself 2 research tasks. They started 2 more runs of the lead, and 2 runs wrote the same document 1 second apart. */
   it("teach the lead to research inside its own run before the plan, with no task for itself", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "researching-before-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("6");
+    expect(String(skill.frontmatter.version)).toBe("7");
     const body = skill.files[0]!.body;
     // The answers document quotes the catalog's description of the entry. The lead does not read it as a wish of the boss.
     expect(body).toContain("The description of the entry in that document is the catalog's text. The boss did not write it");
@@ -209,7 +209,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("18");
+      expect(String(skill().frontmatter.version)).toBe("19");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
       expect(body()).not.toContain("from your task, and the reason");
@@ -536,7 +536,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("17");
+    expect(String(asking.frontmatter.version)).toBe("18");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     // How to ask a question: when the work reaches a point only the boss can settle, 1 or 2 at a time, with options, and the work goes on.

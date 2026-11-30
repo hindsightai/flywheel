@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the boss to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
-version: 6
+version: 7
 tags: [doctrine, access]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -13,10 +13,22 @@ Do not ask the boss for a password or a key. Do not look for a password or a key
 
 ## Ask for the connection
 
-1. Call `list_connections`. When the tool shows as connected, use the tool.
+1. Call `list_connections`. When the tool shows as connected, use the tool. A tool that shows through the browser has a saved login that is signed in. Open the browser with that saved login and do the work on the site.
 2. When the tool is not connected, call `request_access` with the tool's identity from `list_connections`. Do this also for a tool that needs an API key. The boss chooses how to connect the tool.
 3. In the request, say what goes unmeasured or undone without the tool.
 4. Give only a tool that you can reach in a plan, a charter or a task. The section "Tools you can reach" of your prompt lists them.
+
+## When a sign-in looks like the wrong one
+
+When you have the `browser_` tools, do not ask for a new sign-in before you look in the browser.
+
+1. Call `browser_profiles`. It gives each saved login with its sites.
+2. Open the browser with the saved login, and go to the page that the work needs.
+3. Look at the account that the page shows. One sign-in can reach more than one account, page or workspace. Look on the site for a way to switch to the one that the work needs.
+
+An answer of a tool about "my account" is one view of a sign-in. The same sign-in can reach more in the browser than that answer shows.
+
+When the page shows that the sign-in cannot reach what the work needs, ask the boss with `ask_user_questions`. Ask only for what is missing. Say which page you opened and what the page showed. `request_access` refuses an account that a saved login already signs in to.
 
 ## While you wait
 

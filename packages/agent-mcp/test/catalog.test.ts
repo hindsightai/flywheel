@@ -701,6 +701,10 @@ describe("tool catalog", () => {
     expect(Object.keys(ask.input).sort()).toEqual(["account", "identity", "kind", "origins", "purpose"]);
     expect(ask.description).toMatch(/account the team needs/i);
     expect(ask.description).toMatch(/request_credential/);
+    // 2026-11-30: a lead asked for a new sign-in and never opened the browser with the saved login.
+    expect(ask.description).toContain("The page in the browser shows what that sign-in reaches.");
+    expect(ask.description).toContain("The boss expects an ask only for what that page shows is missing.");
+    expect(ask.description).toContain("purpose also says which page the browser opened and what the page showed");
     expect(ask.description).not.toMatch(/YouTube|Stripe|Studio/);
     expect(ask.description).toMatch(/identity/);
     expect(ask.description).toMatch(/kind/);

@@ -1,7 +1,7 @@
 ---
 name: researching-before-the-plan
 description: "Open this when you lead a business function that has no accepted plan yet. Read here how to find out what the boss wants and what already works, before you plan anything."
-version: 6
+version: 7
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -39,8 +39,23 @@ Until the boss accepts the plan, you have no team. No other agent can take a res
 Ask yourself what you'd want to know before betting your own money on a plan for this. Write those things down. Then sort each one:
 
 - Only the boss knows it. That becomes a question for the boss, later. The skill `asking-the-person-to-answer-or-approve` says how to ask it.
-- The boss's own data shows it: their existing accounts, their past work, their numbers. Go and read it.
+- The boss's own data shows it: their existing accounts, their past work, their numbers. Go and read it. The next section says how to read a page that needs a sign-in.
 - The outside world shows it. Research it in this run.
+
+## When a page shows little, open it in the browser
+
+A plain read of a page often comes back empty, blocked or thin. Many sites build the page in the browser, or show the content only to a visitor who is signed in. An empty read doesn't tell you what is on the page. Open the page in the browser before you conclude anything from it.
+
+- Call `list_connections`. When the organization has a browser, you have the `browser_` tools. Open the page with `browser_start` and read it there.
+- Call `browser_profiles`. It lists the saved logins of the organization, each with its sites. A saved login is the boss's own sign-in to a site, kept so that the team can open the site as the boss.
+- When a saved login signs in to the site, or to the account that the site uses for its sign-in, open the browser with that saved login. Give its id to `browser_start`.
+- Read the boss's own account pages this way before you conclude anything about them. The pages behind the sign-in hold the boss's own numbers and settings.
+- One sign-in often reaches more than one account, page or workspace. Look at which one the page shows. When it isn't the one the boss gave, look on the site for a way to switch before you decide that the sign-in is wrong.
+- An answer of a data tool about the boss's account is one view of the sign-in. The signed-in page can show more. Check the answer against the page.
+
+Say in your findings which pages you read signed in, which you read publicly, and which you couldn't read. Give the saved login for each page that you read signed in.
+
+When the organization has no browser, or no saved login reaches the page, write that in the findings. The skill `asking-the-person-to-connect-a-tool` says how to ask for the sign-in.
 
 ## Take a quick first look
 

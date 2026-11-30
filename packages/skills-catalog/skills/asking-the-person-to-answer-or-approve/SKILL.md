@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 17
+version: 18
 tags: [doctrine]
 builtIn: true
 ---
@@ -15,6 +15,18 @@ Read the thread of the task. When the thread has the answer, do not ask.
 Read the document "What the boss told the team" of your business function. The section "Your business function" of your prompt lists the documents. When the document has the answer, do not ask.
 
 The section "The work product" of your prompt gives the version that the boss approved. When that version is the current version, do the stage. Do not ask the boss to approve, upload or publish it again. When a rule still holds an act, the server asks the boss itself.
+
+## Before you ask for a sign-in, or say that a sign-in is the wrong one
+
+Look first with what the team has.
+
+1. Call `list_connections`. It gives each tool that you can reach, and whether a saved login signs in to it through the browser.
+2. When you have the `browser_` tools, call `browser_profiles`. It gives each saved login with its sites. Open the browser with the saved login, and go to the page that the work needs.
+3. Look at the account that the page shows. One sign-in can reach more than one account, page or workspace. When the page shows another one than the work needs, look on the site for a way to switch.
+
+An answer of a tool about "my account" is one view of a sign-in. The same sign-in can reach more in the browser than that answer shows. Do not conclude from that answer alone that the sign-in is the wrong one.
+
+Ask only for what the look showed is missing. Say in the question which page you opened and what the page showed.
 
 ## When to ask a question
 
