@@ -706,6 +706,8 @@ describe("tool catalog", () => {
     // 2026-11-30: a saved login closed a request for an account that the login could not reach, and each further ask was refused.
     expect(ask.description).toContain("Give seenInBrowser when a saved login already signs in to the site: which page the browser opened with that saved login, and what the page showed.");
     expect(ask.description).toContain("With seenInBrowser, the ask goes to the boss");
+    expect(ask.description).toContain("The boss closes an ask with a finished sign-in, with another way to connect, or with a no.");
+    expect(ask.description).toContain("When it does not, a new ask with seenInBrowser goes to the boss.");
     expect(ask.description).not.toMatch(/YouTube|Stripe|Studio/);
     expect(ask.description).toMatch(/identity/);
     expect(ask.description).toMatch(/kind/);
