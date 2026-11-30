@@ -417,6 +417,59 @@ describe("the places where the boss writes", () => {
     expect(await until(() => leadTasks(`verdict:${task.id}:r1`), (list) => list.length > 0)).toHaveLength(1);
   });
 
+  const question = (allowOther: boolean) =>
+    InteractionCreate.parse({ kind: "questions", title: "Which one?", payload: { questions: [{ id: "q", prompt: "Which one?", selectionMode: "single", required: true, allowOther, options: [{ id: "a", label: "One" }, { id: "b", label: "Two" }] }] } });
+
+  it.each([
+    ["the team lead", () => lead.id],
+    ["another agent", () => writer.id],
+  ])("an answer in typed words to a question that %s asked goes to the agent that has the task: the router sorts nothing and opens no task", async (_who, asker) => {
+    answer("this-work", 0.7);
+    const task = await aTask(asker());
+    const asked = await ctx.services.interactions.ask(companyId, asker(), task.id, null, question(true));
+    await ctx.services.interactions.respond(companyId, asked.id, { answers: [{ questionId: "q", optionIds: [], otherText: "Note twenty-five." }] }, { kind: "user", id: ctx.operator.id });
+    await router().route({ companyId, sourceId: `answer:${asked.id}` });
+    await router().idle();
+    expect(await decisionsOf(`answer:${asked.id}`)).toEqual([]);
+    expect(await leadTasks()).toEqual([]);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.taskId, task.id)));
+    expect(wakes.map((wake) => [wake.agentId, wake.reason])).toEqual([[asker(), "question_answered"]]);
+  });
+
+  it("an answer in typed words to a question that the team lead asked on the task of another agent opens no task for the lead", async () => {
+    answer("this-work", 0.68);
+    const task = await aTask();
+    const asked = await ctx.services.interactions.ask(companyId, lead.id, task.id, null, question(true));
+    await ctx.services.interactions.respond(companyId, asked.id, { answers: [{ questionId: "q", optionIds: [], otherText: "Note twenty-six." }] }, { kind: "user", id: ctx.operator.id });
+    await router().route({ companyId, sourceId: `answer:${asked.id}` });
+    await router().idle();
+    expect(await decisionsOf(`answer:${asked.id}`)).toEqual([]);
+    expect(await leadTasks()).toEqual([]);
+  });
+
+  it("a comment of the boss on a task of the team lead wakes the lead on that task: the router sorts nothing and opens no task", async () => {
+    answer("general");
+    const task = await aTask(lead.id);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Note twenty-seven." });
+    expect(res.status).toBe(201);
+    const sourceId = `comment:${((await res.json()) as { id: string }).id}`;
+    await router().route({ companyId, sourceId });
+    await router().idle();
+    expect(await decisionsOf(sourceId)).toEqual([]);
+    expect(await leadTasks()).toEqual([]);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, lead.id)));
+    expect(wakes.map((wake) => [wake.taskId, wake.reason, (wake.payload as { commentIds?: string[] }).commentIds])).toEqual([[task.id, "commented", [sourceId.slice("comment:".length)]]]);
+  });
+
+  it("a comment of the boss on a task of another agent goes through route", async () => {
+    answer("general");
+    const task = await aTask();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Note twenty-eight." });
+    expect(res.status).toBe(201);
+    const sourceId = `comment:${((await res.json()) as { id: string }).id}`;
+    expect(await until(() => leadTasks(sourceId), (list) => list.length > 0)).toHaveLength(1);
+  });
+
   it("an answer with no words of the boss is no note: the router sorts nothing and opens nothing", async () => {
     answer("general");
     const task = await aTask();

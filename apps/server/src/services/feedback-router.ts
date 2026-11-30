@@ -16,10 +16,11 @@ import type { Fact } from "./triggered-tasks";
  * The router reads the outcome of D1. The outcome is `decided` when the confidence of the answer is at or above the
  * threshold of D1 in the thresholds file. Each other outcome gives no sure answer. The router knows 2 kinds of note.
  *
- * - A note about work that exists: a comment, a verdict or an answer. It stays on its task only when D1 decides
- *   `this-work`. Each other result opens one task for the lead of the note's function.
- *   A change that the person asks on a request of that lead is not sorted. The lead is woken with the note, and
- *   opens no second task for it.
+ * - A note about work that exists: a comment, a verdict or an answer to a question of the server. It stays on its
+ *   task only when D1 decides `this-work`. Each other result opens one task for the lead of the note's function.
+ *   A change that the person asks on a request of that lead is not sorted, and neither is a comment on a task of
+ *   that lead. The lead is woken with the note, and opens no second task for it.
+ *   An answer to a question that an agent asked is no note. It goes to the agent that has the task.
  * - The brief of a task that the person opens. The task is the work, so the brief opens a task for the lead only
  *   when D1 decides `general`. Each other result does nothing more.
  *
@@ -51,6 +52,9 @@ const ANSWER_IN_WORDS: Record<NoteSort, string> = {
 
 /** True for the brief of a task that the person opens. Each other source is a note about work that exists. */
 const isBrief = (source: NoteSource) => source.sourceId.startsWith("brief:");
+
+/** True for a comment that the person writes on a task. */
+const isComment = (source: NoteSource) => source.sourceId.startsWith("comment:");
 
 const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -126,8 +130,11 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       if (!note) return;
       const task = await findTask(db, note.companyId, note.taskId);
       if (!task) throw new Error("The task of the note is gone.");
+      const leadId = await leadOfFunction(db, note.companyId, note.businessFunctionId);
       // The lead already has this note: the server woke the lead with it, to change the request the lead made.
-      if (note.sentBackTo && note.sentBackTo === (await leadOfFunction(db, note.companyId, note.businessFunctionId))) return;
+      if (note.sentBackTo && note.sentBackTo === leadId) return;
+      // The lead already has this note too: a comment on a task of the lead wakes the lead on that task with the comment.
+      if (isComment(note) && leadId && task.assigneeKind === "agent" && task.assigneeId === leadId) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       const toLead = isBrief(note) ? decided === "general" : decided !== "this-work";

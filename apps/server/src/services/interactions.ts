@@ -337,7 +337,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return repo.toTaskInteraction(updated);
     });
     const asked = answered as repo.InteractionRow | null;
-    // The router gets the answer. An answer with no words of the person is no note.
+    // The router gets the answer. It sorts only an answer in words to a question that the server asked.
     if (asked && by.kind === "user" && deps.notes) void deps.notes.route({ companyId, sourceId: `answer:${asked.id}` });
     return done;
   }

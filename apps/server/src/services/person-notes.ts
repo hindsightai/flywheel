@@ -13,7 +13,10 @@ import { speakerOf } from "./speaker";
 /** One note of the person. Its `sourceId` says where the person wrote it. */
 export interface NoteSource {
   companyId: string;
-  /** `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. */
+  /**
+   * `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. An answer is a note only when the
+   * server asked the question, such as a question of the install.
+   */
   sourceId: string;
 }
 
@@ -111,7 +114,8 @@ export function createPersonNotes(deps: { db: Database }) {
       found = { taskId: task.id, personId: task.createdById, text, at: task.createdAt };
     } else if (prefix === "answer") {
       const row = await findInteraction(db, companyId, id);
-      if (!row || row.kind === "approve" || row.resolvedByKind !== "user" || !row.resolvedById || !row.resolvedAt || !answerHasWords(row.result ?? {})) return null;
+      // An answer to a question that an agent asked is the answer to that question. The server wakes the agent with it.
+      if (!row || row.requestedByAgentId || row.kind === "approve" || row.resolvedByKind !== "user" || !row.resolvedById || !row.resolvedAt || !answerHasWords(row.result ?? {})) return null;
       found = { taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), at: row.resolvedAt };
     } else if (prefix === "verdict" && round?.startsWith("r")) {
       // The round counts every decision on the task's approve requests, oldest first.
