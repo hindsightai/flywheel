@@ -741,6 +741,13 @@ describe("the SEO entry", () => {
     expect(routine.purpose).toContain("as the next revision of the document ranked-terms");
   });
 
+  /** 2026-11-30: the charter of a lead told it to set a promise before the boss accepted the plan. The first task comes first. */
+  it.each(Object.keys(SOLUTIONS))("the charter of the lead of %s sets no promise and creates no routine before the plan is accepted", (key) => {
+    const charter = SOLUTIONS[key]!.roles.find((role) => role.lead)!.charter.replace(/\s+/g, " ");
+    expect(charter).not.toMatch(/before your first task|Before you call request_plan_approval|Before the plan, /);
+    if (/set_cadence/.test(charter)) expect(charter).toContain("Set no promise and create no routine before the boss accepts the plan.");
+  });
+
   /** The skill of the last stage holds what the Editor does with no tool for the site. */
   it("the charter of the Editor holds no method of the last stage", () => {
     const charter = findSolution("automate-seo-strategy")!.roles.find((role) => role.lead)!.charter;

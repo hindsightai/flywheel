@@ -22,7 +22,7 @@ Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy i
 2. Write the script by `writing-and-reviewing-a-video-script`: the planned length, one question and at most two ideas, beats with visual cues, a blank line at each beat break, the ending, and a source for every fact. Check your own facts. Every claim in the narration and the packaging must be in the fact sheet, and say no more than it does, hedges included. Find a source for anything else, or cut it.
 3. Write the packaging by `packaging.md`. A short video: the title, the alternates you considered, the choice in one line, the description with its `Sources:` line, and the hashtags. A long video: the upload text (the description with sources and chapters, the tags), and the moments that work as Shorts when the plan calls for them.
 4. Run the flow check (`writing-and-reviewing-a-video-script`, Flow: bridge every jump). List your results in your done comment.
-5. Write the script and the packaging into the deliverable with `write_deliverable`. Set `hook`, `story-format` and the planned `duration-seconds` with `update_work_product`.
+5. Write the script and the packaging into the deliverable with `write_deliverable`. Set `hook`, `story-format` and the planned `duration-seconds` with `update_work_product` (`choices-of-a-video.md`).
 6. Create the Producer's review task on the work product, then mark your task done (`stages-of-a-video.md`, Script).
 
 ## The build stage

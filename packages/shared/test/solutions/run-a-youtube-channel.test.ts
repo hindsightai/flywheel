@@ -142,6 +142,12 @@ describe("run a YouTube channel", () => {
     const charter = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter;
     expect(charter).toMatch(/set_cadence/);
     expect(charter).toMatch(/update_routine/);
+    // 2026-11-30: the Producer set a promise and read its role file before the plan. The first task comes first.
+    const flat = charter.replace(/\s+/g, " ");
+    expect(flat).toContain('Until the boss accepts the plan, follow your first task, "Write the plan".');
+    expect(flat).toContain("Set no promise and create no routine before the boss accepts the plan.");
+    expect(flat).toContain("After the boss accepts the plan, open references/role-producer.md");
+    expect(flat).not.toMatch(/before your first task|Before you call request_plan_approval|Start a new channel with/);
   });
 
   /**

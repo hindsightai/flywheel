@@ -1,12 +1,12 @@
 # Starting a channel
 
-The Producer starts the channel from what the boss told the team and from its own research. The plan holds what the Producer decided: the subject, the format, the pace. This file is the method, in order.
+The Producer starts the channel after the boss accepts the plan. The plan holds what the Producer decided from what the boss told the team and from its own research: the subject, the format, the pace. This file is the method, in order.
 
 Creating the channel, its handle and its verification are not steps for the boss. An agent with the business Google sign-in does them. Only the payout details are the boss's.
 
 ## 1. Check the concept
 
-Decide these in the first run, and write the answers in the plan.
+Check that the accepted plan answers each of these. Answer what the plan leaves open, and write the answer in the plan (`changing-the-plan`).
 
 - **The audience.** Who watches, and what they already watch. When the boss named no subject, the Researcher proposes a few subjects with a growing audience and the evidence for each, and the Producer picks one.
 - **The rules of the platform.** Check the subject against YouTube's Community Guidelines and its advertiser-friendly guidelines. A subject the guidelines limit earns less, or nothing.

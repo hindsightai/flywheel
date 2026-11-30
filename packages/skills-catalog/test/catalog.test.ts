@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("22");
+    expect(String(playbook.frontmatter.version)).toBe("23");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -725,6 +725,7 @@ describe("a solution's own skills", () => {
       "references/backing-up-a-published-video.md",
       "references/channel-file.md",
       "references/channel-registry.md",
+      "references/choices-of-a-video.md",
       "references/packaging.md",
       "references/role-editor.md",
       "references/role-producer.md",
@@ -749,6 +750,16 @@ describe("a solution's own skills", () => {
       expect(main, slug).toContain("Do not read a reference file with `get_skill`.");
     }
     for (const role of Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!.roles) expect(role.charter, role.key).not.toContain("get_skill");
+  });
+
+  /** 2026-11-30: the Producer read its role file before its first task, and set up what the plan decides. */
+  it("send the Producer to its first task until the plan is accepted", () => {
+    const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
+    const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
+    expect(fileOf("SKILL.md")).toContain('The Producer follows its first task, "Write the plan", until the boss accepts the plan, and opens its file after that.');
+    expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
+    expect(fileOf("references/starting-a-channel.md")).toContain("The Producer starts the channel after the boss accepts the plan.");
+    expect(fileOf("references/starting-a-channel.md")).not.toContain("in the first run");
   });
 
   /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */

@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 22
+version: 23
 tags: [solution, youtube]
 ---
 
@@ -17,7 +17,7 @@ This file holds what every role needs. The work of each role and of each situati
 
 Do not read a reference file with `get_skill`. `get_skill` returns every file of the skill in one result, and your harness can refuse a result of that size. Use `get_skill` only when your prompt gives no file for this skill.
 
-Read the file of your role before your first task, and again when your charter points to it.
+Read the file of your role before your first task, and again when your charter points to it. The Producer follows its first task, "Write the plan", until the boss accepts the plan, and opens its file after that.
 
 | Role | File |
 |---|---|
@@ -35,8 +35,9 @@ Open each other file in the situation it is for:
 | `references/packaging.md` | You write, check or publish a title, a description, hashtags or a thumbnail, change a published video, or plan a packaging test | Every role |
 | `references/style-rules.md` | You decide or change the channel's identity, look, sound or pace, or you check work against them | Producer, Editor, Reviewer |
 | `references/channel-registry.md` | You read or change the `targets` document: the cadence, the slots, the cap, the status or the budget | Producer, Publisher |
+| `references/choices-of-a-video.md` | You set or check the choice fields on the work product of a video, or you compare the numbers by a choice | Producer, Editor, Reviewer, Publisher |
 | `references/channel-file.md` | You write or change `videos/channel.json`, or a render stops because the channel has no name | Editor |
-| `references/starting-a-channel.md` | The channel is new: the concept check, the channel concept, the first video and creating the channel | Producer, Researcher, Publisher |
+| `references/starting-a-channel.md` | The boss accepted the plan and the channel is new: the concept check, the channel concept, the first video and creating the channel | Producer, Researcher, Publisher |
 | `references/backing-up-a-published-video.md` | A video is public and plays, and its project folder is not backed up yet | Publisher, Editor |
 
 ## The plan outranks this skill
@@ -82,26 +83,6 @@ Never clone the voice of a real person or a character.
 Each video's music is a score its Editor writes for that video (`SCORE` in `script.py`, `$VIDEO_ENGINE/README.md`, Written scores). It is in the channel's mood and on the video's beats, with its own key, tempo, instruments and motif. The engine's library styles (`MUSIC`) are only a fallback. The engine warns when a score's mood or instruments do not fit the channel, and when a score is too close to the channel's recent videos.
 
 Only music the engine makes. No copyrighted track.
-
-## The choices each video records
-
-The work product of a video has a field for each choice a channel may want to compare. The plan says which choices this channel compares now. A video records those, so the team can compare the numbers by each one. The server copies them onto each reading. A field the plan does not compare may stay empty.
-
-| Field | Who sets it | When |
-|---|---|---|
-| `topic` | the Producer, in the brief | at the script |
-| `hook` | the Editor | at the script |
-| `story-format` | the Editor | at the script |
-| `duration-seconds` | the Editor | at the build |
-| `look` | the Editor | at the build |
-| `narrator-voice` | the Editor, from `build/short-facts.txt` | at the build |
-| `music` | the Editor: the score's mood | at the build |
-| `editor-model` | the Editor: the model it runs on | at the build |
-| `thumbnail-style` | the Editor | when the video has a thumbnail |
-
-Set each one with `update_work_product`. Use a short value from the list the Producer keeps in the plan for each field, so videos group cleanly. A new value goes on the list first. A missing or wrong value is a note in a review, and the Editor fixes it. It never blocks a review on its own.
-
-The Publisher records each number it reads in Studio with `record_reading`, on the video's work product. Then `read_progress` with `choice` gives the median of each number for each value of that choice, with its sample size. `list_experiments` gives the medians of a running test.
 
 ## Exploring while the channel is new
 
