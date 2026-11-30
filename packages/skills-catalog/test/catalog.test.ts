@@ -277,7 +277,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("teaches what the north star says: the full picture of what the boss wants, with no finish line", () => {
-      expect(String(skill().frontmatter.version)).toBe("6");
+      expect(String(skill().frontmatter.version)).toBe("7");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       const says = part("## What it says");
       for (const line of [
@@ -296,11 +296,9 @@ describe("the shipped skills", () => {
       expect(body()).not.toMatch(/## The statement|## The body|20|Take out anything|cut it|no labels|why you wrote/i);
     });
 
-    it("says that the boss reads the statement and the body together as the north star, and the reason behind Why", () => {
+    it("gives the fields as version 3 did, with no section about the reason", () => {
       const send = part("## Send it and wait");
-      expect(send).toContain("Give the north star in one line as the statement, the rest as the body, the numbers in order, and the reason.");
-      expect(send).toContain('The boss reads the statement and the body together as the north star, and reads the reason behind "Why", so say in the reason where each part comes from and, when you send it again, what changed.');
-      expect(send).toContain("If you send it again while it waits, the new version replaces the one the boss sees.");
+      expect(send).toContain("Give the north star in one line as the statement, the rest as the body, the numbers in order, and the reason.\n");
       expect(body()).not.toMatch(/^## .*reason/im);
     });
 

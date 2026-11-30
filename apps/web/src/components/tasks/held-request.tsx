@@ -59,17 +59,6 @@ export function ownHeldRequest(requests: readonly TaskInteraction[]): TaskIntera
   return requests.find((request) => request.kind === "approve" && (request.payload as { closesTask?: unknown } | null)?.closesTask === true && heldRequestFacts(request.payload) !== null) ?? null;
 }
 
-/**
- * True when the task exists only for a proposal of the north star. The card of the request shows the whole proposal,
- * so the page shows no description of the task above it.
- */
-export function isNorthStarTask(requests: readonly TaskInteraction[]): boolean {
-  return requests.some((request) => {
-    const payload = request.payload as { closesTask?: unknown; effect?: { kind?: unknown } } | null;
-    return request.kind === "approve" && payload?.closesTask === true && payload.effect?.kind === "change_north_star";
-  });
-}
-
 /** The detail the server wrote on a request, or null. */
 export const detailOf = (request: TaskInteraction): string | null => {
   const detail = (request.payload as { detail?: unknown } | null)?.detail;

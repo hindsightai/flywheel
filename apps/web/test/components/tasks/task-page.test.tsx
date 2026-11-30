@@ -681,11 +681,8 @@ describe("TaskPage", () => {
       expect(within(card).getByTestId("approval-chain")).toHaveTextContent("You approve");
     });
 
-    /**
-     * 2026-11-30: the page of a first north star showed "The team proposes the first north star of YouTube channel."
-     * above the card under the name of the lead, and the title of the page again inside the card.
-     */
-    it("shows a proposal of the north star with no description of the task above it and no second title in the card on a wide window", async () => {
+    /** 2026-11-30: the page of a first north star showed the title of the page again inside the card. A description that a person wrote on the task still shows. */
+    it("shows a proposal of the north star with the description of its task above it and no second title in the card on a wide window", async () => {
       const title = "Set the north star: Site";
       const change = { statement: "More readers", body: "The boss wants readers who buy.", measureKeys: ["readers"] };
       const proposal = interaction({
@@ -700,13 +697,12 @@ describe("TaskPage", () => {
           subject: { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
         },
       });
-      mockFetch([...shared(), ...liveTask(taskDetail({ title, description: "The team proposes the first north star of Site." })), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [proposal] } }]);
+      mockFetch([...shared(), ...liveTask(taskDetail({ title, description: "Read my note on the second answer first." })), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [proposal] } }]);
       open();
       const card = await screen.findByRole("article", { name: title });
       expect(within(card).getByTestId("north-star-body")).toHaveTextContent("The boss wants readers who buy.");
       expect(within(card).getByRole("heading", { name: title })).toHaveClass("lg:hidden");
-      expect(screen.queryByTestId("task-description")).toBeNull();
-      expect(screen.queryByText(/The team proposes the first north star/)).toBeNull();
+      expect(await screen.findByTestId("task-description")).toHaveTextContent("Read my note on the second answer first.");
     });
 
     it("approves the request", async () => {

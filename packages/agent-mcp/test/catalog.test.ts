@@ -320,12 +320,10 @@ describe("tool catalog", () => {
     expect(propose.sideEffect).toBe("write");
     expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
-    // The boss reads the statement and the body as the north star and the reason behind "Why". A second call replaces what the boss sees.
+    // The description is the one from before 2026-11-30.
     expect(propose.description).toContain("Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null.");
-    expect(propose.description).toContain("The boss reads the statement and the body together as the north star.");
-    expect(propose.description).toContain('Give the reason: where each part of the north star comes from. The boss reads the reason behind "Why".');
-    expect(propose.description).toContain("A call while a proposal waits replaces the proposal that the boss sees, and the reason of that call says what changed.");
-    for (const words of ["one short sentence", "with no labels", "opens the body to read why", "3 sentences"]) expect(propose.description).not.toContain(words);
+    expect(propose.description).toContain("Give the reason in 3 sentences at most.");
+    for (const words of ["one short sentence", "with no labels", "opens the body to read why"]) expect(propose.description).not.toContain(words);
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];

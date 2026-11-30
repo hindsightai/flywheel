@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 6
+version: 7
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -71,11 +71,9 @@ The function has to declare each number before you can use it. Declare a missing
 
 ## Send it and wait
 
-Send it to the boss with `propose_north_star_change`. Give the north star in one line as the statement, the rest as the body, the numbers in order, and the reason. The boss reads the statement and the body together as the north star, and reads the reason behind "Why", so say in the reason where each part comes from and, when you send it again, what changed.
+Send it to the boss with `propose_north_star_change`. Give the north star in one line as the statement, the rest as the body, the numbers in order, and the reason.
 
 The boss approves it or sends it back with a note. You are woken either way. Keep researching while you wait, but don't write the plan until the boss has confirmed.
-
-If you send it again while it waits, the new version replaces the one the boss sees.
 
 If the boss sends it back, the note wins. Change what the note says and send it again with `propose_north_star_change`. Don't argue the point again later.
 

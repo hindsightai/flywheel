@@ -323,9 +323,8 @@ describe("InteractionCard", () => {
       const current = screen.getByTestId("north-star-current");
       expect(current).toHaveTextContent("The north star now");
       expect(current).toHaveTextContent("More views");
-      // The north star of today is its statement and its body. A short body shows in full with no button.
+      // The north star of today is its statement and its body.
       expect(within(current).getByTestId("north-star-current-body")).toHaveTextContent("Views of every video.");
-      expect(within(current).queryByRole("button", { name: "Show all" })).toBeNull();
       expect(within(within(current).getByRole("list", { name: "Measured by" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Views"]);
       expect(screen.getByTestId("north-star-proposed")).toHaveTextContent("The team proposes");
       expect(current.compareDocumentPosition(screen.getByTestId("north-star-statement")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -336,17 +335,14 @@ describe("InteractionCard", () => {
       await waitFor(() => expect(calls.find((c) => c.url === verb("request-change"))?.body).toEqual({ note: "The readers must be buyers." }));
     });
 
-    it("cuts a long body of the north star of today to a few lines, with Show all to read the rest", async () => {
-      const long = Array.from({ length: 12 }, (_, index) => `Sentence ${index + 1} of the body of the north star of today.`).join(" ");
-      open(proposal({ current: { statement: "More views", body: long, measures: [{ key: "views", name: "Views" }] } }), routes);
+    it("shows a long body of the north star of today in full, with no button to open it", () => {
+      const sentences = Array.from({ length: 12 }, (_, index) => `Sentence ${index + 1} of the body of the north star of today.`);
+      open(proposal({ current: { statement: "More views", body: sentences.join(" "), measures: [{ key: "views", name: "Views" }] } }), routes);
       const current = screen.getByTestId("north-star-current");
       const body = within(current).getByTestId("north-star-current-body");
-      expect(body).toHaveAttribute("data-cut", "true");
-      await userEvent.click(within(current).getByRole("button", { name: "Show all" }));
-      expect(body).toHaveAttribute("data-cut", "false");
-      expect(within(current).getByRole("button", { name: "Show less" })).toBeInTheDocument();
-      // The proposal itself is never cut.
-      expect(screen.getByTestId("north-star-body")).not.toHaveAttribute("data-cut");
+      for (const sentence of sentences) expect(body).toHaveTextContent(sentence);
+      expect(body.className).not.toMatch(/max-h|overflow-hidden|line-clamp/);
+      expect(within(current).queryByRole("button")).toBeNull();
     });
   });
 
