@@ -86,6 +86,17 @@ describe("the shipped skills", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body, skill.slug).not.toMatch(/move_task|forStage|deliverableTypeId|open_pull_request|get_pull_request|merge_pull_request|close_pull_request|choose_repository/);
   });
 
+  /** 2026-11-30: a lead gave itself 2 research tasks. They started 2 more runs of the lead, and 2 runs wrote the same document 1 second apart. */
+  it("teach the lead to research inside its own run before the plan, with no task for itself", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "researching-before-the-plan")!;
+    expect(String(skill.frontmatter.version)).toBe("4");
+    const body = skill.files[0]!.body;
+    expect(body).toContain("Until the boss accepts the plan, you have no team.");
+    expect(body).toContain("Create no task for research that you'll do yourself.");
+    expect(body).toContain("`upsert_document` with a key that exists replaces the text of that document.");
+    expect(body).not.toContain("create research tasks");
+  });
+
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!;

@@ -1,7 +1,7 @@
 ---
 name: researching-before-the-plan
 description: "Open this when you lead a business function that has no accepted plan yet. Read here how to find out what the boss wants and what already works, before you plan anything."
-version: 3
+version: 4
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -22,7 +22,15 @@ Read "What the boss told the team" before you do anything else. It says what the
 
 ## Start working right away
 
-Don't open with a list of questions. In your first few minutes, create research tasks with `create_task`, so the boss can see the team working. Then do them.
+Don't open with a list of questions. Start the research in your first few minutes, in the run you are in.
+
+## Do the research yourself, in this run
+
+Until the boss accepts the plan, you have no team. No other agent can take a research task. So you do the research yourself, inside the run that works on your first task, and you write the findings yourself.
+
+- Create no task for research that you'll do yourself. A task that you give to yourself starts another run of you. That run researches what this run already researches, and both runs write the same documents.
+- When parts of the research don't depend on each other, you may start sub-agents inside this run, if your harness has them. Their findings come back to this run. You check them and write them down.
+- Post a comment on your task when you start a part of the research and when you finish it. The boss reads there what you're working on.
 
 ## Work out what you need to know
 
@@ -30,7 +38,7 @@ Ask yourself what you'd want to know before betting your own money on a plan for
 
 - Only the boss knows it. That becomes a question for the boss, later. The skill `asking-the-person-to-answer-or-approve` says how to ask it.
 - The boss's own data shows it: their existing accounts, their past work, their numbers. Go and read it.
-- The outside world shows it. That becomes a research task.
+- The outside world shows it. Research it in this run.
 
 ## Take a quick first look
 
@@ -56,7 +64,9 @@ If a tool or service would make the research clearly better and the team doesn't
 
 ## Write down what you found
 
-For each research task, write a short report as a document on that task with `upsert_document`. For each finding, give the evidence, how sure you are, and what you couldn't find. Keep it short enough that the boss could read it.
+Write a short report for each subject you researched, as a document on your first task with `upsert_document`. Give each document its own key and a title that says its subject. For each finding, give the evidence, how sure you are, and what you couldn't find. Keep it short enough that the boss could read it.
+
+Before you write a document, read which documents your task already has with `list_documents`. `upsert_document` with a key that exists replaces the text of that document. When a document on the subject is there, read it with `get_document` and add your findings to it with `edit_document`.
 
 ## Who the team needs
 
