@@ -49,7 +49,7 @@ import {
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { findAgent, setAgentPermissions } from "../repos/agents";
-import { functionOfAgent } from "../repos/function-of-task";
+import { functionOfAgent, passesWebAccess } from "../repos/function-of-task";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken, updateFunction } from "../repos/business-functions";
@@ -646,7 +646,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, fallback: known.defaultModel });
       // The install grants code access to each role that declares it. Nothing else gives a hire code access.
       const { codeAccess: _codeAccess, ...config } = harness.config;
-      return { kind: harness.kind, config: { ...config, ...(model ? { model } : {}), effort: hire.role.effort, ...(hire.role.webAccess === undefined ? {} : { webAccess: hire.role.webAccess }), ...roleHarnessOf(hire.role, harness.kind, hire.role.codeAccess === true) } };
+      // The lead researches before it plans, so every lead reads the web. The hire drops the key on a harness with no such option.
+      const webAccess = hire.role.lead ? true : hire.role.webAccess;
+      return { kind: harness.kind, config: { ...config, ...(model ? { model } : {}), effort: hire.role.effort, ...(webAccess === undefined ? {} : { webAccess }), ...roleHarnessOf(hire.role, harness.kind, hire.role.codeAccess === true) } };
     };
 
     /*
@@ -998,10 +1000,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const leadModel = typeof base.config.model === "string" ? base.config.model : null;
       const picked = leadModel && leadModel !== leadDefault ? leadModel : null;
       const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
-      // The lead's web access goes with the hire when the lead has it. Otherwise the hire's role decides.
+      // The lead's web access goes with the hire when the lead passes it. Otherwise the hire's role decides.
       // The lead's code access never goes with the hire. Only the grant the install stored gives it.
-      const { model: _leadModel, webAccess, codeAccess: _leadCode, ...rest } = base.config;
-      const config = webAccess === true ? { ...rest, webAccess } : rest;
+      const { model: _leadModel, webAccess: _leadWeb, codeAccess: _leadCode, ...rest } = base.config;
+      const config = lead && (await passesWebAccess(db, companyId, lead)) ? { ...rest, webAccess: true } : rest;
       const member = solution.plan?.team.find((candidate) => candidate.role === roleKey);
       const title = fillVariables(role.title, values);
       const suggestedCharter = fillVariables(member?.charter || role.charter, values);

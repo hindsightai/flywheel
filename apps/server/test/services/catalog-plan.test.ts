@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsight-os/db";
-import { WATCH_COMPETITORS, draftPlanOf, type SolutionInstantiated } from "@hindsight-os/shared";
+import { WATCH_COMPETITORS, draftPlanOf, findSolution, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall } from "../support/open-the-plan";
@@ -215,6 +215,25 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect(await configOf(await lead.hire({ roleKey: "watcher", rationale: "Research is its own job." }))).toMatchObject({ webAccess: true });
     await runOn(true);
     expect(await configOf(await lead.hire({ roleKey: "writer", rationale: "Writes for a seller in a call." }))).toMatchObject({ webAccess: true });
+  });
+
+  /** The lead researches before it plans, so the install gives it the web. That grant stays with the lead. */
+  it("gives the lead web access when its role asks for none, and a hire of that lead keeps what its own role suggests", async () => {
+    const entry = findSolution("answer-support-tickets")!;
+    expect(entry.roles.find((role) => role.lead)!.webAccess).toBeUndefined();
+    const made = await ctx.services.solutions.instantiate(companyId, entry.key, { name: "Support", variables: {}, harness: { kind: "claude_local", model: null } }, by());
+    const lead = await leadOfInstall(ctx, companyId, made);
+    const configOf = async (agentId: string) => (await ctx.db.select().from(agents).where(eq(agents.id, agentId)))[0]!.harness?.config;
+    expect(await configOf(lead.lead)).toMatchObject({ webAccess: true });
+    await lead.writePlan(await lead.fitted());
+    await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
+    const hired = async (body: Record<string, unknown>) => {
+      const res = await lead.hire(body);
+      expect(res.status, await res.clone().text()).toBe(201);
+      return configOf(((await res.json()) as { agent: { id: string } }).agent.id);
+    };
+    expect(await hired({ roleKey: "responder", rationale: "Answers the tickets." })).toMatchObject({ webAccess: false });
+    expect(await hired({ role: "general", name: "Helper", rationale: "Sorts the old tickets." })).toMatchObject({ webAccess: false });
   });
 
   it("refuses a role key the plan does not suggest, and the lead's own", async () => {

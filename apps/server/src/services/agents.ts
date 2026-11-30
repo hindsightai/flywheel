@@ -43,7 +43,7 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
-import { functionOfAgent } from "../repos/function-of-task";
+import { functionOfAgent, passesWebAccess } from "../repos/function-of-task";
 import { assertMayHire } from "./plans";
 import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
@@ -187,13 +187,13 @@ export function createAgentService(deps: AgentServiceDeps) {
   }
 
   /**
-   * The harness an agent's hire starts with: the hiring agent's kind and config. A hirer with web access gives it
-   * to the hire. A hirer without it gives nothing, so the hire's role decides in `harnessConfigForRole`.
+   * The harness an agent's hire starts with: the hiring agent's kind and config. A hirer that passes web access
+   * gives it to the hire. Any other hirer gives nothing, so the hire's role decides in `harnessConfigForRole`.
    * `codeAccess` never passes down. A person grants it to one agent at a time.
    */
-  function inheritedHarness(hirer: AgentHarness): AgentHarness {
-    const { webAccess, codeAccess: _codeAccess, ...config } = hirer.config;
-    return { kind: hirer.kind, config: webAccess === true ? { ...config, webAccess } : config };
+  function inheritedHarness(hirer: AgentHarness, passesWeb: boolean): AgentHarness {
+    const { webAccess: _webAccess, codeAccess: _codeAccess, ...config } = hirer.config;
+    return { kind: hirer.kind, config: passesWeb ? { ...config, webAccess: true } : config };
   }
 
   /** The API shape with the live run count filled in, and what the agent is holding when a caller knows it. */
@@ -691,8 +691,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         // Functional teams, Task 10: the hire belongs to the function of the plan role, else to the hirer's function.
         const businessFunctionId = fromPlan?.businessFunctionId ?? (hirer ? await functionOfAgent(tx, companyId, hirer) : null);
         // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort. The hirer's web
-        // access goes with it when it has web access. Otherwise the hire's role decides.
-        const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
+        // access goes with it when the hirer passes web access. Otherwise the hire's role decides.
+        const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness, await passesWebAccess(tx, companyId, hirer)) : null;
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,
