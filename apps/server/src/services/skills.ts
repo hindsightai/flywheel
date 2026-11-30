@@ -34,6 +34,7 @@ import type {
   SkillComment,
   SkillDetail,
   SkillFile,
+  SkillFileSize,
   SkillOrigin,
   SkillPolicy,
   SkillPolicyEvaluation,
@@ -50,7 +51,9 @@ import type {
   TaskCreateArgs,
   TaskInteraction,
   TeamSkillList,
+  TeamSkillFileRead,
   TeamSkillRead,
+  TeamSkillWritten,
 } from "@hindsight-os/shared";
 import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
 import { FrontmatterError, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -317,6 +320,24 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (!versionId) return [];
     const rows = await db.select({ path: skillFiles.path, body: skillFiles.body }).from(skillFiles).where(eq(skillFiles.versionId, versionId)).orderBy(asc(skillFiles.path));
     return rows.sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
+  }
+
+  const sizesOf = (files: SkillFile[]): SkillFileSize[] => files.map((file) => ({ path: file.path, characters: file.body.length }));
+
+  /** The skill that an agent reads under a slug, with the files of the current version or of the version named. */
+  async function versionForAgent(companyId: string, agentId: string, slug: string, versionNumber: number | undefined): Promise<{ detail: SkillDetail; files: SkillFile[]; versionNumber: number }> {
+    const teamId = await teamOfKnownAgent(companyId, agentId);
+    const row = (teamId ? await teamRow(db, companyId, teamId, slug) : null) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
+    if (!row) throw new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
+    const detail = await service.get(companyId, row.id, null);
+    if (versionNumber === undefined || versionNumber === detail.currentVersion) return { detail, files: detail.files, versionNumber: detail.currentVersion };
+    return { detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
+  }
+
+  /** The skill in the answer of `write_skill`: the sizes of its files, and no text. */
+  async function written(companyId: string, skillId: string): Promise<TeamSkillWritten> {
+    const detail = await service.get(companyId, skillId, null);
+    return { ...detail, files: sizesOf(detail.files) };
   }
 
   async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
@@ -749,17 +770,25 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /**
-     * `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. With
-     * no skill of the team, the organization skill of that slug that every agent reads. An agent on no team reads
-     * only such an organization skill.
+     * `get_skill` with no path: one skill of the agent's team at the current version or at the version named. The
+     * answer has the text of `SKILL.md`, and the path and the size of each other file. With no skill of the team,
+     * the organization skill of that slug that every agent reads. An agent on no team reads only such an
+     * organization skill.
      */
     async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number): Promise<TeamSkillRead> {
-      const teamId = await teamOfKnownAgent(companyId, agentId);
-      const row = (teamId ? await teamRow(db, companyId, teamId, slug) : null) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
-      if (!row) throw new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
-      const detail = await service.get(companyId, row.id, null);
-      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, versionNumber: detail.currentVersion };
-      return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
+      const { detail, files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber);
+      const { files: _files, ...skill } = detail;
+      const main = files.find((file) => file.path === "SKILL.md");
+      if (!main) throw new NotFoundError(`The skill ${slug} has no SKILL.md at version ${read}.`, { slug, versionNumber: read });
+      return { ...skill, versionNumber: read, file: main, otherFiles: sizesOf(files.filter((file) => file !== main)) };
+    },
+
+    /** `get_skill` with a path: one file of the skill that `readForAgent` reads. */
+    async readFileForAgent(companyId: string, agentId: string, slug: string, path: string, versionNumber?: number): Promise<TeamSkillFileRead> {
+      const { files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber);
+      const file = files.find((entry) => entry.path === path);
+      if (!file) throw new NotFoundError(`The skill ${slug} has no file ${path} at version ${read}. Its files: ${files.map((entry) => entry.path).join(", ")}.`, { slug, path, versionNumber: read });
+      return { slug, versionNumber: read, file };
     },
 
     /**
@@ -816,11 +845,12 @@ export function createSkillService(deps: SkillServiceDeps) {
 
       if (outcome.written) {
         log.info("an agent wrote a skill", { companyId, agentId: author.agentId, teamId, slug: input.slug, versionNumber: outcome.written.versionNumber });
-        return { held: false, result: { skill: await service.get(companyId, outcome.written.skillId, null), request: null, message: null } };
+        return { held: false, result: { skill: await written(companyId, outcome.written.skillId), request: null, message: null } };
       }
       log.info("a rule held an agent's skill change", { companyId, agentId: author.agentId, teamId, slug: input.slug, requestId: outcome.request!.id });
       const message = `The change to ${input.slug} waits for the boss. The rule says: ${outcome.ruleText} The boss reads your reason and the change on the request. You are woken when the boss decides. Go on with your other work.`;
-      return { held: true, result: { skill: base ? await service.get(companyId, base.id, null) : null, request: outcome.request, message } };
+      const { id, taskId: requestTaskId, status, title } = outcome.request!;
+      return { held: true, result: { skill: base ? await written(companyId, base.id) : null, request: { id, taskId: requestTaskId, status, title }, message } };
     },
 
     /** Part C2: the yes to a held skill change writes it, on the deciding transaction. */

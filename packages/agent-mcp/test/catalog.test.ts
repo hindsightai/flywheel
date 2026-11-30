@@ -1358,6 +1358,9 @@ describe("the skill tools", () => {
     expect(await callOf("list_skills", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills", body: undefined }]);
     expect(await callOf("get_skill", { slug: "a-skill" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill", body: undefined }]);
     expect(await callOf("get_skill", { slug: "a-skill", version: 2 })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill?version=2", body: undefined }]);
+    expect(await callOf("get_skill", { slug: "a-skill", path: "references/a file.md" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill?path=references%2Fa+file.md", body: undefined }]);
+    expect(await callOf("get_skill", { slug: "a-skill", path: "SKILL.md", version: 2 })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill?path=SKILL.md&version=2", body: undefined }]);
+    expect(tool("get_skill").description).toContain("With no path, the answer gives the text of SKILL.md, and the path and the size in characters of each other file.");
   });
 
   it("write_skill posts the slug, the files, the agents and the reason, and needs the reason", async () => {

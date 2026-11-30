@@ -893,17 +893,23 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({
     name: "get_skill",
     title: "Read a skill",
-    description: "Read the files of one skill of your team. Give slug. Give version to read an earlier version. Leave version out to read the current version.",
-    input: { slug: z.string().min(1).max(100), version: z.number().int().positive().optional() },
+    description:
+      "Read 1 skill of your team, 1 file for each call. Give slug. With no path, the answer gives the text of SKILL.md, and the path and the size in characters of each other file. Give path to read 1 of those files, when your work needs it. Give version to read an earlier version. Leave version out to read the current version.",
+    input: { slug: z.string().min(1).max(100), path: z.string().min(1).max(200).optional(), version: z.number().int().positive().optional() },
     claims: [],
     sideEffect: "read",
-    call: (a, api) => api("GET", `/api/v1/agents/me/skills/${encodeURIComponent(a.slug)}${a.version !== undefined ? `?version=${a.version}` : ""}`),
+    call: (a, api) => {
+      const query = new URLSearchParams();
+      if (a.path !== undefined) query.set("path", a.path);
+      if (a.version !== undefined) query.set("version", String(a.version));
+      return api("GET", `/api/v1/agents/me/skills/${encodeURIComponent(a.slug)}${query.size > 0 ? `?${query}` : ""}`);
+    },
   }),
   define({
     name: "write_skill",
     title: "Write a skill",
     description:
-      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the boss. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason when a rule holds the change") + LINK_WORDS,
+      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. get_skill with a path gives the text of each file that stays as it is. The answer gives the size of each file and no text. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the boss. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason when a rule holds the change") + LINK_WORDS,
     input: {
       slug: z.string().min(1).max(100),
       files: z.array(z.object({ path: z.string().min(1).max(200), body: z.string().max(200_000) })).min(1).max(100),

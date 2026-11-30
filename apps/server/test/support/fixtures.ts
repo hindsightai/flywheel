@@ -611,3 +611,12 @@ export async function lastRun(ctx: TestContext, companyId: string): Promise<Run>
   return run;
 }
 
+/**
+ * A skill as an agent reads it before it writes a new version: `get_skill` with no path for `SKILL.md`, then
+ * `get_skill` with the path of each other file. `files` is what the agent sends to `write_skill`.
+ */
+export async function skillAsAnAgentReadsIt(ctx: TestContext, companyId: string, agentId: string, slug: string) {
+  const read = await ctx.services.skills.readForAgent(companyId, agentId, slug);
+  const others = await Promise.all(read.otherFiles.map(async ({ path }) => (await ctx.services.skills.readFileForAgent(companyId, agentId, slug, path)).file));
+  return { id: read.id, currentVersion: read.currentVersion, files: [read.file, ...others] };
+}

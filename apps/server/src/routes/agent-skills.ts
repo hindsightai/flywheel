@@ -1,12 +1,12 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsight-os/shared";
+import { AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillFileRead, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SkillService } from "../services/skills";
 import { errorResponse } from "./responses";
 
 export interface AgentSkillRouteDeps {
-  skills: Pick<SkillService, "listForTeamOfAgent" | "readForAgent" | "writeByAgent">;
+  skills: Pick<SkillService, "listForTeamOfAgent" | "readForAgent" | "readFileForAgent" | "writeByAgent">;
   principal: PrincipalResolver;
 }
 
@@ -29,9 +29,9 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/skills/{slug}",
     tags,
-    summary: "get_skill: the files of one skill of the agent's team, at the current version or at the version named",
+    summary: "get_skill: one skill of the agent's team, at the current version or at the version named. With no path, SKILL.md and the path and size of each other file. With a path, that one file",
     request: { params: z.object({ slug: Slug }), query: TeamSkillReadQuery },
-    responses: { 200: json("The skill", TeamSkillRead), 401: errorResponse("No agent key"), 404: errorResponse("The agent reads no such skill, or the skill has no such version") },
+    responses: { 200: json("The skill, or one file of it", z.union([TeamSkillRead, TeamSkillFileRead])), 401: errorResponse("No agent key"), 404: errorResponse("The agent reads no such skill, the skill has no such version, or the version has no such file") },
   }),
   write: createRoute({
     method: "post",
@@ -58,7 +58,10 @@ export function agentSkillRoutes(deps: AgentSkillRouteDeps) {
   });
   app.openapi(r.get, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, c.req.valid("param").slug, c.req.valid("query").version), 200);
+    const { slug } = c.req.valid("param");
+    const { path, version } = c.req.valid("query");
+    if (path !== undefined) return c.json(await deps.skills.readFileForAgent(p.companyId, p.agentId, slug, path, version), 200);
+    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, slug, version), 200);
   });
   app.openapi(r.write, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

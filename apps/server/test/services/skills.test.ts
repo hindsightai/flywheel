@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { agentSkills, businessFunctions, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
-import { createCompany } from "../support/fixtures";
+import { createCompany, skillAsAnAgentReadsIt } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -322,12 +322,12 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     const { agent } = await aTeam("Reads");
     const listed = (await ctx.services.skills.listForTeamOfAgent(companyId, agent)).items.find((skill) => skill.slug === SLUG);
     expect(listed).toMatchObject({ teamId: null, builtIn: true });
-    expect((await ctx.services.skills.readForAgent(companyId, agent, SLUG)).files[0]!.path).toBe("SKILL.md");
+    expect((await ctx.services.skills.readForAgent(companyId, agent, SLUG)).file.path).toBe("SKILL.md");
   });
 
   it("write_skill makes the team's copy from the organization's version, and the organization's copy keeps its text", async () => {
     const { teamId, agent } = await aTeam("Writes");
-    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
     const { held } = await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
     expect(held).toBe(false);
@@ -342,7 +342,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
     const own = (await ctx.services.skills.list(companyId, null)).find((skill) => skill.teamId === null && skill.slug === SLUG)!;
     const detail = await ctx.services.skills.get(companyId, own.id, null);
     await ctx.services.skills.write(companyId, own.id, { files: detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nThe person wrote this line.\n` } : file)), summary: "The person asked for it" }, actor());
-    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
     await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The person said so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
@@ -354,7 +354,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
 
   it("write_skill answers with a conflict when another agent makes the team's copy at the same time", async () => {
     const { teamId, agent } = await aTeam("Two writers");
-    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team asks on the first day.\n` } : file));
     let commitTheFirst = () => {};
     const gate = new Promise<void>((resolve) => (commitTheFirst = resolve));

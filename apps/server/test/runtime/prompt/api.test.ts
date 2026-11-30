@@ -14,13 +14,14 @@ const ROUTES = [
   "PUT /api/v1/agents/me/deliverable",
   "GET /api/v1/agents/me/stages",
   "GET /api/v1/agents/me/skills/<slug>",
+  "GET /api/v1/agents/me/skills/<slug>?path=<path>",
   "POST /api/v1/agents/me/connection-suggestions",
 ];
 
 describe("the API of a run on the HTTP harness", () => {
   const section = () => sectionNamed(buildRunPrompt({ ...base, tools: "http" }).prompt, "## The API of this run");
 
-  it("gives each of the 13 routes", () => {
+  it("gives each of the 14 routes", () => {
     for (const route of ROUTES) expect(section(), route).toContain(route);
   });
 

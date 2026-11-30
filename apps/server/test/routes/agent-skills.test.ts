@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { hypotheses, newId, skillVersions, taskInteractions, tasks } from "@hindsight-os/db";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, skillAsAnAgentReadsIt, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /** Part C: the agent changes its team's skills. */
@@ -134,17 +134,53 @@ describe("the skill tools", () => {
     expect(body.items.filter((skill) => skill.builtIn).length).toBeGreaterThan(0);
   });
 
-  it("get_skill reads the current version, or a version by its number", async () => {
+  it("get_skill reads SKILL.md of the current version, or of a version by its number", async () => {
     expect((await write(lead, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number." })).status).toBe(201);
     const current = await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook", undefined, asAgent(writer.apiKey.token));
     expect(current.status).toBe(200);
-    const read = (await current.json()) as { versionNumber: number; files: Array<{ body: string }> };
+    const read = (await current.json()) as { versionNumber: number; file: { path: string; body: string }; otherFiles: unknown[] };
     expect(read.versionNumber).toBe(2);
-    expect(read.files[0]!.body).toContain("Open with the number.");
-    const first = (await (await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook?version=1", undefined, asAgent(writer.apiKey.token))).json()) as { versionNumber: number; files: Array<{ body: string }> };
+    expect(read.file.path).toBe("SKILL.md");
+    expect(read.file.body).toContain("Open with the number.");
+    expect(read.otherFiles).toEqual([]);
+    const first = (await (await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook?version=1", undefined, asAgent(writer.apiKey.token))).json()) as { versionNumber: number; file: { body: string } };
     expect(first.versionNumber).toBe(1);
-    expect(first.files[0]!.body).toContain("Open with the question.");
+    expect(first.file.body).toContain("Open with the question.");
     expect((await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook", undefined, asAgent(outsider.apiKey.token))).status).toBe(404);
+  });
+
+  it("get_skill gives the path and the size of each other file with no text, and gives 1 file by its path", async () => {
+    const numbers = "# Hooks with a number\n\nGive the number first.\n";
+    const questions = "# Hooks with a question\n\nAsk what the viewer asks.\n";
+    const files = [
+      { path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") },
+      { path: "references/numbers.md", body: numbers },
+      { path: "references/questions.md", body: questions },
+    ];
+    const wrote = await write(lead, { slug: "writing-a-hook", files, reason: "The five best videos opened with a number." });
+    expect(wrote.status, await wrote.clone().text()).toBe(201);
+    // write_skill answers with the sizes of the files that it wrote, and with no text of a file.
+    const sizes = files.map((file) => ({ path: file.path, characters: file.body.length }));
+    expect(((await wrote.json()) as { skill: { files: unknown[] } }).skill.files).toEqual(sizes);
+
+    const get = (query: string) => ctx.request("GET", `/api/v1/agents/me/skills/writing-a-hook${query}`, undefined, asAgent(writer.apiKey.token));
+    const whole = await get("");
+    const text = await whole.clone().text();
+    expect(text).not.toContain("Give the number first.");
+    expect(text).not.toContain("Ask what the viewer asks.");
+    const read = (await whole.json()) as Record<string, unknown>;
+    expect(read).toMatchObject({ slug: "writing-a-hook", versionNumber: 2, file: files[0], otherFiles: sizes.slice(1) });
+    expect(read).not.toHaveProperty("files");
+
+    const one = await get(`?path=${encodeURIComponent("references/questions.md")}`);
+    expect(one.status).toBe(200);
+    expect(await one.json()).toEqual({ slug: "writing-a-hook", versionNumber: 2, file: files[2] });
+    expect(await (await get("?path=SKILL.md&version=1")).json()).toEqual({ slug: "writing-a-hook", versionNumber: 1, file: { path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the question.") } });
+
+    const none = await get("?path=references/titles.md");
+    expect(none.status).toBe(404);
+    expect(await none.text()).toContain("The skill writing-a-hook has no file references/titles.md at version 2. Its files: SKILL.md, references/numbers.md, references/questions.md.");
+    expect((await get("?path=references/numbers.md&version=1")).status).toBe(404);
   });
 
   it("write_skill writes version 2, and the next run of each agent that has the skill reads version 2", async () => {
@@ -215,7 +251,7 @@ describe("the skill tools of an agent on no team", () => {
     const agent = await alone();
     const res = await ctx.request("GET", `/api/v1/agents/me/skills/${SLUG}`, undefined, asAgent(agent.apiKey.token));
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(((await res.json()) as { files: Array<{ path: string; body: string }> }).files[0]).toMatchObject({ path: "SKILL.md", body: expect.stringContaining("# Metrics and the ledger") });
+    expect(((await res.json()) as { file: { path: string; body: string } }).file).toMatchObject({ path: "SKILL.md", body: expect.stringContaining("# Metrics and the ledger") });
     const ofATeam = await ctx.request("GET", "/api/v1/agents/me/skills/writing-a-hook", undefined, asAgent(agent.apiKey.token));
     expect(ofATeam.status).toBe(404);
     expect(await ofATeam.text()).toContain("You read no skill called writing-a-hook.");
@@ -223,13 +259,16 @@ describe("the skill tools of an agent on no team", () => {
 
   it("write_skill refuses, and the sentence gives the reason", async () => {
     const agent = await alone();
-    const read = await ctx.services.skills.readForAgent(companyId, agent.id, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent.id, SLUG);
     const res = await write(agent, { slug: SLUG, files: read.files, reason: "The results say so." });
     expect(res.status).toBe(409);
     expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. The boss can change the skill of the organization.");
     expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
   });
 });
+
+/** The payload of a held change, as the boss reads it on the request. The answer of write_skill does not carry it. */
+const payloadOf = async (requestId: string) => (await ctx.db.select({ payload: taskInteractions.payload }).from(taskInteractions).where(eq(taskInteractions.id, requestId)))[0]!.payload as Record<string, unknown> & { title: string; detail: string; subject: { title: string; body: string; previousBody: string | null } };
 
 describe("a rule can hold a skill change", () => {
   it("with no rule, write_skill writes at once", async () => {
@@ -242,21 +281,27 @@ describe("a rule can hold a skill change", () => {
     const rule = await holdSkillChanges();
     const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number." });
     expect(res.status, await res.clone().text()).toBe(202);
-    const body = (await res.json()) as { skill: { currentVersion: number }; request: { id: string; status: string; payload: Record<string, unknown> }; message: string };
+    const text = await res.clone().text();
+    const body = (await res.json()) as { skill: { currentVersion: number }; request: { id: string; taskId: string; status: string; title: string }; message: string };
     expect(body.skill.currentVersion).toBe(1);
-    expect(body.request.status).toBe("pending");
+    // The answer gives the request and no text of a file.
+    expect(Object.keys(body.request).sort()).toEqual(["id", "status", "taskId", "title"]);
+    expect(body.request).toMatchObject({ status: "pending", title: "Writer wants to change the skill writing-a-hook" });
+    expect(text).not.toContain("Open with the number.");
+    expect(text).not.toContain("Open with the question.");
     expect(body.message).toContain("The rule says: Ask me before an agent changes a skill.");
-    expect(body.request.payload).toMatchObject({
+    const payload = await payloadOf(body.request.id);
+    expect(payload).toMatchObject({
       ruleId: rule.id,
       closesTask: true,
       effect: { kind: "write_skill", teamId, slug: "writing-a-hook", agentId: writer.id, reason: "The five best videos opened with a number." },
       subject: { kind: "document", documentId: null },
     });
-    const subject = body.request.payload.subject as { title: string; body: string; previousBody: string };
+    const subject = payload.subject;
     expect(subject.title).toBe("The skill writing-a-hook");
     expect(subject.previousBody).toContain("Open with the question.");
     expect(subject.body).toContain("Open with the number.");
-    expect(String(body.request.payload.detail)).toContain("The five best videos opened with a number.");
+    expect(String(payload.detail)).toContain("The five best videos opened with a number.");
     // Nothing is written before the yes.
     expect(await promptOf(lead.id, "writing-a-hook")).toContain("Open with the question.");
     // A second write while the request waits updates the same request.
@@ -278,10 +323,11 @@ describe("a rule can hold a skill change", () => {
     await holdSkillChanges(null);
     const res = await write(lead, { slug: "cutting-the-intro", files: [{ path: "SKILL.md", body: skillMd("cutting-the-intro", "Cut the intro.") }], reason: "Viewers left early on four videos." });
     expect(res.status).toBe(202);
-    const body = (await res.json()) as { skill: unknown; request: { id: string; payload: { subject: { previousBody: string | null; body: string } } } };
+    const body = (await res.json()) as { skill: unknown; request: { id: string } };
     expect(body.skill).toBeNull();
-    expect(body.request.payload.subject.previousBody).toBeNull();
-    expect(body.request.payload.subject.body).toContain("Cut the intro.");
+    const { subject } = await payloadOf(body.request.id);
+    expect(subject.previousBody).toBeNull();
+    expect(subject.body).toContain("Cut the intro.");
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${body.request.id}/reject`, { reason: "Not yet." })).status).toBe(200);
     expect((await ctx.services.skills.list(companyId, null, { teamId })).map((skill) => skill.slug)).toEqual(["writing-a-hook"]);
   });
@@ -289,16 +335,18 @@ describe("a rule can hold a skill change", () => {
   it("with the rule, write_skill on a built-in skill with no copy of the team makes a request that says the skill changes, with the earlier text", async () => {
     const SLUG = "metrics-and-ledger";
     await holdSkillChanges();
-    const read = await ctx.services.skills.readForAgent(companyId, writer.id, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, writer.id, SLUG);
     const earlier = read.files.find((file) => file.path === "SKILL.md")!.body;
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nOur team reads the number twice.\n` } : file));
     const res = await write(writer, { slug: SLUG, files, reason: "Two readings were wrong last week." });
     expect(res.status, await res.clone().text()).toBe(202);
-    const body = (await res.json()) as { skill: { id: string; teamId: string | null }; request: { id: string; payload: { title: string; detail: string; subject: { previousBody: string | null; body: string } } } };
-    expect(body.request.payload.title).toBe(`Writer wants to change the skill ${SLUG}`);
-    expect(body.request.payload.detail.startsWith("The change: Two readings were wrong last week.")).toBe(true);
-    expect(body.request.payload.subject.previousBody).toBe(earlier);
-    expect(body.request.payload.subject.body).toContain("Our team reads the number twice.");
+    const body = (await res.json()) as { skill: { id: string; teamId: string | null }; request: { id: string; title: string } };
+    expect(body.request.title).toBe(`Writer wants to change the skill ${SLUG}`);
+    const payload = await payloadOf(body.request.id);
+    expect(payload.title).toBe(`Writer wants to change the skill ${SLUG}`);
+    expect(payload.detail.startsWith("The change: Two readings were wrong last week.")).toBe(true);
+    expect(payload.subject.previousBody).toBe(earlier);
+    expect(payload.subject.body).toContain("Our team reads the number twice.");
     // Until the yes, the skill of the slug is the organization's.
     expect(body.skill).toMatchObject({ id: read.id, teamId: null });
 

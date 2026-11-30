@@ -3,7 +3,7 @@ import { agentSkills, companies, newId, pipelineStages, routineSkills, skillFile
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { builtInOf, parseSkillMarkdown, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillService } from "../../src/services/skills";
-import { createCompany, hireAgent } from "../support/fixtures";
+import { createCompany, hireAgent, skillAsAnAgentReadsIt } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
 /**
@@ -82,7 +82,7 @@ describe("the start keeps each change of a skill", () => {
   it("an agent edits the skill with write_skill, the server starts, and the change is still what the agent reads", async () => {
     const { teamId, agent } = await aTeam("Agent");
     const other = await aTeam("Other team");
-    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withLine(file.body, "The agent wrote this line.") } : file));
     await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
@@ -167,7 +167,7 @@ describe("a rule of the person changes no line of a skill", () => {
   /** The agent and the person each read exactly the saved text. */
   async function expectSavedText(agent: string, saved: string): Promise<void> {
     expect(await savedBody()).toBe(saved);
-    expect(mainOf(await ctx.services.skills.readForAgent(companyId, agent, SLUG))).toBe(saved);
+    expect((await ctx.services.skills.readForAgent(companyId, agent, SLUG)).file.body).toBe(saved);
     expect(mainOf(await ctx.services.skills.get(companyId, (await ofOrganization()).id, null))).toBe(saved);
     expect(await reads(agent)).toBe(parseSkillMarkdown(saved).body.trim());
   }
@@ -192,12 +192,12 @@ describe("a rule of the person changes no line of a skill", () => {
   it("an agent saves the text that it read, and the new version holds exactly that text", async () => {
     const { teamId, agent, functionId } = await aTeam("Save");
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: RULE }, person());
-    const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withLine(file.body, "The agent wrote this line.") } : file));
     await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
     expect(mainOf(await ctx.services.skills.get(companyId, copy!.id, null))).toBe(mainOf({ files } as SkillDetail));
-    expect(mainOf(await ctx.services.skills.readForAgent(companyId, agent, SLUG))).toBe(mainOf({ files } as SkillDetail));
+    expect((await ctx.services.skills.readForAgent(companyId, agent, SLUG)).file.body).toBe(mainOf({ files } as SkillDetail));
   });
 });
 
