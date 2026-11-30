@@ -4718,8 +4718,6 @@
     "notFoundDetail": "Open the catalog and pick one.",
     "forWho": "Who it is for",
     "theNumbers": "The numbers it reports",
-    "willHire": "What it will hire",
-    "roleCount": "{count, plural, one {1 agent} other {# agents}}",
     "willInstall": "What it will install",
     "skillFor": "For {roles}",
     "noSkills": "It installs no skill.",
