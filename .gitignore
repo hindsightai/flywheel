@@ -29,3 +29,6 @@ apps/server/eval/memory-parts/
 .github/skills/
 .impeccable/
 PRODUCT.md
+
+# Architecture diagrams and the script that exports them
+docs/images/
