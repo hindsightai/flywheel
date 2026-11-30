@@ -14,6 +14,7 @@ import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
+import { accountAnswersOfTask } from "../services/access-requests";
 import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
@@ -45,7 +46,7 @@ import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
-import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type FunctionDocumentLine, type OpenQuestion, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredAccount, type AnsweredInteraction, type FunctionDocumentLine, type OpenQuestion, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
@@ -505,6 +506,12 @@ export function createExecutor(deps: ExecutorDeps) {
         });
       }
     }
+    // The answer to each request for an account that a run of this task made. The kind `system` is the server.
+    const accountAnswers: AnsweredAccount[] = [];
+    for (const answer of task ? await accountAnswersOfTask(db, run.companyId, task.id) : []) {
+      const { answeredBy, ...rest } = answer;
+      accountAnswers.push({ ...rest, answeredBy: answeredBy && answeredBy.kind !== "system" ? await label(answeredBy.kind, answeredBy.id) : null });
+    }
     const parent = task?.parentTaskId ? await findTask(db, run.companyId, task.parentTaskId) : null;
     const children = task ? await listChildren(db, run.companyId, task.id) : [];
     /*
@@ -635,6 +642,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
+      accountAnswers: accountAnswers.slice(-10),
       openQuestions,
       documents,
       functionDocuments,

@@ -679,7 +679,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
   // An agent reads how its team works. The team lead changes a stage through the checks of the person's change, and reads the notes of the person.
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect, wakes });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   browserSignedIn.note = (companyId, login) => accessRequests.noteSignedIn(companyId, login, SYSTEM_ACTOR);
   // Part 1: ways to do better, and the lead's suggest_connection.

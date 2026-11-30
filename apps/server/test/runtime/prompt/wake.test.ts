@@ -1,5 +1,5 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
-import { ANSWERED_AFTER_DONE_FACT, WAKE_FACTS } from "../../../src/runtime/prompt/wake";
+import { ACCOUNT_ANSWERED_FACT, ANSWERED_AFTER_DONE_FACT, WAKE_FACTS } from "../../../src/runtime/prompt/wake";
 import { base, sectionNamed } from "./base";
 
 describe("why the run started", () => {
@@ -13,7 +13,7 @@ describe("why the run started", () => {
     expect(sectionNamed(prompt, "## Why you run")).toContain("- Asked by the server at 2026-11-26T10:00:00.000Z.");
   });
 
-  it.each([...Object.entries(WAKE_FACTS), ["question_answered on a done task", ANSWERED_AFTER_DONE_FACT]])("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
+  it.each([...Object.entries(WAKE_FACTS), ["question_answered on a done task", ANSWERED_AFTER_DONE_FACT], ["question_answered for an account", ACCOUNT_ANSWERED_FACT]])("the sentence of %s gives no order, and uses the words of the product", (_reason, sentence) => {
     expect(sentence).not.toMatch(/\b(look at|finish|continue|review the|make it|plan the|look back|follow|read|call|do not|decide|operator|company)\b/i);
   });
 });
@@ -29,6 +29,10 @@ describe("the other texts of a wake", () => {
     const section = sectionNamed(run({ wakeReason: "commented", wakePayload: { bookedWakes: [{ at: "2026-12-01T11:39:00.000Z", note: "Look again." }] } }), "## Why you run");
     expect(section).toContain("- You booked a wake on this task for 2026-12-01T11:39:00.000Z. This run came first, so that wake is cancelled.");
     expect(section).toContain(["Your note on that wake:", "```", "Look again.", "```"].join("\n"));
+  });
+
+  it("an answer to a request for an account is 1 fact", () => {
+    expect(sectionNamed(run({ wakeReason: "question_answered", wakePayload: { accessRequestId: "r-1" } }), "## Why you run").split("\n")[1]).toBe("A request of yours for an account has an answer.");
   });
 
   it("a filed task that closed is 1 fact", () => {

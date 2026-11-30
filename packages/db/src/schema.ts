@@ -4555,6 +4555,8 @@ export const accessRequests = hos.table(
     identity: text("identity"),
     /** The kind of tool the agent asked for. With it, the request lists the tools of the kind. */
     kind: text("kind"),
+    /** The run that asked. The answer wakes the agent on the task of that run. Null for a request that no run made. */
+    sourceRunId: uuid("source_run_id"),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

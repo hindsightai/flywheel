@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
-import { accessRequests, browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView } from "@hindsight-os/shared";
-import { asAgent, createCompany, hireAgent } from "../support/fixtures";
+import { sectionNamed } from "../runtime/prompt/base";
+import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -520,5 +521,118 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, YOUTUBE);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("is already connected.");
     expect(await rowOf(id)).toMatchObject({ status: "connected" });
+  });
+});
+
+/**
+ * 2026-11-30: a lead asked for YouTube from its task and waited. A saved login answered the request, and nothing woke
+ * the lead or told it. The tool said "You are told when it is done."
+ */
+describe("the agent that asked is told the answer", () => {
+  const SLACK = { account: "Slack", purpose: "The writer posts the report.", origins: ["https://app.slack.com"], identity: "slack" };
+
+  /** The agent asks from a run on its task, and the run ends. */
+  async function asked(body: unknown = SLACK) {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const task = (await createTask(ctx, company.id, { title: "Post the report", assignee: { kind: "agent", id: agent.id }, status: "in_progress" })) as { id: string };
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/access-requests", body, boundAgent(token, run.id));
+    expect(res.status, await res.clone().text()).toBe(201);
+    await finishRun(ctx, run.id);
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    return { company, agent, task, run, request: (await res.json()) as AccessRequest };
+  }
+  const wakesOf = async (agentId: string) => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agentId))).map((wake) => [wake.reason, wake.status, wake.taskId, wake.payload]);
+  /** The next run of the task, and the two sections of its prompt that give the answer. */
+  async function nextPrompt(taskId: string) {
+    expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1, dropped: 0 });
+    await ctx.runtime.drain();
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === taskId)!.prompt;
+    return { why: sectionNamed(prompt, "## Why you run"), answered: sectionNamed(prompt, "## What the boss answered") };
+  }
+  async function aSlackLogin(companyId: string): Promise<{ connectionId: string; identityId: string }> {
+    const connectionId = await aConnectionNamed(companyId, "Browser", "https://api.browser-use.com/api/v4");
+    const identityId = newId();
+    await ctx.db.insert(browserIdentities).values({
+      id: identityId,
+      companyId,
+      connectionId,
+      name: "Slack of the team",
+      origins: ["https://app.slack.com"],
+      checkUrl: "https://app.slack.com/",
+      device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+      hasState: true,
+      status: "signed_in",
+      lastSavedAt: new Date("2026-11-30T19:13:10.000Z"),
+    });
+    return { connectionId, identityId };
+  }
+
+  it("keeps the run that asked on the request", async () => {
+    const { run, request } = await asked();
+    expect((await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id)))[0]).toMatchObject({ sourceRunId: run.id, taskId: null });
+  });
+
+  it("a connection of the boss wakes the agent once on the task of the run that asked, and the run reads which connection", async () => {
+    const { company, agent, task, request } = await asked();
+    const connectionId = await aConnectionNamed(company.id, "Composio of the team", "https://example.test/composio");
+    expect((await decide(company.id, request.id, { status: "connected", connectionId })).status).toBe(200);
+    expect(await wakesOf(agent.id)).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
+    const { why, answered } = await nextPrompt(task.id);
+    expect(why.split("\n")[1]).toBe("A request of yours for an account has an answer.");
+    expect(answered).toContain(`### The account "Slack": connected by "${ctx.operator.displayName}" (`);
+    expect(answered).toContain('You asked the boss for the account "Slack".\nThe account is connected through the connection "Composio of the team".');
+  });
+
+  it("a no of the boss wakes the agent on that task, and the run reads the no", async () => {
+    const { company, agent, task, request } = await asked();
+    expect((await decide(company.id, request.id, { status: "declined" })).status).toBe(200);
+    expect(await wakesOf(agent.id)).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
+    const { answered } = await nextPrompt(task.id);
+    expect(answered).toContain(`### The account "Slack": declined by "${ctx.operator.displayName}" (`);
+    expect(answered).toContain('You asked the boss for the account "Slack".\nThe boss said no. The account is not connected.');
+  });
+
+  it("a saved login that answers the request on a read of a page wakes the agent once, and a second read wakes nobody", async () => {
+    const { company, agent, task, request } = await asked();
+    await aSlackLogin(company.id);
+    await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`);
+    const once = await wakesOf(agent.id);
+    expect(once).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
+    await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`);
+    await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`);
+    await view(company.id);
+    expect(await wakesOf(agent.id)).toEqual(once);
+    const { why, answered } = await nextPrompt(task.id);
+    expect(why).toContain("- Asked by the server at ");
+    expect(answered).toContain('### The account "Slack": connected by the server (');
+    expect(answered).toContain(
+      'You asked the boss for the account "Slack".\nThe account is connected through the browser. The saved login "Slack of the team" on the connection "Browser" signs in at https://app.slack.com.\nThat sign-in was saved before, so the server closed the request.',
+    );
+  });
+
+  it("a sign-in that the boss finishes wakes the agent, and the run reads the saved login", async () => {
+    const { company, agent, task, request } = await asked();
+    const login = await aSlackLogin(company.id);
+    await ctx.services.accessRequests.noteSignedIn(company.id, { id: login.identityId, connectionId: login.connectionId, origins: ["https://app.slack.com"] }, { kind: "user", id: ctx.operator.id });
+    expect(await wakesOf(agent.id)).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
+    const { answered } = await nextPrompt(task.id);
+    expect(answered).toContain('The account is connected through the browser. The saved login "Slack of the team" on the connection "Browser" signs in at https://app.slack.com.');
+    expect(answered).not.toContain("so the server closed the request");
+  });
+
+  it("wakes nobody when the task of the run that asked is closed", async () => {
+    const { company, agent, task, request } = await asked();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${task.id}`, { status: "done" })).status).toBe(200);
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    expect((await decide(company.id, request.id, { status: "declined" })).status).toBe(200);
+    expect(await wakesOf(agent.id)).toEqual([]);
+  });
+
+  it("wakes nobody for a request that no run made", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const request = (await (await ask(token, SLACK)).json()) as AccessRequest;
+    expect((await decide(company.id, request.id, { status: "declined" })).status).toBe(200);
+    expect(await wakesOf(agent.id)).toEqual([]);
   });
 });

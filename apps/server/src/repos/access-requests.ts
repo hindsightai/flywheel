@@ -1,5 +1,5 @@
-import { and, asc, eq } from "drizzle-orm";
-import { accessRequests, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { accessRequests, runs, type Executor } from "@hindsight-os/db";
 import type { AccessRequest, Actor } from "@hindsight-os/shared";
 import { actorPair, toActor } from "../db/actors";
 
@@ -46,6 +46,21 @@ export async function listPendingAccessRequests(db: Executor, companyId: string)
     .from(accessRequests)
     .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.status, "pending")))
     .orderBy(asc(accessRequests.createdAt), asc(accessRequests.id));
+}
+
+/** The answered requests that a run of the task made, oldest answer first. The next run of the task reads each answer. */
+export async function listAnsweredAskedFromTask(db: Executor, companyId: string, taskId: string): Promise<AccessRequestRow[]> {
+  return db
+    .select()
+    .from(accessRequests)
+    .where(
+      and(
+        eq(accessRequests.companyId, companyId),
+        ne(accessRequests.status, "pending"),
+        inArray(accessRequests.sourceRunId, db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId)))),
+      ),
+    )
+    .orderBy(asc(accessRequests.decidedAt), asc(accessRequests.id));
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */

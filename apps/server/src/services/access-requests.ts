@@ -26,12 +26,15 @@ import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
 import { findCompanyById } from "../repos/companies";
+import { findRun } from "../repos/runs";
+import { findTask } from "../repos/tasks";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
 import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
+import type { WakeService } from "./wakes";
 import type { WaysToConnectService } from "./ways-to-connect";
 
 /** What an agent reads when it asks for web search through `request_access`. */
@@ -41,11 +44,49 @@ export const WEB_IS_A_TOOL =
 /** What an ask answers: the connect task the install made, or nothing for an ask an agent raised. */
 export interface AnswersOf {
   taskId?: string | null;
+  /** The run that asked. The answer wakes the agent on the task of that run. */
+  runId?: string | null;
+}
+
+/** One answered request for an account, as the run of the task that asked reads it. */
+export interface AccountAnswer {
+  account: string;
+  status: "connected" | "declined";
+  /** Who answered. The kind `system` is the server: a saved login answered the request. */
+  answeredBy: { kind: string; id: string } | null;
+  answeredAt: string;
+  /** The name of the connection that answered. Null for a no, and for a connection that is gone. */
+  connection: string | null;
+  /** The saved login of that connection that signs in for the account. Null when the connection is no browser. */
+  savedLogin: { name: string; sites: string[] } | null;
+}
+
+/**
+ * The answered requests for an account that a run of the task made, oldest answer first. The saved login of a
+ * connected request is the login on its connection that `loginAnswers` gives.
+ */
+export async function accountAnswersOfTask(db: Executor, companyId: string, taskId: string): Promise<AccountAnswer[]> {
+  const rows = await repo.listAnsweredAskedFromTask(db, companyId, taskId);
+  if (rows.length === 0) return [];
+  const [connections, logins] = await Promise.all([
+    db.select({ id: toolConnections.id, name: toolConnections.name }).from(toolConnections).where(eq(toolConnections.companyId, companyId)),
+    db.select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId)),
+  ]);
+  return rows.map((row) => {
+    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginAnswers(held, row)) : undefined;
+    return {
+      account: row.account,
+      status: row.status === "connected" ? "connected" : "declined",
+      answeredBy: row.decidedByKind && row.decidedById ? { kind: row.decidedByKind, id: row.decidedById } : null,
+      answeredAt: (row.decidedAt ?? row.createdAt).toISOString(),
+      connection: connections.find((connection) => connection.id === row.connectionId)?.name ?? null,
+      savedLogin: login ? { name: login.name, sites: login.origins } : null,
+    };
+  });
 }
 
 export interface AccessRequestDeps {
   db: Database;
-  /** The Chief's conversation task, which is where a decision is said back to her. Null for a company with no Chief. */
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
@@ -59,6 +100,8 @@ export interface AccessRequestDeps {
   setup: Pick<SetupService, "signInDecidedWithin">;
   /** The ways to connect the tool an ask names, or the tools of its kind. */
   waysToConnect: Pick<WaysToConnectService, "waysFor" | "toolsOfKind">;
+  /** The answer to a request wakes the agent that asked. */
+  wakes: Pick<WakeService, "enqueue">;
 }
 
 /** An ask as a caller writes it. A solution's ask names no tool and no kind. */
@@ -124,8 +167,7 @@ function sameLoginOf(origins: readonly string[], logins: readonly SavedLogin[]):
  * So nothing here takes, stores or returns a credential, and the only thing an operator does with a row is say
  * which connection answered it.
  *
- * A decision is said back on the Chief's conversation as an operator comment, which wakes her `commented` like
- * anything else the Boss says. She asked in words; she is answered in words, and the thread stays the record.
+ * A decision wakes the agent that asked, on the task of the run that asked. The run there reads the answer.
  */
 export function createAccessRequestService(deps: AccessRequestDeps) {
   const { db } = deps;
@@ -186,6 +228,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       requestedById: requester.id,
       status: "pending",
       taskId: answers.taskId ?? null,
+      sourceRunId: answers.runId ?? null,
     });
     return repo.toAccessRequest(row);
   }
@@ -276,6 +319,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       companyId: string,
       input: AskInput,
       by: Actor | null,
+      runId: string | null,
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
@@ -307,7 +351,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
         );
       }
-      return insertWithin(db, companyId, input, by, {});
+      return insertWithin(db, companyId, input, by, { runId });
     },
 
     /**
@@ -448,8 +492,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * The operator's answer, and the sentence that goes with it.
      *
      * `connected` records which connection answered the ask, so a `platform` measurement that was waiting on the
-     * account has something to read from. Both ways end on the Chief's conversation: an unanswered ask she cannot
-     * see the answer to is the state this whole table exists to leave.
+     * account has something to read from. Both answers wake the agent that asked, on the task of the run that asked.
      */
     decide: decideRequest,
 
@@ -478,6 +521,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await tx.update(browserIdentities).set({ origins, updatedAt: new Date() }).where(and(eq(browserIdentities.id, login.id), eq(browserIdentities.companyId, companyId)));
         const updated = await repo.decideAccessRequest(tx, id, "connected", by, login.connectionId);
         if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${row.account}.`, true, by);
+        await wakeTheAskerWithin(tx, row, by);
         return repo.toAccessRequest(updated!);
       });
     },
@@ -524,9 +568,30 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        */
       const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
       if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
-      // Nothing to say it on: the row is decided, and the asker reads it back through
-      // `GET /api/v1/agents/me/access-requests`.
+      await wakeTheAskerWithin(tx, row, by);
       return repo.toAccessRequest(updated!);
+    });
+  }
+
+  /**
+   * The answer wakes the agent that asked, on the task of the run that asked. The run there reads the answer under
+   * "What the boss answered". A closed task wakes nobody, and so does a request that no run on a task made.
+   *
+   * On 2026-11-30 a lead asked for YouTube from its task. A saved login answered the request, and the lead was not told.
+   */
+  async function wakeTheAskerWithin(tx: Executor, row: repo.AccessRequestRow, by: Actor): Promise<void> {
+    if (row.requestedByKind !== "agent" || !row.requestedById || !row.sourceRunId) return;
+    const run = await findRun(tx, row.companyId, row.sourceRunId);
+    const task = run?.taskId ? await findTask(tx, row.companyId, run.taskId) : null;
+    if (!task || task.status === "done" || task.status === "cancelled") return;
+    await deps.wakes.enqueue(tx, {
+      companyId: row.companyId,
+      agentId: row.requestedById,
+      taskId: task.id,
+      reason: "question_answered",
+      detail: `access-request:${row.id}`,
+      requestedBy: by,
+      payload: { accessRequestId: row.id },
     });
   }
 }

@@ -101,6 +101,8 @@ export interface PromptInput {
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
+  /** Each answered request for an account that a run of this task made. Absent when the run has no task. */
+  accountAnswers?: readonly AnsweredAccount[] | undefined;
   /** Each question on this task that the boss has not answered yet. Absent when the run has no task. */
   openQuestions?: readonly OpenQuestion[] | undefined;
   /** The documents that print in full, in this order: the function's document of the person's answers, and each document of the task. */
@@ -265,6 +267,19 @@ export interface AnsweredInteraction {
   result: Record<string, unknown>;
   answeredBy: string;
   answeredAt: string;
+}
+
+/** One answered request for an account that a run of the task made with request_access. */
+export interface AnsweredAccount {
+  account: string;
+  status: "connected" | "declined";
+  /** The name of the person who answered. Null when the server answered: a saved login signed in for the account. */
+  answeredBy: string | null;
+  answeredAt: string;
+  /** The name of the connection that answered. Null for a no, and for a connection that is gone. */
+  connection: string | null;
+  /** The saved login of that connection that signs in for the account. Null when the connection is no browser. */
+  savedLogin: { name: string; sites: readonly string[] } | null;
 }
 
 /** One ask of an agent on the task that still waits for the boss: 1 or 2 questions under one title. */

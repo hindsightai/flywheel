@@ -111,7 +111,7 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
   app.openapi(askRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:request"]);
-    return c.json(await deps.accessRequests.raise(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }), 201);
+    return c.json(await deps.accessRequests.raise(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }, p.runId), 201);
   });
 
   app.openapi(mineRoute, async (c) => {

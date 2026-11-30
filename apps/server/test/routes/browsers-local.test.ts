@@ -943,7 +943,7 @@ describe("the company's browsers", () => {
  */
 describe("the Boss signs in to an account the team asked for", () => {
   const signIn = (company: string, id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/companies/${company}/access-requests/${id}/sign-in`, body);
-  const askFor = (company: string, account: string, origins: string[]) => ctx.services.accessRequests.raise(company, { account, purpose: `The analyst reads ${account}`, origins }, null);
+  const askFor = (company: string, account: string, origins: string[]) => ctx.services.accessRequests.raise(company, { account, purpose: `The analyst reads ${account}`, origins }, null, null);
 
   it("opens the browser at the account's own page, names the saved login after the account, and says where the live view is", async () => {
     const ask = await askFor(companyId, "YouTube Studio", ["https://studio.youtube.com/channel/UC123", "https://accounts.google.com"]);
@@ -1215,7 +1215,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    */
   it("I have signed in answers a request for a tool when the person signed in on the sign-in page of that tool", async () => {
     const account = "YouTube sign-in that manages the channel @generatedgeniusai";
-    const ask = await ctx.services.accessRequests.raise(companyId, { account, purpose: "The Publisher uploads the videos", origins: ["https://studio.youtube.com"], identity: "youtube" }, { kind: "agent", id: agent.id });
+    const ask = await ctx.services.accessRequests.raise(companyId, { account, purpose: "The Publisher uploads the videos", origins: ["https://studio.youtube.com"], identity: "youtube" }, { kind: "agent", id: agent.id }, null);
     const where = await (await signIn(companyId, ask.id, { url: "https://accounts.google.com" })).json();
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${where.identityId}`, { name: "Google" });
     const login = async () => (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId)!;

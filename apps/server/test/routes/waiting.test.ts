@@ -196,7 +196,7 @@ describe("waiting on you", () => {
     const fn = await makeFunction("YouTube channel", "youtube-channel");
     const producer = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
     await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, producer.id));
-    const asked = await ctx.services.accessRequests.raise(companyId, { account: "YouTube channel @example", purpose: "The team uploads to the channel.", origins: ["https://studio.youtube.com"] }, { kind: "agent", id: producer.id });
+    const asked = await ctx.services.accessRequests.raise(companyId, { account: "YouTube channel @example", purpose: "The team uploads to the channel.", origins: ["https://studio.youtube.com"] }, { kind: "agent", id: producer.id }, null);
 
     const { groups } = await queue();
     expect(groups.map((g) => g.businessFunctionId)).toEqual([fn.id]);

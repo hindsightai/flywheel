@@ -1,6 +1,6 @@
 import { arr, str } from "./payload";
 import { fence } from "./safe-text";
-import type { AnsweredInteraction, OpenQuestion, PromptInput } from "./types";
+import type { AnsweredAccount, AnsweredInteraction, OpenQuestion, PromptInput } from "./types";
 
 /** The label the asking agent wrote for an id, quoted; an id whose option the payload no longer carries shows as the id. */
 function labelFor(options: unknown, id: string): string {
@@ -72,6 +72,18 @@ function renderAnswer(a: AnsweredInteraction): string[] {
   return out;
 }
 
+/** One answered request for an account: who answered, and how the account is connected or that the boss said no. */
+function renderAccount(a: AnsweredAccount): string[] {
+  const account = JSON.stringify(a.account);
+  const out: string[] = ["", `### The account ${account}: ${a.status} by ${a.answeredBy === null ? "the server" : JSON.stringify(a.answeredBy)} (${a.answeredAt})`, "", `You asked the boss for the account ${account}.`];
+  if (a.status === "declined") out.push("The boss said no. The account is not connected.");
+  else if (a.savedLogin && a.connection) out.push(`The account is connected through the browser. The saved login ${JSON.stringify(a.savedLogin.name)} on the connection ${JSON.stringify(a.connection)} signs in at ${a.savedLogin.sites.join(", ")}.`);
+  else if (a.connection) out.push(`The account is connected through the connection ${JSON.stringify(a.connection)}.`);
+  else out.push("The boss connected the account. The connection that answered is no longer in the organization.");
+  if (a.status === "connected" && a.answeredBy === null) out.push("That sign-in was saved before, so the server closed the request.");
+  return out;
+}
+
 /** One ask that waits: who asked, when, each question with its options, and that no answer has come. */
 function renderOpenQuestion(open: OpenQuestion): string[] {
   const out: string[] = ["", `### ${JSON.stringify(open.title)}: asked by ${open.askedBy === null ? "you" : JSON.stringify(open.askedBy)} (${open.askedAt}), no answer yet`];
@@ -86,10 +98,12 @@ function renderOpenQuestion(open: OpenQuestion): string[] {
 /** What the boss answered, and what the boss has not answered yet. */
 export function answersSection(input: PromptInput): string[] {
   const lines: string[] = [];
-  if (input.answers.length > 0) {
+  const accounts = input.accountAnswers ?? [];
+  if (input.answers.length > 0 || accounts.length > 0) {
     // For a `question_answered` run this is why the run exists.
     lines.push("", "## What the boss answered", "These are the requests you made, and what the boss did with each.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
+    for (const a of accounts) lines.push(...renderAccount(a));
   }
   const open = input.openQuestions ?? [];
   if (open.length > 0) {
