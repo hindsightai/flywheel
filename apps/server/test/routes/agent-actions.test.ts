@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, tasks } from "@hindsight-os/db";
-import { BusinessFunctionCreate } from "@hindsight-os/shared";
+import { BusinessFunctionCreate, InteractionCreate } from "@hindsight-os/shared";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -93,6 +93,63 @@ describe("agent action routes", () => {
     // The task stopped at this moment, so the page gives no count of minutes.
     expect((wakes[0]!.payload as { stalls: object[] }).stalls[0]).not.toHaveProperty("stoppedForMinutes");
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
+  });
+
+  /**
+   * Run of 2026-11-30: the Editor blocked MYORGA-7, and the block woke the Producer, its lead. Each comment of the
+   * Producer on the task woke the Editor, the wake took the block off, and the Editor blocked the task again, which
+   * woke the Producer again. 8 runs started in 2 minutes after the boss said no to the thing the task waits for.
+   */
+  describe("a task that its agent blocked, and the lead that the block woke", () => {
+    const asLead = () => ({ authorization: `Bearer ${editor.apiKey.token}` });
+    const say = (body: string, clearsBlock?: boolean) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body, ...(clearsBlock === undefined ? {} : { clearsBlock }) }, asLead());
+    /** The wakes of an agent after the task was assigned. */
+    const wakesOf = async (agentId: string) => (await ctx.runtime.wakes.list(companyId, agentId)).items.filter((w) => w.reason !== "assigned").map((w) => w.reason).sort();
+    beforeEach(async () => {
+      const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
+      const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: editor.id }));
+      await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    });
+
+    it("a comment of the lead leaves the task blocked with its sentence and wakes nobody, so the block wakes the lead 1 time", async () => {
+      await me(`/tasks/${task.id}/block`, { reason: "The tools are not on this machine." });
+      expect((await say("This task stays blocked.")).status).toBe(201);
+      expect((await say("Agreed, it stays blocked.")).status).toBe(201);
+      expect(await wakesOf(writer.id)).toEqual([]);
+      expect(await wakesOf(editor.id)).toEqual(["supervision"]);
+      await ctx.runtime.tick();
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "agent_blocked", params: { agent: "Writer", detail: "The tools are not on this machine", lead: "Editor" } } });
+      expect((await ctx.runtime.runs.list(companyId, { taskId: task.id, limit: 50 })).items.map((run) => run.id)).toEqual([runId]);
+    });
+
+    it("the lead asks the boss on the blocked task, the task says that it waits on the boss, and the no of the boss wakes the agent of the task 1 time", async () => {
+      await me(`/tasks/${task.id}/block`, { reason: "The tools are not on this machine." });
+      const asked = await ctx.services.interactions.ask(companyId, editor.id, task.id, null, InteractionCreate.parse({ kind: "questions", title: "Put the tools on this machine?", payload: { questions: [{ id: "q", prompt: "Put the tools on this machine?", selectionMode: "single", required: true, allowOther: true, options: [] }] } }));
+      await say("I asked the boss.");
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "question_pending" } });
+      expect(await wakesOf(writer.id)).toEqual([]);
+      await ctx.services.interactions.respond(companyId, asked.id, { answers: [{ questionId: "q", optionIds: [], otherText: "Not today." }] }, { kind: "user", id: ctx.operator.id });
+      expect(await getTask()).toMatchObject({ status: "todo", blockedReason: null });
+      expect(await wakesOf(writer.id)).toEqual(["question_answered"]);
+      await me(`/tasks/${task.id}/block`, { reason: "The boss chose not to put the tools on this machine yet." });
+      await say("This task stays blocked.");
+      expect(await wakesOf(writer.id)).toEqual(["question_answered"]);
+      expect(await wakesOf(editor.id)).toEqual(["supervision", "supervision"]);
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "agent_blocked", params: { detail: "The boss chose not to put the tools on this machine yet" } } });
+    });
+
+    it("a comment of the lead that clears the block wakes the agent of the task with the comment", async () => {
+      await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+      const said = await (await say("The brand guide is in the shared directory.", true)).json();
+      const wakes = (await ctx.runtime.wakes.list(companyId, writer.id)).items.filter((w) => w.reason !== "assigned");
+      expect(wakes.map((w) => [w.reason, w.taskId, w.payload])).toEqual([["commented", task.id, { commentIds: [said.id] }]]);
+    });
+
+    it("a comment of the boss on the blocked task wakes the agent of the task", async () => {
+      await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "It is in the shared directory." });
+      expect(await wakesOf(writer.id)).toEqual(["commented"]);
+    });
   });
 
   it("block_task by the lead itself wakes nobody else", async () => {

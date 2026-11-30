@@ -358,7 +358,11 @@ export const TaskComment = z
   .meta({ id: "TaskComment" });
 export type TaskComment = z.infer<typeof TaskComment>;
 
-export const TaskCommentCreate = z.object({ body: CommentBody }).meta({ id: "TaskCommentCreate" });
+/**
+ * `clearsBlock` is for an agent that comments on a blocked task of another agent. Without it the comment wakes
+ * nobody and the task stays blocked. A comment of a person wakes the agent of the task with or without it.
+ */
+export const TaskCommentCreate = z.object({ body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
 export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 
 export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });

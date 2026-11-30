@@ -722,10 +722,16 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.wakes.enqueue(tx, { companyId, agentId: reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       return comments.toTaskComment(inserted);
     }
+    /*
+     * Run of 2026-11-30: an agent blocked its task, the block woke the lead, and each comment of the lead woke the
+     * agent, which took the block off. The agent had nothing new and blocked the task again, which woke the lead again.
+     * A comment of another agent leaves a blocked task blocked, unless the comment says that it clears the block.
+     */
+    const leavesBlocked = actor?.kind === "agent" && task.status === "blocked" && input.clearsBlock !== true;
     if (!silent && !selfComment) {
-      if (assigneeAgent) {
+      if (assigneeAgent && !leavesBlocked) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
-      } else if (actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
+      } else if (!assigneeAgent && actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
         /*
          * A person's answer on a task that belongs to a person still reaches the agent that asked.
          *

@@ -67,14 +67,16 @@ describe("agent MCP server", () => {
     await client.callTool({ name: "hos_list_tasks", arguments: { status: ["todo", "blocked"], q: "hook" } });
     expect(new URL(calls[0]!.url).search).toBe("?status=todo&status=blocked&q=hook");
   });
-  it("report_progress posts a comment on the bound task; add_comment can name another task", async () => {
+  it("report_progress posts a comment on the bound task; add_comment can name another task, and says whether the comment clears a block", async () => {
     const { impl, calls } = recordingFetch({ "POST /api/v1/companies/c1/tasks/t1/comments": { id: "cm" }, "POST /api/v1/companies/c1/tasks/t9/comments": { id: "cm2" } });
     const client = await connect(impl);
     await client.callTool({ name: "hos_report_progress", arguments: { body: "Half done" } });
     await client.callTool({ name: "hos_add_comment", arguments: { taskId: "t9", body: "FYI" } });
+    await client.callTool({ name: "hos_add_comment", arguments: { taskId: "t9", body: "Go on", clearsBlock: true } });
     expect(calls.map((c) => [c.method, new URL(c.url).pathname, c.body])).toEqual([
       ["POST", "/api/v1/companies/c1/tasks/t1/comments", { body: "Half done" }],
-      ["POST", "/api/v1/companies/c1/tasks/t9/comments", { body: "FYI" }],
+      ["POST", "/api/v1/companies/c1/tasks/t9/comments", { body: "FYI", clearsBlock: false }],
+      ["POST", "/api/v1/companies/c1/tasks/t9/comments", { body: "Go on", clearsBlock: true }],
     ]);
   });
   it("hire_agent posts the hire to the agent door with the agent's own key, and shows the answer", async () => {

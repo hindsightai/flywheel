@@ -729,7 +729,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           delivery: "not_applicable",
         });
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: "agent", actorId: agentId, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
-        await deps.governance.recompute(tx, companyId, taskId);
+        // A question that holds a blocked task takes the place of the words of the block: the task waits on the boss now.
+        if (interactionHoldsTask(row.payload)) await deps.governance.release(tx, { companyId, taskId, codes: ["agent_blocked"], resolvedBy: "superseded" });
+        else await deps.governance.recompute(tx, companyId, taskId);
         return repo.toTaskInteraction(row);
       });
     },
