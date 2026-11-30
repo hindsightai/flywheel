@@ -50,7 +50,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
-import { detailOf, ownHeldRequest } from "@/components/tasks/held-request";
+import { detailOf, isNorthStarTask, ownHeldRequest } from "@/components/tasks/held-request";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
 
@@ -214,8 +214,11 @@ export function TaskConversation({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* A task that exists only for a held request holds the request's rule sentence. The card says it in full. */}
-      {heldOwn && detailOf(heldOwn)?.trim() === task.description.trim() ? null : <DescriptionEntry task={task} companyId={companyId} />}
+      {/*
+        A task that exists only for a held request holds the request's rule sentence. The card says it in full. The task
+        of a proposal of the north star has no description to show: the card holds the whole proposal.
+      */}
+      {(heldOwn && detailOf(heldOwn)?.trim() === task.description.trim()) || isNorthStarTask(requests.data ?? []) ? null : <DescriptionEntry task={task} companyId={companyId} />}
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (
@@ -271,7 +274,7 @@ export function TaskConversation({
       */}
       <div ref={requestsRef} data-testid="task-next-move" className="flex scroll-mt-16 flex-col gap-4 empty:hidden">
         {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
-        <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} requestInBar={requestInBar} />
+        <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} requestInBar={requestInBar} pageTitle={task.title} />
       </div>
       {/* The foot of the thread, which the page opens on when no request waits. */}
       <div ref={endRef} data-testid="thread-end" aria-hidden />

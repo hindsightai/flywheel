@@ -12,7 +12,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
  * the form. This is the one answer surface on the page. An `approve` request that sends a deliverable out links to
  * its review. A request to read a document is answered in the page's decision bar, so it has no card here. On a connect task, the connect panel holds "I connected it", so the cards draw no accept.
  */
-export function TaskRequests({ companyId, taskId, identifier, slug, connectTask = false, requestInBar = null }: { companyId: string; taskId: string; identifier: string; slug: string; connectTask?: boolean; requestInBar?: string | null }) {
+export function TaskRequests({ companyId, taskId, identifier, slug, connectTask = false, requestInBar = null, pageTitle = null }: { companyId: string; taskId: string; identifier: string; slug: string; connectTask?: boolean; requestInBar?: string | null; pageTitle?: string | null }) {
   const t = useTranslations("interactions");
   const interactions = useTaskInteractions(companyId, taskId);
   const pending = (interactions.data ?? []).filter((interaction) => interaction.status === "pending" && interaction.id !== requestInBar);
@@ -24,7 +24,7 @@ export function TaskRequests({ companyId, taskId, identifier, slug, connectTask 
         {t("heading")}
       </h2>
       {pending.map((interaction) => (
-        <InteractionCard key={interaction.id} interaction={interaction} companyId={companyId} reviewHref={reviewHref(slug, identifier, interaction.id)} hideAccept={connectTask} />
+        <InteractionCard key={interaction.id} interaction={interaction} companyId={companyId} reviewHref={reviewHref(slug, identifier, interaction.id)} hideAccept={connectTask} pageTitle={pageTitle} />
       ))}
     </section>
   );

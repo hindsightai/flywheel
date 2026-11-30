@@ -1206,8 +1206,10 @@
       "northStarCurrent": "The north star now",
       "northStarMeasuredBy": "Measured by",
       "northStarWhy": "Why",
-      "northStarChanged": "{agent} changed this proposal and wrote: \"{reason}\"",
-      "northStarChangedAfterNote": "{agent} changed this proposal after your note and wrote: \"{reason}\"",
+      "northStarShowAll": "Show all",
+      "northStarShowLess": "Show less",
+      "northStarChanged": "{agent} changed this proposal.",
+      "northStarChangedAfterNote": "{agent} changed this proposal after your note.",
       "northStarOfPlan": "The north star you confirmed",
       "northStarMeasures": "The numbers that show whether the team gets closer",
       "postImageAlt": "Image attached to the post"

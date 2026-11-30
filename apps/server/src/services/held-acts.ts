@@ -232,8 +232,9 @@ const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.
 const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
 
 /**
- * The words of a held proposal of the north star. They stay the same when a later proposal replaces the one that
- * waits, so the task of the request never shows an earlier proposal. The proposal itself is the subject of the request.
+ * The words of a held proposal of the north star, in the detail of the request. They stay the same when a later
+ * proposal replaces the one that waits. The proposal itself is the subject of the request, and the task of the
+ * request has no description: the page of the task showed these words above the card under the name of the lead.
  */
 const northStarProposalWords = (fn: Pick<BusinessFunctionRow, "name">, first: boolean) => (first ? `The team proposes the first north star of ${fn.name}.` : `The team proposes a change to the north star of ${fn.name}.`);
 
@@ -489,9 +490,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * Opens the request for a held act, or writes again the one that waits. The request sits on a task of its own, as a
    * held hire does, so the work the act names does not wait on the person. A new request keeps the run that asked, and
    * the decision wakes the agent on the task of that run. The task describes itself with the words of the request and
-   * the rule. With `describesTask: "detail"` it leaves the rule out.
+   * the rule. With `describesTask: false` the task has no description, because the card of the request says it all.
    */
-  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"]; describesTask?: "detail" }, open: InteractionRow | null): Promise<TaskInteraction> {
+  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"]; describesTask?: false }, open: InteractionRow | null): Promise<TaskInteraction> {
     const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
@@ -500,7 +501,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
-    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: input.describesTask === "detail" ? input.detail : (payload.detail ?? ""), businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
+    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: input.describesTask === false ? "" : (payload.detail ?? ""), businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
   }
 
   /**
@@ -808,7 +809,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject, describesTask: "detail" }, open);
+        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject, describesTask: false }, open);
         return { kind: "held" as const, made, rule, first: !current };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
