@@ -611,8 +611,9 @@ describe("the agent that asked is told the answer", () => {
     await ctx.services.accessRequests.noteSignedIn(company.id, { id: login.identityId, connectionId: login.connectionId, origins: ["https://app.slack.com"] }, { kind: "user", id: ctx.operator.id });
     expect(await wakesOf(agent.id)).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
     const { answered } = await nextPrompt(task.id);
-    expect(answered).toContain('The account is connected through the browser. The saved login "Slack of the team" on the connection "Browser" signs in at https://app.slack.com.');
+    expect(answered).toContain('The account is connected through the browser. The saved login "Slack of the team" on the connection "Browser" signs in at https://app.slack.com.\nOpen the browser with that saved login. Check that the page shows the account that the work needs before you rely on it. If the sign-in cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed.');
     expect(answered).not.toContain("so the server closed the request");
+    expect(answered).not.toContain("When you asked, you said what the browser showed");
   });
 
   it("wakes nobody when the task of the run that asked is closed", async () => {

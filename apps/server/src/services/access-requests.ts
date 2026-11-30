@@ -274,15 +274,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
    * the connection of the login. A request that somebody decided first keeps that decision. A saved login on a
    * connection that is off closes nothing. No read of a page and no check of a saved login runs this.
    *
-   * A request that says what the agent saw in the browser closes only when the saved login is the one that "Sign in"
-   * on that request opened. The agent saw that the sign-in did not reach what the work needs, so a saved login that
-   * answers the request proves nothing for it.
+   * A request that says what the agent saw in the browser closes as each other request does. The agent then looks in
+   * the browser, and asks again when the sign-in still does not reach what the work needs.
    */
   async function noteSignedIn(companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> {
     const answered: AccessRequest[] = [];
     if (!(await savedLogins(db, companyId)).some((held) => held.id === login.id)) return answered;
     for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-      if (!(row.seenInBrowser === null ? loginAnswers(login, row) : row.identityId === login.id)) continue;
+      if (!loginAnswers(login, row)) continue;
       try {
         answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
       } catch (err) {

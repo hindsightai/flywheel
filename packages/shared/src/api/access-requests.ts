@@ -54,7 +54,7 @@ export const AccessRequest = z
     sameLogin: z.object({ identityId: Id, name: z.string() }).nullable(),
     /**
      * What the agent saw in the browser with a saved login that already signs in. The person reads it beside the
-     * purpose. A request with it waits for the person, and no saved login closes it on a read. Null for each other request.
+     * purpose. Null for each other request.
      */
     seenInBrowser: SeenInBrowser.nullable(),
     decidedBy: Actor.nullable(),

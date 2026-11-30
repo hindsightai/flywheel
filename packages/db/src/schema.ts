@@ -4559,7 +4559,7 @@ export const accessRequests = hos.table(
     sourceRunId: uuid("source_run_id"),
     /**
      * What the agent saw in the browser with a saved login that already signs in: the page it opened and what the
-     * page showed. A request with it waits for the boss, and no saved login closes it on a read. Null for each other request.
+     * page showed. The boss reads it on the request. Null for each other request.
      */
     seenInBrowser: text("seen_in_browser"),
     decidedByKind: actorKind("decided_by_kind"),
