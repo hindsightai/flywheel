@@ -55,25 +55,29 @@ export function useRequestWords(interaction: TaskInteraction, companyId: string)
  * The held request a task exists for, when the task exists only for one. The server made the task with the request's
  * old title and its rule sentence as the description. Null when the task has no such request.
  */
-export function ownHeldRequest(requests: readonly TaskInteraction[]): TaskInteraction | null {
+function ownHeldRequest(requests: readonly TaskInteraction[]): TaskInteraction | null {
   return requests.find((request) => request.kind === "approve" && (request.payload as { closesTask?: unknown } | null)?.closesTask === true && heldRequestFacts(request.payload) !== null) ?? null;
 }
 
 /** The detail the server wrote on a request, or null. */
-export const detailOf = (request: TaskInteraction): string | null => {
+const detailOf = (request: TaskInteraction): string | null => {
   const detail = (request.payload as { detail?: unknown } | null)?.detail;
   return typeof detail === "string" ? detail : null;
 };
 
 /**
- * True when the description of a task is the detail the server wrote on the request for a north star that the task
- * exists for. The card shows the north star, so the page of the task does not show those words above it. A
- * description that a person changed differs from the detail and shows.
+ * True when the task exists for a request whose card says it all, and the description of the task is the detail the
+ * server wrote on that request. A held tool call, a held hire and a request for a north star have such a card. The
+ * page of the task then shows no description above the card. A description that a person changed differs from the
+ * detail and shows.
  */
-export function northStarRequestSaysDescription(requests: readonly TaskInteraction[], description: string): boolean {
+export function ownRequestSaysDescription(requests: readonly TaskInteraction[], description: string): boolean {
+  const says = (request: TaskInteraction) => detailOf(request)?.trim() === description.trim();
+  const held = ownHeldRequest(requests);
+  if (held && says(held)) return true;
   return requests.some((request) => {
     const payload = request.payload as { closesTask?: unknown; effect?: { kind?: unknown } } | null;
-    return request.kind === "approve" && payload?.closesTask === true && payload.effect?.kind === "change_north_star" && detailOf(request)?.trim() === description.trim();
+    return request.kind === "approve" && payload?.closesTask === true && payload.effect?.kind === "change_north_star" && says(request);
   });
 }
 
