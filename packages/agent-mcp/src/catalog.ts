@@ -627,7 +627,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "read_progress",
     title: "Read progress",
     description:
-      "Read your function's numbers per day and the changes made to the team, with their reasons. Give businessFunctionId. Give from and to as days, such as 2026-10-01, or leave them out for the last 30 days. Give choice: the name of a choice field of your deliverable type. Then each number also gives the median per value of that choice and its sample size. The sample size counts the newest reading of each deliverable.",
+      "Read your function's numbers per day and the changes made to the team, with their reasons. Give businessFunctionId. Give from and to as days, such as 2026-10-01, or leave them out for the last 30 days. Give choice: the name of a choice field of your deliverable type. Then each number also gives the median per value of that choice and its sample size. The sample size counts the newest reading of each deliverable. An early reading of a work product counts for no number here. get_work_product gives the early readings of a work product.",
     input: { businessFunctionId: Id, choice: z.string().min(1).max(60).optional(), from: Day.optional(), to: Day.optional() },
     claims: [],
     sideEffect: "read",

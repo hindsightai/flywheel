@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
-import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, skillVersions, skills, type Database } from "@hindsight-os/db";
+import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, skillVersions, skills, workProducts, type Database } from "@hindsight-os/db";
 import {
   CHARTER_DOCUMENT,
   PLAN_DOCUMENT,
@@ -16,6 +16,7 @@ import {
 import { NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { listKpis, listMeasures } from "../repos/facts";
+import { isEarly } from "./measure-value";
 import { UPSTREAM_SUMMARIES } from "./skills";
 import { outcomeOfFunction } from "./function-outcome";
 
@@ -112,7 +113,8 @@ const BY_SOMEBODY: Array<"user" | "agent"> = ["user", "agent"];
 /**
  * Task 4.4: "Is this team getting better?"
  *
- * One function's numbers, one point per UTC day, and the changes made to the team in the same window. The
+ * One function's numbers, one point per UTC day, and the changes made to the team in the same window. An early
+ * reading of a work product is left out of the numbers, as the value of a goal leaves it out. The
  * changes are the plan's revisions, the function's rules and the rules for every team, and the charters of
  * the agents on the function's team, and the deliverable types, routines and measures a person or an agent
  * declared, and each version of a skill of the team that a person or an agent wrote. What the install wrote is the
@@ -244,10 +246,15 @@ export function createProgressService(deps: ProgressServiceDeps) {
       const days = daysBetween(from, to);
 
       const [measureRows, kpiRows] = await Promise.all([listMeasures(db, companyId, functionId), listKpis(db, companyId, functionId)]);
-      const factRows = await db
-        .select({ measureId: facts.measureId, taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
-        .from(facts)
-        .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)));
+      // An early reading counts for no value of a measure, so it counts for no number here.
+      const factRows = (
+        await db
+          .select({ measureId: facts.measureId, taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
+          .from(facts)
+          .leftJoin(workProducts, eq(workProducts.id, facts.workProductId))
+          .leftJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+          .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)))
+      ).filter((row) => !isEarly(row.workProductId ? { sentOutAt: row.sentOutAt, resultAfterHours: row.resultAfterHours } : null, row.readAt));
 
       const measures = measureRows.map((measure) => {
         const kpi = kpiRows.find((row) => row.measureId === measure.id);

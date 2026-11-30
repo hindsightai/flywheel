@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, goals, newId } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, facts, goals, newId, workProducts } from "@hindsight-os/db";
 import type { FunctionProgress } from "@hindsight-os/shared";
 import { asAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { updateKpiTarget } from "../../src/repos/facts";
@@ -75,6 +75,30 @@ describe("GET .../business-functions/{id}/progress", () => {
     ]);
     // Every measure of the function has a series, with a reading or without one.
     expect(body.measures.map((measure) => measure.measureId).sort()).toEqual((await ctx.services.facts.listMeasures(companyId, functionId)).map((measure) => measure.id).sort());
+  });
+
+  it("leaves an early reading of a work product out of the day's value, the count of readings, the last read time and the medians", async () => {
+    const views = await measureOf("count");
+    const [type] = await ctx.db.update(deliverableTypes).set({ resultAfterHours: 168 }).where(eq(deliverableTypes.businessFunctionId, functionId)).returning();
+    const workProductId = newId();
+    await ctx.db.insert(workProducts).values({ id: workProductId, companyId, businessFunctionId: functionId, typeId: type!.id, title: "Video one", source: "person", sentOutAt: new Date("2026-10-01T00:00:00.000Z") });
+    const readOn = (value: number, readAt: string) => ctx.db.insert(facts).values({ id: newId(), companyId, measureId: views.id, businessFunctionId: functionId, workProductId, value: String(value), source: "agent", dimensions: { hook: "question" }, readAt: new Date(readAt) });
+    // 36 hours after the work went out, the result wait of 168 hours has not ended.
+    await readOn(400, "2026-10-02T12:00:00.000Z");
+    await readOn(2_000, "2026-10-08T12:00:00.000Z");
+    await read(views.id, 50, "2026-10-02T09:00:00.000Z");
+
+    const { body } = await progress("?from=2026-10-02&to=2026-10-09&choice=hook");
+    const series = body.measures.find((measure) => measure.measureId === views.id)!;
+    expect(series.points.filter((point) => point.readings > 0)).toEqual([
+      { day: "2026-10-02", value: 50, readings: 1 },
+      { day: "2026-10-08", value: 2_000, readings: 1 },
+    ]);
+    expect(series.lastReadAt).toBe("2026-10-08T12:00:00.000Z");
+    expect(series.choices).toEqual([{ value: "question", median: 2_000, sampleSize: 1 }]);
+    // Only early readings in the window: the measure has no number.
+    const early = (await progress("?from=2026-10-02&to=2026-10-02&choice=hook")).body.measures.find((measure) => measure.measureId === views.id)!;
+    expect(early).toMatchObject({ points: [{ day: "2026-10-02", value: 50, readings: 1 }], choices: [] });
   });
 
   it("gives each measure the target, the day and the start value of its KPI", async () => {
