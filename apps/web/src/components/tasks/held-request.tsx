@@ -66,6 +66,15 @@ export const detailOf = (request: TaskInteraction): string | null => {
 };
 
 /**
+ * True when the description of a task is the detail the server wrote on the request the task exists for. The card of
+ * the request says those words, or shows the request in full, so the page of the task does not show them again. A
+ * description that a person changed differs from the detail and shows.
+ */
+export function requestSaysDescription(requests: readonly TaskInteraction[], description: string): boolean {
+  return requests.some((request) => request.kind === "approve" && (request.payload as { closesTask?: unknown } | null)?.closesTask === true && detailOf(request)?.trim() === description.trim());
+}
+
+/**
  * The title a task shows. A task that exists only for a held request shows the request's title in words, while the
  * person has not renamed it. Every other task shows its own title.
  */

@@ -705,6 +705,31 @@ describe("TaskPage", () => {
       expect(await screen.findByTestId("task-description")).toHaveTextContent("Read my note on the second answer first.");
     });
 
+    /** 2026-11-30: the words of the server about the request showed above the card of a north star under the name of the lead. */
+    it("shows no description above a proposal of the north star while the description is the words the server wrote for the request", async () => {
+      const title = "Set the north star: Site";
+      const detail = "The team proposes the first north star of Site.\n\nThe rule says: Ask me before the lead changes the north star.";
+      const change = { statement: "More readers", body: "The boss wants readers who buy.", measureKeys: ["readers"] };
+      const proposal = interaction({
+        kind: "approve",
+        title,
+        payload: {
+          title,
+          detail,
+          closesTask: true,
+          ruleId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61",
+          effect: { kind: "change_north_star", businessFunctionId: ids.project, change, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change, reason: "Readers matter more." }] },
+          subject: { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
+        },
+      });
+      mockFetch([...shared(), ...liveTask(taskDetail({ title, description: detail })), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [proposal] } }]);
+      open();
+      const card = await screen.findByRole("article", { name: title });
+      expect(within(card).getByTestId("north-star-body")).toHaveTextContent("The boss wants readers who buy.");
+      expect(screen.queryByTestId("task-description")).not.toBeInTheDocument();
+      expect(screen.queryByText(/The team proposes the first north star/)).not.toBeInTheDocument();
+    });
+
     it("approves the request", async () => {
       const calls = mockFetch(routes());
       const user = userEvent.setup();
