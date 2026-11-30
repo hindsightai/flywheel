@@ -30,7 +30,7 @@ When the video is public and plays on the channel:
 
 1. Record it in the registry (`channel-registry.md`).
 2. Delete your upload copies, and say what and how much in your done comment.
-3. Create a backup task for the Editor who built it (`SKILL.md`, Backup after publishing).
+3. Create a backup task for the Editor who built it (`backing-up-a-published-video.md`).
 4. Post a pinned comment only when the packaging names one.
 5. Mark the upload done.
 

@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 21
+version: 22
 tags: [solution, youtube]
 ---
 
@@ -11,9 +11,13 @@ A channel publishes videos at the pace its plan sets, and the team reports what 
 
 The team does the work. The boss hired the team because the boss does not make videos. Never ask the boss which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the documents of the team. Ask the boss only about money above the budget, an account only the boss can open, and the taste or the business of the boss (`starting-and-ending-a-task`).
 
-## Your role
+## The files of this skill
 
-Each role has its own file. Read yours with `get_skill` and the slug `working-on-the-youtube-channel` before your first task, and again when your charter points to it.
+This file holds what every role needs. The work of each role and of each situation is in a reference file, in the folder `references/` beside this `SKILL.md`. Your prompt gives the path of this `SKILL.md`. Open one reference file at a time from that folder with your file tool, when the work in front of you needs it.
+
+Do not read a reference file with `get_skill`. `get_skill` returns every file of the skill in one result, and your harness can refuse a result of that size. Use `get_skill` only when your prompt gives no file for this skill.
+
+Read the file of your role before your first task, and again when your charter points to it.
 
 | Role | File |
 |---|---|
@@ -23,13 +27,17 @@ Each role has its own file. Read yours with `get_skill` and the slug `working-on
 | Reviewer | `references/role-reviewer.md` |
 | Publisher | `references/role-publisher.md` |
 
-Read the other references for the work in front of you:
+Open each other file in the situation it is for:
 
-- `references/channel-registry.md`: what the registry in the `targets` document records about the channel, and who changes it.
-- `references/style-rules.md`: what the channel decides about its own identity, look, sound and pace before anybody writes.
-- `references/packaging.md`: the title, the description, the hashtags, the thumbnail, the related video, edits to published videos, and packaging tests.
-- `references/stages-of-a-video.md`: the stages one video moves through, the tasks inside each stage, the reviews, publishing and the numbers.
-- `references/starting-a-channel.md`: the concept check, the channel concept, the first video, and creating the channel.
+| File | Open it when | Who |
+|---|---|---|
+| `references/stages-of-a-video.md` | You start a video, work a task of a stage, review a script or a build, or hand a video to the next stage | Every role |
+| `references/packaging.md` | You write, check or publish a title, a description, hashtags or a thumbnail, change a published video, or plan a packaging test | Every role |
+| `references/style-rules.md` | You decide or change the channel's identity, look, sound or pace, or you check work against them | Producer, Editor, Reviewer |
+| `references/channel-registry.md` | You read or change the `targets` document: the cadence, the slots, the cap, the status or the budget | Producer, Publisher |
+| `references/channel-file.md` | You write or change `videos/channel.json`, or a render stops because the channel has no name | Editor |
+| `references/starting-a-channel.md` | The channel is new: the concept check, the channel concept, the first video and creating the channel | Producer, Researcher, Publisher |
+| `references/backing-up-a-published-video.md` | A video is public and plays, and its project folder is not backed up yet | Publisher, Editor |
 
 ## The plan outranks this skill
 
@@ -45,21 +53,9 @@ Do not edit the installed tools. An update of the install replaces them. When a 
 
 ## The projects folder
 
-Every video project lives in one folder that every role can read: `videos/` in the company's shared directory. Your prompt names the shared directory. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file sits at the top of the folder.
+Every video project lives in one folder that every role can read: `videos/` in the company's shared directory. Your prompt names the shared directory. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file, `videos/channel.json`, sits at the top of the folder (`references/channel-file.md`).
 
 Keep everything a re-render needs in the project folder: `script.py`, `scenes.js` and `scenes/`, `art/` with each generated image and its `.json` record, `footage/`, `build/voice/`, and `recipe/` with the approved script, the brief, the choices and the upload text. A synthetic voice never reads the same text the same way twice, and image generation never draws the same picture twice. So a re-render needs the files, not only the code.
-
-## The channel file
-
-The engine reads the channel from `videos/channel.json`. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the style rules the Producer decided. Only the Editor changes it after that, when the Producer changes the style rules.
-
-It holds:
-
-- `name` and `handle`: the channel's name and @handle, spelled the way the registry spells them.
-- `narration`: the voice. `local` holds the voice of this machine and its speed. `hos-say --list-voices` lists the voices. `gemini` holds a Gemini voice and a style, used only when `GEMINI_API_KEY` is set. `engine` names one engine for every video. Leave it out, and the engine uses Gemini when the key is set, else the local voice.
-- `music`: `moods`, the moods that fit the channel, and `feel`, how its music sounds. The moods the engine knows are in `MOODS` in `$VIDEO_ENGINE/engine/sounds.py`.
-
-`$VIDEO_ENGINE/README.md` (Channel) has every field. The two channels in `$VIDEO_ENGINE/examples/channels.json` are examples for the engine's examples and tests. Never copy their names, voices or moods.
 
 ## Formats
 
@@ -139,12 +135,3 @@ Topics stay within YouTube's Community Guidelines and its advertiser-friendly gu
 ## Disclosure on the platforms
 
 Answer every upload question for what the video is. When a platform requires a label for altered or synthetic content, follow its rule. An optional label is the boss's decision: follow the rules of the team.
-
-## Backup after publishing
-
-YouTube keeps every finished video, and a project folder is large. When `PROJECT_BACKUP_REPO` is set, the Editor backs up each published video's project with `project-backup` and the tool then deletes the folder. `$VIDEO_ENGINE/../project-backup/README.md` says what goes where.
-
-- After the video is public and plays, the Publisher gives the Editor a task on the work product: back it up. The task names the YouTube video id, the title as published, the publish date and the project folder.
-- The Editor runs `project-backup <project> --channel <slug> --youtube-id <id> --title "<title>" --date <YYYY-MM-DD> --dry-run` and reads the list of what it deletes. A source a re-render needs that sits outside the kept folders goes into `art/` or `recipe/` first. Then run the dry run again. Then run it without `--dry-run`. It commits the recipe, uploads the zip, reads both back, and only then deletes the folder. Put its output in the done comment.
-- When the backup is not set up, the folder stays. Say so in the done comment.
-- Never delete a project folder before `project-backup` has checked its backup.

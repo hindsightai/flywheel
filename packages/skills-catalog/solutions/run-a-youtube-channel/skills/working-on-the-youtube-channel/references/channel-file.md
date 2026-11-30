@@ -1,0 +1,11 @@
+# The channel file
+
+The engine reads the channel from `videos/channel.json`. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the style rules the Producer decided. Only the Editor changes it after that, when the Producer changes the style rules.
+
+It holds:
+
+- `name` and `handle`: the channel's name and @handle, spelled the way the registry spells them.
+- `narration`: the voice. `local` holds the voice of this machine and its speed. `hos-say --list-voices` lists the voices. `gemini` holds a Gemini voice and a style, used only when `GEMINI_API_KEY` is set. `engine` names one engine for every video. Leave it out, and the engine uses Gemini when the key is set, else the local voice.
+- `music`: `moods`, the moods that fit the channel, and `feel`, how its music sounds. The moods the engine knows are in `MOODS` in `$VIDEO_ENGINE/engine/sounds.py`.
+
+`$VIDEO_ENGINE/README.md` (Channel) has every field. The two channels in `$VIDEO_ENGINE/examples/channels.json` are examples for the engine's examples and tests. Never copy their names, voices or moods.

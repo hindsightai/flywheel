@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when you design, animate or add sound to a video that code draws. Read here the formats, the steps from brief to handoff, and the reference files on looks, motion and sound."
-version: 6
+version: 7
 tags: [solution, youtube, build]
 ---
 
@@ -24,11 +24,14 @@ You cannot watch or listen. Each "look" step in this skill is a still, a contact
 
 ## The reference files
 
-Read the files the job needs with `get_skill` and the slug `designing-and-animating-a-video`.
+The reference files are in the folder of this `SKILL.md`. Your prompt gives the path of this file. Open one reference file at a time from that folder with your file tool, when the job in front of you needs it.
+
+Do not read a reference file with `get_skill`. `get_skill` returns every file of the skill in one result, and your harness can refuse a result of that size. Use `get_skill` only when your prompt gives no file for this skill.
 
 | File | Read it for |
 |---|---|
-| `styles.md` | Choosing and building a look. About 25 looks: cartoon, hand drawn, print and paper, pixel art, looks that feel 3D, and graphic looks. Each has its kit pieces and a tour scene to render |
+| `styles.md` | Choosing a look: how to choose, the rules that hold for every look, which looks suit which subject, and which file has each look |
+| `looks-cartoon.md`, `looks-hand-drawn.md`, `looks-print-and-paper.md`, `looks-pixel-art.md`, `looks-with-depth.md`, `looks-type-and-graphic.md` | Building one look. About 25 looks in six families. Each look has its kit pieces and a tour scene to render. `styles.md` says which file has which look |
 | `motion-and-camera.md` | Easing, springs, anticipation, squash, idle motion, the camera, parallax, framing for each aspect ratio, and pace |
 | `transitions.md` | Changing scenes with no crossfade: covered switches, scans, irises, whips, match cuts, shape handoffs |
 | `characters-and-gags.md` | Rigs, faces and expressions, the job of a mascot, visual jokes and their timing |
@@ -56,7 +59,7 @@ Each video draws its own backgrounds, sets, props and characters for its subject
 
 The channel shares its identity on purpose: the mascot rig, the logo and handle, the palette, the type, the caption style and the sound palette. The style rules list them. A series whose brief says it shares a set may use that set again. Kit code (strokes, springs, cameras, transitions) is a tool, not art. Every video uses it.
 
-Draw the channel's name and @handle with `channelName()` and `channelHandle()` from the kit. They read `channel.json` (`working-on-the-youtube-channel`, The channel file). Never type them in as text.
+Draw the channel's name and @handle with `channelName()` and `channelHandle()` from the kit. They read `channel.json` (`working-on-the-youtube-channel`, `references/channel-file.md`). Never type them in as text.
 
 ## Formats
 
@@ -77,7 +80,7 @@ Lay out with fractions of `W` and `H`, and with `pick(landscape, portrait)`, so 
 ## Workflow
 
 1. Brief. Read the one thing the viewer must understand, the format, the channel's style rules, and the approved script with its beats and visual cues.
-2. Choose the look for this video (`styles.md`), unless the style rules fix one. Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
+2. Choose the look for this video (`styles.md`, then the file of the look), unless the style rules fix one. Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
 3. Storyboard before any code. For each beat, write the time range, what the subject does (an action, not a picture), the narration, the camera, the transition into the next beat, and the sounds. Five or six beats suit a video of 35 to 45 seconds. Put `[[cue]]` marks in `script.py` on the words that start events.
 4. Style frames. Draw each set and each character. Render stills with `node $VIDEO_ENGINE/engine/render.js <project> --stills <t1,t2>`. Look at them full size and zoomed (`qc zoom`). Fix the look before you animate.
 5. The hardest moments first: transitions, impacts and close-ups. Then fill in the rest, beat by beat.

@@ -25,7 +25,7 @@ The shared identity, used in every video:
 
 A house look, when the channel has one:
 
-- The look, from `designing-and-animating-a-video` (`styles.md`), with its palette, line, texture, type and motion, and what each colour means.
+- The look, from `designing-and-animating-a-video` (`styles.md` and the look files), with its palette, line, texture, type and motion, and what each colour means.
 - A signature move or transition, and its signature sound, always the same.
 - A mascot, when the channel has one: what it looks like, its props, what it does (it stands in for the viewer, opens the inside view, reacts, takes the hit), whether it speaks, and the largest share of shots it may be in. Its rig lives in each project's `scenes/` folder. It is never redrawn for one video.
 - The shape a video in the house look follows, as beats.

@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("21");
+    expect(String(playbook.frontmatter.version)).toBe("22");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -711,6 +711,8 @@ describe("a solution's own skills", () => {
     const playbook = skills.find((skill) => skill.slug === "working-on-the-youtube-channel")!;
     expect(playbook.files.map((file) => file.path)).toEqual([
       "SKILL.md",
+      "references/backing-up-a-published-video.md",
+      "references/channel-file.md",
       "references/channel-registry.md",
       "references/packaging.md",
       "references/role-editor.md",
@@ -722,6 +724,20 @@ describe("a solution's own skills", () => {
       "references/starting-a-channel.md",
       "references/style-rules.md",
     ]);
+  });
+
+  /**
+   * 2026-11-30: `get_skill` gives every file of a skill in 1 result. A harness refused the 85,000 characters of the
+   * playbook each time, so no role could read it. An agent now opens 1 file at a time from the folder of the skill.
+   */
+  it("keep each file small enough for an agent to open by itself, and send no agent to get_skill for a reference file", () => {
+    for (const skill of [...shippedSkills(), ...allSolutionSkills()]) for (const file of skill.files) expect(file.body.length, `${skill.slug}/${file.path}`).toBeLessThan(25_000);
+    for (const slug of ["working-on-the-youtube-channel", "designing-and-animating-a-video"]) {
+      const main = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === slug)!.files[0]!.body;
+      expect(main.length, slug).toBeLessThan(12_000);
+      expect(main, slug).toContain("Do not read a reference file with `get_skill`.");
+    }
+    for (const role of Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!.roles) expect(role.charter, role.key).not.toContain("get_skill");
   });
 
   /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */
