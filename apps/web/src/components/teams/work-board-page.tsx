@@ -8,6 +8,7 @@ import { cn, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { usePipelines } from "@/lib/api/pipelines";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
+import { formatMeasureValue } from "@/lib/format";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -233,7 +234,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
             {facts.map((fact) => (
               <span key={fact.id} className="flex flex-col text-[11px] text-muted-foreground">
                 {fact.measureName}
-                <b className="text-[12.5px] font-semibold tabular-nums text-foreground">{fact.value.toLocaleString("en-US")}</b>
+                <b className="text-[12.5px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</b>
               </span>
             ))}
           </span>

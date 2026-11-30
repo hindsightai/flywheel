@@ -28,7 +28,7 @@ import { ApiClientError } from "@/lib/api/client";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { identifierRuns } from "@/lib/linkify-identifiers";
 import { useMoveWorkProduct, useStopWorkProduct, useWorkProduct } from "@/lib/api/work-products";
-import { formatDateTime, formatDay } from "@/lib/format";
+import { formatDateTime, formatDay, formatMeasureValue } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -425,7 +425,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
         ) : (
           facts.map((fact) => (
             <Row key={fact.id} label={fact.measureName}>
-              <span className="tabular-nums">{fact.value.toLocaleString("en-US")}</span>
+              <span className="tabular-nums">{formatMeasureValue(fact.value, fact.unit)}</span>
             </Row>
           ))
         )}

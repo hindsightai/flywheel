@@ -50,7 +50,7 @@ interface WorkProductCreateInput {
 const iso = (at: Date | null) => (at ? at.toISOString() : null);
 
 type FactRow = Awaited<ReturnType<typeof reads.factsOfWorkProducts>>[number];
-const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.measureId, measureKey: row.measureKey, measureName: row.measureName, value: row.value, readAt: row.readAt.toISOString(), taskId: row.taskId });
+const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.measureId, measureKey: row.measureKey, measureName: row.measureName, unit: row.unit, value: row.value, readAt: row.readAt.toISOString(), taskId: row.taskId });
 
 /** How many facts a list item carries. */
 const LATEST_FACTS = 3;

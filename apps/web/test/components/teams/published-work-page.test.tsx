@@ -15,7 +15,7 @@ const longType = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f15", key: "long-video"
 const sent = (sentOutAt: string, overrides: Partial<WorkProductListItem> = {}) => workProductItem({ stage: inStage("done"), sentOutAt, ...overrides });
 const ford = () =>
   sent("2026-10-29T09:00:00.000Z", {
-    latestFacts: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d01", measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d02", measureKey: "views", measureName: "Video views", value: 1716, readAt: "2026-10-30T09:00:00.000Z", taskId: null }],
+    latestFacts: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d01", measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d02", measureKey: "views", measureName: "Video views", unit: "count", value: 1716, readAt: "2026-10-30T09:00:00.000Z", taskId: null }],
   });
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ workProducts: [ford()], ...extra })];

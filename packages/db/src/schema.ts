@@ -210,7 +210,7 @@ export const commitmentSlotStatus = hos.enum("commitment_slot_status", ["filled"
  */
 export const reportSource = hos.enum("report_source", ["connector", "count", "agent", "browser"]);
 /** What a number is measured in. The screen formats on this, so a percent never renders as a count. */
-export const measureUnit = hos.enum("measure_unit", ["count", "percent", "money_cents", "seconds"]);
+export const measureUnit = hos.enum("measure_unit", ["count", "percent", "money_cents", "seconds", "yes_no"]);
 /** How the facts in a KPI's window become one number. */
 export const kpiCombine = hos.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
 

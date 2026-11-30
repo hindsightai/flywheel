@@ -4,11 +4,11 @@ import { useTranslations } from "next-intl";
 import type { MeasureUnit, ProgressNorthStar } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { formatMeasureValue } from "@/lib/format";
+import { formatMeasureChange, formatMeasureValue } from "@/lib/format";
 import { Markdown } from "@/components/markdown";
 
 /** A change a day, with its sign. */
-const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" : ""}${formatMeasureValue(value, unit)}`;
+const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" : ""}${formatMeasureChange(value, unit)}`;
 
 /**
  * PRD 5.2: the north star of one function. It shows the statement, the fuller text, and each measure with its value

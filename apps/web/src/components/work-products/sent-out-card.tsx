@@ -5,7 +5,7 @@ import type { BusinessFunction, WorkProductListItem } from "@hindsight-os/shared
 import { Badge, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
-import { formatDay } from "@/lib/format";
+import { formatDay, formatMeasureValue } from "@/lib/format";
 import { usePlatform } from "@/lib/team-work";
 import { useCompany } from "@/components/company-context";
 import { summaryOf } from "@/components/teams/deliverable-card";
@@ -87,7 +87,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
             {facts.map((fact) => (
               <div key={fact.id} className="flex flex-col">
                 <dt className="text-[11px] text-muted-foreground">{fact.measureName}</dt>
-                <dd className="text-[14px] font-semibold tabular-nums text-foreground">{fact.value.toLocaleString("en-US")}</dd>
+                <dd className="text-[14px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</dd>
               </div>
             ))}
           </dl>

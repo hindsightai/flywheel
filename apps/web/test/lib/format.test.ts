@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatMeasureValue, formatMoney } from "../../src/lib/format";
+import { formatDate, formatDateTime, formatMeasureChange, formatMeasureValue, formatMoney } from "../../src/lib/format";
 
 /**
  * Two kinds of value that look alike and must not be treated alike.
@@ -49,5 +49,16 @@ describe("formatting a measure", () => {
     expect(formatMeasureValue(1000, "money_cents")).toBe("$10.00");
     expect(formatMeasureValue(35, "seconds")).toBe("35s");
     expect(formatMeasureValue(95, "seconds")).toBe("1m 35s");
+  });
+
+  it("renders a yes/no fact as a word, and a value between the two as a number", () => {
+    expect(formatMeasureValue(1, "yes_no")).toBe("yes");
+    expect(formatMeasureValue(0, "yes_no")).toBe("no");
+    expect(formatMeasureValue(0.5, "yes_no")).toBe("0.5");
+  });
+
+  it("renders the difference between a yes and a no as a number", () => {
+    expect(formatMeasureChange(1, "yes_no")).toBe("1");
+    expect(formatMeasureChange(2.5, "percent")).toBe("2.5%");
   });
 });

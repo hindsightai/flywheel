@@ -57,7 +57,7 @@ describe("WorkBoardPage", () => {
       workProductItem({
         stage: inStage("done"),
         sentOutAt: "2026-10-29T09:00:00.000Z",
-        latestFacts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", value: 41200, readAt: "2026-10-30T09:00:00.000Z", taskId: null }],
+        latestFacts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 41200, readAt: "2026-10-30T09:00:00.000Z", taskId: null }],
       }),
     ]);
     const card = await screen.findByTestId("work-card");

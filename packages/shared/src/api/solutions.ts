@@ -200,8 +200,11 @@ export const REPORT_SOURCES = ["connector", "count", "agent", "browser"] as cons
 export const ReportSource = z.enum(REPORT_SOURCES);
 export type ReportSource = z.infer<typeof ReportSource>;
 
-/** What a number is measured in. The tile formats on this, so a percent never renders as a count. */
-export const MEASURE_UNITS = ["count", "percent", "money_cents", "seconds"] as const;
+/**
+ * What a number is measured in. The tile formats on this, so a percent never renders as a count. A `yes_no` number is
+ * a fact that is true or not: a reading of it is 1 for yes or 0 for no.
+ */
+export const MEASURE_UNITS = ["count", "percent", "money_cents", "seconds", "yes_no"] as const;
 export const MeasureUnit = z.enum(MEASURE_UNITS);
 export type MeasureUnit = z.infer<typeof MeasureUnit>;
 

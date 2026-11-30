@@ -81,7 +81,7 @@ describe("fields", () => {
 
 describe("the work product page", () => {
   it("keeps the newest reading of each measure", () => {
-    const fact = { id: second, measureId: "m1", measureKey: "views", measureName: "Views", value: 10, readAt: "2026-10-28T09:00:00.000Z", taskId: null };
+    const fact = { id: second, measureId: "m1", measureKey: "views", measureName: "Views", unit: "count" as const, value: 10, readAt: "2026-10-28T09:00:00.000Z", taskId: null };
     const newer = { ...fact, id: third, value: 20, readAt: "2026-10-29T09:00:00.000Z" };
     expect(newestFacts([fact, newer]).map((row) => row.value)).toEqual([20]);
   });

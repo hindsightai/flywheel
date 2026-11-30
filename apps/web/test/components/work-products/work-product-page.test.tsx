@@ -93,7 +93,7 @@ describe("WorkProductPage", () => {
   });
 
   it("shows the type's fields and the newest facts in the panel", async () => {
-    render(workProductDetail({ fields: { car: "Ford Model T" }, facts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", value: 900, readAt: "2026-10-30T09:00:00.000Z", taskId: null }] }));
+    render(workProductDetail({ fields: { car: "Ford Model T" }, facts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 900, readAt: "2026-10-30T09:00:00.000Z", taskId: null }] }));
     const panel = await screen.findByTestId("work-properties");
     expect(within(panel).getByText("Car")).toBeInTheDocument();
     expect(within(panel).getByText("Ford Model T")).toBeInTheDocument();

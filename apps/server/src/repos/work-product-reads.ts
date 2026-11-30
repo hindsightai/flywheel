@@ -137,6 +137,7 @@ export async function factsOfWorkProducts(db: Executor, companyId: string, workP
       measureId: facts.measureId,
       measureKey: measures.key,
       measureName: measures.name,
+      unit: measures.unit,
       value: facts.value,
       readAt: facts.readAt,
       taskId: facts.taskId,

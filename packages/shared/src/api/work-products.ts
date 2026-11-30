@@ -5,6 +5,7 @@ import { ArtifactKind } from "./artifacts";
 import { BlockedReason } from "./blockers";
 import { DeliverableMedia } from "./business-functions";
 import { DocumentFormat } from "./documents";
+import { MeasureUnit } from "./solutions";
 import { TaskIdentifier, TaskStatus } from "./tasks";
 
 /**
@@ -43,7 +44,7 @@ export type WorkProductWorkingNow = z.infer<typeof WorkProductWorkingNow>;
 
 /** One reading about the work product. */
 export const WorkProductFact = z
-  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable() })
+  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), unit: MeasureUnit, value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable() })
   .meta({ id: "WorkProductFact" });
 export type WorkProductFact = z.infer<typeof WorkProductFact>;
 

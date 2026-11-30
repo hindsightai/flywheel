@@ -1198,6 +1198,9 @@ describe("the tools a team's lead shapes its work with", () => {
     const [type] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 48, reason: "The boss asked for one summary a week." });
     expect(type?.body).toMatchObject({ resultAfterHours: 48 });
     expect(tool("declare_measure").description).toContain("settleDays");
+    expect(tool("declare_measure").description).toContain("yes_no");
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
+    expect(tool("record_reading").description).toContain("1 for yes or 0 for no");
     expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
   });
 });

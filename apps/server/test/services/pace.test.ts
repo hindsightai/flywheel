@@ -85,6 +85,8 @@ describe("valueWords", () => {
     expect(valueWords(90, "seconds")).toBe("90 seconds");
     expect(valueWords(1, "seconds")).toBe("1 second");
     expect(valueWords(22_140, "count")).toBe("22,140");
+    expect(valueWords(1, "yes_no")).toBe("yes");
+    expect(valueWords(0, "yes_no")).toBe("no");
   });
 });
 

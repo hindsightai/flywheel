@@ -291,6 +291,7 @@ export function createFactService(deps: FactServiceDeps) {
   async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
     if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+    if (measure.unit === "yes_no" && input.value !== 0 && input.value !== 1) throw new ValidationError(`${measure.name} is a yes/no number. Give the value 1 for yes or 0 for no.`, { field: "value", measureKey: measure.key });
     const row = await insertOnce(tx, {
       id: newId(),
       companyId,

@@ -606,7 +606,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reading",
     title: "Record a reading",
     description:
-      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. Give readAt: the time the number was true. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. Give readAt: the time the number was true. For a number with the unit yes_no, give value 1 for yes or 0 for no. The server refuses any other value. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
     input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
     claims: [],
     sideEffect: "write",
@@ -766,7 +766,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give the unit yes_no for a fact that is true or not. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),

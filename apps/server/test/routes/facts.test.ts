@@ -99,6 +99,17 @@ describe("POST .../facts", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, { measureId, value: 1 }, agentKey);
     expect(res.status).toBe(400);
   });
+
+  it("takes 1 and 0 for a yes/no number, and refuses any other value", async () => {
+    const indexed = await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "page-in-index", name: "Page in the search index", unit: "yes_no", source: "agent", from: "An agent of the team" }));
+    expect((await post(reading({ measureId: indexed.id, value: 1 }))).res.status).toBe(201);
+    expect((await post(reading({ measureId: indexed.id, value: 0, readAt: TWO_DAYS_AGO }))).res.status).toBe(201);
+    for (const value of [2, 0.5, -1]) {
+      const { res, body } = await post(reading({ measureId: indexed.id, value }));
+      expect(res.status).toBe(400);
+      expect(body).toMatchObject({ error: { message: "Page in the search index is a yes/no number. Give the value 1 for yes or 0 for no." } });
+    }
+  });
 });
 
 /**

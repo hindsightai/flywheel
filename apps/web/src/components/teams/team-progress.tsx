@@ -8,7 +8,7 @@ import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsi
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSolutionsByKey } from "@/lib/api/solutions";
-import { formatCalendarDay, formatCalendarMonthDay, formatDate, formatDay, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatCalendarMonthDay, formatDate, formatDay, formatMeasureChange, formatMeasureValue } from "@/lib/format";
 import { isBetter } from "@/lib/measure-better";
 import { useCompany } from "@/components/company-context";
 
@@ -287,7 +287,7 @@ export function periodText(t: ProgressT, item: MeasureItem): string | null {
   if (first === null) return t("first", { date: formatCalendarMonthDay(latest.day) });
   const date = formatCalendarMonthDay(first.day);
   if (latest.value === first.value) return t("sameSince", { date });
-  return t(latest.value > first.value ? "upSince" : "downSince", { change: formatMeasureValue(Math.abs(latest.value - first.value), measure.unit), date });
+  return t(latest.value > first.value ? "upSince" : "downSince", { change: formatMeasureChange(Math.abs(latest.value - first.value), measure.unit), date });
 }
 
 /** The change since the reading before, in words: "Up 16 since the last reading". Null with one reading. */
@@ -295,7 +295,7 @@ function lastText(t: ProgressT, item: MeasureItem): string | null {
   const { latest, previous, measure } = item;
   if (latest === null || previous === null) return null;
   if (latest.value === previous) return t("sameLast");
-  return t(latest.value > previous ? "upLast" : "downLast", { change: formatMeasureValue(Math.abs(latest.value - previous), measure.unit) });
+  return t(latest.value > previous ? "upLast" : "downLast", { change: formatMeasureChange(Math.abs(latest.value - previous), measure.unit) });
 }
 
 /** Better in the success colour, Worse in the danger colour. The word carries the meaning, so the colour only repeats it. */

@@ -70,9 +70,11 @@ const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
  *
  * A percent fact carries percent points, because the page it was read from reports percent points: 74.3 reads
  * as "74.3%". A `money_cents` fact goes through the money formatter above. Seconds read as minutes and
- * seconds once the value passes a minute.
+ * seconds once the value passes a minute. A `yes_no` fact reads as "yes" for 1 and "no" for 0. A value between the
+ * two, such as an average, reads as a number.
  */
 export function formatMeasureValue(value: number, unit: MeasureUnit): string {
+  if (unit === "yes_no" && (value === 0 || value === 1)) return value === 1 ? "yes" : "no";
   if (unit === "percent") return `${decimal.format(value)}%`;
   if (unit === "money_cents") return formatMoney(value);
   if (unit === "seconds") {
@@ -81,6 +83,11 @@ export function formatMeasureValue(value: number, unit: MeasureUnit): string {
     return minutes === 0 ? `${total}s` : `${minutes}m ${total % 60}s`;
   }
   return decimal.format(value);
+}
+
+/** The difference between two values of one measure. The difference between a yes and a no reads as a number. */
+export function formatMeasureChange(value: number, unit: MeasureUnit): string {
+  return formatMeasureValue(value, unit === "yes_no" ? "count" : unit);
 }
 
 /**
