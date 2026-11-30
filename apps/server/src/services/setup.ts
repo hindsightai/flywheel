@@ -26,7 +26,10 @@ import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedul
 
 export const SETUP_DONE = 'Setup is done. Every answer is in "What the boss told the team".';
 
-/** The lead's first task once the boss has answered. The lead researches with the skill researching-before-the-plan, then writes with writing-the-first-plan. */
+/**
+ * The lead's first task once the boss has answered. The lead researches with the skill researching-before-the-plan,
+ * gets the north star confirmed with writing-the-north-star, then writes the plan with writing-the-first-plan.
+ */
 export const PLAN_TASK_TITLE = "Write the plan";
 
 /**
@@ -290,8 +293,9 @@ export function createSetupService(deps: SetupServiceDeps) {
         ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
         ...(strategy ? [["Strategy document", JSON.stringify(strategy.title)] as const, ["Skill of the strategy document", strategy.key] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
-        // The lead researches first. The skill of the plan follows as the last fact.
+        // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
         ["Skill", "researching-before-the-plan"],
+        ["Skill", "writing-the-north-star"],
       ],
       skill: "writing-the-first-plan",
     });

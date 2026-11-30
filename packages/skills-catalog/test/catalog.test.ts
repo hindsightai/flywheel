@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-how-the-team-works", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "researching-before-the-plan", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-how-the-team-works", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "researching-before-the-plan", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan", "writing-the-north-star"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -197,7 +197,7 @@ describe("the shipped skills", () => {
     /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
     it("says who reads the plan, and asks for a first part from which the boss can decide", () => {
       const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
-      expect(String(skill.frontmatter.version)).toBe("10");
+      expect(String(skill.frontmatter.version)).toBe("11");
       const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
       expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
       expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");
@@ -221,10 +221,10 @@ describe("the shipped skills", () => {
     });
   });
 
-  it("give researching-before-the-plan, writing-the-first-plan, changing-the-plan and changing-how-the-team-works to the lead of every catalog entry, and to nobody else", () => {
+  it("give researching-before-the-plan, writing-the-north-star, writing-the-first-plan, changing-the-plan and changing-how-the-team-works to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
-      for (const slug of ["researching-before-the-plan", "writing-the-first-plan", "changing-the-plan", "changing-how-the-team-works"]) {
+      for (const slug of ["researching-before-the-plan", "writing-the-north-star", "writing-the-first-plan", "changing-the-plan", "changing-how-the-team-works"]) {
         const declared = solution.skills.filter((skill) => skill.slug === slug);
         expect(declared.map((skill) => skill.roles), `${solution.key} ${slug}`).toEqual([[lead]]);
       }
@@ -1140,11 +1140,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** The largest entry declares eighteen. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between five and eighteen", () => {
+  /** The largest entry declares nineteen. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between five and nineteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(5);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(18);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(19);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }

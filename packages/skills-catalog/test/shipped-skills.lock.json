@@ -176,7 +176,11 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "10",
-    "sha256": "46c7942104229f7e8447f4df93b64ea0d935ea0047b97cd0fc1f616f24069977"
+    "version": "11",
+    "sha256": "d5d335ad9d57e673a3be0330e3ae38030a893d6ad27945a84bc7148a25be37d2"
+  },
+  "writing-the-north-star": {
+    "version": "1",
+    "sha256": "1bfad438aaec454b78463f37582f7b0998579cc04b72cfc01b23102d12a7ec20"
   }
 }

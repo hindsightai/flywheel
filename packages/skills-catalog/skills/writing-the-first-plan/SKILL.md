@@ -1,16 +1,20 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here who reads the plan, which 2 parts the plan has, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 10
+version: 11
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
 
 # Writing the first plan
 
-## Research first
+## Research first, then the north star, then the plan
 
-Do the research that the skill `researching-before-the-plan` teaches before you write anything. Base the plan on what you found.
+Do the research that the skill `researching-before-the-plan` teaches before you write anything.
+
+Then write the north star with the skill `writing-the-north-star`, and send it to the boss. The server refuses the plan until the boss has confirmed the north star.
+
+Write the plan once the boss has confirmed the north star. Base the plan on the north star and on what you found.
 
 ## What the plan is
 

@@ -217,8 +217,8 @@ describe("the lead writes the plan first", () => {
     const { lead, planTask } = await aTeamFromNothing();
     expect(planTask).toMatchObject({ assigneeKind: "agent", assigneeId: lead, status: "todo" });
     expectFactLines(planTask.description, "writing-the-first-plan");
-    expect(planTask.description.split("\n").slice(-2)).toEqual(["- Skill: researching-before-the-plan", "- Skill: writing-the-first-plan"]);
-    expect((await ctx.services.skills.forAgent(companyId, lead)).map((skill) => skill.slug)).toEqual(expect.arrayContaining(["researching-before-the-plan", "writing-the-first-plan"]));
+    expect(planTask.description.split("\n").slice(-3)).toEqual(["- Skill: researching-before-the-plan", "- Skill: writing-the-north-star", "- Skill: writing-the-first-plan"]);
+    expect((await ctx.services.skills.forAgent(companyId, lead)).map((skill) => skill.slug)).toEqual(expect.arrayContaining(["researching-before-the-plan", "writing-the-north-star", "writing-the-first-plan"]));
     expect(planTask.description).toContain(`- businessFunctionId: ${planTask.businessFunctionId}`);
     expect(planTask.description).toContain('- Answers document: "What the boss told the team"');
     expect(planTask.description).toContain(BRIEF);
