@@ -1,12 +1,16 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here who reads the plan, which 2 parts the plan has, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 8
+version: 9
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
 
 # Writing the first plan
+
+## Research first
+
+Do the research that the skill `researching-before-the-plan` teaches before you write anything. Base the plan on what you found.
 
 ## What the plan is
 

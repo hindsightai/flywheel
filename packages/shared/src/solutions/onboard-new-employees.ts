@@ -189,6 +189,7 @@ const definition: SolutionInput = {
   ],
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "researching-before-the-plan", roles: ["lead"] },
     { slug: "writing-the-first-plan", roles: ["lead"] },
     { slug: "changing-the-plan", roles: ["lead"] },
     { slug: "changing-how-the-team-works", roles: ["lead"] },

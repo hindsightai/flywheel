@@ -12,6 +12,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 
 /** General skills only. A team from nothing has no trade yet, so no domain skill is given. */
 const LEAD_SKILLS = [
+  "researching-before-the-plan",
   "writing-the-first-plan",
   "changing-the-plan",
   "changing-how-the-team-works",

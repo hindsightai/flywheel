@@ -201,6 +201,7 @@ const definition: SolutionInput = {
   /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "researching-before-the-plan", roles: ["editor"] },
     { slug: "writing-the-first-plan", roles: ["editor"] },
     { slug: "changing-the-plan", roles: ["editor"] },
     { slug: "changing-how-the-team-works", roles: ["editor"] },
