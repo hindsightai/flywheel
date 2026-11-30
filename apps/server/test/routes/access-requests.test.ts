@@ -492,10 +492,10 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, { account: "Google", purpose: "Read the mail.", origins: ["https://accounts.google.com/signin"] });
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("Google is already connected.");
-    // No saved login answers Slack, so the ask is a first ask, and what the agent says it saw is not kept.
+    // No saved login answers Slack, so the ask is a first ask. What the agent says it saw is kept as the agent gave it.
     const slack = await ask(token, { account: "Slack", purpose: "Post the report.", origins: ["https://app.slack.com"], identity: "slack", seenInBrowser: "The page showed a sign-in form." });
     expect(slack.status).toBe(201);
-    expect(((await slack.json()) as AccessRequest).seenInBrowser).toBeNull();
+    expect(((await slack.json()) as AccessRequest).seenInBrowser).toBe("The page showed a sign-in form.");
   });
 
   it("leaves a request that waits, and refuses the next one, when the agent asks again for the same account", async () => {

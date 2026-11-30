@@ -355,8 +355,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
         );
       }
-      // What the agent saw counts only against a saved login that answers the ask. With no such login, the ask is a first ask.
-      return insertWithin(db, companyId, held ? input : { ...input, seenInBrowser: null }, by, { runId });
+      return insertWithin(db, companyId, input, by, { runId });
     },
 
     /**
