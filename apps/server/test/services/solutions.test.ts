@@ -128,7 +128,9 @@ describe("what the boss chose and the answers of the Start form", () => {
   it("writes the entry the boss chose, each answer and what the lead does with it, and sets no north star", async () => {
     const made = await start({ answers: { "your-channel": "@woodshop", "what-you-want-from-it": "earn-money", "channels-you-like": "@rexkrueger @paulsellers" } });
     const body = await answersBody(made);
-    expect(body).toContain('## What the boss chose\nThe boss chose the entry "Run a YouTube channel". The entry says: Produces videos from scratch. Optimizes content to grow your audience.');
+    // The description of the entry is the text of the catalog. The section says so, so no lead reads it as a wish of the boss.
+    expect(body).toContain('## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
+    expect(body).not.toContain("The entry says:");
     expect(body).toContain(`## Your channel, if you have one\n@woodshop\n\n${CHANNEL_NOTE}`);
     expect(body).toContain("## What do you want from it?\nEarn money from the channel\n\nWhat the lead does with the answer: The pick decides which channels count as worth copying and which numbers go in the north star.");
     expect(body).toContain("## Channels you'd like yours to be like\n@rexkrueger @paulsellers\n\nWhat the lead does with the answer: The lead studies these channels first, before it looks for others.");
@@ -143,7 +145,7 @@ describe("what the boss chose and the answers of the Start form", () => {
 
   it("installs with no answer at all, and says which questions the boss left empty", async () => {
     const body = await answersBody(await start({}));
-    expect(body).toContain('The boss chose the entry "Run a YouTube channel".');
+    expect(body).toContain('The boss picked the entry "Run a YouTube channel" from the catalog.');
     expect(body).toContain(`## Your channel, if you have one\nThe boss left this empty.\n\n${CHANNEL_NOTE}`);
     // With no channel, the form asked for the topic.
     expect(body).toContain("## What will the channel be about?\nThe boss left this empty.");
@@ -164,7 +166,7 @@ describe("what the boss chose and the answers of the Start form", () => {
     await expect(start({ want: "   " }, "start-from-nothing")).rejects.toMatchObject({ status: 400 });
     expect(await counts()).toEqual(before);
     const body = await answersBody(await start({ want: "Sort the mail each morning." }, "start-from-nothing"));
-    expect(body).toContain('The boss chose the entry "Build your own".');
+    expect(body).toContain('The boss picked the entry "Build your own" from the catalog.');
     expect(body).toContain("## What the boss wants\nSort the mail each morning.");
   });
 
@@ -1489,7 +1491,7 @@ describe("only what is required holds a function in setup", () => {
     expect(owed.map(({ task, request }) => [task.setupSlotKey, request.payload.optional])).toEqual([["google", true]]);
     const [plan] = await planTasks(made);
     expect(plan).toMatchObject({ assigneeKind: "agent", status: "todo" });
-    expect(plan!.description).toContain('  > The boss chose the entry "Run a YouTube channel". The entry says: Produces videos from scratch. Optimizes content to grow your audience.');
+    expect(plan!.description).toContain('  > The boss picked the entry "Run a YouTube channel" from the catalog.\n  >\n  > The catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
     expect(plan!.description).toContain("  > @woodshop");
     expect(plan!.description).toContain("  > What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
     expect(plan!.description).not.toMatch(/already have this account|did not say whether/);

@@ -70,7 +70,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await expect.poll(async () => (await planTask())?.assignee?.kind ?? null, { timeout: 60_000 }).toBe("agent");
     expect(Date.now() - started).toBeLessThan(60_000);
     const first = await json<{ description: string }>(request.get(`${api}/tasks/${(await planTask())!.id}`));
-    expect(first.description).toContain('The boss chose the entry "Run a YouTube channel".');
+    expect(first.description).toContain('The boss picked the entry "Run a YouTube channel" from the catalog.');
     expect(first.description).toContain("@woodshop");
     expect(first.description).toContain("What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
     expect(first.description).not.toContain("already have this account");
@@ -78,7 +78,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     // The entry and each answer are in the answers document, each answer with what the lead does with it. The topic is not: the form did not ask it.
     const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
     const answers = await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`));
-    expect(answers.currentRevision.body).toContain('## What the boss chose\nThe boss chose the entry "Run a YouTube channel".');
+    expect(answers.currentRevision.body).toContain('## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
     expect(answers.currentRevision.body).toContain("## Your channel, if you have one\n@woodshop\n\nWhat the lead does with the answer: ");
     expect(answers.currentRevision.body).toContain("## What do you want from it?\nEarn money from the channel");
     expect(answers.currentRevision.body).toContain("## Channels you'd like yours to be like\nThe boss left this empty.");

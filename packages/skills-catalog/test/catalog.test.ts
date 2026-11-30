@@ -96,8 +96,10 @@ describe("the shipped skills", () => {
   /** 2026-11-30: a lead gave itself 2 research tasks. They started 2 more runs of the lead, and 2 runs wrote the same document 1 second apart. */
   it("teach the lead to research inside its own run before the plan, with no task for itself", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "researching-before-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
+    // The answers document quotes the catalog's description of the entry. The lead does not read it as a wish of the boss.
+    expect(body).toContain("The description of the entry in that document is the catalog's text. The boss did not write it");
     expect(body).toContain("Until the boss accepts the plan, you have no team.");
     expect(body).toContain("Create no task for research that you'll do yourself.");
     expect(body).toContain("`upsert_document` with a key that exists replaces the text of that document.");

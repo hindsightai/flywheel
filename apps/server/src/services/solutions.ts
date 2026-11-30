@@ -178,7 +178,8 @@ export function startSectionsOf(solution: Pick<Solution, "identity" | "startingW
   }
   const want = (input.want ?? "").trim();
   if (asksWhatToDo && want === "") throw new ValidationError("Say what the team should do", { field: "want" });
-  const sections = [`## ${CHOSEN_HEADING}\nThe boss chose the entry "${solution.identity.name}". The entry says: ${solution.identity.oneLine}`];
+  // The description of the entry is the text of the catalog. The section says so, so no lead quotes it as a wish of the boss.
+  const sections = [`## ${CHOSEN_HEADING}\nThe boss picked the entry "${solution.identity.name}" from the catalog.\n\nThe catalog describes the entry like this: "${solution.identity.oneLine}" These are the words of the catalog. The boss did not write them.`];
   if (want !== "") sections.push(`## ${WANT_HEADING}\n${want}`);
   for (const ask of asks) {
     if (askIsShown(ask, answers)) sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}\n\nWhat the lead does with the answer: ${ask.leadDoes}`);
