@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Run your social accounts",
     functionName: "Social media",
-    oneLine: "Plans a week of posts and publishes up to three a day. You approve each post first.",
+    oneLine: "Plans a week of posts and publishes each one at its slot. You approve each post first.",
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
     icon: "share",
@@ -55,8 +55,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the voice guide, every link checked.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "In the account and waiting for its slot.", next: [] },
   ],
-  /** Three slots a day, and no more than six finished posts waiting. */
-  promises: { kind: "clock_slot", times: ["09:00", "13:00", "17:00"], wipCap: 6 },
+  /** No promise. The Planner proposes the pace in the plan. After the boss accepts the plan, the Planner sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Three numbers, every one counted from our own rows.
    *
@@ -67,7 +67,7 @@ const definition: SolutionInput = {
    * number once it has named its network.
    */
   reports: [
-    { name: "Posts published", does: "Agents will write and publish one post every day.", source: "count", from: "post rows", unit: "count" },
+    { name: "Posts published", does: "Agents will write each post and publish it at its slot.", source: "count", from: "post rows", unit: "count" },
     { name: "Posts approved with no change", does: "Agents will write posts that you approve with no change asked.", source: "count", from: "post rows", unit: "percent" },
     { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count", better: "lower" },
   ],
@@ -100,8 +100,13 @@ const definition: SolutionInput = {
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
         "for before a Writer starts. Give each idea one point and the form it takes.",
         "",
-        "You hold the cadence. Three slots a day, and a slot that passes with nothing approved is written down",
-        "with its reason and never made up. Stop starting posts while six finished ones wait.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of posting in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. A slot that passes with nothing approved is written down with its reason and never made up.",
+        "Stop starting posts while finished ones wait.",
         "",
         "You sign off every post before it goes to the Publisher. You read the three numbers each week and say",
         "what you are changing because of them.",
@@ -111,7 +116,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_ALL,
     },
     {
-      /** Two instances on the same model. Three slots a day is more posts than one writer finishes well. */
+      /** Two instances on the same model, so the posts of a day do not wait on one writer. */
       key: "writer",
       name: "Writer",
       title: "Writer",
@@ -120,7 +125,7 @@ const definition: SolutionInput = {
       models: ["sonnet", "sonnet"],
       effort: "medium",
       job: "Writes the post and picks the picture, for the network the Planner named.",
-      why: "Two agents write, because three slots a day is more than one writer finishes well.",
+      why: "Two agents write, so the posts of a day do not wait on one writer.",
       charter:
         "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-social-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
       toolsDenied: DENIED_TO_WORKERS,

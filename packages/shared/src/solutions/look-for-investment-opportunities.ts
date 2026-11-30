@@ -87,8 +87,8 @@ const definition: SolutionInput = {
     { key: "decided", name: "Decided", ownerRole: "principal", description: "The boss said yes or no, and the reason is on the record.", next: [] },
     { key: "passed", name: "Passed", ownerRole: "principal", description: "It does not meet the rules. Which rule, and why, is on the record.", next: [] },
   ],
-  /** Two screened a week, and no more than four memos waiting to be read. */
-  promises: { kind: "rate", count: 2, periodMinutes: 10_080, wipCap: 4 },
+  /** No promise. The Principal proposes the pace in the plan. After the boss accepts the plan, the Principal sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Three numbers, and one of them cannot be counted yet.
    *
@@ -140,7 +140,13 @@ const definition: SolutionInput = {
         "",
         "Read the rules before you write to a business. We are a buyer and the business reads each message as one.",
         "",
-        "Two screened a week. Say which opportunities have waited more than two weeks for a memo.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of screening in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Stop starting memos while finished ones wait to be read.",
+        "Say which opportunities have waited more than two weeks for a memo.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },

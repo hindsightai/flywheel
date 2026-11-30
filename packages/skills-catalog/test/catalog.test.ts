@@ -889,6 +889,27 @@ describe("the skill of each entry that says what is normal in its work", () => {
     }
   });
 
+  /** 2026-11-30: seven entries set a pace at install. The skill says what pace is usual and how the lead finds the pace for this boss. */
+  it.each([
+    ["distribute-content-on-social", "A usual start is one post a day, with no more than three finished versions waiting to go out."],
+    ["get-recommended-in-ai-tools", "A usual start is two source pages a month, with no more than two finished pages waiting to go out."],
+    ["look-for-investment-opportunities", "A usual start is two businesses screened a week, with no more than four memos waiting to be read."],
+    ["publish-long-form-content", "A usual start is three pieces a month, with no more than two finished pieces waiting to go out."],
+    ["run-social-media", "A usual start is three slots a day, with no more than six finished posts waiting to go out."],
+    ["watch-competitors", "A usual start is one card refreshed a week, with no more than three rewrites waiting to go out."],
+    ["write-and-send-the-newsletter", "A usual start is one issue a week, with no more than two finished issues waiting to go out."],
+  ] as const)("%s: the skill gives the usual pace as background, and the lead proposes the pace in the plan", (key, usual) => {
+    const skill = solutionSkills(key).find((candidate) => candidate.slug === SOLUTIONS[key]!.knowledge)!;
+    expect(String(skill.frontmatter.version)).toBe("2");
+    const body = skill.files[0]!.body;
+    const pace = body.slice(body.indexOf("## The pace"), body.indexOf("## What a team usually does not know at the start"));
+    expect(pace).toMatch(/^## The pace\n\nNo pace is right for every /);
+    expect(pace).toContain(usual);
+    expect(pace).toContain("Work out the pace for this boss from ");
+    expect(pace).toContain("Propose the pace in the plan, with its reason. After the boss accepts the plan, set the promise with `set_cadence` from the pace of the plan.");
+    expect(body.replace(pace, "")).not.toMatch(/\b(one|two|three|2|3) (a|slots a|pieces a|source pages a|businesses screened each) (day|week|month)\b|every week/i);
+  });
+
   it.each([
     ["run-a-youtube-channel", "what-is-normal-on-a-youtube-channel", ["Shown.", "Clicked.", "Watched.", "Came back."]],
     ["automate-seo-strategy", "what-is-normal-in-search-traffic", ["Indexed.", "Shown.", "Clicked.", "Converted."]],

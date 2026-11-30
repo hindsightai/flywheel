@@ -50,8 +50,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "ai-lead", description: "Read against the question and the cited sources.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
-  /** Two source pages a month, and no more than two finished pages waiting. */
-  promises: { kind: "rate", count: 2, periodMinutes: 43_200, wipCap: 2 },
+  /** No promise. The AI optimization lead proposes the pace in the plan. After the boss accepts the plan, the AI optimization lead sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Two numbers, and they come from two places.
    *
@@ -64,7 +64,7 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Questions that cite us", does: "Agents will write a source page for each tracked question where no AI tool cites us.", source: "browser", from: "ChatGPT", origin: "https://chatgpt.com", readAt: "07:00", unit: "count" },
-    { name: "Source pages published", does: "Agents will pick a question, write the page and publish two pages a month.", source: "count", from: "source page rows", unit: "count" },
+    { name: "Source pages published", does: "Agents will pick a question, write the page and publish it.", source: "count", from: "source page rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.
@@ -107,7 +107,12 @@ const definition: SolutionInput = {
         "The boss pastes or publishes it. Do not ask the boss which tool the boss uses.",
         "Suggest a tool for the site with suggest_connection.",
         "",
-        "You hold the cadence: two source pages a month. Stop starting pages while two finished ones wait.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of publishing in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Stop starting pages while finished ones wait.",
         "",
         "Each week, open ChatGPT in the hosted browser. Ask each tracked question in a new chat.",
         "Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.",

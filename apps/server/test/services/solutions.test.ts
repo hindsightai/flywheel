@@ -636,14 +636,25 @@ describe("the timezone a pick uses", () => {
     for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("UTC");
   });
 
-  /** An entry keeps its times and its cap. Only the zone of the promise comes from the person who installs. */
-  it("gives a clock slot promise the timezone of the person who installs, and keeps its times", async () => {
+  /** An entry keeps its window and its cap. Only the zone of the promise comes from the person who installs. */
+  it("gives a promise the timezone of the person who installs, and keeps its window and its cap", async () => {
     await ctx.db.update(users).set({ timezone: "Asia/Tokyo" }).where(eq(users.id, operatorId));
-    const entry = findSolution("run-social-media")!;
+    const entry = findSolution("keep-documentation-up-to-date")!;
     const made = await ctx.services.solutions.instantiate(companyId, entry.key, { name: "", variables: {} }, { kind: "user", id: operatorId });
     const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
-    expect(built.commitment).toMatchObject({ kind: "clock_slot", times: entry.promises!.times, wipCap: entry.promises!.wipCap, timezone: "Asia/Tokyo" });
+    expect(built.commitment).toMatchObject({ kind: "response_window", withinMinutes: entry.promises!.withinMinutes, wipCap: entry.promises!.wipCap, timezone: "Asia/Tokyo" });
     for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("Asia/Tokyo");
+  });
+
+  /** 2026-11-30: an entry whose lead proposes the pace in the plan installs with no promise. The routines still read the zone of the person who installs. */
+  it("gives no promise to an entry whose lead proposes the pace in the plan", async () => {
+    await ctx.db.update(users).set({ timezone: "Asia/Tokyo" }).where(eq(users.id, operatorId));
+    for (const key of ["distribute-content-on-social", "get-recommended-in-ai-tools", "look-for-investment-opportunities", "publish-long-form-content", "run-social-media", "watch-competitors", "write-and-send-the-newsletter"]) {
+      const company = (await createCompany(ctx, { name: `No promise ${key}`, slug: `no-promise-${key}`.slice(0, 60) })).id;
+      const made = await ctx.services.solutions.instantiate(company, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+      expect((await ctx.services.businessFunctions.get(company, made.businessFunctionId)).commitment, key).toBeNull();
+      for (const routine of await ctx.services.routines.list(company)) expect(zoneOf(routine), `${key}/${routine.name}`).toBe("Asia/Tokyo");
+    }
   });
 
   it("gives a promise UTC when the person who installs has no timezone", async () => {

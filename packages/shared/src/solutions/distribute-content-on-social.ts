@@ -33,7 +33,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Share what you publish on social",
     functionName: "Social distribution",
-    oneLine: "Turns each piece you publish into a post for every network you name. Posts one a day.",
+    oneLine: "Turns each piece you publish into a post for every network you name.",
     forWho: "Somebody who publishes good work that few people see, because nobody shares it after it goes live.",
     category: "marketing",
     icon: "send",
@@ -64,8 +64,8 @@ const definition: SolutionInput = {
     { key: "scheduled", name: "Scheduled", ownerRole: "distribution-lead", description: "In the account and waiting for its slot.", next: ["posted"] },
     { key: "posted", name: "Posted", ownerRole: "distribution-lead", description: "Live on the channel, and in the post record with its link.", next: [] },
   ],
-  /** One slot a day, and no more than three finished posts waiting. */
-  promises: { kind: "clock_slot", times: ["09:00"], wipCap: 3 },
+  /** No promise. The Distribution lead proposes the pace in the plan. After the boss accepts the plan, the Distribution lead sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * One number, counted from our own rows.
    *
@@ -77,7 +77,7 @@ const definition: SolutionInput = {
    * carries a method, and a `browser` number must name one page. This entry does not know the channels.
    */
   reports: [
-    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post one every day.", source: "count", from: "social post rows", unit: "count" },
+    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post it.", source: "count", from: "social post rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.
@@ -123,7 +123,12 @@ const definition: SolutionInput = {
         "When the version may go out, sign in to the account in the hosted browser.",
         "Post the approved text word for word at its slot. Put the link of the post in the post record.",
         "",
-        "You hold the cadence: one post a day. Stop starting versions while three finished ones wait.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of posting in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Stop starting versions while finished ones wait.",
         "A slot that passes with nothing approved goes in the post record with its reason.",
         "",
         "Each week, open each post of the week in the hosted browser. Read its engagement.",

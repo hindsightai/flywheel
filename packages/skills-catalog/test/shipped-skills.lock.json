@@ -124,12 +124,12 @@
     "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
   },
   "what-is-normal-in-a-newsletter": {
-    "version": "1",
-    "sha256": "07c2c996291d28d4302d294ab267de00574ff92e8e422b7a9319607e01a85ac9"
+    "version": "2",
+    "sha256": "664f163324d4066ac757045c4ad747eec06ec96da2895fb35a44d571022f24f1"
   },
   "what-is-normal-in-ai-recommendations": {
-    "version": "1",
-    "sha256": "b4a13b0dcc6d236412bd3938528d0d42ce4d5b1cf553ccffe5744422ad6dea31"
+    "version": "2",
+    "sha256": "ae1df9dbe80ecd457efc74bb96a511c162543315156455e46250fffe84dcc953"
   },
   "what-is-normal-in-booking-meetings": {
     "version": "1",
@@ -140,8 +140,8 @@
     "sha256": "0c84b4aa09cedf09f98ac2af13334d8c1880e7c61442b3c418f80f8aa6ae6de5"
   },
   "what-is-normal-in-distributing-content": {
-    "version": "1",
-    "sha256": "c9675435f653251767c26a8a810ecbd04a99549ce0af7d1be5bef5c107d3f67e"
+    "version": "2",
+    "sha256": "9a7b8b77bf27b2a52c99924e14e9a7ffa8b147a2c5caabfadfbc395b84b2913c"
   },
   "what-is-normal-in-documentation": {
     "version": "1",
@@ -152,12 +152,12 @@
     "sha256": "98cd0db399b0ef8bce8cf134d5696ef1c12686ba82c8851684770b8e5cbee716"
   },
   "what-is-normal-in-investment-scouting": {
-    "version": "1",
-    "sha256": "89c46f91c73b655dcb743c4d2b5d3611d34319a866a972f871c255ec908b90c8"
+    "version": "2",
+    "sha256": "c6710af7a7f59e2c11ce6c7f8737e54a4a3239d3325164b0a4777acfa352900d"
   },
   "what-is-normal-in-long-form-content": {
-    "version": "1",
-    "sha256": "4f96b78a7469a6419911d5c3c33221731318b43f8005ba17446a8c09d53ee517"
+    "version": "2",
+    "sha256": "d37b87bfdd90fd0563cfb8df4c7ddde5f43e3caacd993f53244a1b271f60fb81"
   },
   "what-is-normal-in-onboarding": {
     "version": "1",
@@ -172,8 +172,8 @@
     "sha256": "ffc61acd1f7078b2f84e9261b881b0ecd53dca9e58eced463ab60517f81a5dfa"
   },
   "what-is-normal-in-social-media": {
-    "version": "1",
-    "sha256": "09ad449121fd8230a8b4ae3f5989c2fd99738acb992e9abc16690a9362eee107"
+    "version": "2",
+    "sha256": "036590a39f6ed1725c777a3c457820278e747ba1eb172b00d29c3cb76c72df6b"
   },
   "what-is-normal-in-support": {
     "version": "1",
@@ -184,8 +184,8 @@
     "sha256": "e360c1e41f2baa018b3f4f45ac632aea17f512013cf382fadcb281c8b34779bd"
   },
   "what-is-normal-in-watching-competitors": {
-    "version": "1",
-    "sha256": "59c6014bf7e3ef4273975494472bfa37aa0cc60ab844d1b9cc82de4b0be8319a"
+    "version": "2",
+    "sha256": "2d8dfb17b1715b178e92f9dc939a1b80869da647e8d3e0d6ffa5cdb23a1df750"
   },
   "what-is-normal-on-a-youtube-channel": {
     "version": "1",

@@ -59,8 +59,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "content-lead", description: "Read or watched against the outline and the style guide.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
-  /** Three pieces a month, and no more than two finished pieces waiting. */
-  promises: { kind: "rate", count: 3, periodMinutes: 43_200, wipCap: 2 },
+  /** No promise. The Content lead proposes the pace in the plan. After the boss accepts the plan, the Content lead sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Two numbers, and they come from two places.
    *
@@ -72,7 +72,7 @@ const definition: SolutionInput = {
    * runs. The server records `browser` only while the agent's browser is on that origin.
    */
   reports: [
-    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish three pieces a month.", source: "count", from: "long-form piece rows", unit: "count" },
+    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish it.", source: "count", from: "long-form piece rows", unit: "count" },
     { name: "Visits to long-form pages", does: "Agents will update the pieces that lose visits and write more on the topics that gain them.", source: "browser", from: "Google Analytics", origin: "https://analytics.google.com", readAt: "07:00", unit: "count" },
   ],
   /**
@@ -123,7 +123,12 @@ const definition: SolutionInput = {
         "The boss pastes or publishes it. Do not ask the boss which tool the boss uses.",
         "Suggest a tool for the site with suggest_connection.",
         "",
-        "You hold the cadence: three pieces a month. Stop starting pieces while two finished ones wait.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of publishing in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Stop starting pieces while finished ones wait.",
         "",
         "Each week, open Google Analytics in the hosted browser. Read the visits to each long-form page.",
         "Record the total with record_reading while Google Analytics is open.",

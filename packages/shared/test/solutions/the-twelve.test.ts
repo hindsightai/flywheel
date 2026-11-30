@@ -104,11 +104,33 @@ describe("the entries with deliverables and the outcome loop", () => {
     }
   });
 
-  it("each keep only the routines the list names, and the SEO entry promises no pace", () => {
+  it("each keep only the routines the list names", () => {
     for (const solution of withDeliverables()) {
       expect(solution.routines.map((routine) => routine.key), solution.key).toEqual(KEPT_ROUTINES[solution.key]);
     }
-    expect(findSolution("automate-seo-strategy")!.promises).toBeNull();
+  });
+
+  /**
+   * 2026-11-30: seven entries set a pace at install and their lead held it before any plan existed. The lead
+   * proposes the pace in the plan and sets the promise after the boss accepts the plan. The promise an entry keeps
+   * is the time to answer work that arrives.
+   */
+  it("no entry promises a pace at install", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      if (solution.promises !== null) expect(solution.promises.kind, solution.key).toBe("response_window");
+    }
+    const paced = ["automate-seo-strategy", "run-a-youtube-channel", "distribute-content-on-social", "get-recommended-in-ai-tools", "look-for-investment-opportunities", "publish-long-form-content", "run-social-media", "watch-competitors", "write-and-send-the-newsletter"];
+    for (const key of paced) {
+      const solution = findSolution(key)!;
+      expect(solution.promises, key).toBeNull();
+      const charter = solution.roles.find((role) => role.lead)!.charter.replace(/\s+/g, " ");
+      expect(charter, key).toContain('Until the boss accepts the plan, follow your first task, "Write the plan".');
+      expect(charter, key).toContain("Set no promise and create no routine before the boss accepts the plan.");
+      expect(charter, key).toMatch(/After the boss accepts the plan, .*set the promise with set_cadence from the (pace|cadence) of the plan\./);
+      expect(charter, key).not.toMatch(/You hold the cadence[.:]|\b(one|two|three|four|six|\d+) (post|posts|slots|pieces|issue|issues|source pages|pages|screened|card refreshed|finished ones)\b/i);
+      expect(solution.identity.oneLine, key).not.toMatch(/\b(one|two|three|\d+) a (day|week|month)\b|every (day|week|month)\b/);
+      for (const report of solution.reports) expect(report.does, `${key}/${report.name}`).not.toMatch(/(every|a|each) (day|week|month)\b/);
+    }
   });
 
   /**

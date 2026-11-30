@@ -56,8 +56,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read end to end: every link opened, the list named.", next: ["sent"] },
     { key: "sent", name: "Sent", ownerRole: "editor", description: "Gone to the list, and in the send record.", next: [] },
   ],
-  /** One issue a week, and no more than two finished issues waiting. */
-  promises: { kind: "rate", count: 1, periodMinutes: 10_080, wipCap: 2 },
+  /** No promise. The Editor proposes the pace in the plan. After the boss accepts the plan, the Editor sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * Four numbers, and one of them cannot be counted yet.
    *
@@ -70,7 +70,7 @@ const definition: SolutionInput = {
    * added, and a recount of it is refused with a sentence. That is the honest answer.
    */
   reports: [
-    { name: "Issues sent", does: "Agents will write and send one issue every week.", source: "count", from: "issue rows", unit: "count" },
+    { name: "Issues sent", does: "Agents will write each issue and send it on send day.", source: "count", from: "issue rows", unit: "count" },
     { name: "Issues approved with no change", does: "Agents will write issues that you approve with no change asked.", source: "count", from: "issue rows", unit: "percent" },
     { name: "Days from plan to sent", does: "Agents will plan, write and send each issue in the same week.", source: "count", from: "issue rows", unit: "count", better: "lower" },
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
@@ -103,8 +103,15 @@ const definition: SolutionInput = {
         "writes: what it carries, in what order, and what the reader should do at the end.",
         "Give each issue one main idea and one call to action. The writing-a-newsletter-issue skill says how.",
         "",
-        "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
-        "A half issue sent on time costs more readers than a week of silence.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of sending in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Set the schedule of the Send day routine with update_routine, so that it fits the pace.",
+        "Stop starting issues while finished ones wait.",
+        "An issue that is not ready waits for the next send day and is said to have waited, in the send record.",
+        "A half issue sent on time costs more readers than a skipped send day.",
         "",
         "You send the issue yourself. The rules say whether the boss approves it first.",
         "",
@@ -174,7 +181,7 @@ const definition: SolutionInput = {
       name: "Send day",
       cron: "0 9 * * 4",
       ownerRole: "editor",
-      instruction: "Send this week's approved issue. If nothing is approved, write the skipped week in the send record with its reason, and say what blocked it.",
+      instruction: "Send the approved issue that is due. If nothing is approved, write the skipped send day in the send record with its reason, and say what blocked it.",
     },
     {
       key: "weekly-review",

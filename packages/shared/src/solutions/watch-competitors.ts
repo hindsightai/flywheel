@@ -54,8 +54,8 @@ const definition: SolutionInput = {
     { key: "review", name: "Review", ownerRole: "analyst", description: "Read for claims we cannot say out loud, and for anything a seller would get wrong.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "writer", description: "Out to the people who sell, and in the card record.", next: [] },
   ],
-  /** One card refreshed a week, and no more than three rewrites waiting. */
-  promises: { kind: "rate", count: 1, periodMinutes: 10_080, wipCap: 3 },
+  /** No promise. The Analyst proposes the pace in the plan. After the boss accepts the plan, the Analyst sets the promise with set_cadence from it. */
+  promises: null,
   /**
    * One number, counted from our own rows: the cards it published. The work has no business outcome the
    * product can read, so the count of published cards is the number. `COUNTS` in `apps/server/src/repos/facts.ts`
@@ -100,7 +100,13 @@ const definition: SolutionInput = {
         "Write where we lose as plainly as where we win. A card that says we win everywhere teaches a seller",
         "nothing and is found out in the first call. Send back any card that does not say where we lose.",
         "",
-        "One card refreshed a week. Say which cards nobody has checked for 90 days.",
+        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
+        "the order the task gives them. Propose the pace of refreshing cards in the plan, with its reason. Set no promise and create",
+        "no routine before the boss accepts the plan.",
+        "",
+        "After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that",
+        "pace. Stop starting rewrites while finished ones wait.",
+        "Say which cards nobody has checked for 90 days.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
