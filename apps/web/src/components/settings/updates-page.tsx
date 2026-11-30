@@ -94,10 +94,11 @@ function NewVersion({ current, next, notes }: { current: string; next: string; n
   );
 }
 
-/** No new version: when the last check answered, or that it failed, or that none has run. */
+/** No new version: when the last check answered, or why it gave none, or that none has run. */
 function CheckState({ check }: { check: InstanceInfo["releaseCheck"] }) {
   const t = useTranslations("updates");
   if (check?.failedAt && check.problem === "no-access") return <p className="text-muted-foreground">{t("noAccess")}</p>;
+  if (check?.failedAt && check.problem === "no-version") return <p className="text-muted-foreground">{t("noVersion")}</p>;
   if (check?.failedAt) return <p className="text-muted-foreground">{t("checkFailed", { time: formatDateTime(check.failedAt) })}</p>;
   if (check?.checkedAt) return <p className="text-muted-foreground">{t("newest", { time: formatDateTime(check.checkedAt) })}</p>;
   return <p className="text-muted-foreground">{t("notChecked")}</p>;

@@ -38,11 +38,68 @@ test("update says what is available and installs nothing when asked only to chec
   assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
 });
 
-test("update says so in one sentence when npm cannot be reached", async () => {
+const VIEW_LATEST = "npm view @vectorize-io/hindsight-os@latest version";
+const VIEW_NEXT = "npm view @vectorize-io/hindsight-os@next version";
+const NO_NEXT = { code: 1, stderr: "npm error code E404\nnpm error 404 No match found for version next\n" };
+
+/** What `update --check` prints and returns for these answers of npm. */
+async function checkOnly(instance: string, table: Parameters<typeof fakeExec>[0], channel?: "latest" | "next") {
+  const paths = instancePaths(home, instance);
+  writeConfig(paths, defaultConfig(instance));
   const lines: string[] = [];
-  const result = await runUpdate({ instance: "update", check: true }, { paths: instancePaths(home, "update"), exec: fakeExec({}), say: (l) => lines.push(l) });
-  assert.equal(result.latest, null);
-  assert.deepEqual(lines, ["Could not reach npm to check for a new version. Try again when you are online."]);
+  const exec = fakeExec(table);
+  const result = await runUpdate({ instance, check: true, channel }, { paths, exec, say: (l) => lines.push(stripVTControlCharacters(l)) });
+  return { lines, result, calls: exec.calls, paths };
+}
+
+test("update gives npm's own error when the check fails, and does not say the machine is offline", async () => {
+  const { lines, result } = await checkOnly("check-failed", { [VIEW_LATEST]: { code: 1, stderr: "npm error code E500\nnpm error 500 Internal Server Error - GET https://npm.pkg.github.com/x\n" } });
+  assert.deepEqual(result, { installed: null, latest: null, current: VERSION, exitCode: 1 });
+  assert.deepEqual(lines, ["The check for a new version on the latest channel failed.", "npm said: 500 Internal Server Error - GET https://npm.pkg.github.com/x"]);
+});
+
+test("update says npm did not answer when the check runs out of time", async () => {
+  const { lines } = await checkOnly("check-slow", { [VIEW_LATEST]: { code: 124, stderr: "" } });
+  assert.deepEqual(lines, ["The check for a new version on the latest channel failed.", "npm did not answer in 30 seconds."]);
+});
+
+test("update says to check the connection only when npm's error is about the network", async () => {
+  const { lines } = await checkOnly("check-offline", {
+    [VIEW_LATEST]: { code: 1, stderr: "npm error code ENOTFOUND\nnpm error syscall getaddrinfo\nnpm error errno ENOTFOUND\nnpm error network request to https://registry.npmjs.org/x failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org\n" },
+  });
+  assert.deepEqual(lines, [
+    "The check for a new version on the latest channel failed.",
+    "npm said: network request to https://registry.npmjs.org/x failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org",
+    "npm could not reach the package registry. Check that this machine is online, then try again.",
+  ]);
+});
+
+test("update names the other channel and the command when its own channel has no version", async () => {
+  const { lines, result, calls, paths } = await checkOnly("empty-latest", { [VIEW_LATEST]: { stdout: "" }, [VIEW_NEXT]: { stdout: "0.1.1-next.137\n" } });
+  assert.deepEqual(result, { installed: null, latest: null, current: VERSION, exitCode: 1 });
+  assert.deepEqual(lines, [
+    "There is no version on the latest channel yet. The next channel has 0.1.1-next.137.",
+    "To install it, run hindsight-os update --channel next. Later updates then come from the next channel too.",
+  ]);
+  assert.deepEqual(calls, [VIEW_LATEST, VIEW_NEXT], "each channel is asked once and nothing is downloaded");
+  assert.equal(readConfig(paths)?.release?.channel, undefined, "the channel stays as it was");
+
+  const other = await checkOnly("empty-next", { [VIEW_NEXT]: NO_NEXT, [VIEW_LATEST]: { stdout: "0.2.0\n" } }, "next");
+  assert.deepEqual(other.lines, [
+    "There is no version on the next channel yet. The latest channel has 0.2.0.",
+    "To install it, run hindsight-os update --channel latest. Later updates then come from the latest channel too.",
+  ]);
+});
+
+test("update says no version is published when neither channel has one", async () => {
+  const { lines, result } = await checkOnly("empty-both", { [VIEW_LATEST]: { stdout: "" }, [VIEW_NEXT]: NO_NEXT });
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(lines, ["No version of Hindsight OS is published yet. The latest channel and the next channel are both empty."]);
+});
+
+test("update says what it knows when its channel has no version and the check of the other channel fails", async () => {
+  const { lines } = await checkOnly("empty-then-failed", { [VIEW_LATEST]: { stdout: "" }, [VIEW_NEXT]: { code: 124, stderr: "" } });
+  assert.deepEqual(lines, ["There is no version on the latest channel yet.", "The check for a new version on the next channel failed.", "npm did not answer in 30 seconds."]);
 });
 
 test("update names the ~/.npmrc line and the token when npm cannot find the scoped package", async () => {

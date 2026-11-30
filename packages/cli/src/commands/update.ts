@@ -13,7 +13,7 @@ import { currentPaths, type InstancePaths } from "../home";
 import { assertBackupSpace, pruneBackups, restoreBackup, takeBackup, type BackupDeps, type UpgradeBackup } from "../instance-backup";
 import { activateManagedCli, npmInstallIn, pruneManagedCli, readManifest, stageManagedCli } from "../managed-install";
 import { readPid } from "../pid";
-import { checkChannel, download, notesOf, type Channel } from "../registry";
+import { checkChannel, download, notesOf, type Channel, type ChannelCheck } from "../registry";
 import { CommandService, detectServiceManager, type ServiceManager } from "../service-manager";
 import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch, type Health } from "../upgrade-steps";
 import { compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
@@ -60,6 +60,34 @@ function sayNoAccess(say: (line: string) => void): void {
   say(`  ${scope}:registry=https://npm.pkg.github.com`);
   say("  //npm.pkg.github.com/:_authToken=<your token>");
   say("Section 4 of deploy/gce/README.md has the steps.");
+}
+
+type FailedCheck = Exclude<ChannelCheck, { version: string } | { problem: "no-version" }>;
+
+/** Why the check of this channel gave no answer: the lines for `~/.npmrc`, or npm's own error. */
+function sayCheckProblem(say: (line: string) => void, check: FailedCheck, channel: Channel): void {
+  if (check.problem === "no-access") return sayNoAccess(say);
+  say(`The check for a new version on the ${channel} channel failed.`);
+  say(check.reason);
+  if (check.offline) say("npm could not reach the package registry. Check that this machine is online, then try again.");
+}
+
+/**
+ * The channel of this instance has no version, so this asks the other channel once and says what it has. It never
+ * changes the channel. The person does that with the command it gives.
+ */
+async function sayOtherChannel(exec: Exec, say: (line: string) => void, channel: Channel): Promise<void> {
+  const other: Channel = channel === "latest" ? "next" : "latest";
+  const check = await checkChannel(exec, other);
+  if (check.version !== null) {
+    say(`There is no version on the ${channel} channel yet. The ${other} channel has ${check.version}.`);
+    say(`To install it, run ${pc.cyan(`hindsight-os update --channel ${other}`)}. Later updates then come from the ${other} channel too.`);
+  } else if (check.problem === "no-version") {
+    say("No version of Hindsight OS is published yet. The latest channel and the next channel are both empty.");
+  } else {
+    say(`There is no version on the ${channel} channel yet.`);
+    sayCheckProblem(say, check, other);
+  }
 }
 
 export interface UpdateOptions {
@@ -265,8 +293,8 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   } else {
     const check = await checkChannel(exec, channel);
     if (check.version === null) {
-      if (check.problem === "no-access") sayNoAccess(say);
-      else say("Could not reach npm to check for a new version. Try again when you are online.");
+      if (check.problem === "no-version") await sayOtherChannel(exec, say, channel);
+      else sayCheckProblem(say, check, channel);
       return { installed: null, latest: null, current, exitCode: 1 };
     }
     latest = check.version;

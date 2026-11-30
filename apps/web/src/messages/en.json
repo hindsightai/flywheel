@@ -190,6 +190,7 @@
     "loading": "Reading the version of this server.",
     "loadFailed": "Could not read the version of this server.",
     "noAccess": "The package registry refused this machine. Add a GitHub token with read:packages to ~/.npmrc on the machine that runs Hindsight OS.",
+    "noVersion": "No version is published on your release channel yet. Run hindsight-os update on the machine that runs Hindsight OS. It says which channel has a version.",
     "skills": {
       "heading": "Skills",
       "summary": "{total} skills have an update. {unedited, plural, =0 {Each one was changed here.} one {1 of them was never changed here.} other {# of them were never changed here.}}",

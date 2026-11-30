@@ -64,16 +64,64 @@ test("download throws when npm names no file, or a file that is not there", asyn
   await assert.rejects(download(absent, "0.2.0", into), /npm downloaded nothing/);
 });
 
+const VIEW_LATEST = "npm view @vectorize-io/hindsight-os@latest version";
+const VIEW_NEXT = "npm view @vectorize-io/hindsight-os@next version";
+
 test("checkChannel says when npm cannot find the package, which is what a missing ~/.npmrc line causes", async () => {
-  const missing = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@vectorize-io%2fhindsight-os\n" } });
+  const missing = fakeExec({ [VIEW_LATEST]: { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@vectorize-io%2fhindsight-os - Not found\n" } });
   assert.deepEqual(await checkChannel(missing, "latest"), { version: null, problem: "no-access" });
-  const refused = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E401\nnpm error 401 Unauthorized\n" } });
+  const refused = fakeExec({ [VIEW_LATEST]: { code: 1, stderr: "npm error code E401\nnpm error 401 Unauthorized\n" } });
   assert.deepEqual(await checkChannel(refused, "latest"), { version: null, problem: "no-access" });
-  assert.deepEqual(await checkChannel(fakeExec({}), "latest"), { version: null, problem: "unreachable" });
-  const offline = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code ENOTFOUND\n" } });
-  assert.deepEqual(await checkChannel(offline, "latest"), { version: null, problem: "unreachable" });
-  const found = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.0\n" } });
+  const found = fakeExec({ [VIEW_LATEST]: { stdout: "0.2.0\n" } });
   assert.deepEqual(await checkChannel(found, "latest"), { version: "0.2.0", problem: null });
+});
+
+test("checkChannel says the channel has no version when npm answers and gives none", async () => {
+  // `npm view <package>@latest version` exits 0 and prints nothing while the package has no `latest` dist-tag.
+  const silent = fakeExec({ [VIEW_LATEST]: { stdout: "\n" } });
+  assert.deepEqual(await checkChannel(silent, "latest"), { version: null, problem: "no-version" });
+  // For every other dist-tag npm answers E404 with these words. The package is there, so this is not a missing token.
+  const noTag = fakeExec({ [VIEW_NEXT]: { code: 1, stderr: "npm error code E404\nnpm error 404 No match found for version next\nnpm error 404\nnpm error 404  '@vectorize-io/hindsight-os@next' is not in this registry.\n" } });
+  assert.deepEqual(await checkChannel(noTag, "next"), { version: null, problem: "no-version" });
+});
+
+test("checkChannel gives npm's own error when the check fails, and says when the error is about the network", async () => {
+  const refusedConnection = fakeExec({
+    [VIEW_LATEST]: {
+      code: 1,
+      stderr:
+        "npm warn config something old\nnpm error code ECONNREFUSED\nnpm error syscall connect\nnpm error errno ECONNREFUSED\nnpm error FetchError: request to http://127.0.0.1:9/x failed, reason: connect ECONNREFUSED 127.0.0.1:9\nnpm error     at ClientRequest.<anonymous>\n",
+    },
+  });
+  assert.deepEqual(await checkChannel(refusedConnection, "latest"), {
+    version: null,
+    problem: "failed",
+    reason: "npm said: FetchError: request to http://127.0.0.1:9/x failed, reason: connect ECONNREFUSED 127.0.0.1:9",
+    offline: true,
+  });
+  const noHost = fakeExec({
+    [VIEW_LATEST]: { code: 1, stderr: "npm error code ENOTFOUND\nnpm error syscall getaddrinfo\nnpm error errno ENOTFOUND\nnpm error network request to https://registry.npmjs.org/x failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org\n" },
+  });
+  assert.deepEqual(await checkChannel(noHost, "latest"), {
+    version: null,
+    problem: "failed",
+    reason: "npm said: network request to https://registry.npmjs.org/x failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org",
+    offline: true,
+  });
+  const serverError = fakeExec({ [VIEW_LATEST]: { code: 1, stderr: "npm ERR! code E500\nnpm ERR! 500 Internal Server Error - GET https://npm.pkg.github.com/x\n" } });
+  assert.deepEqual(await checkChannel(serverError, "latest"), { version: null, problem: "failed", reason: "npm said: 500 Internal Server Error - GET https://npm.pkg.github.com/x", offline: false });
+});
+
+test("checkChannel says so when npm does not answer in time, exits with no error text, or prints something that is no version", async () => {
+  // `realExec` gives code 124 for a process it stopped at the time limit.
+  const slow = fakeExec({ [VIEW_LATEST]: { code: 124, stderr: "" } });
+  assert.deepEqual(await checkChannel(slow, "latest"), { version: null, problem: "failed", reason: "npm did not answer in 30 seconds.", offline: false });
+  const mute = fakeExec({ [VIEW_LATEST]: { code: 1, stderr: "" } });
+  assert.deepEqual(await checkChannel(mute, "latest"), { version: null, problem: "failed", reason: "npm stopped with exit code 1 and printed no error.", offline: false });
+  const odd = fakeExec({ [VIEW_LATEST]: { stdout: "not a version\n" } });
+  assert.deepEqual(await checkChannel(odd, "latest"), { version: null, problem: "failed", reason: 'npm printed "not a version" where the version belongs.', offline: false });
+  // `fakeExec` and `realExec` give code 127 for a missing binary.
+  assert.deepEqual(await checkChannel(fakeExec({}), "latest"), { version: null, problem: "failed", reason: "npm said: npm: not found", offline: false });
 });
 
 test("download names the version and npm's last line when it fails", async () => {

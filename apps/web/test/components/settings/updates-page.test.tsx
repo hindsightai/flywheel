@@ -36,7 +36,7 @@ describe("UpdatesPage", () => {
   });
 
   it("says when the last check failed", async () => {
-    mockFetch([instanceRoute({ releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "unreachable" } })]);
+    mockFetch([instanceRoute({ releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "failed" } })]);
     show();
     expect(await screen.findByText("The last check for a new version failed on Nov 13, 2026, 10:00 AM. Hindsight OS tries again in 24 hours.")).toBeInTheDocument();
     expect(screen.queryByText(/This is the newest version/)).toBeNull();
@@ -108,6 +108,14 @@ describe("UpdatesPage", () => {
     mockFetch([instanceRoute({ releaseCheck: { checkedAt: null, failedAt: "2026-11-13T10:00:00.000Z", problem: "no-access" } })]);
     show();
     expect(await screen.findByText("The package registry refused this machine. Add a GitHub token with read:packages to ~/.npmrc on the machine that runs Hindsight OS.")).toBeInTheDocument();
+  });
+
+  it("says the release channel has no version, and where to find out which channel has one", async () => {
+    mockFetch([instanceRoute({ releaseCheck: { checkedAt: null, failedAt: "2026-11-13T10:00:00.000Z", problem: "no-version" } })]);
+    show();
+    expect(
+      await screen.findByText("No version is published on your release channel yet. Run hindsight-os update on the machine that runs Hindsight OS. It says which channel has a version."),
+    ).toBeInTheDocument();
   });
 
   it("says the copy failed when the browser has no clipboard", async () => {

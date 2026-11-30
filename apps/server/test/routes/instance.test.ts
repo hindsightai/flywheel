@@ -81,6 +81,10 @@ describe("the update state", () => {
   it("says when the last check failed, and why", async () => {
     const ctx = await context({ version: "0.2.1", releaseFile: releaseFile("failed.json", { ...check, latest: null, notes: null, checkFailedAt: "2026-11-13T10:00:00.000Z", checkProblem: "no-access" }) });
     expect((await info(ctx)).releaseCheck).toEqual({ checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "no-access" });
+    for (const problem of ["no-version", "failed"]) {
+      const ctx = await context({ version: "0.2.1", releaseFile: releaseFile(`${problem}.json`, { ...check, checkFailedAt: "2026-11-13T10:00:00.000Z", checkProblem: problem }) });
+      expect((await info(ctx)).releaseCheck?.problem).toBe(problem);
+    }
     const odd = await context({ version: "0.2.1", releaseFile: releaseFile("odd.json", { ...check, checkFailedAt: "2026-11-13T10:00:00.000Z", checkProblem: "something else" }) });
     expect((await info(odd)).releaseCheck?.problem).toBeNull();
   });

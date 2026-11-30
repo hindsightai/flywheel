@@ -8,8 +8,8 @@ import { compareVersions, VERSION } from "./version";
 
 /**
  * What the daily check found. The server reads it and tells the web app. `latest` and `notes` are null when the
- * current version is the newest. `checkFailedAt` is set when the last check could not reach the registry. The fields
- * before it then hold the last good answer.
+ * current version is the newest. `checkFailedAt` is set when the last check gave no version. The fields before it then
+ * hold the last good answer.
  */
 export interface ReleaseCheck {
   checkedAt: string | null;
@@ -18,7 +18,10 @@ export interface ReleaseCheck {
   latest: string | null;
   notes: string[] | null;
   checkFailedAt?: string;
-  /** Why the last check failed. `no-access`: the registry refused this machine's token, or it has none. */
+  /**
+   * Why the last check gave no version. `no-access`: the registry refused this machine's token, or it has none.
+   * `no-version`: the channel has no version. `failed`: npm gave an error or no answer.
+   */
   checkProblem?: CheckProblem;
 }
 

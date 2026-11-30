@@ -75,7 +75,7 @@ test("a failed check keeps the previous answer and records when it failed", asyn
     latest: "0.3.0",
     notes: ["One change."],
     checkFailedAt: LATER.toISOString(),
-    checkProblem: "unreachable",
+    checkProblem: "failed",
   });
   // The next good check clears the failure.
   await checkForRelease(paths, defaultConfig("failed"), ok, { current: "0.2.1", now: () => LATER });
@@ -85,7 +85,7 @@ test("a failed check keeps the previous answer and records when it failed", asyn
 test("a failed first check writes a file that says only that it failed", async () => {
   const paths = instance("first-failed");
   await checkForRelease(paths, defaultConfig("first-failed"), fakeExec({}), { current: "0.2.1", now: () => NOW });
-  assert.deepEqual(readReleaseFile(paths), { checkedAt: null, channel: "latest", current: "0.2.1", latest: null, notes: null, checkFailedAt: NOW.toISOString(), checkProblem: "unreachable" });
+  assert.deepEqual(readReleaseFile(paths), { checkedAt: null, channel: "latest", current: "0.2.1", latest: null, notes: null, checkFailedAt: NOW.toISOString(), checkProblem: "failed" });
 });
 
 test("readReleaseFile returns null for a missing or unreadable file", () => {
@@ -174,7 +174,10 @@ test("a failed check records why it failed, and a good check clears it", async (
   await checkForRelease(paths, defaultConfig("problem"), denied, { current: "0.2.1", now: () => NOW });
   assert.equal(readReleaseFile(paths)?.checkProblem, "no-access");
   await checkForRelease(paths, defaultConfig("problem"), fakeExec({}), { current: "0.2.1", now: () => LATER });
-  assert.equal(readReleaseFile(paths)?.checkProblem, "unreachable");
+  assert.equal(readReleaseFile(paths)?.checkProblem, "failed");
+  // npm answers and prints nothing while the channel has no version.
+  await checkForRelease(paths, defaultConfig("problem"), fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "" } }), { current: "0.2.1", now: () => LATER });
+  assert.equal(readReleaseFile(paths)?.checkProblem, "no-version");
   const ok = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.1\n" } });
   await checkForRelease(paths, defaultConfig("problem"), ok, { current: "0.2.1", now: () => LATER });
   assert.equal(readReleaseFile(paths)?.checkProblem, undefined);

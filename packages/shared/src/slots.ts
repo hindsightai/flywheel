@@ -195,8 +195,11 @@ export const InstanceInfo = z
       .object({
         checkedAt: z.string().nullable(),
         failedAt: z.string().nullable(),
-        /** Why the last check failed. `no-access`: the registry refused this machine's token, or it has none. */
-        problem: z.enum(["no-access", "unreachable"]).nullable(),
+        /**
+         * Why the last check gave no version. `no-access`: the registry refused this machine's token, or it has none.
+         * `no-version`: the release channel has no version. `failed`: npm gave an error or no answer.
+         */
+        problem: z.enum(["no-access", "no-version", "failed"]).nullable(),
       })
       .nullable(),
   })

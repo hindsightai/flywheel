@@ -41,6 +41,9 @@ export interface InstanceServiceDeps {
 
 type VersionState = Pick<InstanceInfo, "update" | "updated" | "releaseCheck">;
 
+/** The reasons the CLI's daily check writes when it gave no version. */
+const RELEASE_CHECK_PROBLEMS = ["no-access", "no-version", "failed"] as const;
+
 /** The JSON in a file, or null when the file is missing or is not JSON. */
 async function readJson(path: string | undefined): Promise<Record<string, unknown> | null> {
   if (!path) return null;
@@ -138,7 +141,7 @@ export function createInstanceService(deps: InstanceServiceDeps) {
       const latest = stringOrNull(check?.latest);
       const checkedAt = stringOrNull(check?.checkedAt);
       const update = latest && checkedAt && isNewerVersion(latest, version) ? { available: latest, notes: strings(check?.notes), checkedAt } : null;
-      const problem: "no-access" | "unreachable" | null = check?.checkProblem === "no-access" ? "no-access" : check?.checkProblem === "unreachable" ? "unreachable" : null;
+      const problem = RELEASE_CHECK_PROBLEMS.find((known) => known === check?.checkProblem) ?? null;
       const releaseCheck = check ? { checkedAt, failedAt: stringOrNull(check.checkFailedAt), problem } : null;
       const { acknowledgedVersion } = await row();
       const updated =
