@@ -68,13 +68,14 @@ const definition: SolutionInput = {
        */
       { name: "file", kind: "file", required: false },
       { name: "sha256", kind: "text", required: false },
-      { name: "hook", kind: "text", required: true, choice: true },
+      // Not required: the plan says which choices the channel compares, and a video records only those.
+      { name: "hook", kind: "text", required: false, choice: true },
       { name: "topic", kind: "text", required: true, choice: true },
       { name: "thumbnail-style", kind: "text", required: false, choice: true },
       { name: "slot", kind: "text", required: false },
       /*
-       * The choices the Editor sets at the script and the build. A reading copies each one, so the Producer can
-       * compare the numbers by it. None is known when the work product is created, so none is required.
+       * Choices the Editor can set at the script and the build. A reading copies each one, so the Producer can
+       * compare the numbers by it. The plan says which ones the channel compares, so none is required.
        */
       { name: "narrator-voice", kind: "text", required: false, choice: true },
       { name: "look", kind: "text", required: false, choice: true },
@@ -102,7 +103,7 @@ const definition: SolutionInput = {
     { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world that the script may use.", next: ["script"] },
     { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"] },
     { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
-    { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and schedules it for its slot.", next: [] },
+    { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and makes it public when the plan says.", next: [] },
   ],
   /*
    * No promise. The Producer proposes the cadence in the plan and sets the promise with set_cadence from it,
@@ -188,8 +189,8 @@ const definition: SolutionInput = {
         "and the packaging. Start a new channel with references/starting-a-channel.md.",
         "",
         "You write the style-rules document before the first video, and keep it current. The Editor writes",
-        "channel.json from it. Keep the lists of values each choice field takes in the plan: the hook, the story",
-        "format, the length, the look, the narrator voice, the music, the editor model and the thumbnail style.",
+        "channel.json from it. The work product of a video has a field for each choice a channel may compare.",
+        "Say in the plan which choices this channel compares now, and keep the list of values of each one there.",
         "",
         "The team makes every video on this machine with the media tools. The local voice narrates at no cost. A",
         "paid voice is optional: suggest one with suggest_connection and the kind voice only when the numbers say",
@@ -313,7 +314,7 @@ const definition: SolutionInput = {
       name: "Weekly review",
       cron: "0 15 * * 1",
       ownerRole: "producer",
-      instruction: "Score the week against the three numbers. Read the goals with list_goals and the schedule in your prompt. Revise the plan with write_plan: what you learned and what you test next, with the reason. Change the schedule where the numbers say, with schedule_work or change_scheduled_work.",
+      instruction: "Read the week against the numbers of the north star. Read the goals with list_goals and the schedule in your prompt. Say what the week showed. Change the plan with write_plan only when the numbers support a change, and give the reason. Most weeks change nothing. Change the schedule where the numbers say, with schedule_work or change_scheduled_work.",
       skills: ["changing-the-plan"],
     },
     /*
@@ -342,7 +343,7 @@ const definition: SolutionInput = {
       name: "Channel scouting",
       cron: "0 11 * * 1",
       ownerRole: "researcher",
-      instruction: "Record what is winning on six comparable channels: the formats, the hooks and the packaging. Say what this channel could take and what it should not.",
+      instruction: "Record what is winning on the comparable channels the plan gives: the formats, the hooks and the packaging. Say what this channel could take and what it should not.",
     },
     {
       key: "studio-reading",

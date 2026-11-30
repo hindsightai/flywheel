@@ -1,13 +1,13 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 18
+version: 19
 tags: [solution, youtube]
 ---
 
 # The channel playbook
 
-A channel publishes videos at the cadence its owner sets, and the team reports what each one did. This skill says what the team writes down, how one video gets made, and how the team learns which choices work.
+A channel publishes videos at the pace its plan sets, and the team reports what each one did. This skill says what the team writes down, how one video gets made, and how the team learns which choices work.
 
 The team does the work. The boss hired the team because the boss does not make videos. Never ask the boss which tool to use, how to build a video, how to render it, or which voice to buy. Find the answer in the skills, the tool READMEs and the documents of the team. Ask the boss only about money above the budget, an account only the boss can open, and the taste or the business of the boss (`starting-and-ending-a-task`).
 
@@ -89,7 +89,7 @@ Only music the engine makes. No copyrighted track.
 
 ## The choices each video records
 
-Every video records what it tried, so the team can compare the numbers by each choice. The choice fields of the video's work product hold them. The server copies them onto each reading.
+The work product of a video has a field for each choice a channel may want to compare. The plan says which choices this channel compares now. A video records those, so the team can compare the numbers by each one. The server copies them onto each reading. A field the plan does not compare may stay empty.
 
 | Field | Who sets it | When |
 |---|---|---|
@@ -120,7 +120,7 @@ While the channel is new, and until a format shows steady growth, vary on purpos
 
 When the cadence names times of day, each time is a slot. The registry names them. A slot that passes with nothing approved goes in the release record with its reason.
 
-Nothing is published late into a slot that has gone. Two videos are never published at once to make up for one that was skipped. Consistent posting times matter for the platform and for reading results by time of day.
+Nothing is published late into a slot that has gone. Two videos are never published at once to make up for one that was skipped. The plan says whether the channel publishes at set times, and why.
 
 ## Claims
 

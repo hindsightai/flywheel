@@ -20,7 +20,7 @@ The upload stage gives you a task on the video's work product. The boss approved
 
 At a slot, publish the head of that format's queue as Public at once. A short video never fills a long slot, nor the reverse.
 
-Publish only at a slot. Never publish early, never at once because a video was just approved, and never to make up an earlier slot. When a slot passes with nothing approved for its format, the slot is skipped. A video approved after a slot waits for the next slot of its format.
+When the plan sets no slots, publish each approved video when the plan says, and skip the rest of this section. With slots, publish only at a slot. Never publish early, never at once because a video was just approved, and never to make up an earlier slot. When a slot passes with nothing approved for its format, the slot is skipped. A video approved after a slot waits for the next slot of its format.
 
 Keep a `Skipped slots` list at the top of the `release-record` document: the format, the day, the time and the reason. Add a slot the moment it passes empty, and tell the Producer.
 

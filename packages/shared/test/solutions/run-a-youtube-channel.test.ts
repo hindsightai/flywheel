@@ -126,12 +126,12 @@ describe("run a YouTube channel", () => {
   });
 
   /** Part 4: a reading of a video copies these into its dimensions, so a number splits by the choice. */
-  it("records nine choices on a video, and requires only the ones the Producer knows at create", () => {
+  it("offers nine choices on a video, and requires only the length and the topic", () => {
     const choices = RUN_A_YOUTUBE_CHANNEL.tracks!.fields.filter((field) => field.choice);
     expect(choices.map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]);
-    expect(choices.filter((field) => field.required).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic"]);
+    expect(choices.filter((field) => field.required).map((field) => field.name)).toEqual(["duration-seconds", "topic"]);
     expect(choices.find((field) => field.name === "topic")).toMatchObject({ kind: "text", required: true });
-    for (const name of ["thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]) {
+    for (const name of ["hook", "thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]) {
       expect(choices.find((field) => field.name === name), name).toMatchObject({ kind: "text", required: false });
     }
   });

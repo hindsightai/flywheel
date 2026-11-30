@@ -27,7 +27,7 @@ The channel sets its own title length, title shapes and description length. Set 
 - It is true as stated, and the video pays it off. The title never claims more than the script and its sources. A report stays marked as a report ("reportedly", "can"), or stays out of the title. An approximate figure keeps "about" or "up to". A word that is only loosely right in the narration's context must be right on its own.
 - No word in all caps (an acronym is fine), no exclamation mark, no emoji, no hashtag.
 - The first spoken line delivers on the title within a few seconds. It does not have to repeat the title.
-- Write the chosen title, two alternates, and the reason for the choice in one line.
+- Write the chosen title, the alternates you considered, and the reason for the choice in one line.
 
 ## The description
 
@@ -41,7 +41,7 @@ No citation list and no links. A long video adds its chapters, with the start ti
 
 ## Hashtags
 
-Two or three, all about the video: one specific to the subject, one broad, and the channel's own tag when the style rules name one. No `#Shorts`.
+A few, all about the video. YouTube shows at most three near the title. A common set is one tag specific to the subject, one broad tag, and the channel's own tag when the style rules give one. No `#Shorts`.
 
 ## Captions
 
@@ -49,9 +49,9 @@ Captions are burned into the video by the engine. YouTube adds its automatic cap
 
 ## The thumbnail
 
-A long video has a thumbnail. Make three options, and choose one.
+A long video has a thumbnail. Make more than one option, and choose one. YouTube can test up to three against each other.
 
-- One clear subject, high contrast, at most 4 words, 1280x720.
+- One clear subject, high contrast, 1280x720. Few words or none: the next line decides how many.
 - It reads at the size a phone shows it: 320x180 and 168x95. Cut any text you cannot read at that size.
 - Keep the bottom right corner, 180x60 at 1280 wide, free for the duration stamp.
 - The thumbnail and the title say different things. Two copies of the same sentence waste both.
@@ -79,7 +79,7 @@ The Producer tests a packaging rule as a test of one choice (`testing-two-values
 
 - The two values: the current rule and one changed rule, such as a question title against a statement title, or two hashtags against three.
 - The values go to the new videos by turns, so each subject area gets both values about equally. The Editor sets the value in the work product's choice field. Nothing changes on a video after it is published.
-- The measures, read at day 7 and day 28 after each video goes out: engaged views (compare medians, never means), the share viewed against the share swiped away, the views from YouTube search, and, as checks that nothing else got worse, the average percentage viewed and the subscribers per 1,000 engaged views.
+- The measures, read at the same age for every video, after its numbers have settled: engaged views (compare medians, never means), the share viewed against the share swiped away, the views from YouTube search, and, as checks that nothing else got worse, the average percentage viewed and the subscribers per 1,000 engaged views.
 - The sample: views of short videos vary a lot. With a spread of log views of about 1.2, each value needs about 48 videos to see a 2x difference in the median, and about 138 for a 1.5x difference. A difference of 10 to 25 percent cannot be measured at a small volume. Write the sample per value and the end day before the test starts. Stop at that sample, not when the result looks good.
 - "No measurable difference" is a normal result. Then keep the simpler rule.
 - Edits to older videos are tested the same way. Pick the older videos the change would apply to, change a random half, leave the other half, and compare the views from search over the next 28 days.

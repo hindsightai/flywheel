@@ -34,7 +34,7 @@ When the video makes no claim about the real world, say so in one line. Name the
 
 ## A new channel
 
-When the boss named no subject, propose three subjects with a growing audience and the evidence for each (`starting-a-channel.md`). Name the comparable channels and what wins on them.
+When the boss named no subject, propose a few subjects with a growing audience and the evidence for each (`starting-a-channel.md`). Name the comparable channels and what wins on them.
 
 ## Limits
 
