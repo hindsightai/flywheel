@@ -770,7 +770,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const now = new Date();
     for (const row of rows.filter((r) => r.origins.some((o) => originOrNull(o) === origin))) {
       await writeBack(s, handle, row);
-      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id)).returning();
+      await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id));
       log.info("a saved login holds again: a browser showed its site signed in", { companyId: s.companyId, identityId: row.id, origin });
     }
   }
