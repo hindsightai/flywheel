@@ -275,6 +275,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     // The roles the lead can hire by key. Nothing stores which lines of work the boss switched on, so every role is listed.
     const roles = (solution?.roles ?? []).filter((role) => !role.lead);
     const suggested = solution?.northStar?.measures ?? [];
+    // The routines the install did not create. The lead creates the ones the plan calls for.
+    const roleName = (key: string) => solution?.roles.find((role) => role.key === key)?.name ?? key;
+    const routines = (solution?.suggestedRoutines ?? []).map((routine) => `${routine.name} (${roleName(routine.ownerRole)}): ${routine.purpose}`);
     return deps.tasks.openTriggered(tx, {
       companyId,
       businessFunctionId,
@@ -289,6 +292,7 @@ export function createSetupService(deps: SetupServiceDeps) {
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
         ...(roles.length > 0 ? [["Roles you can hire with roleKey", roles.map((role) => `${role.key}: ${role.name}${role.count > 1 ? `, ${role.count} agents` : ""}. ${[role.job, role.why].filter(Boolean).join(" ")}`)] as const] : []),
         ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
+        ...(routines.length > 0 ? [["Routines the entry suggests and did not create", routines] as const] : []),
         // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
         ["Skill", "researching-before-the-plan"],
         ["Skill", "writing-the-north-star"],

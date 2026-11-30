@@ -340,7 +340,6 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", deliverableMedia: null, maxBytes: null, resultAfterHours: null },
     produces: [],
     behavesLike: "artifact",
-    tests: false,
     steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [], skill: null }],
     promises: null,
     reports: [
@@ -352,22 +351,22 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, canHire: false, job: "Build the video", why: "", charter: "Build it.", toolsDenied: [] }],
     skills: [],
     routines: [],
+    suggestedRoutines: [],
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
     northStar: null,
     pacing: null,
     firstLook: null,
-    strategies: [],
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
-    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "youtube", label: "YouTube", level: "required", unlocks: "The uploads.", fallback: "", purpose: "Upload, schedule, comments", needs: null, kind: "video-hosting", suggested: "youtube" }] },
+    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "youtube", label: "YouTube", level: "required", unlocks: "The uploads.", fallback: "", purpose: "Upload, schedule, comments", kind: "video-hosting", suggested: "youtube" }] },
     ...overrides,
     /*
      * No cast here, on purpose.
      *
      * A cast hid every missing field. Add one to `Solution` and `tsc` stayed quiet here, while `Solution.parse`
      * refused this object at run time and every screen that reads a solution failed at once. P6 added
-     * `identity.category` that way, and the strategies work added four more fields the same way: typecheck
+     * `identity.category` that way, and later work added four more fields the same way: typecheck
      * passed, six web suites went red. Without the cast `tsc` names the missing field.
      */
   });

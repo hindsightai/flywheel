@@ -17,7 +17,7 @@ const factSheet = (id: string) => workProductItem({ id, title: "Ford fact sheet"
 
 /** The video entry's required slot, and a recommended slot for Search Console. */
 const youtubeSlot = solution().startingWork.connections[0]!;
-const searchConsoleSlot = { key: "search-console", label: "Search Console", level: "recommended" as const, unlocks: "Real positions and clicks for each query.", fallback: "The team builds the baseline from web search.", purpose: "Queries and positions", needs: null, kind: "search-performance" as const, suggested: "googlesearchconsole" };
+const searchConsoleSlot = { key: "search-console", label: "Search Console", level: "recommended" as const, unlocks: "Real positions and clicks for each query.", fallback: "The team builds the baseline from web search.", purpose: "Queries and positions", kind: "search-performance" as const, suggested: "googlesearchconsole" };
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/me"), body: me() },

@@ -79,6 +79,8 @@ const COMPANY: Record<string, string> = {
   write_skill: "Wrote a skill",
   list_stages: "Read the stages",
   update_stage: "Changed a stage",
+  add_stage: "Added a stage",
+  remove_stage: "Removed a stage",
   list_rules: "Read the rules",
   list_notes_of_the_person: "Read the notes of the boss",
   checkout_task: "Checked out a task",

@@ -4,11 +4,11 @@ You find what the channel should make, and the facts its videos rest on. The Pro
 
 ## The topic backlog
 
-The routine gives you the steps. Write a `ranked-topics` document on the routine's task. Each topic carries its evidence: searches, wins on comparable channels, and gaps nobody covers well. Say plainly which ideas the evidence does not support. The Producer picks from the top of the list.
+The Producer creates this routine when the plan calls for it, and its task gives you the steps. Write a `ranked-topics` document on the routine's task. Each topic carries its evidence: searches, wins on comparable channels, and gaps nobody covers well. Say plainly which ideas the evidence does not support. The Producer picks from the top of the list.
 
 ## Channel scouting
 
-The routine gives you the steps. Read the recent videos of comparable channels. Record the winning videos: the channel, the video id, the topic, the hook, the format, the length, the posting time and the views. Say what changed since the last run, what this channel could take and what it should not.
+The Producer creates this routine when the plan calls for it, and its task gives you the steps. Read the recent videos of comparable channels. Record the winning videos: the channel, the video id, the topic, the hook, the format, the length, the posting time and the views. Say what changed since the last run, what this channel could take and what it should not.
 
 Write these in a document on the routine's task:
 

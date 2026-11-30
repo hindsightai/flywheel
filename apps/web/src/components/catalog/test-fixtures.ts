@@ -36,7 +36,6 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", deliverableMedia: null, maxBytes: null, resultAfterHours: null },
     produces: [{ key: "short-video", label: "Short video", fields: [], completedBy: "publish", deliverableMedia: null, maxBytes: null, resultAfterHours: null }],
     behavesLike: "artifact",
-    tests: false,
     steps: [
       { key: "script", name: "Script", description: "", ownerRole: "producer", next: ["build"], skill: null },
       { key: "build", name: "Build", description: "", ownerRole: "editor", next: [], skill: null },
@@ -53,10 +52,10 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     ],
     skills: [{ slug: "writing-a-hook", roles: ["producer"] }],
     routines: [],
+    suggestedRoutines: [],
     documents: [],
     pacing: null,
     firstLook: null,
-    strategies: [],
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
@@ -78,8 +77,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
       jobs: [{ key: "verify-the-phone", title: "Verify the phone number of the channel", detail: "", instruction: "Verify it.", confirmLabel: "I verified it", blocks: true }],
       // A slot is a capability with candidate tools. The person picks one on the connect task.
       connections: [
-        { key: "airtable", label: "Airtable", level: "required", unlocks: "The plan.", fallback: "", purpose: "Hold the plan.", needs: null, kind: "docs-and-wiki", suggested: null },
-        { key: "video-builder", label: "A video build tool", level: "recommended", unlocks: "The video.", fallback: "The team renders nothing.", purpose: "Render the video.", needs: null, kind: "video-hosting", suggested: null },
+        { key: "airtable", label: "Airtable", level: "required", unlocks: "The plan.", fallback: "", purpose: "Hold the plan.", kind: "docs-and-wiki", suggested: null },
+        { key: "video-builder", label: "A video build tool", level: "recommended", unlocks: "The video.", fallback: "The team renders nothing.", purpose: "Render the video.", kind: "video-hosting", suggested: null },
       ],
     },
     ...overrides,
@@ -97,7 +96,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count", better: "higher" }],
     deliveries: [],
-    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }] },
+    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", kind: "bank", suggested: null }] },
     ...overrides,
   });
 

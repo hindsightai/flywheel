@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { businessFunctions, decisions, newId, pipelineStages, pipelines, rules, stageChanges, taskComments, tasks, teams } from "@hindsight-os/db";
 import type { PersonNoteList, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /** The setup of a team as its agents read it: the stages, the rules and the notes of the person. */
@@ -232,6 +232,79 @@ describe("update_stage", () => {
     const clear = await change(lead, { stageKey: "done", typeKey: "piece", description: "The work is out." });
     expect(clear.status, await clear.clone().text()).toBe(200);
     expect((await stageRow("done")).description).toBe("The work is out.");
+  });
+});
+
+describe("add_stage and remove_stage", () => {
+  const leadRun = async (agent: Hired) => {
+    const task = (await createTask(ctx, companyId, { title: "Change the flow", businessFunctionId: functionId, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    return boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+  };
+  const add = async (agent: Hired, body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/stages", body, await leadRun(agent));
+  const remove = async (agent: Hired, query: Record<string, string>) => ctx.request("DELETE", `/api/v1/agents/me/stages?${new URLSearchParams(query).toString()}`, undefined, await leadRun(agent));
+  const flow = async () => ((await (await ctx.request("GET", "/api/v1/agents/me/stages", undefined, asAgent(lead.apiKey.token))).json()) as StageDefinitionList).stages.map((stage) => ({ key: stage.key, next: stage.nextStageKeys, back: stage.goesBackTo, last: stage.isLast }));
+  const messageOf = async (res: Response) => ((await res.json()) as { error: { code: string; message: string } }).error.message;
+  const outline = { key: "outline", name: "Outline", description: "Plan the piece before the draft.", beforeStageKey: "review", reason: "Drafts came back because nobody agreed the plan first." };
+
+  it("the lead adds a stage before another stage, and the work goes through it on the way", async () => {
+    const res = await add(lead, { ...outline, ownerAgentId: writer.id, skillSlug: "writing-a-draft" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect((await res.json()) as StageDefinition).toMatchObject({ key: "outline", name: "Outline", position: 1, isLast: false, owner: { id: writer.id }, skill: { slug: "writing-a-draft" }, nextStageKeys: ["review"] });
+    expect(await flow()).toEqual([
+      { key: "draft", next: ["outline"], back: null, last: false },
+      { key: "outline", next: ["review"], back: null, last: false },
+      { key: "review", next: ["done"], back: "draft", last: false },
+      { key: "done", next: [], back: null, last: true },
+    ]);
+  });
+
+  it("refuses a key the flow has, a stage it does not have, and an agent that is not the lead", async () => {
+    const taken = await add(lead, { ...outline, key: "draft" });
+    expect(taken.status).toBe(409);
+    expect(await messageOf(taken)).toBe("Your flow already has a stage draft. Give another key.");
+    const missing = await add(lead, { ...outline, beforeStageKey: "publish" });
+    expect(missing.status).toBe(400);
+    expect(await messageOf(missing)).toBe("Your function has no stage publish. Its stages: draft, review, done.");
+    const notLead = await add(writer, outline);
+    expect(notLead.status).toBe(403);
+    expect(await messageOf(notLead)).toBe("Only the team lead adds or removes a stage. Tell the lead what should change.");
+    expect((await flow()).map((stage) => stage.key)).toEqual(["draft", "review", "done"]);
+  });
+
+  it("the lead removes a stage, and the stage before it sends the work to the stage after it", async () => {
+    expect((await add(lead, outline)).status).toBe(201);
+    const res = await remove(lead, { stageKey: "outline", reason: "The plan now comes with the task." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await flow()).toEqual([
+      { key: "draft", next: ["review"], back: null, last: false },
+      { key: "review", next: ["done"], back: "draft", last: false },
+      { key: "done", next: [], back: null, last: true },
+    ]);
+    const middle = await remove(lead, { stageKey: "review", reason: "The lead reads each draft itself." });
+    expect(middle.status, await middle.clone().text()).toBe(200);
+    expect(await flow()).toEqual([
+      { key: "draft", next: ["done"], back: null, last: false },
+      { key: "done", next: [], back: null, last: true },
+    ]);
+  });
+
+  it("refuses to remove a stage with open work in it, and says what to do", async () => {
+    await aWorkProduct(ctx, companyId, { functionId, typeId, title: "A piece" });
+    const res = await remove(lead, { stageKey: "draft", reason: "No draft is needed." });
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("1 open work product is in Draft. Move each one to another stage with move_work_product, or stop it with stop_work_product. Then remove the stage.");
+    expect((await flow()).map((stage) => stage.key)).toEqual(["draft", "review", "done"]);
+  });
+
+  it("refuses to remove the last stage, the only stage before it, and for an agent that is not the lead", async () => {
+    const last = await remove(lead, { stageKey: "done", reason: "The work ends at the review." });
+    expect(last.status).toBe(409);
+    expect(await messageOf(last)).toBe("Done is the last stage of the flow. The work finishes there, so the flow keeps it. To change what the stage does, use update_stage.");
+    expect((await remove(writer, { stageKey: "draft", reason: "No draft is needed." })).status).toBe(403);
+    expect((await remove(lead, { stageKey: "review", reason: "The lead reads each draft itself." })).status).toBe(200);
+    const only = await remove(lead, { stageKey: "draft", reason: "No draft is needed." });
+    expect(only.status).toBe(409);
+    expect(await messageOf(only)).toBe("Draft is the only stage before the last one. A flow needs a stage where the work is done. Add the new stage with add_stage first, then remove this one.");
   });
 });
 

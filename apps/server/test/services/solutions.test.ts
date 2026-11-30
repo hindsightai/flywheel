@@ -226,8 +226,8 @@ describe("picking a solution", () => {
    * verification are not board steps. An agent does those under the business login. So the person supplies the
    * one credential no agent has, and answers the three questions nobody else can.
    */
-  it("installs the video entry with testing on", async () => {
-    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
+  it("installs the video entry with testing off: the lead decides it with the first plan", async () => {
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(false);
   });
 
   /** Plan Task N2, PRD 4.12 and 8: the install writes the entry's pacing as the function's stored settings. */
@@ -246,13 +246,13 @@ describe("picking a solution", () => {
     expect(row!.pacing).toEqual({});
   });
 
-  it("leaves one team, one function, the lead, seven routines, one setup task and the lead's plan task", async () => {
+  it("leaves one team, one function, the lead, two routines, one setup task and the lead's plan task", async () => {
     // Two tasks: the one account to connect, which holds nothing, and the lead's plan task. The questions are fields of the Start form. Task 9.4: no other work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
-    // Plan 2026-11-24, Part C: seven routines of the entry, and Plan the schedule.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 2 });
+    // The two routines of the entry that read results and learn from them, and Plan the schedule. The lead creates the rest.
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 3, tasks: 2 });
     expect(made.agentIds).toHaveLength(1);
-    expect(made.routineIds).toHaveLength(7);
+    expect(made.routineIds).toHaveLength(2);
     expect(made.taskIds).toHaveLength(2);
     expect(made.documentIds).toHaveLength(5);
   });
@@ -273,7 +273,7 @@ describe("picking a solution", () => {
     const team = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     expect(team).toHaveLength(5);
     for (const agent of team) expect(agent.heartbeat, agent.name).toMatchObject({ enabled: false, intervalSec: 0, maxConcurrentRuns: 5 });
-    const daily = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Daily report")!;
+    const daily = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Studio reading")!;
     const fired = await ctx.services.routines.runNow(companyId, daily.id, { kind: "user", id: ctx.operator.id });
     expect(fired.taskId).not.toBeNull();
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, fired.taskId!));
@@ -461,7 +461,7 @@ describe("picking a solution", () => {
 
   it("expands the preset into the seven traits, and keeps the types and the promise", async () => {
     const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
-    expect(built.traits).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false });
+    expect(built.traits).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false });
     expect(built.solutionKey).toBe("run-a-youtube-channel");
     // The account to connect holds nothing, so the function runs from the install.
     expect(built.status).toBe("running");
@@ -506,22 +506,22 @@ describe("picking a solution", () => {
   it("gives each routine its cron, the timezone of the person who installs, and the agent that starts it", async () => {
     await open(made);
     const built = await solutionRoutines();
-    expect(built).toHaveLength(7);
+    expect(built).toHaveLength(2);
     const byName = new Map(built.map((routine) => [routine.name, routine]));
-    expect(byName.get("Daily report")?.agentName).toBe("Producer");
-    expect(byName.get("Topic backlog")?.agentName).toBe("Researcher");
+    expect(byName.get("Results review")?.agentName).toBe("Producer");
     expect(byName.get("Studio reading")?.agentName).toBe("Publisher");
-    const dailyReport = RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "daily-report")!;
+    const reading = RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "studio-reading")!;
     // The operator has no timezone, so the routines run in UTC until the Producer sets the team's own times.
-    expect(byName.get("Daily report")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: dailyReport.cron, timeZone: "UTC" });
+    expect(byName.get("Studio reading")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: reading.cron, timeZone: "UTC" });
     for (const routine of built) expect(zoneOf(routine), routine.name).toBe("UTC");
-    // One line of work, so no routine belongs to a strategy anybody switched off.
-    expect(built.filter((routine) => routine.enabled)).toHaveLength(7);
+    expect(built.filter((routine) => routine.enabled)).toHaveLength(2);
+    // The install creates none of the routines the entry only suggests.
+    for (const suggestion of RUN_A_YOUTUBE_CHANNEL.suggestedRoutines) expect(byName.has(suggestion.name), suggestion.name).toBe(false);
     // Every routine names the function it runs for, which is what the Task Board reads them by.
     for (const routine of built) expect(routine.businessFunctionId, routine.name).toBe(made.businessFunctionId);
     // No routine belongs to an Editor or the Reviewer: their work arrives from the Producer.
     const owners = new Set(built.map((routine) => routine.agentName));
-    expect(owners).toEqual(new Set(["Producer", "Researcher", "Publisher"]));
+    expect(owners).toEqual(new Set(["Producer", "Publisher"]));
   });
 
   it("keeps the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
@@ -656,18 +656,17 @@ describe("the timezone a pick uses", () => {
 describe("the skills a solution routine names", () => {
   it("gives the routine the skills it names, and no skills to the routines that name none", async () => {
     const slug = RUN_A_YOUTUBE_CHANNEL.skills[0]!.slug;
-    const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "daily-report" ? { ...routine, skills: [slug] } : routine)) });
+    const entry = Solution.parse({ ...RUN_A_YOUTUBE_CHANNEL, routines: RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => (routine.key === "studio-reading" ? { ...routine, skills: [slug] } : routine)) });
     await withEntry(entry, () => pick());
     const built = await solutionRoutines();
-    const expected = (name: string) => (name === "Daily report" ? [slug] : name === "Results review" ? ["learning-from-results"] : name === "Weekly review" ? ["changing-the-plan"] : []);
+    const expected = (name: string) => (name === "Studio reading" ? [slug] : name === "Results review" ? ["learning-from-results"] : []);
     for (const routine of built) expect(routine.skills.map((skill) => skill.slug), routine.name).toEqual(expected(routine.name));
   });
 
   it("reads a routine with no skills as a routine that names none", () => {
     const routines = Solution.parse(RUN_A_YOUTUBE_CHANNEL).routines;
     expect(routines.find((routine) => routine.key === "results-review")?.skills).toEqual(["learning-from-results"]);
-    expect(routines.find((routine) => routine.key === "weekly-review")?.skills).toEqual(["changing-the-plan"]);
-    expect(routines.filter((routine) => routine.key !== "results-review" && routine.key !== "weekly-review").every((routine) => routine.skills.length === 0)).toBe(true);
+    expect(routines.filter((routine) => routine.key !== "results-review").every((routine) => routine.skills.length === 0)).toBe(true);
   });
 });
 
@@ -696,7 +695,7 @@ describe("a pick that fails part way through", () => {
     const first = await pick();
     await pick("Example channel", { kind: "new", name: "Second channel" });
     // Plan 2026-11-24, Part C: each function also has Plan the schedule.
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 4 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 6, tasks: 4 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("example-channel");
   });
 
@@ -733,9 +732,9 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, eleven routines, four setup tasks and two plan tasks", async () => {
+  it("leaves two teams, two functions, two leads, six routines of the entries, four setup tasks and two plan tasks", async () => {
     // Plan 2026-11-24, Part C: each function also has Plan the schedule.
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 13, tasks: 6 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 8, tasks: 6 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The three declared documents and the answers.
@@ -770,12 +769,12 @@ describe("a case solution beside the video one", () => {
    * The two functions answer `reviewableOutput`, `waitsOutside` and `manyInstances` the opposite way, and
    * agree on the other four. That is what makes the screens differ without either one reading a preset name.
    */
-  it("gives the two functions opposite answers on exactly four traits", async () => {
+  it("gives the two functions opposite answers on exactly three traits", async () => {
     const shorts = await ctx.services.businessFunctions.get(companyId, video.businessFunctionId);
     const invoices = await ctx.services.businessFunctions.get(companyId, cash.businessFunctionId);
     expect(invoices.traits).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: true, waitsOutside: true, hasWindow: false, hasArms: false, manyInstances: true });
     const differ = (Object.keys(invoices.traits) as (keyof typeof invoices.traits)[]).filter((name) => invoices.traits[name] !== shorts.traits[name]);
-    expect(differ.sort()).toEqual(["hasArms", "manyInstances", "reviewableOutput", "waitsOutside"]);
+    expect(differ.sort()).toEqual(["manyInstances", "reviewableOutput", "waitsOutside"]);
   });
 
   /** Decision 2: a case has no deliverable, so the rail has no Published work entry for it. */
@@ -929,7 +928,7 @@ describe("the rules a pick writes", () => {
  * guardrail now. A tool that deletes asks first by its permission.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 12, holds: 1, stages: 5, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 2, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 10, measures: 2, rules: 12, holds: 1, stages: 5, types: 1 }],
   ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 10, measures: 2, rules: 12, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 4, skills: 11, measures: 1, rules: 13, holds: 1, stages: 5, types: 1 }],
@@ -1123,12 +1122,14 @@ describe("the stages of each type", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(false);
   });
 
-  it("installs the SEO entry with testing on, and every agent of the team reads the skill that teaches it", async () => {
+  it("installs the SEO entry with testing off, and once testing is on every agent of the team reads the skill that teaches it", async () => {
     const made = await install("automate-seo-strategy");
-    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
+    const fn = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
+    expect(fn.traits.hasArms).toBe(false);
     const types = await typesOfFunction(made);
     expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["page-kind"]);
     await open(made, "automate-seo-strategy");
+    await ctx.services.businessFunctions.patch(companyId, made.businessFunctionId, { traits: { ...fn.traits, hasArms: true } });
     // The skill is built in. The entry gives it to no role.
     const team = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.companyId, companyId));
     expect(team.length).toBeGreaterThan(1);
@@ -1256,9 +1257,9 @@ describe("a function that starts catches up on today's routines", () => {
 
     const after = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt, name: routines.name }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId));
     const due = new Set(after.filter((row) => row.nextDueAt !== null && row.nextDueAt.getTime() <= clock.getTime()).map((row) => row.name));
-    // The four daily ones. A routine that runs on some days only is in or out depending on the date, so this
+    // The daily one. A routine that runs on some days only is in or out depending on the date, so this
     // says nothing about those.
-    for (const name of ["Comment replies", "Daily report", "Studio reading"]) expect(due.has(name), name).toBe(true);
+    for (const name of ["Studio reading"]) expect(due.has(name), name).toBe(true);
     // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
     // Plan 2026-11-24, Part C: the function also owns Plan the schedule.
     expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length + 1);

@@ -3014,6 +3014,14 @@
         "done": "{agent} changed a stage",
         "tried": "{agent} tried to change a stage"
       },
+      "addStage": {
+        "done": "{agent} added a stage",
+        "tried": "{agent} tried to add a stage"
+      },
+      "removeStage": {
+        "done": "{agent} removed a stage",
+        "tried": "{agent} tried to remove a stage"
+      },
       "openPullRequest": {
         "done": "{agent} opened or updated the pull request",
         "tried": "{agent} tried to open or update the pull request"
@@ -4743,19 +4751,14 @@
     "seeEvery": "See every entry",
     "kpi": "KPI",
     "strategy": "Strategy",
-    "strategyHint": "{count} strategies. Exclude any of them and the team size changes.",
-    "tally": "{on} of {total} strategies · {agents, plural, one {# agent} other {# agents}}",
-    "includeStrategy": "Include {name}",
     "output": "Output",
     "needsConnections": "Needs {count, plural, one {# connection} other {# connections}}: {names}. A task asks you to pick the tool for each.",
     "monthlyOutput": "Monthly output",
     "costLine": "{agents, plural, one {# agent} other {# agents}}, {money} per month.",
-    "nothingSelected": "No strategies selected.",
     "firstOutput": "The first one lands {when}.",
     "runsPrograms": "{roles} {count, plural, one {runs} other {run}} programs on this machine to make the work.",
     "setUpThisProcess": "Build this team",
     "settingUp": "Building the team",
-    "keepOne": "Keep at least one",
     "runsOn": {
       "detail": "Pick the coding agent the team runs on. Then pick one model for the whole team, or keep the model each role asks for.",
       "harness": "Harness",
@@ -4778,9 +4781,7 @@
     "perMonth": "{count} {label} / month",
     "runningLabel": "Running as",
     "breadcrumb": "Breadcrumb",
-    "operatingDetail": "Switch a line of work off and the team gets smaller.",
     "cadence": "Cadence",
-    "agentsLabel": "Agents",
     "team": "Team",
     "addToTeam": "Add to {name}",
     "newTeam": "New team",
@@ -4816,8 +4817,6 @@
       "copyFailed": "The browser did not allow the copy. Select the text and copy it."
     },
     "theTeam": "The team",
-    "linesHeading": "{count, plural, one {Line of work} other {Lines of work}}",
-    "linesOn": "{on} of {total} lines of work on",
     "setupAsk": "Do: {title}",
     "start": {
       "wantHeading": "What do you want this team to do?",

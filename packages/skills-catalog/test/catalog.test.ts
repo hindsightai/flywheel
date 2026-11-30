@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("19");
+    expect(String(playbook.frontmatter.version)).toBe("20");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -189,7 +189,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("14");
+      expect(String(skill().frontmatter.version)).toBe("15");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -327,7 +327,7 @@ describe("the shipped skills", () => {
   it("teach the lead to file first tasks that end, run repeating work on routines, and change the routines", () => {
     const first = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!.files[0]!.body;
     expect(first).toContain("Give each task an end that an agent can reach.");
-    expect(first).toContain("Create a routine only when no routine does that work.");
+    expect(first).toContain("Before you create any routine, check that no routine does that work already.");
     expect(first).toContain("`list_routines`");
     const change = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!.files[0]!.body;
     for (const tool of ["update_routine", "delete_routine"]) expect(change).toContain(tool);

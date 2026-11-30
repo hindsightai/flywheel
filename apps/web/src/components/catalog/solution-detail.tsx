@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { defaultTeamName, findKind, strategyIsOn, tallySolution, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionStrategy, type SolutionTeamChoice } from "@hindsight-os/shared";
-import { Button, cn, Switch } from "@hindsight-os/ui";
+import { defaultTeamName, findKind, teamSizeOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
+import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolution, useStartSolution } from "@/lib/api/solutions";
@@ -28,7 +28,7 @@ const H2 = "text-xl font-semibold tracking-tight text-foreground";
 /**
  * One catalog entry, before anybody picks it.
  *
- * The outcome first: the numbers the team will improve, then its lines of work. Then one line saying what the
+ * The outcome first: the numbers the team will improve, then one line saying what the
  * team runs on, with Change to open the choice. Then the tools to connect, the team the function joins, and the
  * one button, with what setup asks of the person named item by item.
  */
@@ -45,13 +45,6 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
   const harnesses = useHarnesses();
   const pick = useStartSolution();
-  /*
-   * Which strategies are on, not which were switched off.
-   *
-   * A strategy can ship switched off, as long form does, so a list of exclusions could never say that somebody
-   * turned it on. Null until the person touches a switch, which means each strategy's own default stands.
-   */
-  const [chosen, setChosen] = useState<string[] | null>(null);
   // Null until the person touches it, which means the machine's own recommendation.
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
   // Null until the person touches the Team field, which means the default of section 3.2 of the design.
@@ -81,12 +74,12 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const entry: Solution = solution.data;
   // Every team this organization already built from this solution. It may build another.
   const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];
-  const tally = tallySolution(entry, chosen);
-  const on = entry.strategies.filter((strategy) => strategyIsOn(strategy, chosen)).map((strategy) => strategy.key);
+  const agents = teamSizeOf(entry);
+  // The slots setup asks for. A suggested slot is not one of them: the lead raises that one later.
+  const connections = entry.startingWork.connections.filter((slot) => slot.level !== "suggested");
   // The harness by its own name, so the line reads "6 agents on Claude Code" rather than a kind.
   // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
   const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
-  // What this pick will ask of a person: the questions that block, and the tools the strategies left on need.
   const teamOptions = organization ? (teams.data?.items ?? []) : [];
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
   // A new team needs a name. The button waits until the field holds one.
@@ -97,23 +90,17 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const asks = blockingJobs.length;
   const ready = startReady(entry, startChoice);
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
-  // The tally holds no suggested slot. No tool holds the start, so each one can come later.
-  const later = tally.connections.length;
+  // No tool holds the start, so each one can come later.
+  const later = connections.length;
   const mayBeSuggested = entry.startingWork.connections.some((slot) => slot.level === "suggested");
   const homes = entry.deliveries.length;
   // Media parity, Task B2: the roles that run programs on this machine. The install grants each one code access.
   const codeRoles = entry.roles.filter((role) => role.codeAccess === true).map((role) => role.name);
 
-  // The last one on cannot be switched off: a function with no line of output has nothing to make.
-  const toggleStrategy = (key: string) => {
-    const next = on.includes(key) ? on.filter((item) => item !== key) : [...on, key];
-    if (next.length === 0) return;
-    setChosen(next);
-  };
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
     if (!organization) return;
-    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug)) });
+    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug)) });
   };
 
   return (
@@ -132,7 +119,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       <header className="mt-4">
         <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{entry.identity.name}</h1>
         <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted-foreground">{entry.identity.oneLine}</p>
-        {/* The team, by role. One per role the entry declares, whatever is switched on. */}
+        {/* The team, by role. One per role the entry declares. */}
         <ul className="mt-5 flex flex-wrap gap-2" aria-label={t("theTeam")}>
           {entry.roles.map((role) => (
             <li key={role.key} className="rounded-md border border-border bg-card px-2.5 py-1 text-sm text-foreground">
@@ -165,40 +152,13 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
         </section>
       ) : null}
 
-      {/* The lines of work. With more than one, the switches choose the team the pick hires. */}
-      {entry.strategies.length > 0 ? (
-        <section className="mt-12" aria-labelledby="entry-lines">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-            <h2 id="entry-lines" className={H2}>
-              {t("linesHeading", { count: entry.strategies.length })}
-            </h2>
-            {entry.strategies.length > 1 ? <p className="text-sm tabular-nums text-muted-foreground">{t("linesOn", { on: tally.strategiesOn, total: tally.strategiesTotal })}</p> : null}
-          </div>
-          {entry.strategies.length > 1 ? <p className="mt-1 text-sm text-muted-foreground">{t("operatingDetail")}</p> : null}
-          <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-            {entry.strategies.map((strategy) => (
-              <StrategyRow
-                key={strategy.key}
-                strategy={strategy}
-                agents={strategy.roles.map((key) => entry.roles.find((role) => role.key === key)?.title ?? key)}
-                on={on.includes(strategy.key)}
-                lastOn={on.length === 1 && on[0] === strategy.key}
-                switchable={entry.strategies.length > 1}
-                onToggle={() => toggleStrategy(strategy.key)}
-                t={t}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
       {/* What the team runs on: one line. Change opens the harness and the model in place. */}
       <section className="mt-8 rounded-lg border border-border bg-card px-5 py-4" aria-label={t("runsOn.label")}>
         <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
       </section>
 
       {/* What the team connects: each read slot by kind, with the tools of the kind. Then the homes the lead picks. */}
-      {tally.connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
+      {connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
         <section className="mt-12" aria-labelledby="entry-connects">
           <h2 id="entry-connects" className={H2}>
             {t("connectsHeading")}
@@ -206,7 +166,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsDetail")}</p>
           {mayBeSuggested ? <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsSuggested")}</p> : null}
           <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-            {tally.connections.map((slot) => (
+            {connections.map((slot) => (
               <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} t={t} />
             ))}
             {entry.deliveries.map((delivery) => (
@@ -230,11 +190,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <div className="min-w-0">
             {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
             <p className="text-xl font-semibold tracking-tight text-foreground">
-              {tally.agents === 0
-                ? t("nothingSelected")
-                : harnessName
-                  ? t("teamLine", { agents: tally.agents, harness: harnessName })
-                  : t("teamLinePlain", { agents: tally.agents })}
+              {harnessName ? t("teamLine", { agents, harness: harnessName }) : t("teamLinePlain", { agents })}
             </p>
             {/* What setup asks of the person, by kind, and then each item by name. */}
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
@@ -254,7 +210,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
-            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || !ready || pick.isPending} onClick={start}>
+            <Button className="h-11 px-6 text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
               {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
             </Button>
             {ready ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.wantMissing")}</p>}
@@ -333,60 +289,6 @@ function DeliveryRow({ delivery, t }: { delivery: SolutionDelivery; t: ReturnTyp
       <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("deliveryLine", { kind: delivery.kinds.map((kind) => findKind(kind)?.label ?? kind).join(" or ") })}</p>
       <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{delivery.purpose}</p>
       <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("deliveryFallback")}</p>
-    </li>
-  );
-}
-
-/**
- * One line of work: its name, what it makes, and the agents it needs.
- *
- * An entry with one line of work draws no switch: there is nothing to choose. With more, each line has a switch.
- */
-function StrategyRow({
-  strategy,
-  agents,
-  on,
-  lastOn,
-  switchable,
-  onToggle,
-  t,
-}: {
-  strategy: SolutionStrategy;
-  /** The roles this line of work needs, by title. Which agents do which part is why somebody reads this. */
-  agents: readonly string[];
-  on: boolean;
-  /** The only one left on. Its switch stays on, because a function with no line of output has nothing to make. */
-  lastOn: boolean;
-  /** False when the entry has one line of work. */
-  switchable: boolean;
-  onToggle: () => void;
-  t: ReturnType<typeof useTranslations<"catalog">>;
-}) {
-  return (
-    <li data-testid="strategy" data-on={on} className={cn("flex items-start justify-between gap-6 p-5 transition-opacity", on ? null : "opacity-60")}>
-      <div className="min-w-0">
-        <h3 className="text-base font-semibold text-foreground">{strategy.name}</h3>
-        <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{strategy.description}</p>
-        {/*
-         * Who does this part. The roles at the top are the whole team; these are the ones this line needs. With one
-         * line of work they are the whole team again, so the row does not repeat them.
-         */}
-        {switchable ? (
-          <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={t("agentsLabel")}>
-            {agents.map((title) => (
-              <li key={title} className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                {title}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-      {switchable ? (
-        <div className="flex min-h-11 shrink-0 flex-col items-end justify-start gap-1 sm:min-h-0">
-          <Switch className="relative after:absolute after:-inset-3 after:content-['']" checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
-          {lastOn ? <span className="text-xs text-muted-foreground">{t("keepOne")}</span> : null}
-        </div>
-      ) : null}
     </li>
   );
 }

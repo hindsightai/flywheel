@@ -84,6 +84,8 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/experiments/{id}/decide": "decideExperiment",
   "POST /agents/me/skills": "writeSkill",
   "PATCH /agents/me/stages": "updateStage",
+  "POST /agents/me/stages": "addStage",
+  "DELETE /agents/me/stages": "removeStage",
   // Task 3.19 dropped cases and their routes. These five keys stay, so old audit rows still read as a sentence.
   "POST /companies/{id}/cases": "fileCase",
   "POST /companies/{id}/cases/{id}/claim": "claimCase",

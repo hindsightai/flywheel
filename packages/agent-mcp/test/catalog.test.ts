@@ -87,6 +87,8 @@ describe("tool catalog", () => {
       "write_skill",
       "list_stages",
       "update_stage",
+      "add_stage",
+      "remove_stage",
       "list_rules",
       "list_notes_of_the_person",
       "api_request",
@@ -240,8 +242,8 @@ describe("tool catalog", () => {
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
     // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
     expect(write.description).toContain("Give name");
-    expect(write.description).toContain("Give tests only when the function starts from nothing");
-    expect(write.description).toContain("leave tests out for a catalog function");
+    expect(write.description).toContain("Give tests with the first plan");
+    expect(write.description).toContain("After the plan is accepted, change_testing changes it.");
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
@@ -1418,6 +1420,15 @@ describe("the tools of the team setup", () => {
     expect(await callOf("list_stages", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages", body: undefined }]);
     expect(await callOf("list_stages", { businessFunctionId: null })).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages", body: undefined }]);
     expect(await callOf("list_stages", { businessFunctionId: "f1" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/stages?businessFunctionId=f1", body: undefined }]);
+  });
+
+  it("add_stage posts the new stage with the stage it comes before, and remove_stage deletes a stage by its key", async () => {
+    expect(tool("add_stage").sideEffect).toBe("write");
+    expect(tool("remove_stage").sideEffect).toBe("write");
+    expect(await callOf("add_stage", { key: "outline", name: "Outline", beforeStageKey: "review", ownerAgentId: null, skillSlug: null, typeKey: null, businessFunctionId: null, reason: "Drafts came back." })).toEqual([{ method: "POST", path: "/api/v1/agents/me/stages", body: { key: "outline", name: "Outline", beforeStageKey: "review", reason: "Drafts came back." } }]);
+    expect(await callOf("remove_stage", { stageKey: "outline", typeKey: null, businessFunctionId: null, reason: "The plan comes with the task." })).toEqual([{ method: "DELETE", path: "/api/v1/agents/me/stages?stageKey=outline&reason=The+plan+comes+with+the+task.", body: undefined }]);
+    expect(z.object(tool("add_stage").input).safeParse({ key: "outline", name: "Outline", reason: "Drafts came back." }).success).toBe(false);
+    expect(z.object(tool("remove_stage").input).safeParse({ stageKey: "outline" }).success).toBe(false);
   });
 
   it("update_stage sends the stage key and each part that changes, and no part that the agent left out", async () => {

@@ -4,7 +4,6 @@ import { agents as agentRows, businessFunctions as functionRows, deliverableType
 import {
   Slug,
   composeRoleCharter,
-  anyStrategyOn,
   fillVariables,
   ANSWERS_DOCUMENT,
   askIsShown,
@@ -16,7 +15,6 @@ import {
   kindToolName,
   slugify,
   solutionSummaries,
-  routinesWanted,
   traitsOfPreset,
   type AgentHarness,
   type AgentRole,
@@ -125,8 +123,7 @@ export interface PreparedPick {
   known: HarnessModels;
 }
 
-export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team" | "want" | "answers" | "timezone"> & {
-  strategies?: readonly string[] | null;
+export type PickInput = Omit<SolutionInstantiate, "harness" | "team" | "want" | "answers" | "timezone"> & {
   harness?: SolutionInstantiate["harness"];
   team?: SolutionInstantiate["team"];
   want?: SolutionInstantiate["want"];
@@ -561,16 +558,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (!organization) throw new NotFoundError("Company not found", { companyId });
 
     /*
-     * One pick per solution per company, checked under the company lock so two picks at once cannot both pass.
-     *
-     * A second pick derives the same slug and the same pipeline key from the same name, so it would fail on a
-     * unique index with rows already written. The person reads the function they already have instead.
-     */
-    if (!anyStrategyOn(solution, input.strategies ?? null)) {
-      throw new ValidationError("Keep at least one of these switched on, or the team has nothing to make", { field: "strategies" });
-    }
-
-    /*
      * A solution is a template, so an organization may build it more than once.
      *
      * Two YouTube channels are two functions from one solution. The second one needs its own slug, because a
@@ -722,7 +709,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // A function with nothing that blocks starts below, once its tasks exist.
       status: "setting_up",
       pipelineId: pipeline.id,
-      traits: { ...traitsOfPreset(solution.behavesLike), ...(solution.tests ? { hasArms: true } : {}) },
+      traits: traitsOfPreset(solution.behavesLike),
       deliverableTypes: typesOf(solution),
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
@@ -769,11 +756,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     const routineIds: string[] = [];
-    // A routine belonging to a strategy nobody switched on ships disabled: the team is not asked for work the
-    // person said they did not want.
-    const liveRoutines = routinesWanted(solution, input.strategies ?? null);
     for (const routine of solution.routines) {
-      const runs = routine.enabled && (liveRoutines === null || liveRoutines.has(routine.key));
+      const runs = routine.enabled;
       const owner = agentOfRole.get(routine.ownerRole) ?? null;
       const created = await deps.routines.createWithin(
         tx,

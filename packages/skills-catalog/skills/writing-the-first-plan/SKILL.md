@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 14
+version: 15
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -56,7 +56,11 @@ After the strategy, say what you'll set up to carry it out:
 - which numbers the team will read, one for each step between a piece of work and the result
 - where finished work goes, and which tools the team needs
 
-Work all of this out from the strategy. Your task lists the roles, the deliveries and the numbers that your catalog entry offers. The skill `researching-before-the-plan` says how to treat them.
+Work all of this out from the strategy. Your task lists the roles, the deliveries, the numbers and the routines that your catalog entry offers. Each one is a suggestion. The skill `researching-before-the-plan` says how to treat them.
+
+The function may already have steps, which you can read with `list_stages`. They are a starting flow that the entry gave. Say in the plan which steps the strategy needs, including a step the flow lacks and a step it can do without.
+
+How often the team makes work, reviews it and reports is part of the strategy. Decide each one from your research, and say why that pace fits this boss.
 
 Read the agents you already have with `list_agents`. Say in the plan which agents the team doesn't have yet, and why it needs each one. Give the same agents to the server in `hires` of `write_plan`, so the boss sees them on the request to accept the plan. For each one, give the `roleKey` from your task when a role there fits. Otherwise give a kind of agent that `hire_agent` takes, and a name. When you hire nobody, give an empty list. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
 
@@ -78,7 +82,7 @@ Propose a rule with `propose_rule` in two situations only: the boss stated a lim
 
 Save the plan with `write_plan`. Give the `businessFunctionId` from your task, and the reason.
 
-When the function started from nothing, also decide whether the team tests what it tries, and give the answer in `tests` of `write_plan`. Answer yes only when all 4 of these hold:
+Also decide whether the team tests what it tries, and give the answer in `tests` of `write_plan`. No catalog entry decides this for you. Answer yes only when all 4 of these hold:
 
 1. The function succeeds by a number that the team can read again and again.
 2. The team chooses what to make or how to make it, and those choices can move that number.
@@ -94,11 +98,12 @@ If the boss asks for a change, the note wins. Change the plan and ask again.
 Now set up what the plan says.
 
 1. Hire each agent you gave in `hires`, with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits.
-2. Read the routines with `list_routines`. Each agent you hire brings the routines of its role. Create a routine only when no routine does that work.
-3. Set the first goals with `set_goal`, one for each guess the first work should settle. Set few. For each one, choose a target that the start value makes reachable by that day, and end the goal after its results can be read.
-4. Put the work of each goal on the schedule with `schedule_work`, as the skill `planning-the-schedule-of-a-goal` says.
-5. File the first task of each kind of work with `create_task`. Give each task an end that an agent can reach. Write each task for its own subject: what to find out, from which sources, with which inputs.
-6. When the same work runs on several subjects, file 1 task for each subject. When 2 tasks differ only in the name of the subject, write both tasks again.
-7. When new research or a new reading comes back, read your open work against it. Stop the work that the plan does not support, and say why.
+2. Make the flow match the plan. Add a step with `add_stage` and take one out with `remove_stage`. Change what a step does, who owns it or which skill it uses with `update_stage`. The server refuses to remove a step while open work is in it, and says what to do first.
+3. Read the routines with `list_routines`. Each agent you hire brings the routines of its role. Your task lists routines the entry suggests and didn't create. Create the ones the plan calls for with `create_routine`, at the pace the plan gives, and leave out the rest. Before you create any routine, check that no routine does that work already.
+4. Set the first goals with `set_goal`, one for each guess the first work should settle. Set few. For each one, choose a target that the start value makes reachable by that day, and end the goal after its results can be read.
+5. Put the work of each goal on the schedule with `schedule_work`, as the skill `planning-the-schedule-of-a-goal` says.
+6. File the first task of each kind of work with `create_task`. Give each task an end that an agent can reach. Write each task for its own subject: what to find out, from which sources, with which inputs.
+7. When the same work runs on several subjects, file 1 task for each subject. When 2 tasks differ only in the name of the subject, write both tasks again.
+8. When new research or a new reading comes back, read your open work against it. Stop the work that the plan does not support, and say why.
 
 Later changes go through the skill `changing-the-plan`. Then mark your task done.

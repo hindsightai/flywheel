@@ -40,7 +40,7 @@ The Studio reading routine names the numbers and the page. Read each number in S
 
 ## Comments
 
-The comment routine gives you the steps. Answer new comments in the channel's voice. Pass anything that needs a decision to the Producer instead of answering it.
+The Producer creates the comment routine when the plan calls for it, and its task gives you the steps. Answer new comments in the channel's voice. Pass anything that needs a decision to the Producer instead of answering it.
 
 ## Channel upkeep
 

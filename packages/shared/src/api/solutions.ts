@@ -174,70 +174,17 @@ export type SolutionStep = z.infer<typeof SolutionStep>;
 /**
  * What a person gets in a month, as the discovery screen lists it.
  *
- * A line with `countsAssets` carries the number the strategies add up to, so switching one off changes the
- * figure rather than leaving a promise the team will not keep.
+ * A line with `countsAssets` carries the number the team makes in a month.
  */
 export const SolutionOutput = z
   .object({
     label: z.string().min(1).max(120),
     detail: z.string().max(240).default(""),
-    /** This line's number is the monthly production of whatever is switched on. */
+    /** This line's number is the monthly production of the team. */
     countsAssets: z.boolean().default(false),
   })
   .meta({ id: "SolutionOutput" });
 export type SolutionOutput = z.infer<typeof SolutionOutput>;
-
-
-// ---- STRATEGIES ----
-
-/**
- * One way this process works, which a person can switch off before they pick it.
- *
- * The discovery screen is where somebody decides what they are buying, so it shows the strategies with a toggle
- * on each and a live count: four of four strategies, six agents. Switching one off hires fewer agents and
- * produces less, and the screen says so before the pick rather than after.
- *
- * A strategy names the roles it needs. The roles themselves stay in ROLES, so one role serving two strategies is
- * hired once.
- */
-export const SolutionStrategyItem = z
-  .object({
-    label: z.string().min(1).max(120),
-    output: z.string().max(120).default(""),
-    /** How many things it publishes in a month, when they can be counted. Null for work nobody counts that way. */
-    producesPerMonth: z.number().int().nonnegative().nullable().default(null),
-  })
-  .meta({ id: "SolutionStrategyItem" });
-export type SolutionStrategyItem = z.infer<typeof SolutionStrategyItem>;
-
-export const SolutionStrategy = z
-  .object({
-    key: Slug,
-    name: z.string().min(1).max(120),
-    description: z.string().min(1).max(400),
-    /** The roles this strategy needs, by their key in ROLES. Several strategies may need the same role. */
-    roles: z.array(Slug).min(1).max(10),
-    /**
-     * The routines that belong to it, by their key in ROUTINES.
-     *
-     * A strategy that is switched off leaves its routines disabled. This is what makes a toggle mean something
-     * when two strategies share a team: the same people make shorts and long form, and turning long form off
-     * stops the weekly explainer rather than firing anybody.
-     */
-    routines: z.array(Slug).max(20).default([]),
-    /** What it produces, in the words a person would use: `4 articles a month`. */
-    output: z.string().max(120).default(""),
-    /** The parts of it, when it has more than one. Each carries its own output. */
-    items: z.array(SolutionStrategyItem).max(6).default([]),
-    /** Whether it starts switched on. A strategy nobody asked for starts off. */
-    on: z.boolean().default(true),
-    /** Switched off, this one cannot be switched on: the process does not work without it. */
-    required: z.boolean().default(false),
-    /** How many things it publishes in a month. Null when it has items that carry their own counts, or counts nothing. */
-    producesPerMonth: z.number().int().nonnegative().nullable().default(null),
-  })
-  .meta({ id: "SolutionStrategy" });
-export type SolutionStrategy = z.infer<typeof SolutionStrategy>;
 
 // ---- REPORTS ----
 
@@ -460,6 +407,23 @@ export const SolutionRoutine = z
   .meta({ id: "SolutionRoutine" });
 export type SolutionRoutine = z.infer<typeof SolutionRoutine>;
 
+/**
+ * A routine the entry suggests and the install does not create. How often the team makes or reviews its work is a
+ * choice of the strategy, so the lead creates the routines the plan calls for, with `create_routine`, at the times the
+ * plan gives. The first task of the lead lists each suggestion.
+ */
+export const SolutionSuggestedRoutine = z
+  .object({
+    key: Slug,
+    name: z.string().min(1).max(120),
+    /** The role that usually does the work. */
+    ownerRole: Slug,
+    /** What the routine is for, in one or two sentences. It gives no schedule. */
+    purpose: z.string().trim().min(1).max(600),
+  })
+  .meta({ id: "SolutionSuggestedRoutine" });
+export type SolutionSuggestedRoutine = z.infer<typeof SolutionSuggestedRoutine>;
+
 // ---- DOCUMENTS ----
 
 /**
@@ -618,13 +582,6 @@ export const SolutionConnection = z
      * the kind is already connected.
      */
     suggested: z.string().min(1).max(120).nullable().default(null),
-    /**
-     * The strategy that needs it, by key. Null for a capability every pick needs.
-     *
-     * Switch that strategy off and this slot is not asked for, so the discovery screen's count of connections
-     * is the count the setup screen will actually show.
-     */
-    needs: Slug.nullable().default(null),
   })
   .superRefine((slot, ctx) => {
     if (slot.level !== "required" && slot.fallback.trim().length === 0) ctx.addIssue({ code: "custom", path: ["fallback"], message: `Slot ${slot.key} is ${slot.level}, so it needs a fallback` });
@@ -701,8 +658,6 @@ export const Solution = z
     /** What leaves the company. Zero or more. An SRE solution produces nothing. */
     produces: z.array(SolutionType).max(10).default([]),
     behavesLike: PresetName,
-    /** Does the team test what it tries? Yes turns the trait `hasArms` on at install, whatever the preset says. */
-    tests: z.boolean().default(false),
     /** The stages of the work. Empty for an entry that starts with no deliverable type. */
     steps: z.array(SolutionStep).max(40).default([]),
     /**
@@ -712,8 +667,6 @@ export const Solution = z
      * that person has none. A clock slot promise is checked after that, so it always has a zone.
      */
     promises: CommitmentUpsert.nullable().default(null),
-    /** The ways this process works, each one a person can switch off before they pick it. */
-    strategies: z.array(SolutionStrategy).max(10).default([]),
     /** What it hands over in a month. The discovery screen lists these. */
     outputs: z.array(SolutionOutput).max(10).default([]),
     /** When the first thing lands, in the words a person reads: `within 24 hours`. Empty promises nothing. */
@@ -722,7 +675,10 @@ export const Solution = z
     rules: z.array(SolutionRule).max(20).default([]),
     roles: z.array(SolutionRole).min(1).max(20),
     skills: z.array(SolutionSkill).max(40).default([]),
+    /** The routines the install creates. Each one keeps the machinery running: it reads results or learns from them. */
     routines: z.array(SolutionRoutine).max(40).default([]),
+    /** The routines the entry suggests. The lead creates the ones the strategy calls for. */
+    suggestedRoutines: z.array(SolutionSuggestedRoutine).max(20).default([]),
     documents: z.array(SolutionDocument).max(20).default([]),
     /**
      * The lead's first research, before the north star and the plan. A sentence or two. The first task of the lead
@@ -741,12 +697,6 @@ export const Solution = z
     pacing: PacingChange.nullable().default(null),
   })
   .superRefine((solution, ctx) => {
-    const strategyKeys = new Set<string>();
-    solution.strategies.forEach((strategy, index) => {
-      if (strategyKeys.has(strategy.key)) ctx.addIssue({ code: "custom", message: "Name each strategy once", path: ["strategies", index, "key"] });
-      strategyKeys.add(strategy.key);
-    });
-
     const at = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", message, path });
     const roleKeys = new Set(solution.roles.map((role) => role.key));
     if (roleKeys.size !== solution.roles.length) at(["roles"], "Name each role once");
@@ -763,19 +713,6 @@ export const Solution = z
       // A skill with no role reaches a run only through a stage. With no step that gives it, no run would read it.
       if (skill.roles.length === 0 && !stepSkills.has(skill.slug)) at(["skills", index, "roles"], `No role gets ${skill.slug}, and no step gives it`);
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
-    });
-    if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {
-      at(["strategies"], "At least one strategy starts switched on, or the function does nothing");
-    }
-    // A strategy that names a role nothing declares would hire nobody and promise work anyway.
-    solution.strategies.forEach((strategy, index) => {
-      for (const role of strategy.roles) if (!roleKeys.has(role)) at(["strategies", index, "roles"], `No role called ${role}`);
-      for (const key of strategy.routines) if (!solution.routines.some((routine) => routine.key === key)) at(["strategies", index, "routines"], `No routine called ${key}`);
-    });
-    // A slot that names a strategy nothing declares would vanish from the setup screen without a word.
-    const strategyNames = new Set(solution.strategies.map((strategy) => strategy.key));
-    solution.startingWork.connections.forEach((slot, index) => {
-      if (slot.needs !== null && !strategyNames.has(slot.needs)) at(["startingWork", "connections", index, "needs"], `No strategy called ${slot.needs}`);
     });
     // A suggestion is a tool of the slot's kind, or the setup task would list a tool that does another job.
     solution.startingWork.connections.forEach((slot, index) => {
@@ -806,6 +743,12 @@ export const Solution = z
     });
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
+    });
+    const routineKeys = new Set(solution.routines.map((routine) => routine.key));
+    solution.suggestedRoutines.forEach((routine, index) => {
+      if (!roleKeys.has(routine.ownerRole)) at(["suggestedRoutines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
+      if (routineKeys.has(routine.key)) at(["suggestedRoutines", index, "key"], `The install already creates a routine called ${routine.key}`);
+      routineKeys.add(routine.key);
     });
     solution.documents.forEach((doc, index) => {
       if (doc.key === PLAN_DOCUMENT.key) at(["documents", index, "key"], "The plan is its own part, not a document");
@@ -900,14 +843,6 @@ export const SolutionInstantiate = z
     /** A value per variable the solution declares. A hole nothing fills stays as it was written. */
     variables: z.record(SolutionVariable, z.string().max(500)).default({}),
     /**
-     * The strategies that are on, as the discovery screen left them.
-     *
-     * The whole set rather than a list of exclusions: a strategy can ship switched off, and a diff of what was
-     * switched off could never say that somebody turned it on. Null takes each strategy's own default. A role
-     * no surviving strategy needs is not hired, and a routine no surviving strategy owns ships disabled.
-     */
-    strategies: z.array(Slug).max(10).nullable().default(null),
-    /**
      * What the hires run on, as the discovery screen left it.
      *
      * Null takes the machine's own recommendation, which is what the pick did before anybody could choose.
@@ -947,23 +882,21 @@ export interface Hire {
 
 /**
  * The roles of the team an entry describes, the lead first, then in the order of ROLES. That is the order the lead
- * hires in. A role no switched-on strategy needs is left out. The catalog's team size and its role chips read this.
+ * hires in. The catalog's team size and its role chips read this.
  */
-export function teamRolesOf(solution: Solution, chosen: readonly string[] | null = null): SolutionRole[] {
-  const wanted = rolesWanted(solution, chosen);
-  const kept = solution.roles.filter((role) => role.lead || wanted === null || wanted.has(role.key));
-  return kept.sort((left, right) => Number(right.lead) - Number(left.lead));
+export function teamRolesOf(solution: Solution): SolutionRole[] {
+  return [...solution.roles].sort((left, right) => Number(right.lead) - Number(left.lead));
 }
 
 /** The number of agents the team would be: each role as many times as it counts. */
-export function teamSizeOf(solution: Solution, chosen: readonly string[] | null = null): number {
-  return teamRolesOf(solution, chosen).reduce((total, role) => total + role.count, 0);
+export function teamSizeOf(solution: Solution): number {
+  return teamRolesOf(solution).reduce((total, role) => total + role.count, 0);
 }
 
 /** Every agent of the team, in order, with the model each instance runs. The lead comes first. */
-export function hiresOf(solution: Solution, values: Record<string, string>, chosen: readonly string[] | null = null): Hire[] {
+export function hiresOf(solution: Solution, values: Record<string, string>): Hire[] {
   const hires: Hire[] = [];
-  for (const role of teamRolesOf(solution, chosen)) {
+  for (const role of teamRolesOf(solution)) {
     const base = fillVariables(role.name, values);
     for (let index = 0; index < role.count; index += 1) {
       hires.push({ role, name: instanceName(role, base, index), model: role.models[index] ?? role.models[0] ?? "" });
@@ -1002,100 +935,4 @@ export function instanceName(_role: Pick<SolutionRole, "count">, name: string, i
  */
 export function composeRoleCharter(input: { roleTitle: string; roleCharter: string; job: string }): string {
   return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}`;
-}
-
-/**
- * What a pick comes to, once the person has switched strategies off.
- *
- * The discovery screen reads this and so does anything that wants the same numbers, so the figure on the
- * button is the figure the pick delivers. A strategy with items counts the items that are on; one without
- * counts the roles it names. The lead is counted once, outside the strategies, because somebody owns the
- * function whatever is switched off.
- */
-export interface SolutionTally {
-  strategiesOn: number;
-  strategiesTotal: number;
-  agents: number;
-  assetsPerMonth: number;
-  /**
-   * The connections this scope asks for at setup. A slot whose strategy is off is not one of them, and neither is a
-   * suggested slot: the lead raises that one later.
-   */
-  connections: SolutionConnection[];
-}
-
-/**
- * Whether a strategy is on, given what the person chose.
- *
- * `chosen` is the whole set that is on, not a list of exclusions: long form ships off, so a diff of what was
- * switched off could never express turning it on. Null means nobody has chosen yet, so each strategy's own
- * default stands. A required strategy is on whatever anybody sends.
- */
-export function strategyIsOn(strategy: SolutionStrategy, chosen: readonly string[] | null): boolean {
-  if (strategy.required) return true;
-  return chosen === null ? strategy.on : chosen.includes(strategy.key);
-}
-
-/**
- * The roles a pick keeps.
- *
- * The union, not the sum: two strategies made by the same team hire that team once. Null means the solution
- * declares no strategies, so every role is wanted.
- */
-export function rolesWanted(solution: Solution, chosen: readonly string[] | null): Set<string> | null {
-  if (solution.strategies.length === 0) return null;
-  const wanted = new Set<string>();
-  for (const strategy of solution.strategies) {
-    if (!strategyIsOn(strategy, chosen)) continue;
-    for (const role of strategy.roles) wanted.add(role);
-  }
-  return wanted;
-}
-
-/** The routines a pick leaves enabled. A routine belonging to a strategy that is off ships disabled. */
-export function routinesWanted(solution: Solution, chosen: readonly string[] | null): Set<string> | null {
-  if (solution.strategies.length === 0) return null;
-  const owned = new Set<string>();
-  const wanted = new Set<string>();
-  for (const strategy of solution.strategies) {
-    for (const key of strategy.routines) {
-      owned.add(key);
-      if (strategyIsOn(strategy, chosen)) wanted.add(key);
-    }
-  }
-  // A routine no strategy claims belongs to the whole function, so it is left alone.
-  for (const routine of solution.routines) if (!owned.has(routine.key)) wanted.add(routine.key);
-  return wanted;
-}
-
-/**
- * Does this choice leave the function with something to do?
- *
- * A person may switch off any line of output, and a function with none of them does nothing at all. So the
- * screen keeps the last switch on and the pick refuses an empty choice, rather than making a team that waits
- * forever for work nobody asked it to make.
- */
-export function anyStrategyOn(solution: Solution, chosen: readonly string[] | null): boolean {
-  if (solution.strategies.length === 0) return true;
-  return solution.strategies.some((strategy) => strategyIsOn(strategy, chosen));
-}
-
-export function tallySolution(solution: Solution, chosen: readonly string[] | null = null, withoutItems: readonly string[] = []): SolutionTally {
-  const droppedItems = new Set(withoutItems);
-  const on = solution.strategies.filter((strategy) => strategyIsOn(strategy, chosen));
-
-  // The team for what is switched on, each role as many times as ROLES says.
-  const agents = teamSizeOf(solution, chosen);
-
-  let assetsPerMonth = 0;
-  for (const strategy of on) {
-    if (strategy.items.length > 0) {
-      for (const item of strategy.items) if (!droppedItems.has(`${strategy.key}:${item.label}`)) assetsPerMonth += item.producesPerMonth ?? 0;
-    } else {
-      assetsPerMonth += strategy.producesPerMonth ?? 0;
-    }
-  }
-
-  const connections = solution.startingWork.connections.filter((slot) => slot.level !== "suggested" && (slot.needs === null || on.some((strategy) => strategy.key === slot.needs)));
-  return { strategiesOn: on.length, strategiesTotal: solution.strategies.length, agents, assetsPerMonth, connections };
 }

@@ -91,7 +91,6 @@ const definition: SolutionInput = {
    */
   produces: [{ key: "short-video", label: "Video", completedBy: "publish", deliverableMedia: "video", resultAfterHours: 168, resultReadsAtHours: [24, 72, 168] }],
   behavesLike: "artifact",
-  tests: true,
   /*
    * One video, start to finish.
    *
@@ -121,22 +120,6 @@ const definition: SolutionInput = {
    * Each line names that page. The server records `browser` only while the agent's browser is on that origin,
    * and records `agent` otherwise.
    */
-  /*
-   * One line of work, because a channel has one Producer who owns it.
-   *
-   * This was two: Shorts production and long form production. A line per format meant a Producer per format.
-   * Shorts or long form is the first work item's question and the Researcher's to answer with evidence, not a
-   * switch on a catalog page.
-   */
-  strategies: [
-    {
-      key: "video-production",
-      name: "Video production",
-      description: "One video end to end: the Producer's brief, the Researcher's fact sheet, the script, the build, a review before it goes out, and the upload.",
-      roles: ["producer", "researcher", "editor", "reviewer", "publisher"],
-      routines: [],
-    },
-  ],
   reports: [
     { name: "Video views", does: "Agents will build a content strategy to get more views.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
     {
@@ -168,7 +151,7 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "high",
       lead: true,
-      job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the daily report.",
+      job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the reports to the boss.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
         "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
@@ -181,8 +164,8 @@ const definition: SolutionInput = {
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
         "Propose the cadence in the plan. Before you call request_plan_approval, set the promise with",
-        "set_cadence from it. Then set the schedule of each routine with update_routine, so that each routine",
-        "fits the cadence.",
+        "set_cadence from it. After the plan is accepted, create the routines the plan calls for with create_routine,",
+        "and set the schedule of each routine with update_routine, so that each routine fits the cadence.",
         "",
         "Read references/role-producer.md of working-on-the-youtube-channel with get_skill before your first task, and",
         "follow it. The playbook's references hold the stages of a video, the start of a channel, the style rules",
@@ -296,32 +279,11 @@ const definition: SolutionInput = {
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
   ],
   /*
-   * Each cron is only the first schedule of its routine. It names no timezone, so the install uses the zone of the
-   * person who installs. No routine runs before the plan is accepted. Before that, the Producer sets
-   * each schedule with update_routine from the cadence in the plan. The results review runs before the weekly review
-   * on the same day.
+   * The two routines the install creates read the results and learn from them. Each cron is only the first schedule of
+   * its routine. It gives no timezone, so the install uses the zone of the boss. No routine runs before the plan is
+   * accepted. The Producer sets each schedule with update_routine.
    */
   routines: [
-    {
-      key: "daily-report",
-      name: "Daily report",
-      cron: "0 9 * * *",
-      ownerRole: "producer",
-      instruction: "Read Studio and the pipeline. Post the report: what published yesterday, what the three numbers read, what is in each stage, and what is blocked.",
-    },
-    {
-      key: "weekly-review",
-      name: "Weekly review",
-      cron: "0 15 * * 1",
-      ownerRole: "producer",
-      instruction: "Read the week against the numbers of the north star. Read the goals with list_goals and the schedule in your prompt. Say what the week showed. Change the plan with write_plan only when the numbers support a change, and give the reason. Most weeks change nothing. Change the schedule where the numbers say, with schedule_work or change_scheduled_work.",
-      skills: ["changing-the-plan"],
-    },
-    /*
-     * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
-     * video with the median, takes apart the far ones and changes what the findings support. It runs before the
-     * weekly review, so the review reads the changes.
-     */
     {
       key: "results-review",
       name: "Results review",
@@ -332,32 +294,44 @@ const definition: SolutionInput = {
         "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
     {
-      key: "topic-backlog",
-      name: "Topic backlog",
-      cron: "0 8 * * 1",
-      ownerRole: "researcher",
-      instruction: "Write the ranked topic list. Each topic carries the evidence that somebody wants it. Say which ideas the evidence does not support.",
-    },
-    {
-      key: "channel-scouting",
-      name: "Channel scouting",
-      cron: "0 11 * * 1",
-      ownerRole: "researcher",
-      instruction: "Record what is winning on the comparable channels the plan gives: the formats, the hooks and the packaging. Say what this channel could take and what it should not.",
-    },
-    {
       key: "studio-reading",
       name: "Studio reading",
       cron: "0 8 * * *",
       ownerRole: "publisher",
       instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
     },
+  ],
+  /* What the team reports, scouts and answers, and how often, is a choice of the strategy. The Producer creates these. */
+  suggestedRoutines: [
+    {
+      key: "report-to-the-boss",
+      name: "Report to the boss",
+      ownerRole: "producer",
+      purpose: "The Producer reads Studio and the stages and posts a short report: what went out, what the numbers read, what is in each stage and what is stopped. Run it as often as the boss wants to hear from the team.",
+    },
+    {
+      key: "plan-review",
+      name: "Plan review",
+      ownerRole: "producer",
+      purpose: "The Producer reads the numbers of the north star, the goals and the schedule, says what the period showed, and changes the plan or the schedule only when the numbers support a change. The skill changing-the-plan says how. Run it no more often than a video's numbers take to settle.",
+    },
+    {
+      key: "topic-backlog",
+      name: "Topic backlog",
+      ownerRole: "researcher",
+      purpose: "The Researcher writes the ranked topic list, each topic with the evidence that somebody wants it, and says which ideas the evidence does not support. Run it as often as the team needs new topics at its pace.",
+    },
+    {
+      key: "channel-scouting",
+      name: "Channel scouting",
+      ownerRole: "researcher",
+      purpose: "The Researcher records what is winning on the comparable channels the plan gives: the formats, the hooks and the packaging, and what this channel could take. Run it when the plan still has open questions that other channels can answer.",
+    },
     {
       key: "comment-replies",
       name: "Comment replies",
-      cron: "0 16 * * *",
       ownerRole: "publisher",
-      instruction: "Answer new comments in the channel voice. Pass anything that needs a decision to the Producer instead of answering it.",
+      purpose: "The Publisher answers new comments in the channel voice and passes anything that needs a decision to the Producer. Create it when the strategy counts on viewers who come back.",
     },
   ],
   documents: [

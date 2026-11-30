@@ -1,6 +1,6 @@
 # The stages one video moves through
 
-One video is one work product. Its type starts with four stages: fact sheet, script, build and upload. The Producer may change the stages. `list_stages` gives the stages the channel has now. Each stage has an owner. The owner gets the task that another agent wrote for the stage.
+One video is one work product. Its type starts with four stages: fact sheet, script, build and upload. The Producer may change the stages: `add_stage` puts a new stage before another one, `remove_stage` takes one out once no open video is in it, and `update_stage` changes what a stage does, who owns it or which skill it uses. `list_stages` gives the stages the channel has now. Each stage has an owner. The owner gets the task that another agent wrote for the stage.
 
 A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage. An agent that cannot create tasks hands a step back with `move_work_product` to the stage the work product is in. The owner of that stage then gets a new task with the note.
 

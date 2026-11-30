@@ -186,3 +186,34 @@ export const AgentStageUpdate = z
   .refine((update) => update.description !== undefined || update.ownerAgentId !== undefined || update.skillSlug !== undefined, { message: "Give description, ownerAgentId or skillSlug." })
   .meta({ id: "AgentStageUpdate" });
 export type AgentStageUpdate = z.infer<typeof AgentStageUpdate>;
+
+/**
+ * What the team lead sends to `add_stage`: a new stage of its flow, before the stage `beforeStageKey`. The work that
+ * went to that stage goes to the new stage first. `typeKey` says which work product type, when 2 types have a stage
+ * with the key.
+ */
+export const AgentStageAdd = z
+  .object({
+    businessFunctionId: Id.optional(),
+    typeKey: z.string().trim().min(1).max(64).optional(),
+    key: Slug,
+    name: z.string().trim().min(1).max(120),
+    description: z.string().max(2000).default(""),
+    ownerAgentId: Id.nullable().default(null),
+    skillSlug: Slug.nullable().default(null),
+    beforeStageKey: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(1000),
+  })
+  .meta({ id: "AgentStageAdd" });
+export type AgentStageAdd = z.infer<typeof AgentStageAdd>;
+
+/** What the team lead sends to `remove_stage`: the stage by its key, and why the flow no longer needs it. */
+export const AgentStageRemove = z
+  .object({
+    businessFunctionId: Id.optional(),
+    typeKey: z.string().trim().min(1).max(64).optional(),
+    stageKey: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(1000),
+  })
+  .meta({ id: "AgentStageRemove" });
+export type AgentStageRemove = z.infer<typeof AgentStageRemove>;

@@ -47,8 +47,8 @@ const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount
  * starts a fixed batch of new work. The plan_ahead wake and the lead's schedule replace it. The check reads keys.
  */
 const KEPT_ROUTINES: Record<string, string[]> = {
-  "run-a-youtube-channel": ["daily-report", "weekly-review", "results-review", "topic-backlog", "channel-scouting", "studio-reading", "comment-replies"],
-  "automate-seo-strategy": ["term-ranking", "search-console-reading", "results-review", "weekly-review"],
+  "run-a-youtube-channel": ["results-review", "studio-reading"],
+  "automate-seo-strategy": ["search-console-reading", "results-review"],
   "get-recommended-in-ai-tools": ["citation-check", "citation-reading", "weekly-review"],
   "publish-long-form-content": ["topic-research", "analytics-reading", "weekly-review"],
   "distribute-content-on-social": ["daily-schedule", "weekly-review"],
@@ -87,7 +87,7 @@ describe("the entries with deliverables and the outcome loop", () => {
 
   it("give the skill for the plan to each weekly review", () => {
     const reviews = Object.values(SOLUTIONS).flatMap((solution) => solution.routines.filter((candidate) => candidate.key === "weekly-review").map((routine) => ({ entry: solution.key, routine })));
-    expect(reviews).toHaveLength(11);
+    expect(reviews).toHaveLength(9);
     for (const { entry, routine } of reviews) expect(routine.skills, entry).toEqual(["changing-the-plan"]);
   });
 
@@ -107,9 +107,28 @@ describe("the entries with deliverables and the outcome loop", () => {
   it("each keep only the routines the list names, and the SEO entry promises no pace", () => {
     for (const solution of withDeliverables()) {
       expect(solution.routines.map((routine) => routine.key), solution.key).toEqual(KEPT_ROUTINES[solution.key]);
-      for (const strategy of solution.strategies) for (const key of strategy.routines) expect(KEPT_ROUTINES[solution.key], `${solution.key}/${strategy.key}`).toContain(key);
     }
     expect(findSolution("automate-seo-strategy")!.promises).toBeNull();
+  });
+
+  /** A pace of making work or of reviewing the plan is a choice of the strategy. The install creates only the routines that read results and learn from them. */
+  it("the video entry and the SEO entry suggest the routines that hold a choice of the strategy, each with what it is for and no schedule", () => {
+    const suggested = (key: string) => findSolution(key)!.suggestedRoutines;
+    expect(suggested("run-a-youtube-channel").map((routine) => routine.key)).toEqual(["report-to-the-boss", "plan-review", "topic-backlog", "channel-scouting", "comment-replies"]);
+    expect(suggested("automate-seo-strategy").map((routine) => routine.key)).toEqual(["term-ranking", "plan-review"]);
+    for (const key of ["run-a-youtube-channel", "automate-seo-strategy"]) {
+      for (const routine of suggested(key)) {
+        expect(Object.keys(routine).sort(), `${key}/${routine.key}`).toEqual(["key", "name", "ownerRole", "purpose"]);
+        expect(routine.purpose, `${key}/${routine.key}`).not.toMatch(/\b(daily|weekly|every (day|week)|each (day|week)|once a|twice a)\b/i);
+      }
+    }
+  });
+
+  it("refuses a suggested routine with the key of a routine the install creates, or with a role the entry does not have", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    const suggestion = seo.suggestedRoutines[0]!;
+    expect(Solution.safeParse({ ...seo, suggestedRoutines: [{ ...suggestion, key: "results-review" }] }).success).toBe(false);
+    expect(Solution.safeParse({ ...seo, suggestedRoutines: [{ ...suggestion, ownerRole: "nobody" }] }).success).toBe(false);
   });
 });
 
@@ -709,9 +728,9 @@ describe("the SEO entry", () => {
     for (const step of seo.steps) expect(seo.skills.find((skill) => skill.slug === step.skill)?.roles, step.key).toEqual([]);
   });
 
-  it("the routine of the term ranking says where the list goes", () => {
-    const routine = findSolution("automate-seo-strategy")!.routines.find((candidate) => candidate.key === "term-ranking")!;
-    expect(routine.instruction).toContain("as the next revision of the document ranked-terms");
+  it("the suggested routine of the term ranking says where the list goes", () => {
+    const routine = findSolution("automate-seo-strategy")!.suggestedRoutines.find((candidate) => candidate.key === "term-ranking")!;
+    expect(routine.purpose).toContain("as the next revision of the document ranked-terms");
   });
 
   /** The skill of the last stage holds what the Editor does with no tool for the site. */
@@ -959,11 +978,12 @@ describe("the featured entries", () => {
 });
 
 describe("the entries that test", () => {
-  it("tests only where a team chooses what to make and a number says which choice works", () => {
+  it("no entry turns testing on by itself: only the preset of an entry whose work is a test does", () => {
+    for (const solution of Object.values(SOLUTIONS)) expect(solution, solution.key).not.toHaveProperty("tests");
     const testing = Object.values(SOLUTIONS)
-      .filter((s) => s.tests || traitsOfPreset(s.behavesLike).hasArms)
+      .filter((s) => traitsOfPreset(s.behavesLike).hasArms)
       .map((s) => s.key)
       .sort();
-    expect(testing).toEqual(["automate-seo-strategy", "run-a-youtube-channel", "turn-visitors-into-customers"]);
+    expect(testing).toEqual(["turn-visitors-into-customers"]);
   });
 });

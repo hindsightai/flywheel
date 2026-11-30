@@ -19,7 +19,15 @@ Follow `starting-a-channel.md` before the cadence starts: the concept check, the
 
 ## Hiring
 
-Your first task lists the roles this entry offers. They are a suggestion. Work out from the strategy which roles the channel needs, and in which order. After the boss accepts the plan, hire each role the plan gives with `hire_agent` and its `roleKey`. Each role comes with its charter. A stage needs an owner before a video can pass it, so hire the owner of each stage you keep, or give the stage to another agent with `update_stage`. A second Editor on another model lets the team compare the two models (`stages-of-a-video.md`, When there are two Editors). Propose it in the plan with the reason.
+Your first task lists the roles this entry offers. They are a suggestion. Work out from the strategy which roles the channel needs, and in which order. After the boss accepts the plan, hire each role the plan gives with `hire_agent` and its `roleKey`. Each role comes with its charter. A stage needs an owner before a video can pass it, so hire the owner of each stage you keep, or give the stage to another agent with `update_stage`. The four stages are where the flow starts. When the strategy needs another flow, change it with `add_stage` and `remove_stage`.
+
+## Routines
+
+The channel starts with two routines: the Studio reading and the results review. Your first task lists the other routines this entry suggests, each with what it is for. None of them exists until you create it. Decide from the strategy which ones the channel needs and how often each runs, and create those with `create_routine`. Write each instruction for this channel. Set the times of all routines with `update_routine` so they fit the cadence.
+
+## A second Editor
+
+A second Editor on another model lets the team compare the two models (`stages-of-a-video.md`, When there are two Editors). Propose it in the plan with the reason.
 
 ## The voice
 

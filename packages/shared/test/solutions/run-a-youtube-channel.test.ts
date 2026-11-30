@@ -18,7 +18,7 @@ describe("run a YouTube channel", () => {
     expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
     expect(findSolution("send-invoices")).toBeNull();
     expect(Object.keys(SOLUTIONS)[0]).toBe("run-a-youtube-channel");
-    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
+    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 2, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
   });
 
   it("declares five roles and five agents, with the models and the effort the catalog records", () => {
@@ -61,20 +61,19 @@ describe("run a YouTube channel", () => {
    * A routine per format meant a Producer per format, and a channel has one Producer who owns it. What the
    * channel makes comes out of the first work item and the Researcher's topic list.
    */
-  it("declares seven routines, all running, each owned by the role that starts it", () => {
+  it("creates two routines at install, the ones that read results and learn from them, and suggests the other five", () => {
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
-    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(7);
-    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
-    // Part E4: the lead reviews the results of the settled videos before the weekly review.
+    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(2);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(2);
     expect(byKey.get("results-review")).toMatchObject({ name: "Results review", ownerRole: "producer" });
-    expect(byKey.get("daily-start")).toBeUndefined();
-    expect(byKey.get("daily-report")).toMatchObject({ ownerRole: "producer" });
-    expect(byKey.get("weekly-review")).toMatchObject({ name: "Weekly review", ownerRole: "producer" });
-    expect(byKey.get("topic-backlog")).toMatchObject({ ownerRole: "researcher" });
-    expect(byKey.get("channel-scouting")).toMatchObject({ ownerRole: "researcher" });
     expect(byKey.get("studio-reading")).toMatchObject({ ownerRole: "publisher" });
-    expect(byKey.get("comment-replies")).toMatchObject({ ownerRole: "publisher" });
-    expect(byKey.get("weekly-explainer")).toBeUndefined();
+    const suggested = new Map(RUN_A_YOUTUBE_CHANNEL.suggestedRoutines.map((routine) => [routine.key, routine]));
+    expect([...suggested.keys()]).toEqual(["report-to-the-boss", "plan-review", "topic-backlog", "channel-scouting", "comment-replies"]);
+    expect(suggested.get("report-to-the-boss")).toMatchObject({ ownerRole: "producer" });
+    expect(suggested.get("plan-review")).toMatchObject({ ownerRole: "producer" });
+    expect(suggested.get("topic-backlog")).toMatchObject({ ownerRole: "researcher" });
+    expect(suggested.get("channel-scouting")).toMatchObject({ ownerRole: "researcher" });
+    expect(suggested.get("comment-replies")).toMatchObject({ ownerRole: "publisher" });
   });
 
   /**
@@ -89,11 +88,6 @@ describe("run a YouTube channel", () => {
       expect(routine.timezone, routine.key).toBeNull();
       expect(BOSS_CRONS, routine.key).not.toContain(routine.cron);
     }
-    // The results review still runs before the weekly review on the same day, so the review reads the changes.
-    const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
-    const hourOf = (cron: string) => Number(cron.split(" ")[1]);
-    expect(byKey.get("results-review")!.cron.split(" ")[4]).toBe(byKey.get("weekly-review")!.cron.split(" ")[4]);
-    expect(hourOf(byKey.get("results-review")!.cron)).toBeLessThan(hourOf(byKey.get("weekly-review")!.cron));
     for (const report of RUN_A_YOUTUBE_CHANNEL.reports) expect(report.readAt, report.name).toBeNull();
   });
 
@@ -107,7 +101,7 @@ describe("run a YouTube channel", () => {
   });
 
   it("gives no routine to an Editor or to the Reviewer", () => {
-    const owners = new Set(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => routine.ownerRole));
+    const owners = new Set([...RUN_A_YOUTUBE_CHANNEL.routines, ...RUN_A_YOUTUBE_CHANNEL.suggestedRoutines].map((routine) => routine.ownerRole));
     expect(owners).toEqual(new Set(["producer", "researcher", "publisher"]));
   });
 

@@ -111,7 +111,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
     if (!kind) throw new ValidationError("Give slotKey or kind", { field: "kind" });
     const fromEntry = connections.find((connection) => connection.kind === kind.key);
     if (fromEntry) return fromEntry;
-    return { key: `raised-${kind.key}`, label: kind.label, purpose: kind.job, kind: kind.key, suggested: null, level: "suggested", unlocks: input.why, fallback: RAISED_SLOT_FALLBACK, needs: null };
+    return { key: `raised-${kind.key}`, label: kind.label, purpose: kind.job, kind: kind.key, suggested: null, level: "suggested", unlocks: input.why, fallback: RAISED_SLOT_FALLBACK };
   }
 
   /** The open connect tasks of the function, and the ones the person declined in the guard's days. */

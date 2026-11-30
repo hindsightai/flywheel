@@ -321,7 +321,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Write the whole plan of your business function. Only the team lead may do this. The server refuses the plan while the function has no north star that the boss confirmed. propose_north_star_change proposes one, and the refusal says whether a proposal waits on the boss. Give businessFunctionId. Give body: the whole plan. Give reason: what the boss said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Give hires: the agents you hire once the plan is accepted. For each one give role: the roleKey of a role of your team's catalog entry, or a kind of agent that hire_agent takes. Give name for a hire whose role is not a roleKey. The boss sees the list on the request to accept the plan. Give hires as an empty list when you hire nobody. A write with no hires keeps the list you gave before. Each write is a revision with its reason. The rules decide whether the boss accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
+      `Write the whole plan of your business function. Only the team lead may do this. The server refuses the plan while the function has no north star that the boss confirmed. propose_north_star_change proposes one, and the refusal says whether a proposal waits on the boss. Give businessFunctionId. Give body: the whole plan. Give reason: what the boss said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests with the first plan: true when the team tests what it tries, false when it does not. It is accepted with the plan. After the plan is accepted, change_testing changes it. Give hires: the agents you hire once the plan is accepted. For each one give role: the roleKey of a role of your team's catalog entry, or a kind of agent that hire_agent takes. Give name for a hire whose role is not a roleKey. The boss sees the list on the request to accept the plan. Give hires as an empty list when you hire nobody. A write with no hires keeps the list you gave before. Each write is a revision with its reason. The rules decide whether the boss accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
     input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), hires: z.array(z.object({ role: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120).optional() })).max(20).optional(), ...ReasonLinkInput },
     claims: [],
     sideEffect: "write",
@@ -943,6 +943,41 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("PATCH", "/api/v1/agents/me/stages", setOnly(a)),
+  }),
+  define({
+    name: "add_stage",
+    title: "Add a stage",
+    description:
+      "Put a new stage into the flow that a piece of your team's work goes through. Only the team lead may do this. Give key and name. Give beforeStageKey: the stage that the new stage comes before. Work that went to that stage goes to the new stage first, and then on. Give description: what the stage adds to the work. Give ownerAgentId: the agent that does the stage. Give skillSlug when a skill says how. Give the reason: what the plan or the numbers call for. The last stage is where the work finishes, so no stage comes after it. Work that is already past the place of the new stage stays where it is.",
+    input: {
+      businessFunctionId: Id.nullish(),
+      typeKey: z.string().min(1).max(64).nullish().describe("The work product type of the flow. Give typeKey when 2 types have a stage with the key in beforeStageKey."),
+      key: z.string().min(1).max(64).describe("Lower-case words joined by dashes."),
+      name: z.string().min(1).max(120),
+      description: z.string().max(2000).optional(),
+      ownerAgentId: Id.nullish(),
+      skillSlug: z.string().min(1).max(100).nullish().describe("The slug of a skill of your team or of the organization."),
+      beforeStageKey: z.string().min(1).max(120),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/stages", setOnly(a)),
+  }),
+  define({
+    name: "remove_stage",
+    title: "Remove a stage",
+    description:
+      "Take a stage out of the flow that a piece of your team's work goes through. Only the team lead may do this. Give stageKey and the reason. Work then goes from the stage before it to the stage after it. The server refuses while open work is in the stage or an open task was written for it, and the refusal says what to do first. The server refuses the last stage, because the work finishes there.",
+    input: {
+      businessFunctionId: Id.nullish(),
+      typeKey: z.string().min(1).max(64).nullish().describe("The work product type of the stage. Give typeKey when 2 types have a stage with this key."),
+      stageKey: z.string().min(1).max(120),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("DELETE", `/api/v1/agents/me/stages?${new URLSearchParams(Object.entries(setOnly(a)).map(([key, value]) => [key, String(value)])).toString()}`),
   }),
   define({
     name: "list_rules",

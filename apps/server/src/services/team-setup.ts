@@ -1,33 +1,40 @@
-import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { businessFunctions, decisions, deliverableTypes, skills, tasks, type Database } from "@hindsight-os/db";
-import { PERSON_NOTES_PAGE, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsight-os/shared";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsight-os/db";
+import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { functionsOfItsTeam, leadOfFunction, pipelineIdsOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listActiveRules } from "../repos/rules";
 import { stagesInFullOf } from "../repos/stage-definitions";
 import { findTask } from "../repos/tasks";
+import { forwardOf, graphOfPipeline, isTerminal } from "../repos/work-products";
 import type { PersonNotes } from "./person-notes";
 import type { PipelineService } from "./pipelines";
 
 /** How a team works, as its agents read it and as its lead changes it: the stages of a function, the rules of the team and the notes of the person. */
 export interface TeamSetupDeps {
   db: Database;
-  pipelines: Pick<PipelineService, "patchStage">;
+  log: Logger;
+  pipelines: Pick<PipelineService, "patchStage" | "putTransitionsWithin">;
   notes: Pick<PersonNotes, "readNote">;
 }
 
 type FunctionRow = NonNullable<Awaited<ReturnType<typeof findFunction>>>;
 
 const ONLY_THE_LEAD_CHANGES_A_STAGE = "Only the team lead changes a stage. Tell the lead what should change.";
+/** A task with one of these statuses is not open. */
+const CLOSED = ["done", "cancelled"] as const;
+const ONLY_THE_LEAD_CHANGES_THE_FLOW = "Only the team lead adds or removes a stage. Tell the lead what should change.";
 const ONLY_THE_LEAD_READS_THE_NOTES = "Only the team lead reads the notes of the boss. Ask the lead what the boss said.";
 /** How many rows of `decisions` 1 read takes. The notes of other functions are in the rows too. */
 const NOTES_READ_AT_ONCE = 100;
 
 export function createTeamSetupService(deps: TeamSetupDeps) {
-  const { db } = deps;
+  const { db, log } = deps;
 
   /**
    * The function of a call. A function that the agent gives must be one that the agent works for. With none, the
@@ -72,6 +79,25 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
     return found.id;
   }
 
+  type StageOfCall = { pipelineId: string; stageId: string; definition: StageDefinition };
+
+  /** The one stage that a key gives, among the stages of the function. `typeKey` chooses when 2 types have the key. */
+  function stageWithKey(all: StageOfCall[], stageKey: string, typeKey: string | undefined): StageOfCall {
+    const withKey = all.filter((stage) => stage.definition.key === stageKey);
+    if (withKey.length === 0) throw new ValidationError(`Your function has no stage ${stageKey}. Its stages: ${all.map((stage) => stage.definition.key).join(", ")}.`, { field: "stageKey", stageKeys: all.map((stage) => stage.definition.key) });
+    const matches = typeKey === undefined ? withKey : withKey.filter((stage) => stage.definition.typeKeys.includes(typeKey));
+    if (matches.length === 0) throw new ValidationError(`The work product type ${typeKey} has no stage ${stageKey}. Give the typeKey of a type that has it.`, { field: "typeKey", typeKeys: withKey.flatMap((stage) => stage.definition.typeKeys) });
+    if (matches.length > 1) throw new ValidationError(`More than 1 work product type has a stage ${stageKey}. Give typeKey.`, { field: "typeKey", typeKeys: matches.flatMap((stage) => stage.definition.typeKeys) });
+    return matches[0]!;
+  }
+
+  /** The function of a change to the flow, for its lead only. */
+  async function functionOfLead(p: AgentPrincipal, given: string | undefined): Promise<FunctionRow> {
+    const businessFunctionId = await functionOfCall(p, given);
+    if ((await leadOfFunction(db, p.companyId, businessFunctionId)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_THE_FLOW, { code: "forbidden", businessFunctionId });
+    return requireFunction(p.companyId, businessFunctionId);
+  }
+
   return {
     /**
      * `list_stages`: each stage of the function in full, in the order of the work. A function has the stages of each
@@ -92,13 +118,7 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const businessFunctionId = await functionOfCall(p, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, businessFunctionId)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_A_STAGE, { code: "forbidden", businessFunctionId });
       const fn = await requireFunction(p.companyId, businessFunctionId);
-      const all = await stagesOf(p.companyId, fn);
-      const withKey = all.filter((stage) => stage.definition.key === input.stageKey);
-      if (withKey.length === 0) throw new ValidationError(`Your function has no stage ${input.stageKey}. Its stages: ${all.map((stage) => stage.definition.key).join(", ")}.`, { field: "stageKey", stageKeys: all.map((stage) => stage.definition.key) });
-      const matches = input.typeKey === undefined ? withKey : withKey.filter((stage) => stage.definition.typeKeys.includes(input.typeKey!));
-      if (matches.length === 0) throw new ValidationError(`The work product type ${input.typeKey} has no stage ${input.stageKey}. Give the typeKey of a type that has it.`, { field: "typeKey", typeKeys: withKey.flatMap((stage) => stage.definition.typeKeys) });
-      if (matches.length > 1) throw new ValidationError(`More than 1 work product type has a stage ${input.stageKey}. Give typeKey.`, { field: "typeKey", typeKeys: matches.flatMap((stage) => stage.definition.typeKeys) });
-      const stage = matches[0]!;
+      const stage = stageWithKey(await stagesOf(p.companyId, fn), input.stageKey, input.typeKey);
       const patch: PipelineStagePatch = {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.ownerAgentId !== undefined ? { ownerAgentId: input.ownerAgentId } : {}),
@@ -106,6 +126,69 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       };
       await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
       return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stage.stageId)!.definition;
+    },
+
+    /**
+     * `add_stage`: the team lead puts a new stage into the flow, before the stage `beforeStageKey`. Each stage that
+     * sent work forward to that stage now sends it to the new stage, and the new stage sends it on. The stages from
+     * `beforeStageKey` on move 1 place later. No rule act covers a change of the flow, so the server writes it at once.
+     */
+    async addStage(p: AgentPrincipal & { runId: string }, input: AgentStageAdd): Promise<StageDefinition> {
+      const fn = await functionOfLead(p, input.businessFunctionId);
+      const before = stageWithKey(await stagesOf(p.companyId, fn), input.beforeStageKey, input.typeKey);
+      if (input.ownerAgentId !== null && !(await findAgent(db, p.companyId, input.ownerAgentId))) throw new NotFoundError("Agent not found. Give the id of an agent of this organization as the owner.", { field: "ownerAgentId", agentId: input.ownerAgentId });
+      const skillId = input.skillSlug === null ? null : await skillOfSlug(p.companyId, fn.teamId, input.skillSlug);
+      const stageId = newId();
+      try {
+        await db.transaction(async (tx) => {
+          // The lock keeps 2 changes of one flow apart.
+          await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, before.pipelineId)).for("update");
+          const graph = (await graphOfPipeline(tx, before.pipelineId))!;
+          const at = graph.stages.find((stage) => stage.id === before.stageId)!;
+          const earlier = new Set(graph.stages.slice(0, graph.stages.indexOf(at)).map((stage) => stage.id));
+          await tx.update(pipelineStages).set({ position: sql`${pipelineStages.position} + 1`, updatedAt: new Date() }).where(and(eq(pipelineStages.pipelineId, before.pipelineId), gte(pipelineStages.position, at.position)));
+          await tx.insert(pipelineStages).values({ id: stageId, companyId: p.companyId, pipelineId: before.pipelineId, key: input.key, name: input.name, description: input.description, position: at.position, ownerAgentId: input.ownerAgentId, isTerminal: false, slaMinutes: null, skillId });
+          // A flow with no transition at all orders its stages by position alone, so it gets no transition here.
+          if (graph.edges.length === 0) return;
+          const edges = graph.edges.map((edge) => (edge.toStageId === at.id && earlier.has(edge.fromStageId) ? { fromStageId: edge.fromStageId, toStageId: stageId } : edge));
+          await deps.pipelines.putTransitionsWithin(tx, p.companyId, before.pipelineId, [...edges, { fromStageId: stageId, toStageId: at.id }]);
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError(`Your flow already has a stage ${input.key}. Give another key.`, { field: "key" });
+        throw err;
+      }
+      log.info("the lead added a stage", { companyId: p.companyId, businessFunctionId: fn.id, agentId: p.agentId, stageKey: input.key, beforeStageKey: input.beforeStageKey, reason: input.reason });
+      return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stageId)!.definition;
+    },
+
+    /**
+     * `remove_stage`: the team lead takes a stage out of the flow. Each stage that sent work forward to it now sends
+     * the work to the stages that followed it. The server refuses while open work is in the stage or waits for it, and
+     * it refuses the last stage, because the work finishes there.
+     */
+    async removeStage(p: AgentPrincipal & { runId: string }, input: AgentStageRemove): Promise<StageDefinitionList> {
+      const fn = await functionOfLead(p, input.businessFunctionId);
+      const stage = stageWithKey(await stagesOf(p.companyId, fn), input.stageKey, input.typeKey);
+      await db.transaction(async (tx) => {
+        await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, stage.pipelineId)).for("update");
+        const graph = (await graphOfPipeline(tx, stage.pipelineId))!;
+        const row = graph.stages.find((candidate) => candidate.id === stage.stageId)!;
+        if (isTerminal(graph, row)) throw new ConflictError(`${row.name} is the last stage of the flow. The work finishes there, so the flow keeps it. To change what the stage does, use update_stage.`, { field: "stageKey", code: "last_stage" });
+        if (graph.stages.length <= 2) throw new ConflictError(`${row.name} is the only stage before the last one. A flow needs a stage where the work is done. Add the new stage with add_stage first, then remove this one.`, { field: "stageKey", code: "only_stage" });
+        const inStage = await tx.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.stageId, row.id), isNull(workProducts.sentOutAt), isNull(workProducts.closedAt)));
+        if (inStage.length > 0) throw new ConflictError(`${inStage.length} open work ${inStage.length === 1 ? "product is" : "products are"} in ${row.name}. Move each one to another stage with move_work_product, or stop it with stop_work_product. Then remove the stage.`, { field: "stageKey", code: "open_work", workProductIds: inStage.map((work) => work.id) });
+        const waiting = await tx.select({ identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, p.companyId), eq(tasks.workProductStageId, row.id), notInArray(tasks.status, [...CLOSED])));
+        if (waiting.length > 0) throw new ConflictError(`${waiting.length} open ${waiting.length === 1 ? "task was" : "tasks were"} written for ${row.name}: ${waiting.map((task) => task.identifier).join(", ")}. Finish or cancel each one. Then remove the stage.`, { field: "stageKey", code: "open_tasks" });
+        const earlier = new Set(graph.stages.slice(0, graph.stages.indexOf(row)).map((candidate) => candidate.id));
+        const from = graph.edges.filter((edge) => edge.toStageId === row.id && earlier.has(edge.fromStageId)).map((edge) => edge.fromStageId);
+        const to = forwardOf(graph, row.id).map((next) => next.id);
+        const kept = graph.edges.filter((edge) => edge.fromStageId !== row.id && edge.toStageId !== row.id);
+        const joined = from.flatMap((fromStageId) => to.map((toStageId) => ({ fromStageId, toStageId }))).filter((edge) => !kept.some((other) => other.fromStageId === edge.fromStageId && other.toStageId === edge.toStageId));
+        await tx.delete(pipelineStages).where(and(eq(pipelineStages.companyId, p.companyId), inArray(pipelineStages.id, [row.id])));
+        if (graph.edges.length > 0) await deps.pipelines.putTransitionsWithin(tx, p.companyId, stage.pipelineId, [...kept, ...joined]);
+      });
+      log.info("the lead removed a stage", { companyId: p.companyId, businessFunctionId: fn.id, agentId: p.agentId, stageKey: input.stageKey, reason: input.reason });
+      return { businessFunctionId: fn.id, stages: (await stagesOf(p.companyId, fn)).map((after) => after.definition) };
     },
 
     /**

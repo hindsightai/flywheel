@@ -49,7 +49,6 @@ const definition: SolutionInput = {
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
   produces: [{ key: "article", label: "Article", completedBy: "publish", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
   behavesLike: "artifact",
-  tests: true,
   steps: [
     { key: "brief", name: "Brief", ownerRole: "researcher", description: "The top results read, the gap, and the length and sections our page needs.", next: ["outline"], skill: "briefing-a-search-page" },
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"], skill: "outlining-a-search-page" },
@@ -109,6 +108,10 @@ const definition: SolutionInput = {
         "strategy document. The strategy decides what gets written, and in which order. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
+        "",
+        "The five stages of an article are where the flow starts. When the strategy needs another flow, change it with",
+        "add_stage, remove_stage and update_stage. Your first task lists the routines this entry suggests. Create the",
+        "ones the plan calls for with create_routine.",
         "",
         "Propose the pace of publishing in the plan, with its reason. Before you call request_plan_approval, set the",
         "promise with set_cadence from it. Then hold that pace. Stop starting pages while finished ones wait.",
@@ -219,26 +222,18 @@ const definition: SolutionInput = {
     { slug: "reviewing-a-search-page", roles: [] },
     { slug: "publishing-a-search-page", roles: [] },
   ],
+  /*
+   * The two routines the install creates read the results and learn from them. Each cron is only the first schedule of
+   * its routine. The Editor changes it with update_routine.
+   */
   routines: [
-    {
-      key: "term-ranking",
-      name: "Term ranking",
-      cron: "0 6 * * 1,4",
-      ownerRole: "researcher",
-      instruction: "Write the ranked list of search terms as the next revision of the document ranked-terms. Each term carries the evidence that people search it and what already ranks for it. Say which terms the evidence does not support.",
-    },
     {
       key: "search-console-reading",
       name: "Search Console reading",
       cron: "0 7 * * *",
       ownerRole: "editor",
-      instruction: "Read the three search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Name the pages that gained and the pages that lost since yesterday.",
+      instruction: "Read the search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Say which pages gained and which lost since the last reading.",
     },
-    /*
-     * Part E4: the loop on results. The Editor records a number on each test page's work product, so the lead
-     * compares each settled article with the median, takes apart the far ones and changes what the findings
-     * support. It runs before the weekly review, so the review reads the changes.
-     */
     {
       key: "results-review",
       name: "Results review",
@@ -248,13 +243,20 @@ const definition: SolutionInput = {
       instruction:
         "Follow the learning-from-results skill. Read the numbers of each article that settled since the last review and has a reading on its work product. An article settles 28 days after it goes out, because search ranks a new page over weeks. Find the median of each number over the settled articles, and how much it moves from article to article. Take apart each article far above or far below the median: the search term, the page kind, the title, the opening and the headings. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
+  ],
+  /* How often the team ranks terms and looks at the plan again is a choice of the strategy. The Editor creates these. */
+  suggestedRoutines: [
     {
-      key: "weekly-review",
-      name: "Weekly review",
-      cron: "0 15 * * 5",
+      key: "term-ranking",
+      name: "Term ranking",
+      ownerRole: "researcher",
+      purpose: "The Researcher writes the ranked list of search terms as the next revision of the document ranked-terms, each term with the evidence that people search it and what ranks for it now. Run it as often as the team needs new terms at its pace of publishing.",
+    },
+    {
+      key: "plan-review",
+      name: "Plan review",
       ownerRole: "editor",
-      instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages the content strategy says to change, and the terms to stop writing for.",
-      skills: ["changing-the-plan"],
+      purpose: "The Editor reads the numbers of the north star since the last review, says in the content plan which terms work and which do not, and changes the plan only when the numbers support a change. The skill changing-the-plan says how. Search numbers move over weeks, so a review more often than that reads noise.",
     },
   ],
   documents: [
@@ -329,7 +331,7 @@ const definition: SolutionInput = {
       key: "ranked-terms",
       title: "Ranked terms",
       writtenByRoles: ["researcher"],
-      template: ["# Ranked terms", "", "The Researcher writes this list in each run of the routine \"Term ranking\".", "", "## Terms the evidence supports", "", "## Terms the evidence does not support", ""].join("\n"),
+      template: ["# Ranked terms", "", "The Researcher writes this list each time the Editor asks for new terms.", "", "## Terms the evidence supports", "", "## Terms the evidence does not support", ""].join("\n"),
     },
   ],
   /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */

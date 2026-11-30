@@ -42,12 +42,13 @@ describe("the skills in an agent's prompt", () => {
     expect(await skillSlugs(lead)).toEqual(on.filter((slug) => slug !== "testing-two-values-of-a-choice"));
   });
 
-  it("gives the skill to a YouTube agent, whose entry has testing on", async () => {
+  it("installs the YouTube entry with testing off, and gives the skill to its agent once testing is on", async () => {
     const made = await installEntry("run-a-youtube-channel");
     const [row] = await ctx.db.select().from(businessFunctions).where(and(eq(businessFunctions.id, made.businessFunctionId)));
-    expect(row?.hasArms).toBe(true);
-    const slugs = await Promise.all(made.agentIds.map(skillSlugs));
-    expect(slugs.some((list) => list.includes("testing-two-values-of-a-choice"))).toBe(true);
+    expect(row?.hasArms).toBe(false);
+    expect((await Promise.all(made.agentIds.map(skillSlugs))).some((list) => list.includes("testing-two-values-of-a-choice"))).toBe(false);
+    await setTrait(made.businessFunctionId, true);
+    expect((await Promise.all(made.agentIds.map(skillSlugs))).some((list) => list.includes("testing-two-values-of-a-choice"))).toBe(true);
   });
 });
 

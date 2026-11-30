@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -30,8 +30,6 @@ export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
 /** The refusal of `tests` in write_plan once the plan is accepted. Part C5: change_testing changes it. */
 export const TESTING_IS_SET = "Testing is set. Turn it on or off with change_testing. The rules decide whether the boss approves.";
-/** The refusal of `tests` in write_plan for a function whose catalog entry sets testing. Part C5: change_testing changes it. */
-export const CATALOG_SETS_TESTING = "The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether the boss approves.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
 /** Part C4: the refusal of a hire while a rule holds the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;
@@ -311,11 +309,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
       await assertNorthStarConfirmed(db, p.companyId, fn.id);
-      // A catalog entry sets testing itself. Only a function from nothing takes the lead's choice.
-      // A catalog function ignores a value equal to its setting and refuses a different one.
-      const fromCatalog = fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key;
-      if (fromCatalog && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(CATALOG_SETS_TESTING, { code: "testing_set", businessFunctionId: fn.id });
-      if (fromCatalog) input = { ...input, tests: undefined };
+      // No catalog entry sets testing. The lead of every function gives its choice with the first plan.
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       const hires = input.hires === undefined ? undefined : hiresOf(fn.solutionKey, input.hires);

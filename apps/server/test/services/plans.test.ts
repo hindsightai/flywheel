@@ -259,6 +259,24 @@ describe("the lead writes the plan first", () => {
     expect(lines).toContain("  - video-views: The views of all the videos of the channel, as YouTube Studio counts them.");
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();
   });
+
+  it("lists the routines the entry suggests and did not create, each with its role and what it is for", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const lines = planTask!.description.split("\n");
+    expect(lines).toContain("- Routines the entry suggests and did not create:");
+    expect(lines.filter((line) => /^ {2}- (Report to the boss|Plan review|Topic backlog|Channel scouting|Comment replies) \((Producer|Researcher|Publisher)\): /.test(line))).toHaveLength(5);
+    const existing = (await ctx.services.routines.list(companyId)).map((routine) => routine.name);
+    for (const name of ["Report to the boss", "Plan review", "Topic backlog", "Channel scouting", "Comment replies"]) expect(existing).not.toContain(name);
+  });
+
+  it("lists no suggested routines for an entry that suggests none", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    expect(planTask!.description).not.toContain("Routines the entry suggests");
+  });
 });
 
 describe("accepting the plan opens the work", () => {
@@ -866,20 +884,12 @@ describe("the lead decides in the plan whether the team tests", () => {
     expect((await writePlan({ body: aPlan("again"), reason: "Second version.", tests: true })).status).toBe(200);
   });
 
-  it("takes tests equal to the catalog entry's setting, and saves nothing", async () => {
+  it("takes the lead's choice for a function that started from a catalog entry", async () => {
     const { made, writePlan } = await aTeamFromNothing();
     await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
-    expect((await writePlan({ body: aPlan(), reason: "First version.", tests: false })).status).toBe(200);
+    expect((await writePlan({ body: aPlan(), reason: "First version.", tests: true })).status).toBe(200);
     const [row] = await ctx.db.select({ testsAsked: businessFunctions.testsAsked }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    expect(row!.testsAsked).toBeNull();
-  });
-
-  it("refuses tests different from the catalog entry's setting", async () => {
-    const { made, writePlan } = await aTeamFromNothing();
-    await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
-    const res = await writePlan({ body: aPlan(), reason: "First version.", tests: true });
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toBe("The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether the boss approves.");
+    expect(row!.testsAsked).toBe(true);
   });
 
   it("keeps the boss's switch over the lead's choice at acceptance", async () => {

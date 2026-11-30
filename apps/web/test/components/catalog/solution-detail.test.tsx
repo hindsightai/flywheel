@@ -57,17 +57,6 @@ const instantiateRoute = (answer: Partial<typeof made> = {}) => ({ method: "POST
 
 const marketingTeamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac09";
 
-/**
- * Two ways the same process can run.
- *
- * They share the producer, so switching one off drops only the editor it alone wanted. A sum per strategy
- * would say four agents for a team of three.
- */
-const STRATEGIES = [
-  { key: "shorts", name: "Shorts", description: "Four a day.", roles: ["producer"], routines: [], output: "", items: [], on: true, required: false, producesPerMonth: null },
-  { key: "long-form", name: "Long form", description: "One a week.", roles: ["producer", "editor"], routines: [], output: "", items: [], on: true, required: false, producesPerMonth: null },
-];
-
 describe("SolutionDetail", () => {
   /**
    * The discovery screen: the name, the team, and what the team will improve.
@@ -178,43 +167,6 @@ describe("SolutionDetail", () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  /**
-   * The switches are the point of this screen.
-   *
-   * A person shapes the team here and the pick hires exactly that, so the figure on the button is the figure
-   * they get. Switching one off drops the roles only that strategy wanted.
-   */
-  it("counts the agents again when a strategy is switched off", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
-    expect(await screen.findByText("3 agents on Claude Code.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("switch", { name: "Include Long form" }));
-    expect(screen.getByText("1 agent on Claude Code.")).toBeInTheDocument();
-  });
-
-  /** Every strategy names the roles that work on it. A row that hid them left the team count unexplained. */
-  it("names the agents each line of work needs", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
-    const rows = await screen.findAllByTestId("strategy");
-    expect(within(rows[0]!).getByText("Producer")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("Editor")).toBeInTheDocument();
-  });
-
-  /** One line of work is no choice, so it has no switch, no number and no count. */
-  it("draws one line of work with no switch and no count", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES.slice(0, 1) })] });
-    expect(await screen.findByRole("heading", { name: "Line of work" })).toBeInTheDocument();
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.queryByText(/lines of work on/)).toBeNull();
-  });
-
-  /** A function with no line of output has nothing to make, so the last switch on cannot be switched off. */
-  it("refuses to switch the last strategy off", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
-    await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
-    expect(screen.getByRole("switch", { name: "Include Shorts" })).toBeDisabled();
-    expect(screen.getByText("Keep at least one")).toBeInTheDocument();
-  });
-
   /** The organization is the one in the path. A pick that named none built into the install's first organization. */
   it("builds the team into the organization in the path and goes to the team", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
@@ -275,15 +227,6 @@ describe("SolutionDetail", () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
     expect((pick?.body as { answers: unknown }).answers).toEqual({ "the-topic": "Woodworking", "what-you-want-from-it": "earn-money" });
-  });
-
-  it("sends the strategies that are on", async () => {
-    const { calls } = render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] }, startRoutes);
-    await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
-    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ name: "", strategies: ["shorts"] });
   });
 
   /**
@@ -475,7 +418,7 @@ describe("SolutionDetail", () => {
       videoSolution({
         startingWork: {
           ...videoSolution().startingWork,
-          connections: [{ key: "analytics", label: "Analytics", level: "required", unlocks: "The visits.", fallback: "", purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
+          connections: [{ key: "analytics", label: "Analytics", level: "required", unlocks: "The visits.", fallback: "", purpose: "Read the visits.", kind: "web-analytics", suggested: "googleanalytics" }],
         },
         deliveries: [{ key: "pages", kinds: ["website"], label: "Where your pages are published", purpose: "Publish the page." }],
       });
@@ -532,7 +475,7 @@ describe("SolutionDetail", () => {
 
     it("lists no suggested tool, and says the team may suggest one later", async () => {
       const entry = videoSolution();
-      const suggested = { key: "keywords", label: "Keyword research", level: "suggested" as const, unlocks: "Real volumes.", fallback: "The team estimates.", purpose: "Read the volumes.", needs: null, kind: "keyword-research" as const, suggested: null };
+      const suggested = { key: "keywords", label: "Keyword research", level: "suggested" as const, unlocks: "Real volumes.", fallback: "The team estimates.", purpose: "Read the volumes.", kind: "keyword-research" as const, suggested: null };
       render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, connections: [...entry.startingWork.connections, suggested] } })] });
       await screen.findByTestId("read-slot-airtable");
       expect(screen.queryByTestId("read-slot-keywords")).toBeNull();
