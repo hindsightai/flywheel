@@ -694,6 +694,33 @@ describe("the shipped skills", () => {
   });
 
   /**
+   * `CLAUDE.md`: the product removed these things, so no skill and no entry says their words. A rule is a rule
+   * and the organization is the organization. "The company" stays where it means a business outside the
+   * organization: the business an opportunity is about, and the business an article speaks for.
+   */
+  describe("the words of things the product removed", () => {
+    const REMOVED = /\b(guard-?rails?|chief of staff|org proposals?|work-?streams?|key results?|catalogues?|the company)\b/i;
+    const ANOTHER_BUSINESS: Record<string, readonly string[]> = {
+      "screening-an-opportunity-and-writing-the-memo": ["the company's own claim", "What the company does"],
+      "writing-a-search-page": ["what the team or the company did"],
+      "writing-an-article": ["what the team or the company did"],
+    };
+
+    it("are in no file of a shipped skill or of a skill of an entry", () => {
+      for (const skill of [...shippedSkills(), ...allSolutionSkills()]) {
+        for (const file of skill.files) {
+          const text = (ANOTHER_BUSINESS[skill.slug] ?? []).reduce((body, phrase) => body.replaceAll(phrase, ""), `${skill.frontmatter.description}\n${file.body}`);
+          expect(text.match(REMOVED)?.[0], `${skill.slug}/${file.path}`).toBeUndefined();
+        }
+      }
+    });
+
+    it("are in no text of an entry", () => {
+      for (const solution of Object.values(SOLUTIONS)) expect(JSON.stringify(solution).match(REMOVED)?.[0], solution.key).toBeUndefined();
+    });
+  });
+
+  /**
    * `CLAUDE.md`: a general skill names no domain. Every organization gets this set, so a trade skill here would
    * reach teams that do none of that work. A skill that teaches a trade lives under its solution instead.
    */
