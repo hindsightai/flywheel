@@ -54,6 +54,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-for-and-doing-a-review", "give the agent its next task"],
   ["getting-stopped-work-moving-again", "`get_task_context`"],
   ["getting-stopped-work-moving-again", "`reassign_task`"],
+  ["getting-stopped-work-moving-again", "set `clearsBlock` to true with `add_comment`"],
+  ["getting-stopped-work-moving-again", "leave `clearsBlock` out"],
   ["getting-stopped-work-moving-again", "A comment does not wake the lead."],
   ["getting-stopped-work-moving-again", "Do not ask the boss for a different setup."],
   ["handing-work-to-another-agent", "as a numbered list"],

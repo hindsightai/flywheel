@@ -1,7 +1,7 @@
 ---
 name: getting-stopped-work-moving-again
 description: "Open this when your run has no task and your prompt lists the open tasks of your team, or when the server wakes you as the lead for tasks that nobody moves. Read here what a lead does with each stopped task, and what a member does."
-version: 2
+version: 3
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -16,6 +16,8 @@ Read each listed task and its thread with `get_task_context` before you act. A b
 ## When you lead the team
 
 1. For a blocked task, do what its agent needs. Or open the task that it needs with `create_task`. Or write the next step in a comment on the task.
+   When your comment takes away what stopped the work, set `clearsBlock` to true with `add_comment`. The comment does that when it answers the question, gives what was missing, or decides the next step. The server then wakes the agent with the comment.
+   When your comment only records something and the work still waits on the boss, on a sign-in or on an install, leave `clearsBlock` out. The server then does not wake the agent, and the agent does not block the task again.
 2. For a task that does not move, write a comment that gives the next step. Or give the task to another agent with `reassign_task`.
 3. Close a task whose work is done with `update_task`.
 
