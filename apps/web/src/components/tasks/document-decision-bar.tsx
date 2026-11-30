@@ -5,32 +5,28 @@ import { Button } from "@hindsight-os/ui";
 import { useAcceptInteraction, useRequestChange } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useRules } from "@/lib/api/rules";
-import { rolesInPlan } from "@/lib/plan-hires";
 import type { RequestedDocument } from "@/lib/requested-documents";
-import { useAgentLabel } from "@/components/actor-chip";
 import { DecisionBar } from "@/components/review/decision-bar";
 import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decision";
 
 /**
- * What accepting a plan starts, in one or two sentences: the revision, the roles the team lead hires next, and
+ * What accepting a plan starts, in one or two sentences: the revision, the agents the team lead hires next, and
  * whether each hire comes back to the person.
  *
- * The roles come from "Agents to hire" in the plan, or "The team" in an older plan, less the lead who wrote it. A hire waits for the person only when a
- * rule of theirs holds `hire_agent`; the server holds no hire on its own. Null until the rules load.
+ * The agents are the list the lead gave the server with the plan. A hire waits for the person only when a rule of
+ * theirs holds `hire_agent`; the server holds no hire on its own. Until the rules load, the sentence is the revision.
  */
 function usePlanDetail(requested: RequestedDocument, companyId: string): string | null {
   const t = useTranslations("review.planDetail");
   const locale = useLocale();
-  const agentLabel = useAgentLabel(companyId);
   const subject = requested.subject?.kind === "plan" ? requested.subject : null;
   const rules = useRules(companyId, subject?.businessFunctionId ?? null, subject !== null);
   if (!subject) return null;
   const revision = t("revision", { n: subject.revisionNumber });
   if (!rules.data) return revision;
-  const lead = requested.request.requestedByAgentId ? agentLabel({ id: requested.request.requestedByAgentId })?.toLowerCase() : undefined;
-  const roles = rolesInPlan(subject.body).filter((role) => role.toLowerCase() !== lead);
+  const names = subject.hires.map((hire) => hire.name);
   const held = rules.data.items.some((rule) => rule.act === "hire_agent" && rule.status === "active" && rule.retiredAt === null);
-  const hires = roles.length > 0 ? t("hires", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(roles) }) : t("hiresTheTeam");
+  const hires = names.length > 0 ? t("hires", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(names) }) : t("noHires");
   return `${revision} ${hires} ${held ? t("eachHireAsks") : t("noRuleAsks")}`;
 }
 

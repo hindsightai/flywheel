@@ -1,5 +1,4 @@
 import { diffPlan, diffWords, plainText } from "../../src/lib/plan-diff";
-import { rolesInPlan } from "../../src/lib/plan-hires";
 
 const plan = (sections: Record<string, string>) => ["# Plan", "", ...Object.entries(sections).flatMap(([heading, text]) => [`## ${heading}`, "", text, ""])].join("\n");
 
@@ -50,28 +49,5 @@ describe("diffWords", () => {
 describe("plainText", () => {
   it("removes the markdown marks and keeps a list as bullets", () => {
     expect(plainText("- **Editor** (`editor`). See [the guide](https://example.com).")).toBe("• Editor (editor). See the guide.");
-  });
-});
-
-describe("rolesInPlan", () => {
-  it("reads the bold name of each top-level item under The team", () => {
-    const body = plan({
-      "What we are trying to achieve": "- **Not a role**",
-      "The team": "- **Editor** (`editor`). Owns the plan.\n- **Researcher** (`researcher`). Picks terms.\n  - **Suggested charter**: nested.\n- A line with no bold name.",
-    });
-    expect(rolesInPlan(body)).toEqual(["Editor", "Researcher"]);
-  });
-
-  it("reads the bold name of each top-level item under Agents to hire", () => {
-    const body = plan({
-      "Who the work is for": "- **Not a role**",
-      "Agents to hire": "- **Fact checker** (`researcher`). Checks each claim.\n- **Editor** (`editor`). Edits the drafts.",
-    });
-    expect(rolesInPlan(body)).toEqual(["Fact checker", "Editor"]);
-  });
-
-  it("gives no roles when the plan has neither Agents to hire nor The team", () => {
-    expect(rolesInPlan(plan({ "What we are trying to achieve": "More readers." }))).toEqual([]);
-    expect(rolesInPlan(plan({ "Who the work is for": "- **Editor** (`editor`). Edits the drafts." }))).toEqual([]);
   });
 });

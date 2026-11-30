@@ -4658,6 +4658,11 @@ export const businessFunctions = hos.table(
      * acceptance of the plan turns `has_arms` on from it. After that the person changes testing in the settings.
      */
     testsAsked: boolean("tests_asked"),
+    /**
+     * The agents the lead said it hires next, as it gave them with the plan. Null until the lead gives the list. The
+     * card that asks the boss to accept the plan shows them.
+     */
+    planHires: jsonb("plan_hires").$type<{ role: string; name: string }[]>(),
     /** The function's overrides of the pacing settings. They win over the organization's. */
     pacing: jsonb("pacing").$type<Record<string, unknown>>().notNull().default({}),
     /** The agent that reads the results of the function's work. Null means the lead reads them. */

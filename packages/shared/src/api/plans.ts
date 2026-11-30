@@ -13,6 +13,13 @@ import { PLAN_MAX_CHARS } from "./solutions";
  * the function is hired by an agent before that. With no such rule, the first written plan is accepted at once.
  */
 
+/**
+ * One agent the lead hires after the plan is accepted. `role` is the key of a role of the function's catalog entry,
+ * or a kind of agent that `hire_agent` takes. A role of the entry has a name already. Any other hire gives one.
+ */
+export const PlanHire = z.object({ role: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120).optional() }).meta({ id: "PlanHire" });
+export type PlanHire = z.infer<typeof PlanHire>;
+
 /** What the lead sends to `write_plan`: the whole body, and why it changed. */
 export const PlanWrite = z
   .object({
@@ -26,6 +33,11 @@ export const PlanWrite = z
     name: z.string().trim().min(1).max(120).optional(),
     /** Does the team test what it tries? The answer is accepted with the plan. It cannot change after that. */
     tests: z.boolean().optional(),
+    /**
+     * The agents the lead hires next. The card that asks the boss to accept the plan lists them. An empty list says
+     * that the lead hires nobody. A write with no list keeps the list an earlier write gave.
+     */
+    hires: z.array(PlanHire).max(20).optional(),
     /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
     ...ReasonLinkFields,
   })

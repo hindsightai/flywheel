@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 13
+version: 14
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -58,7 +58,7 @@ After the strategy, say what you'll set up to carry it out:
 
 Work all of this out from the strategy. Your task lists the roles, the deliveries and the numbers that your catalog entry offers. The skill `researching-before-the-plan` says how to treat them.
 
-Read the agents you already have with `list_agents`. List the agents the team doesn't have yet under the heading "Agents to hire". Start each item with the agent's name in bold, then say in a sentence why the team needs it. The boss sees those agents on the approval card. Give each main heading of the plan the same level. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
+Read the agents you already have with `list_agents`. Say in the plan which agents the team doesn't have yet, and why it needs each one. Give the same agents to the server in `hires` of `write_plan`, so the boss sees them on the request to accept the plan. For each one, give the `roleKey` from your task when a role there fits. Otherwise give a kind of agent that `hire_agent` takes, and a name. When you hire nobody, give an empty list. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
 
 Give each delivery on your task one home. Look for a connected tool of its kind with `list_connections`. When the organization has connected none, don't ask the boss which tool they use. Give that home the value "handed over", which means the team hands each finished piece to the boss with `hand_over`. Suggest the tool with `suggest_connection` and carry on.
 
@@ -93,7 +93,7 @@ If the boss asks for a change, the note wins. Change the plan and ask again.
 
 Now set up what the plan says.
 
-1. Hire each agent the plan lists under "Agents to hire", with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits.
+1. Hire each agent you gave in `hires`, with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits.
 2. Read the routines with `list_routines`. Each agent you hire brings the routines of its role. Create a routine only when no routine does that work.
 3. Set the first goals with `set_goal`, one for each guess the first work should settle. Set few. For each one, choose a target that the start value makes reachable by that day, and end the goal after its results can be read.
 4. Put the work of each goal on the schedule with `schedule_work`, as the skill `planning-the-schedule-of-a-goal` says.

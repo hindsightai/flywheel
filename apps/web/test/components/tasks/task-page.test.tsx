@@ -760,7 +760,7 @@ describe("TaskPage", () => {
           title: "Accept the plan of SEO content",
           detail: "Revision 2. Nobody is hired before you accept it.",
           effect: { kind: "accept_plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionId: ids.revision2 },
-          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 2, title: "Plan", body: planBody, previousBody: "# The plan\n\nAn older line." },
+          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 2, title: "Plan", body: planBody, previousBody: "# The plan\n\nAn older line.", northStar: { statement: "More readers find the site.", body: null, measures: [{ key: "clicks", name: "Clicks from search" }] }, hires: [{ role: "researcher", name: "Researcher" }, { role: "reviewer", name: "Reviewer" }] },
         },
       });
     const routes = (request = plan()) => [
@@ -774,7 +774,7 @@ describe("TaskPage", () => {
       { path: `${base}/rules?businessFunctionId=${ids.task2}`, body: { items: [] } },
     ];
 
-    it("names the roles the lead hires next, and says that no rule asks the person first", async () => {
+    it("names the agents the lead said it hires next, and says that no rule asks the person first", async () => {
       mockFetch(routes());
       open();
       const bar = await screen.findByTestId("decision-bar");
@@ -790,13 +790,13 @@ describe("TaskPage", () => {
       expect(await within(bar).findByText("Revision 2. Next the team lead hires Researcher and Reviewer. Each hire comes back to you as its own approval.")).toBeInTheDocument();
     });
 
-    it("says only what it knows when the plan names no role it can read", async () => {
+    it("reads no hire from the text of the plan when the lead gave no list", async () => {
       const request = plan();
-      const subject = { ...(request.payload as { subject: Record<string, unknown> }).subject, body: "# The plan\n\n## The team\n\nA writer and a reviewer." };
+      const subject = { ...(request.payload as { subject: Record<string, unknown> }).subject, hires: [] };
       mockFetch(routes({ ...request, payload: { ...(request.payload as object), subject } }));
       open();
       const bar = await screen.findByTestId("decision-bar");
-      expect(await within(bar).findByText("Revision 2. Next the team lead hires the agents the plan lists under Agents to hire. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
+      expect(await within(bar).findByText("Revision 2. The team lead listed no agent to hire. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
     });
 
     it("shows its own error in the bar when the accept fails", async () => {

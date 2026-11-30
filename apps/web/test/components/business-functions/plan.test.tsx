@@ -331,6 +331,22 @@ describe("The plan request", () => {
     return calls;
   };
 
+  it("shows the north star the boss confirmed above the plan, with the name of each number", () => {
+    const request = planRequest();
+    const subject = { ...(request.payload as { subject: Record<string, unknown> }).subject, northStar: { statement: "More viewers watch each short to the end.", body: "For hobby cooks.", measures: [{ key: "views", name: "Views a day" }] } };
+    renderRequest({ ...request, payload: { ...(request.payload as object), subject } });
+    const star = screen.getByTestId("plan-north-star");
+    expect(within(star).getByText("The north star you confirmed")).toBeInTheDocument();
+    expect(within(star).getByText("More viewers watch each short to the end.")).toBeInTheDocument();
+    expect(within(star).getByText("Views a day")).toBeInTheDocument();
+    expect(star.compareDocumentPosition(screen.getByTestId("plan-subject")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no north star on a request made before the card held one", () => {
+    renderRequest();
+    expect(screen.queryByTestId("plan-north-star")).toBeNull();
+  });
+
   it("draws the plan in full, and the changes against the revision before it", () => {
     renderRequest();
     const subject = screen.getByTestId("plan-subject");

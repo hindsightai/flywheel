@@ -1,7 +1,7 @@
 ---
 name: hiring-an-agent
 description: "Open this when the plan lists agents to hire, or when the work needs an agent that the plan does not list. Read here how to write the charter, and what to do while a rule holds the hire."
-version: 10
+version: 11
 tags: [doctrine, delegation]
 builtIn: true
 requires: [handing-work-to-another-agent]
@@ -11,9 +11,9 @@ requires: [handing-work-to-another-agent]
 
 ## When
 
-The plan decides who the work needs. Hire the agents the plan lists under Agents to hire. While a rule holds the plan, nobody is hired before the plan is accepted.
+The plan decides who the work needs. Hire the agents you gave in `hires` of `write_plan`. While a rule holds the plan, nobody is hired before the plan is accepted.
 
-When the work needs an agent the plan does not list, revise the plan first. Say why the team needs the agent. Then hire.
+When the work needs an agent that you did not give there, revise the plan first. Say why the team needs the agent. Then hire.
 
 Do not hire to avoid a task.
 

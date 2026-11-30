@@ -1016,6 +1016,13 @@
       "when": 1796016316463,
       "tag": "0144_north_star_confirmed_by",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796026905819,
+      "tag": "0145_plan_hires",
+      "breakpoints": true
     }
   ]
 }

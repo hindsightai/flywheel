@@ -56,8 +56,8 @@
     "sha256": "f39a3e155a95bf6be7f50864f852026b4b6395519c05db5bf33360b6f02fae39"
   },
   "hiring-an-agent": {
-    "version": "10",
-    "sha256": "635ec6b8708c10fed456da7777ba17b2feebce4ebe3a5ac815bbdef0d3e99943"
+    "version": "11",
+    "sha256": "b4c48b2bd972059811b5967d50917b7f1d1419f3e1992e25a370512da9bf3791"
   },
   "inspecting-a-video-before-it-goes-out": {
     "version": "6",
@@ -176,8 +176,8 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "13",
-    "sha256": "cf95616ecdc73dd9854b91f01f8334f6b5477b4b896d109ef3b8510b3359a47f"
+    "version": "14",
+    "sha256": "b85eb7ec68866332195f184baab6cad8c677a05b37b227a83be6cfbec9b03073"
   },
   "writing-the-north-star": {
     "version": "1",

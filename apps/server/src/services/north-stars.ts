@@ -67,6 +67,12 @@ export async function requireDeclaredMeasures(db: Executor, companyId: string, b
 const bodyOf = (body: string | null): string | null => body?.trim() || null;
 
 /** True when the active north star has these fields already. */
+/** A north star as the card shows it, with the name of each measure. A measure the function no longer declares shows its key. */
+export async function northStarShown(tx: Executor, businessFunctionId: string, star: Pick<NorthStarFields, "statement" | "body" | "measureKeys">) {
+  const declared = await measuresByKeys(tx, businessFunctionId, [...star.measureKeys]);
+  return { statement: star.statement, body: star.body?.trim() || null, measures: star.measureKeys.map((key) => ({ key, name: declared.find((measure) => measure.key === key)?.name ?? key })) };
+}
+
 export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields): boolean =>
   !!row &&
   row.statement === fields.statement.trim() &&

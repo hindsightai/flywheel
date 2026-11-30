@@ -58,7 +58,7 @@ import { hasCompoundLine, valueWords } from "./pace";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
 import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords, zoneOf } from "./schedule";
-import { activeNorthStarOf, requireDeclaredMeasure, requireDeclaredMeasures, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
+import { activeNorthStarOf, northStarShown, requireDeclaredMeasure, requireDeclaredMeasures, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import type { StageMoves } from "./stage-moves";
@@ -247,12 +247,6 @@ async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<Bu
     lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, measures)} The reason: ${ask.reason}`);
   }
   return `Agents of the team ask to change the north star of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
-}
-
-/** A north star as the card shows it, with the name of each measure. A measure the function no longer declares shows its key. */
-async function northStarShown(tx: Executor, businessFunctionId: string, star: Pick<NorthStarFields, "statement" | "body" | "measureKeys">) {
-  const declared = await measuresByKeys(tx, businessFunctionId, [...star.measureKeys]);
-  return { statement: star.statement, body: star.body?.trim() || null, measures: star.measureKeys.map((key) => ({ key, name: declared.find((measure) => measure.key === key)?.name ?? key })) };
 }
 
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";

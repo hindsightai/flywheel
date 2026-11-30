@@ -45,6 +45,10 @@ export const ApprovalSubject = z
       title: Title,
       body: z.string().max(500000),
       previousBody: z.string().max(500000).nullable().default(null),
+      /** The north star the boss confirmed, which the plan serves. Null on a request made before the card showed it. */
+      northStar: NorthStarShown.nullable().default(null),
+      /** The agents the lead hires next, as the lead gave them with the plan. Each has the name the card shows. */
+      hires: z.array(z.object({ role: z.string().min(1).max(60), name: z.string().min(1).max(120) })).default([]),
     }),
     /** A north star as an agent proposes it, with the north star the function has now. Null for a function with none. */
     z.object({ kind: z.literal("north_star"), businessFunctionId: Id, proposed: NorthStarShown, current: NorthStarShown.nullable() }),

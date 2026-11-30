@@ -1,10 +1,10 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
-import { activeNorthStarOf } from "./north-stars";
+import { activeNorthStarOf, northStarShown } from "./north-stars";
 import { findFunction } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
@@ -81,6 +81,28 @@ export async function assertPlanWrite(db: Executor, companyId: string, agentId: 
  * has a confirmed one when it has an active one. With none, the refusal says whether a proposal waits on the boss,
  * came back with a note, or was never made.
  */
+/**
+ * The agents the lead says it hires next, each with the name the card shows. A role is a role of the function's
+ * catalog entry, or a kind of agent that hire_agent takes. Any other role is refused, and so is the lead's own.
+ */
+function hiresOf(solutionKey: string, hires: readonly PlanHire[]): { role: string; name: string }[] {
+  const roles = findSolution(solutionKey)?.roles ?? [];
+  const keys = roles.filter((role) => !role.lead).map((role) => role.key);
+  return hires.map((hire, index) => {
+    const path = `hires.${index}.role`;
+    const role = roles.find((candidate) => candidate.key === hire.role);
+    if (role?.lead) throw new ValidationError("You are the lead, and you are hired already. Leave your own role out of hires.", { fields: [{ path, message: "the lead's own role" }] });
+    if (role) return { role: role.key, name: hire.name ?? role.name };
+    const kinds = AGENT_ROLES as readonly string[];
+    if (!kinds.includes(hire.role)) {
+      const ofEntry = keys.length > 0 ? `a role of your team's catalog entry (${keys.join(", ")}) or ` : "";
+      throw new ValidationError(`No role called ${hire.role}. Give ${ofEntry}a kind of agent that hire_agent takes (${kinds.join(", ")}).`, { fields: [{ path, message: "not a role of the entry or a kind of agent" }] });
+    }
+    if (!hire.name) throw new ValidationError(`Give a name for the ${hire.role} you hire. Only a role of your team's catalog entry has a name already.`, { fields: [{ path: `hires.${index}.name`, message: "required for this role" }] });
+    return { role: hire.role, name: hire.name };
+  });
+}
+
 export async function assertNorthStarConfirmed(db: Executor, companyId: string, businessFunctionId: string): Promise<void> {
   if (await activeNorthStarOf(db, companyId, businessFunctionId)) return;
   const proposal = await findOpenApproveForEffect(db, companyId, "change_north_star", "businessFunctionId", businessFunctionId);
@@ -201,6 +223,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     // A plan with headings and no text counts as no plan.
     if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
+    const star = await activeNorthStarOf(ex, companyId, fn.id);
     const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
@@ -210,7 +233,7 @@ export function createPlanService(deps: PlanServiceDeps) {
         : `Revision ${revision.revisionNumber}.`,
       effect,
       ...(rule ? { ruleId: rule.id } : {}),
-      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
+      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, northStar: star ? await northStarShown(ex, fn.id, star) : null, hires: fn.planHires ?? [] },
     };
   }
 
@@ -295,6 +318,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (fromCatalog) input = { ...input, tests: undefined };
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
+      const hires = input.hires === undefined ? undefined : hiresOf(fn.solutionKey, input.hires);
       // PRD 4.11: a link to a hypothesis, goal or test of another organization is refused before the write.
       const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own, with the reason link on its revision. If the refresh below fails, the next write or the next ask repairs the card.
@@ -302,28 +326,18 @@ export function createPlanService(deps: PlanServiceDeps) {
       // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
-      if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      // The lead's list of hires waits here too. The card that asks the boss shows it.
+      if (input.name || saveTests || hires) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), ...(hires ? { planHires: hires } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
-      // Part C4: with no rule, the plan is accepted at once. A function whose strategy is not written waits for the next write or ask.
-      const acceptedNow =
-        !fn.planAcceptedAt && !rule
-          ? await acceptAtOnce(p.companyId, fn.id).catch((error: unknown) => {
-              if (error instanceof ValidationError) return null;
-              throw error;
-            })
-          : null;
+      // Part C4: with no rule, the plan is accepted at once.
+      const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p.companyId, fn.id) : null;
       if (rule) {
-        const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked };
+        const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked, planHires: hires ?? fn.planHires };
         // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
         await db.transaction(async (tx) => {
           const open = await newestRequest(tx, p.companyId, fn.id);
           if (open?.status !== "pending") return;
-          // A strategy that is not written leaves the card where it is. The lead writes the strategy and asks again.
-          const payload = await approvalPayloadOf(p.companyId, named, tx, rule).catch((error: unknown) => {
-            if (error instanceof ValidationError) return null;
-            throw error;
-          });
-          if (payload) await deps.interactions.refreshApprovalWithin(tx, p.companyId, open.id, payload);
+          await deps.interactions.refreshApprovalWithin(tx, p.companyId, open.id, await approvalPayloadOf(p.companyId, named, tx, rule));
         });
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });

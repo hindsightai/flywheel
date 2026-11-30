@@ -840,6 +840,7 @@ describe("OpenAPI document", () => {
       "PipelineTransitionsPut",
       "PlanAcceptedNow",
       "PlanApprovalCreate",
+      "PlanHire",
       "PlanNeedReason",
       "PlanNeeds",
       "PlanWrite",

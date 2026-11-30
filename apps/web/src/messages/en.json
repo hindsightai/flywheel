@@ -1204,6 +1204,7 @@
       "northStarProposed": "The north star the team proposes",
       "northStarCurrent": "The north star now",
       "northStarNone": "The function has no north star yet.",
+      "northStarOfPlan": "The north star you confirmed",
       "northStarMeasures": "The numbers that show whether the team gets closer",
       "postImageAlt": "Image attached to the post"
     },
@@ -4328,7 +4329,7 @@
     "planDetail": {
       "revision": "Revision {n}.",
       "hires": "Next the team lead hires {roles}.",
-      "hiresTheTeam": "Next the team lead hires the agents the plan lists under Agents to hire.",
+      "noHires": "The team lead listed no agent to hire.",
       "eachHireAsks": "Each hire comes back to you as its own approval.",
       "noRuleAsks": "No rule asks you first, so each hire starts at once."
     },

@@ -189,7 +189,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("13");
+      expect(String(skill().frontmatter.version)).toBe("14");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -214,8 +214,9 @@ describe("the shipped skills", () => {
       expect(short).toContain("The server refuses a plan longer than 20,000 characters.");
       expect(short).toContain("Detail belongs in your research documents and in the skills of each step.");
       expect(body()).toContain("Leave out tool names, document keys and task identifiers.");
-      // The web app reads the agents to hire from a main heading, so each main heading has the same level.
-      expect(body()).toContain("Give each main heading of the plan the same level.");
+      // The card reads the agents to hire from the list the lead gives the server, and from no heading of the plan.
+      expect(body()).toContain("Give the same agents to the server in `hires` of `write_plan`");
+      expect(body()).not.toMatch(/Agents to hire|same level/);
       const change = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!.files[0]!.body;
       expect(change).toContain("Write again each sentence of it that is no longer true.");
       expect(change).toContain("The boss reads the reason.");
@@ -386,10 +387,10 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring-an-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("10");
+    expect(String(skill.frontmatter.version)).toBe("11");
     const body = skill.files[0]!.body;
-    // Part F: the plan lists the agents the team does not have yet under one heading.
-    expect(body).toContain("Hire the agents the plan lists under Agents to hire.");
+    // The lead gives the agents the team does not have yet to the server with the plan.
+    expect(body).toContain("Hire the agents you gave in `hires` of `write_plan`.");
     expect(body).not.toContain("The team");
     expect(body).toContain("the hire starts at once");
     expect(body).toContain("a rule from the boss holds hires");

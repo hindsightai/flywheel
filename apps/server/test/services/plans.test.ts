@@ -281,6 +281,50 @@ describe("accepting the plan opens the work", () => {
     expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
   });
 
+  it("puts the confirmed north star and the hires the lead gave on the card, with the name of each role of the entry", async () => {
+    const { made, writePlan, requestApproval, plan } = await aTeamFromNothing("watch-competitors");
+    const written = await writePlan({ body: aPlan(), reason: "First version.", hires: [{ role: "writer" }, { role: "researcher", name: "Claim checker" }] });
+    expect(written.status, await written.clone().text()).toBe(200);
+    const star = await ctx.services.northStars.get(companyId, made.businessFunctionId);
+    const { subject } = (await (await requestApproval()).json()).payload;
+    expect(subject.hires).toEqual([{ role: "writer", name: "Writer" }, { role: "researcher", name: "Claim checker" }]);
+    expect(subject.northStar.statement).toBe(star!.statement);
+    expect(subject.northStar.measures.map((measure: { key: string }) => measure.key)).toEqual(star!.measureKeys);
+    // A write with no list keeps the list. The open card shows the new revision with the same hires.
+    await writePlan({ body: aPlan("again"), reason: "The boss asked for a shorter plan." });
+    expect((await plan()).request.payload.subject).toMatchObject({ revisionNumber: 2, hires: [{ role: "writer", name: "Writer" }, { role: "researcher", name: "Claim checker" }] });
+    // An empty list says that the lead hires nobody.
+    await writePlan({ body: aPlan("alone"), reason: "The lead does the work alone.", hires: [] });
+    expect((await plan()).request.payload.subject.hires).toEqual([]);
+  });
+
+  it("puts no hire on the card when the lead gave no list, whatever the text of the plan says", async () => {
+    const { writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: OTHER_PLAN, reason: "First version." });
+    expect((await (await requestApproval()).json()).payload.subject.hires).toEqual([]);
+  });
+
+  it("refuses a hire whose role neither the entry nor hire_agent has, the lead's own role, and a kind of agent with no name", async () => {
+    const { writePlan, plan } = await aTeamFromNothing("watch-competitors");
+    const message = async (hires: unknown[]) => {
+      const res = await writePlan({ body: aPlan(), reason: "First version.", hires });
+      expect(res.status).toBe(400);
+      return (await res.json()).error.message;
+    };
+    expect(await message([{ role: "verifier" }])).toBe("No role called verifier. Give a role of your team's catalog entry (watcher, writer) or a kind of agent that hire_agent takes (ceo, cto, cmo, cfo, security, engineer, designer, pm, qa, devops, researcher, general).");
+    expect(await message([{ role: "analyst" }])).toBe("You are the lead, and you are hired already. Leave your own role out of hires.");
+    expect(await message([{ role: "researcher" }])).toBe("Give a name for the researcher you hire. Only a role of your team's catalog entry has a name already.");
+    // A refused list writes no revision.
+    expect((await plan()).document).toBeNull();
+  });
+
+  it("names only the kinds of agent to a team from nothing, whose entry has no role to hire", async () => {
+    const { writePlan } = await aTeamFromNothing();
+    const res = await writePlan({ body: aPlan(), reason: "First version.", hires: [{ role: "fact-checker", name: "Fact checker" }] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("No role called fact-checker. Give a kind of agent that hire_agent takes (ceo, cto, cmo, cfo, security, engineer, designer, pm, qa, devops, researcher, general).");
+  });
+
   it("asks for the plan of the SEO entry with its content strategy unwritten, and puts no strategy on the card", async () => {
     const { writePlan, requestApproval } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
     await writePlan({ body: aPlan(), reason: "First version." });

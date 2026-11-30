@@ -60,6 +60,8 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
         </Card>
       ) : null}
 
+      {/* The north star the boss confirmed comes first: the plan says how the team reaches it. */}
+      {subject.kind === "plan" && subject.northStar ? <NorthStarCard testId="plan-north-star" heading={t("northStarOfPlan")} measuresLabel={t("northStarMeasures")} star={subject.northStar} /> : null}
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
       {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
 
