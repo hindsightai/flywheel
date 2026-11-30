@@ -280,6 +280,8 @@ export interface AnsweredAccount {
   connection: string | null;
   /** The saved login of that connection that signs in for the account. Null when the connection is no browser. */
   savedLogin: { name: string; sites: readonly string[] } | null;
+  /** What the agent said the browser showed when it asked. Null for a request that said nothing seen. */
+  seenInBrowser: string | null;
 }
 
 /** One ask of an agent on the task that still waits for the boss: 1 or 2 questions under one title. */

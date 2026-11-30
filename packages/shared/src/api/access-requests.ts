@@ -14,6 +14,8 @@ const Account = z.string().trim().min(1).max(80);
 const Purpose = z.string().trim().min(1).max(600);
 /** The sign-in pages the account is used on, so the browser door opens on the right one. Ten is more origins than one account has. */
 const Origins = z.array(z.url().max(2048)).max(10);
+/** What the agent saw in the browser with a saved login that already signs in: the page it opened and what the page showed. */
+const SeenInBrowser = z.string().trim().min(1).max(600);
 
 /**
  * P10b D7: "connect this account for me" — an agent naming an account the work needs, and why.
@@ -50,6 +52,11 @@ export const AccessRequest = z
      * that sign-in covers the site. The product does not decide it. Null when no saved login matches.
      */
     sameLogin: z.object({ identityId: Id, name: z.string() }).nullable(),
+    /**
+     * What the agent saw in the browser with a saved login that already signs in. The person reads it beside the
+     * purpose. A request with it waits for the person, and no saved login closes it on a read. Null for each other request.
+     */
+    seenInBrowser: SeenInBrowser.nullable(),
     decidedBy: Actor.nullable(),
     decidedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
@@ -66,6 +73,8 @@ export const AccessRequestCreate = z
     identity: z.string().min(1).max(120).nullable().default(null),
     /** The kind of tool, when any tool of the kind will do. */
     kind: ConnectorKindKey.nullable().default(null),
+    /** The page the agent opened with the saved login that already signs in, and what the page showed. */
+    seenInBrowser: SeenInBrowser.nullable().default(null),
   })
   .meta({ id: "AccessRequestCreate" });
 export type AccessRequestCreate = z.infer<typeof AccessRequestCreate>;

@@ -221,6 +221,7 @@ export function WaitingSignInCard({ slug, signIn, functionName, oldest = false }
         </Badge>
       </div>
       <p className="line-clamp-2 break-words text-[12.5px] text-foreground">{signIn.purpose}</p>
+      {signIn.seenInBrowser ? <p className="line-clamp-3 break-words text-[12.5px] text-foreground">{t("signInSeen", { seen: signIn.seenInBrowser })}</p> : null}
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
         {signIn.agentId && agentName ? <AgentAvatar id={signIn.agentId} name={agentName} size="xs" /> : null}
         <span className="min-w-0">

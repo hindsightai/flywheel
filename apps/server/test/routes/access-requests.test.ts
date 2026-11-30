@@ -500,7 +500,7 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, YOUTUBE);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toBe(
-      `${ACCOUNT} is already connected. The saved login "Google" on the connection "Browser" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and do the work. One sign-in can reach more than one account, channel or workspace, so look at the account that the page shows, and switch on the site to the one the work needs, before you say that this sign-in is the wrong one. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question which page you opened and what the page showed.`,
+      `${ACCOUNT} is already connected. The saved login "Google" on the connection "Browser" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and look at which account the page shows. One sign-in can reach more than one account, channel or workspace, so switch on the site to the one the work needs when the site lets you. If the sign-in reaches what the work needs, do the work. If it cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed. That request goes to the boss.`,
     );
     expect(await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, company.id))).toHaveLength(0);
   });
@@ -511,7 +511,10 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, { account: "Google", purpose: "Read the mail.", origins: ["https://accounts.google.com/signin"] });
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("Google is already connected.");
-    expect((await ask(token, { account: "Slack", purpose: "Post the report.", origins: ["https://app.slack.com"], identity: "slack" })).status).toBe(201);
+    // No saved login answers Slack, so the ask is a first ask, and what the agent says it saw is not kept.
+    const slack = await ask(token, { account: "Slack", purpose: "Post the report.", origins: ["https://app.slack.com"], identity: "slack", seenInBrowser: "The page showed a sign-in form." });
+    expect(slack.status).toBe(201);
+    expect(((await slack.json()) as AccessRequest).seenInBrowser).toBeNull();
   });
 
   it("closes a request that waits and refuses the next one, when the agent asks again for the same account", async () => {
@@ -521,6 +524,26 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, YOUTUBE);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("is already connected.");
     expect(await rowOf(id)).toMatchObject({ status: "connected" });
+  });
+
+  it("counts no saved login on a connection that is off: the request waits, request_access takes the ask, and the tool does not read connected", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const { connectionId, identityId } = await aGoogleLogin(company.id);
+    await ctx.db.update(toolConnections).set({ enabled: false }).where(eq(toolConnections.id, connectionId));
+    const id = await aWaitingRequest(company.id, agent.id, { account: "YouTube of last week", origins: [] });
+
+    expect(await waitingText(company.id)).toContain("YouTube of last week");
+    await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`);
+    await view(company.id);
+    await ctx.services.accessRequests.noteSignedIn(company.id, { id: identityId, connectionId, origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id });
+    expect(await rowOf(id)).toMatchObject({ status: "pending", connectionId: null });
+    expect((await ask(token, YOUTUBE)).status).toBe(201);
+    expect((await ctx.services.waysToConnect.waysFor(company.id, "youtube")).ways.filter((way) => way.kind === "connected")).toEqual([]);
+
+    await ctx.db.update(toolConnections).set({ enabled: true }).where(eq(toolConnections.id, connectionId));
+    expect((await ctx.services.waysToConnect.waysFor(company.id, "youtube")).ways).toContainEqual({ kind: "connected", through: "browser", connectionId });
+    await waitingText(company.id);
+    expect(await rowOf(id)).toMatchObject({ status: "connected", connectionId });
   });
 });
 

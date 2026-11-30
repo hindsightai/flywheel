@@ -11,7 +11,15 @@ describe("AccessRequestCreate", () => {
       origins: [],
       identity: null,
       kind: null,
+      seenInBrowser: null,
     });
+  });
+
+  it("takes what the agent saw in the browser, and refuses an empty one", () => {
+    const base = { account: "youtube", purpose: "To read watch hours" };
+    expect(AccessRequestCreate.parse({ ...base, seenInBrowser: "  The page showed the channel @other.  " }).seenInBrowser).toBe("The page showed the channel @other.");
+    expect(AccessRequestCreate.safeParse({ ...base, seenInBrowser: " " }).success).toBe(false);
+    expect(AccessRequestCreate.safeParse({ ...base, seenInBrowser: "x".repeat(601) }).success).toBe(false);
   });
 
   it("takes an identity and a kind, both optional", () => {
@@ -68,6 +76,7 @@ describe("AccessRequestView", () => {
       kind: null,
       ways: null,
       sameLogin: null,
+      seenInBrowser: null,
       decidedBy: null,
       decidedAt: null,
       createdAt: NOW,

@@ -34,7 +34,7 @@ describe("OverviewPage", () => {
   });
 
   it("names a sign-in as Next for you when only a sign-in waits, and does not count it as a thing to answer", async () => {
-    const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };
+    const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", seenInBrowser: null, agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };
     render(overview({ waitingCount: 1, oldestWaitingSince: signIn.since }), [waitingGroup({ questions: [], signIns: [signIn] })]);
     const band = await screen.findByRole("region", { name: "Waiting on you" });
     const next = await within(band).findByTestId("next-action");

@@ -22,6 +22,7 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     // The service fills these two on the person's read. The agent's read keeps them null.
     ways: null,
     sameLogin: null,
+    seenInBrowser: row.seenInBrowser,
     decidedBy: toActor(row.decidedByKind, row.decidedById),
     decidedAt: row.decidedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

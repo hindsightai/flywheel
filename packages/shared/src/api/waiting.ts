@@ -111,6 +111,8 @@ export const WaitingSignIn = z
     account: z.string(),
     /** What the team does with the account. */
     purpose: z.string(),
+    /** What the agent saw in the browser with a saved login that already signs in. Null for each other sign-in. */
+    seenInBrowser: z.string().nullable(),
     /** The agent that asked. Null when a person's setup step asked. */
     agentId: Id.nullable(),
     agentName: z.string().nullable(),

@@ -1736,7 +1736,8 @@
       "no": "No",
       "decline": "Say no",
       "connect": "Connect {account}",
-      "signIn": "Sign in at {site}"
+      "signIn": "Sign in at {site}",
+      "seen": "What the agent saw in the browser with the saved login: {seen}"
     },
     "effect": {
       "read": "Reads",
@@ -4301,7 +4302,8 @@
     "seeRule": "See the rule",
     "verbSignIn": "Sign in",
     "signInTitle": "Sign in to {account}",
-    "signInAction": "Sign in or decline on Connectors"
+    "signInAction": "Sign in or decline on Connectors",
+    "signInSeen": "What the agent saw in the browser with the saved login: {seen}"
   },
   "publishedWork": {
     "title": "Published work",

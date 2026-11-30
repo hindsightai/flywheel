@@ -127,7 +127,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       const agent = ask.requestedByKind === "agent" && ask.requestedById ? (agentOf.get(ask.requestedById) ?? null) : null;
       const key = ask.taskId ? (functionOfTask.get(ask.taskId) ?? null) : agent?.teamId ? (firstOfTeam.get(agent.teamId) ?? null) : null;
       const list = byFunction.get(key) ?? [];
-      list.push({ id: ask.id, kind: "sign_in", account: ask.account, purpose: ask.purpose, agentId: agent?.id ?? null, agentName: agent?.name ?? null, since: ask.createdAt.toISOString() });
+      list.push({ id: ask.id, kind: "sign_in", account: ask.account, purpose: ask.purpose, seenInBrowser: ask.seenInBrowser, agentId: agent?.id ?? null, agentName: agent?.name ?? null, since: ask.createdAt.toISOString() });
       byFunction.set(key, list);
     }
     for (const list of byFunction.values()) list.sort((a, b) => a.since.localeCompare(b.since));

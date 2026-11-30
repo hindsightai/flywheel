@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import { toolConnections as toolConnectionsTable } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { SYSTEM_ACTOR, TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
+import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
 import type postgres from "postgres";
 import { EXAMPLE_PLUGINS } from "@hindsight-os/plugin-examples";
 import { createPluginService, type PluginService } from "./plugins/service";
@@ -681,7 +681,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect, wakes });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
-  browserSignedIn.note = (companyId, login) => accessRequests.noteSignedIn(companyId, login, SYSTEM_ACTOR);
+  browserSignedIn.note = (companyId, login) => accessRequests.noteLoginHolds(companyId, login);
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.

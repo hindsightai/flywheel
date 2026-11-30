@@ -4557,6 +4557,11 @@ export const accessRequests = hos.table(
     kind: text("kind"),
     /** The run that asked. The answer wakes the agent on the task of that run. Null for a request that no run made. */
     sourceRunId: uuid("source_run_id"),
+    /**
+     * What the agent saw in the browser with a saved login that already signs in: the page it opened and what the
+     * page showed. A request with it waits for the boss, and no saved login closes it on a read. Null for each other request.
+     */
+    seenInBrowser: text("seen_in_browser"),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

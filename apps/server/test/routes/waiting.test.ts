@@ -200,7 +200,7 @@ describe("waiting on you", () => {
 
     const { groups } = await queue();
     expect(groups.map((g) => g.businessFunctionId)).toEqual([fn.id]);
-    expect(groups[0]?.signIns).toEqual([{ id: asked.id, kind: "sign_in", account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: producer.id, agentName: "Producer", since: expect.any(String) }]);
+    expect(groups[0]?.signIns).toEqual([{ id: asked.id, kind: "sign_in", account: "YouTube channel @example", purpose: "The team uploads to the channel.", seenInBrowser: null, agentId: producer.id, agentName: "Producer", since: expect.any(String) }]);
 
     await ctx.request("POST", `${base()}/access-requests/${asked.id}/decide`, { status: "declined" });
     expect((await queue()).groups).toEqual([]);

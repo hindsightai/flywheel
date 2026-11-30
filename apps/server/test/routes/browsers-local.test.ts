@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, browserIdentities, browserInstances, browserSessions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
@@ -10,9 +10,10 @@ import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD, judge } from
 import { BROWSER_FAULT_QUESTION } from "../../src/routes/agent-governance";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
-import { aProfile, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
+import { sectionNamed } from "../runtime/prompt/base";
 
 /**
  * Browsers, part 2: a Chromium this instance runs itself. The suite is Chromium: a launcher that answers an
@@ -969,11 +970,10 @@ describe("the Boss signs in to an account the team asked for", () => {
     const answered = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id);
     expect(answered).toMatchObject({ status: "connected", connectionId: connection.id });
 
-    // A second ask for the same site is refused while the login holds: the account is connected already.
+    // A second ask for the same site that says nothing seen in the browser is refused while the login holds.
     await expect(askFor(companyId, "YouTube analytics", ["https://studio.youtube.com/analytics"])).rejects.toThrow('YouTube analytics is already connected. The saved login "YouTube Studio"');
-    // Once the login needs a sign-in, the ask signs in to the login that exists rather than making a second one.
-    await ctx.db.update(browserIdentities).set({ status: "needs_sign_in" }).where(eq(browserIdentities.id, where.identityId));
-    const again = await askFor(companyId, "YouTube analytics", ["https://studio.youtube.com/analytics"]);
+    // A second ask for the same site that says what the browser showed signs in to the login that exists rather than making a second one.
+    const again = await ctx.services.accessRequests.raise(companyId, { account: "YouTube analytics", purpose: "The analyst reads YouTube analytics", origins: ["https://studio.youtube.com/analytics"], seenInBrowser: "The page showed a channel with no analytics." }, null, null);
     const second = await signIn(companyId, again.id);
     expect(second.status).toBe(200);
     expect((await second.json()).identityId).toBe(where.identityId);
@@ -1237,6 +1237,89 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(waiting).not.toContain(account);
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).text();
     expect(inbox).not.toContain(account);
+  });
+
+  /**
+   * 2026-11-30: a saved Google login was signed in at accounts.google.com. The lead asked for the YouTube channel
+   * @generatedgeniusai. The login could not reach that channel. The server said the account was connected, and
+   * refused each further ask.
+   */
+  it("takes a second ask that says what the browser showed, keeps it for the boss on each read, and closes it when the boss signs in from that request", async () => {
+    const account = "YouTube sign-in that manages the channel @generatedgeniusai";
+    const youtube = { account, purpose: "The Publisher uploads the videos.", origins: ["https://studio.youtube.com"], identity: "youtube" };
+    const seen = "I opened https://studio.youtube.com with the saved login Google. The page showed the channel @christopherlatimer. Switch account listed no @generatedgeniusai.";
+    const savedAt = new Date("2026-11-30T19:13:10.000Z");
+    const google = { id: newId(), connectionId: connection.id, origins: ["https://accounts.google.com"] };
+    await ctx.db.insert(browserIdentities).values({ ...google, companyId, name: "Google", checkUrl: "https://accounts.google.com/", device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasState: true, status: "signed_in", lastSavedAt: savedAt, lastCheckedAt: savedAt });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use", "tools:request"] });
+    const rowOf = async (id: string) => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id)))[0]!;
+    const wakes = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id))).map((wake) => [wake.reason, wake.taskId, wake.payload]);
+
+    // The lead asks and says nothing seen. The server refuses, and tells the lead to look and to ask again.
+    const refused = await ctx.request("POST", "/api/v1/agents/me/access-requests", youtube, key);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.message).toBe(
+      `${account} is already connected. The saved login "Google" on the connection "${connection.name}" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and look at which account the page shows. One sign-in can reach more than one account, channel or workspace, so switch on the site to the one the work needs when the site lets you. If the sign-in reaches what the work needs, do the work. If it cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed. That request goes to the boss.`,
+    );
+    expect(await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId))).toHaveLength(0);
+
+    // The lead looked, and asks again with what the page showed. The request goes to the boss.
+    const taken = await ctx.request("POST", "/api/v1/agents/me/access-requests", { ...youtube, seenInBrowser: seen }, key);
+    expect(taken.status, await taken.clone().text()).toBe(201);
+    const ask = await taken.json();
+    expect(ask).toMatchObject({ status: "pending", seenInBrowser: seen });
+    expect((await (await ctx.request("GET", "/api/v1/agents/me/access-requests", undefined, key)).json()).items[0]).toMatchObject({ id: ask.id, status: "pending" });
+    await finishRun(ctx, runId);
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+
+    // Each page reads the request and leaves it. The saved login holds, and proves nothing for this request.
+    const waiting = await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).json();
+    expect(waiting.groups.flatMap((group: { signIns: unknown[] }) => group.signIns)).toEqual([expect.objectContaining({ id: ask.id, account, purpose: youtube.purpose, seenInBrowser: seen })]);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).text()).toContain(account);
+    const listed = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id);
+    expect(listed).toMatchObject({ status: "pending", seenInBrowser: seen });
+    expect(listed.ways.ways).toContainEqual({ kind: "browser", signInUrl: "https://accounts.google.com" });
+    // A check of the saved login leaves it, and so does a sign-in that the boss finishes before "Sign in" on this request.
+    await ctx.services.accessRequests.noteLoginHolds(companyId, google);
+    await ctx.services.accessRequests.noteSignedIn(companyId, google, { kind: "user", id: ctx.operator.id });
+    expect(await rowOf(ask.id)).toMatchObject({ status: "pending", identityId: null, connectionId: null });
+    expect(await wakes()).toEqual([]);
+
+    // The boss presses "Sign in" on the request. The browser opens with the saved login, and the request still waits.
+    const where = await (await signIn(companyId, ask.id, { url: "https://accounts.google.com" })).json();
+    expect(where.identityId).toBe(google.id);
+    await ctx.services.accessRequests.noteLoginHolds(companyId, google);
+    await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`);
+    expect(await rowOf(ask.id)).toMatchObject({ status: "pending", identityId: google.id });
+
+    // The boss signs in to the account of the channel and presses "I have signed in". The request closes.
+    chromium.state.url = "https://myaccount.google.com/";
+    chromium.state.account = true;
+    chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
+    const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
+    expect(await done.json()).toEqual({ signedIn: true, reason: "signed_in", closed: false });
+    expect(await rowOf(ask.id)).toMatchObject({ status: "connected", connectionId: connection.id, decidedByKind: "user", decidedById: ctx.operator.id });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text()).not.toContain(account);
+
+    // The lead is woken one time, on its task. A second press and a read wake nobody.
+    const once = [["question_answered", task.id, { accessRequestId: ask.id }]];
+    expect(await wakes()).toEqual(once);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
+    await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`);
+    expect(await wakes()).toEqual(once);
+
+    // The run of the lead reads the answer, and that it checks the browser again.
+    expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1 });
+    await ctx.runtime.drain();
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt;
+    expect(sectionNamed(prompt, "## What the boss answered")).toContain(
+      [
+        `You asked the boss for the account ${JSON.stringify(account)}.`,
+        `The account is connected through the browser. The saved login "Google" on the connection "${connection.name}" signs in at https://accounts.google.com.`,
+        `When you asked, you said what the browser showed: ${JSON.stringify(seen)}`,
+        "Open the browser again with the saved login. Check that the page now shows the account that the work needs before you rely on it.",
+      ].join("\n"),
+    );
   });
 
   it("closes the connect task the ask names, and closes a declined one as skipped", async () => {

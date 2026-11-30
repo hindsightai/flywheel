@@ -87,6 +87,18 @@ describe("AccessRequestsList", () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-9?tab=browser&browser=${ids.connection}`));
   });
 
+  /** 2026-11-30: a saved Google login signed in, and it could not reach the channel that the lead asked for. */
+  it("shows what the agent saw in the browser under the reason, and keeps Sign in beside a tool that reads connected", async () => {
+    const seen = "I opened studio.youtube.com with the saved login Google. The page showed the channel @other. Switch account listed no @example.";
+    const ways = { identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [{ kind: "connected" as const, through: "browser" as const, connectionId: ids.connection }, { kind: "browser" as const, signInUrl: "https://accounts.google.com" }] };
+    const { calls } = renderList([request({ account: "YouTube channel @example", identity: "youtube", seenInBrowser: seen, ways })]);
+    const row = await screen.findByTestId(`access-request-${ids.accessRequest}`);
+    expect(within(row).getByText(/The analyst reads watch hours/)).toBeInTheDocument();
+    expect(within(row).getByText(`What the agent saw in the browser with the saved login: ${seen}`)).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/sign-in"))?.body).toEqual({ url: "https://accounts.google.com" }));
+  });
+
   it("shows nothing when no request is pending", async () => {
     const { calls } = renderList([request({ status: "declined" })]);
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/access-requests"))).toBe(true));

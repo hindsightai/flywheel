@@ -59,6 +59,7 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
       <div className="min-w-0">
         <span className="text-[14px] font-medium text-foreground">{request.account}</span>
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
+        {request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
       {request.sameLogin ? (
         <div className="flex flex-wrap items-center gap-3">

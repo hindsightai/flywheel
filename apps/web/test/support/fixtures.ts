@@ -1041,6 +1041,7 @@ export function accessRequest(overrides: Partial<AccessRequest> = {}): AccessReq
     kind: null,
     ways: null,
     sameLogin: null,
+    seenInBrowser: null,
     decidedBy: null,
     decidedAt: null,
     createdAt: at,

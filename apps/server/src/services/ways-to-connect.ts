@@ -16,7 +16,7 @@ interface Held {
   direct: Map<string, string>;
   /** By provider and toolkit, as `composio:youtube`. Two aggregators may name a toolkit the same way. */
   toolkits: Map<string, string>;
-  /** The saved logins that hold a session. */
+  /** The saved logins that hold a session, on the connections that are on. */
   logins: Array<{ id: string; connectionId: string; origins: string[] }>;
   aggregators: Set<string>;
 }
@@ -40,7 +40,8 @@ async function heldBy(db: Executor, companyId: string): Promise<Held> {
   return {
     direct: new Map(direct.map((row) => [connectorIdentity(row.name), row.id])),
     toolkits: new Map(snapshots.map((row) => [toolkitKey(row.provider, row.toolkit), row.connectionId])),
-    logins: logins.filter(loginHolds),
+    // A saved login on a connection that is off signs nobody in.
+    logins: logins.filter((login) => loginHolds(login) && direct.some((connection) => connection.id === login.connectionId)),
     aggregators: new Set(accounts.map((row) => row.provider)),
   };
 }

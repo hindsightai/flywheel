@@ -81,6 +81,11 @@ function renderAccount(a: AnsweredAccount): string[] {
   else if (a.connection) out.push(`The account is connected through the connection ${JSON.stringify(a.connection)}.`);
   else out.push("The boss connected the account. The connection that answered is no longer in the organization.");
   if (a.status === "connected" && a.answeredBy === null) out.push("That sign-in was saved before, so the server closed the request.");
+  if (a.status === "connected" && a.seenInBrowser !== null)
+    out.push(
+      `When you asked, you said what the browser showed: ${JSON.stringify(a.seenInBrowser)}`,
+      "Open the browser again with the saved login. Check that the page now shows the account that the work needs before you rely on it.",
+    );
   return out;
 }
 
