@@ -40,8 +40,8 @@ afterAll(() => ctx.close());
 
 const router = () => ctx.services.feedbackRouter;
 const answer = (choice: string, confidence = 0.95) => ctx.services.decide.fake.set("d1", { type: "choice", choice, confidence } satisfies ModelAnswer);
-const aTask = () =>
-  ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: writer.id }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true })) as Task);
+const aTask = (agentId = writer.id) =>
+  ctx.db.transaction(async (tx) => (await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: agentId }, status: "in_progress", businessFunctionId: functionId }), null, { silentAssign: true })) as Task);
 /** A comment of the person, written to the table, so no trigger routes it before the test does. */
 async function comment(taskId: string, body: string): Promise<string> {
   const id = newId();
@@ -381,6 +381,40 @@ describe("the places where the boss writes", () => {
     await router().idle();
     expect(await leadTasks()).toEqual([]);
     expect(await personRules()).toEqual([]);
+  });
+
+  it("a change that the boss asks on a request of the team lead stays with the lead: the router sorts nothing and opens no task", async () => {
+    answer("general");
+    const task = await aTask(lead.id);
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
+    const sentBack = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note: "Note twenty-two." });
+    expect(sentBack.status).toBe(200);
+    const sourceId = `verdict:${task.id}:r1`;
+    await router().route({ companyId, sourceId });
+    await router().idle();
+    expect(await decisionsOf(sourceId)).toEqual([]);
+    expect(await leadTasks()).toEqual([]);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.taskId, task.id)));
+    expect(wakes.map((wake) => (wake.payload as { sentBack?: { note?: string } }).sentBack?.note)).toEqual(["Note twenty-two."]);
+  });
+
+  it("a change that the boss asks on a request of another agent goes to the team lead when D1 sorts it as how the team works", async () => {
+    answer("general");
+    const task = await aTask();
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
+    const sentBack = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note: "Note twenty-three." });
+    expect(sentBack.status).toBe(200);
+    const sourceId = `verdict:${task.id}:r1`;
+    expect(await until(() => leadTasks(sourceId), (list) => list.length > 0)).toHaveLength(1);
+  });
+
+  it("a yes with a note on a request of the team lead goes through route, because no wake gives the lead the note as a change to make", async () => {
+    answer("general");
+    const task = await aTask(lead.id);
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
+    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Note twenty-four." });
+    expect(accepted.status).toBe(200);
+    expect(await until(() => leadTasks(`verdict:${task.id}:r1`), (list) => list.length > 0)).toHaveLength(1);
   });
 
   it("an answer with no words of the boss is no note: the router sorts nothing and opens nothing", async () => {

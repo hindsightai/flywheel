@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { deliverableTypes, tasks, teams, workProducts, type Database } from "@hindsight-os/db";
 import type { Logger } from "../log";
+import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { DecideResult, DecideService } from "./decide";
 import { D1_INSTRUCTIONS, D1_OPTIONS, type NoteSort } from "./decide-instructions";
@@ -17,6 +18,8 @@ import type { Fact } from "./triggered-tasks";
  *
  * - A note about work that exists: a comment, a verdict or an answer. It stays on its task only when D1 decides
  *   `this-work`. Each other result opens one task for the lead of the note's function.
+ *   A change that the person asks on a request of that lead is not sorted. The lead is woken with the note, and
+ *   opens no second task for it.
  * - The brief of a task that the person opens. The task is the work, so the brief opens a task for the lead only
  *   when D1 decides `general`. Each other result does nothing more.
  *
@@ -123,6 +126,8 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       if (!note) return;
       const task = await findTask(db, note.companyId, note.taskId);
       if (!task) throw new Error("The task of the note is gone.");
+      // The lead already has this note: the server woke the lead with it, to change the request the lead made.
+      if (note.sentBackTo && note.sentBackTo === (await leadOfFunction(db, note.companyId, note.businessFunctionId))) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       const toLead = isBrief(note) ? decided === "general" : decided !== "this-work";

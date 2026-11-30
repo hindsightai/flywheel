@@ -29,6 +29,11 @@ export interface ReadNote extends NoteSource {
   text: string;
   /** The version of the work product that a send-back note is about. Null for each other note. */
   version: NoteVersion | null;
+  /**
+   * The agent that the server woke with the note, to change the request the agent made. Null for each other note.
+   * A held send-out goes back to the agent that holds the task, so it gives null.
+   */
+  sentBackTo: string | null;
 }
 
 /** One version of the deliverable of a work product, and the passage that the person marked on it. */
@@ -93,7 +98,7 @@ export function createPersonNotes(deps: { db: Database }) {
     const { companyId, sourceId } = source;
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
-    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null } | null = null;
+    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null; sentBackTo?: string | null } | null = null;
     if (prefix === "comment") {
       const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
       if (!row || row.authorKind !== "user" || !row.authorId || row.sourceTrust || !row.body.trim()) return null;
@@ -116,14 +121,16 @@ export function createPersonNotes(deps: { db: Database }) {
       const note = str(decision?.data.note).trim();
       if (!decision || decision.actorKind !== "user" || !decision.actorId || !note) return null;
       const request = await findInteraction(db, companyId, str(decision.data.interactionId));
-      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null };
+      const effect = (request?.payload as { effect?: { kind: string } | null } | undefined)?.effect;
+      const sentBackTo = request && decision.data.status === "change_requested" && effect?.kind !== "send_out" ? request.requestedByAgentId : null;
+      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null, sentBackTo };
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
     const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
-    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null };
+    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null, sentBackTo: found.sentBackTo ?? null };
   }
 
   return { readNote };
