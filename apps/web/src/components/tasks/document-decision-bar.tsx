@@ -44,6 +44,7 @@ export function DocumentDecisionBar({
   businessFunctionId,
   reading,
   onRead,
+  onDecided,
 }: {
   requested: RequestedDocument;
   companyId: string;
@@ -51,6 +52,8 @@ export function DocumentDecisionBar({
   businessFunctionId: string | null;
   reading: boolean;
   onRead: () => void;
+  /** The person approved the request or asked for a change. The page keeps the bar, which now says what they did. */
+  onDecided: () => void;
 }) {
   const t = useTranslations("review");
   const ti = useTranslations("interactions");
@@ -58,6 +61,10 @@ export function DocumentDecisionBar({
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
   const { decided, after } = useAfterDecision(companyId, slug, businessFunctionId);
+  const said = (confirmation: string) => {
+    onDecided();
+    after(requested.request.id, confirmation);
+  };
   const detail = usePlanDetail(requested, companyId);
   const { request } = requested;
   const isPlan = requested.subject?.kind === "plan";
@@ -70,8 +77,8 @@ export function DocumentDecisionBar({
       approveLabel={isPlan ? t("acceptThePlan") : t("approve")}
       approveId={DECISION_APPROVE_ID}
       busy={accept.isPending || change.isPending}
-      onApprove={() => accept.mutate({ interactionId: request.id, body: {} }, { onSuccess: () => after(request.id, t("approvedToast", { title: request.title })) })}
-      onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { note } }, { onSuccess: () => after(request.id, t("changeToast", { title: request.title })) })}
+      onApprove={() => accept.mutate({ interactionId: request.id, body: {} }, { onSuccess: () => said(t("approvedToast", { title: request.title })) })}
+      onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { note } }, { onSuccess: () => said(t("changeToast", { title: request.title })) })}
     >
       {/* The bar names its own failure, beside the buttons the person pressed. The toast can pass unseen. */}
       {failed && !accept.isPending && !change.isPending ? (

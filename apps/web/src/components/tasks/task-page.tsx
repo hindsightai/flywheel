@@ -41,7 +41,7 @@ import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { useAttachableDocuments } from "@/lib/attachable-documents";
 import { rememberRecentTask } from "@/lib/recent-tasks";
-import { requestedDocuments, requestToReadFirst } from "@/lib/requested-documents";
+import { requestedDocuments, requestToReadFirst, type RequestedDocument } from "@/lib/requested-documents";
 import { useStickyTop } from "@/lib/use-sticky-top";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { ReasonCard } from "@/components/changes/reason-card";
@@ -139,6 +139,11 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // A question that does not stop its task does not hold it, so the task keeps its own status.
   const waitsOnPerson = (requests.data ?? []).some((request) => request.status === "pending" && interactionHoldsTask(request.payload)) || (task.blockedReason !== null && isRequestWait(task.blockedReason.code));
   const readFirstKey = readFirst ? `${readFirst.request.id}:${readFirst.request.pendingSince}` : null;
+  // The request that the person decided in the bar. It waits no more, so no read of the requests gives it. The bar
+  // keeps it until another request takes the bar, so the bar says what the person did and the page does not move.
+  const [decidedInBar, setDecidedInBar] = useState<{ key: string; requested: RequestedDocument } | null>(null);
+  const inBar = readFirst ?? decidedInBar?.requested ?? null;
+  const inBarKey = readFirstKey ?? decidedInBar?.key ?? null;
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!readFirst || openedFor.current === readFirstKey) return;
@@ -148,11 +153,12 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
     setPanel("documents");
   }, [readFirst, readFirstKey, requestedTab]);
   const [railOpen, setRailOpen] = useState(true);
-  // The right column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
+  // Each column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
+  // An open document and the thread both stick, so the shorter one stays in view beside the longer one.
   const sideRef = useRef<HTMLDivElement>(null);
-  const sideTop = useStickyTop(sideRef, 56, 16);
+  const sideTop = useStickyTop(sideRef, 56, panel === "documents" && inBar ? 88 : 16);
   const mainRef = useRef<HTMLDivElement>(null);
-  const mainTop = useStickyTop(mainRef, 56, readFirst ? 88 : 16);
+  const mainTop = useStickyTop(mainRef, 56, inBar ? 88 : 16);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useDeleteTask(companyId, task.id, task.identifier);
   const { mutate: markRead } = useMarkTaskRead(companyId);
@@ -308,14 +314,14 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
             </section>
           ) : null}
-          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={readFirst?.request.id ?? null} />
+          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={inBar?.request.id ?? null} />
         </div>
         {/*
           A deliverable is read beside the work that made it. The document comes first, on the left, and takes the
           width. Closing it gives the thread its column back and the rail returns on the right. Below `lg` the columns
           stack, so an open document comes first and the person lands on it.
         */}
-        <div ref={sideRef} data-testid="task-side" style={panel === "documents" ? undefined : { top: sideTop }} className={cn("min-w-0", panel === "documents" ? "order-first flex-1" : "lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
+        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel === "documents" && "order-first flex-1", panel !== "documents" && !railOpen && "lg:hidden")}>
         {panel === "documents" ? (
           <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -370,15 +376,16 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           ) : null}
         </SheetContent>
       </Sheet>
-      {readFirst ? (
+      {inBar && inBarKey ? (
         <DocumentDecisionBar
-          key={readFirstKey}
-          requested={readFirst}
+          key={inBarKey}
+          requested={inBar}
           companyId={companyId}
           slug={slug}
           businessFunctionId={task.businessFunctionId}
           reading={panel === "documents"}
-          onRead={() => openDocument(readFirst.documentId)}
+          onRead={() => openDocument(inBar.documentId)}
+          onDecided={() => setDecidedInBar({ key: inBarKey, requested: inBar })}
         />
       ) : null}
     </PageContainer>

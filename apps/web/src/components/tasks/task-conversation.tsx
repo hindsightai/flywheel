@@ -195,7 +195,8 @@ export function TaskConversation({
   const requestWaits = (requests.data ?? []).some((request) => request.status === "pending");
   const heldOwn = ownHeldRequest(requests.data ?? []);
   // This reads the query, and the prop follows a render later. The scroll needs the answer on the first render.
-  const readsDocument = requestToReadFirst(requests.data ?? []) !== null;
+  // A request that the person decided in the bar stays in the bar, and the page stays where the person reads.
+  const readsDocument = requestToReadFirst(requests.data ?? []) !== null || requestInBar !== null;
   const formWaits = (requests.data ?? []).some((request) => request.status === "pending" && request.id !== requestInBar);
   // Before the early returns: a hook runs on every render or on none.
   const { endRef, requestsRef } = useOpenOnNextMove((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0) + (elsewhere.data?.items.length ?? 0) + (artifacts.data?.items.length ?? 0), formWaits, readsDocument, requests.isFetched);

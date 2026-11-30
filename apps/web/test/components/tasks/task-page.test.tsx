@@ -912,6 +912,34 @@ describe("TaskPage", () => {
       expect(useRouter().push).not.toHaveBeenCalled();
     });
 
+    /** The first run of a real lead, 2026-11-30: after the accept the bar went, the page moved to the end of the thread, and the plan was out of view. */
+    it("keeps the bar that says what the person did, keeps the plan open and does not move the page when the request reads accepted", async () => {
+      let status: "pending" | "accepted" = "pending";
+      const spy = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      const calls = mockFetch([
+        { path: `${base}/tasks/${ids.task1}/interactions`, body: () => ({ items: [plan(status)] }) },
+        {
+          method: "POST" as const,
+          path: `${base}/interactions/${ids.interaction}/accept`,
+          body: () => {
+            status = "accepted";
+            return plan("accepted");
+          },
+        },
+        ...routes(),
+      ]);
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole("button", { name: "Accept the plan" }));
+      // The page reads the requests again after the accept, and the request now reads accepted.
+      await waitFor(() => expect(calls.slice(calls.findIndex((call) => call.url.endsWith("/accept")) + 1).some((call) => call.method === "GET" && call.url.endsWith(`/tasks/${ids.task1}/interactions`))).toBe(true));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Accept the plan" })).toBeNull());
+      expect(screen.getByTestId("decided-bar")).toHaveTextContent("You approved it.");
+      expect(screen.getByTestId("task-document-panel")).toBeInTheDocument();
+      expect(spy.mock.instances).not.toContain(screen.getByTestId("thread-end"));
+      spy.mockRestore();
+    });
+
     it("asks for a change with a note in the bar", async () => {
       const calls = mockFetch(routes());
       const user = userEvent.setup();
