@@ -10,7 +10,6 @@ import {
 import {
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
-  SYSTEM_ACTOR,
   asksToReadTheWeb,
   skippedResolution,
   type AccessRequest,
@@ -271,21 +270,19 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   /**
-   * Each pending request that one of these saved logins answers closes as connected by the connection of that login.
-   * A request that somebody decided first keeps that decision. A saved login on a connection that is off closes nothing.
+   * A person finished a sign-in on a saved login. Each pending request that the login answers closes as connected by
+   * the connection of the login. A request that somebody decided first keeps that decision. A saved login on a
+   * connection that is off closes nothing. No read of a page and no check of a saved login runs this.
    *
-   * A request that says what the agent saw in the browser closes only when `finished` is true and the saved login is
-   * the one that "Sign in" on that request opened. The agent saw that the sign-in did not reach what the work needs,
-   * so a saved login that holds proves nothing for that request.
+   * A request that says what the agent saw in the browser closes only when the saved login is the one that "Sign in"
+   * on that request opened. The agent saw that the sign-in did not reach what the work needs, so a saved login that
+   * answers the request proves nothing for it.
    */
-  async function answerWith(companyId: string, logins: readonly SignedInLogin[], by: Actor, finished: boolean): Promise<AccessRequest[]> {
+  async function noteSignedIn(companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> {
     const answered: AccessRequest[] = [];
-    if (logins.length === 0) return answered;
-    const on = new Set((await savedLogins(db, companyId)).map((login) => login.id));
-    const counted = logins.filter((login) => on.has(login.id));
+    if (!(await savedLogins(db, companyId)).some((held) => held.id === login.id)) return answered;
     for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-      const login = counted.find((held) => (row.seenInBrowser === null ? loginAnswers(held, row) : finished && row.identityId === held.id));
-      if (!login) continue;
+      if (!(row.seenInBrowser === null ? loginAnswers(login, row) : row.identityId === login.id)) continue;
       try {
         answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
       } catch (err) {
@@ -293,16 +290,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       }
     }
     return answered;
-  }
-
-  /**
-   * Closes each pending request that a saved login with a session already answers. Each read of the requests runs
-   * this first, so no page shows a request that waits beside a tool that the same page calls connected.
-   *
-   * On 2026-11-30 a request for YouTube waited while the saved login of its sign-in page was signed in.
-   */
-  async function answerHeld(companyId: string): Promise<void> {
-    await answerWith(companyId, (await savedLogins(db, companyId)).filter(loginHolds), SYSTEM_ACTOR, false);
   }
 
   /** The person's read of one ask: the ways to connect what it names, and the saved login question. */
@@ -343,7 +330,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       await requireCompany(companyId);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
       const logins = (await savedLogins(db, companyId)).filter(loginHolds);
-      await answerWith(companyId, logins, SYSTEM_ACTOR, false);
       const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
       const held = logins.find((login) => loginAnswers(login, wanted));
       if (held && !input.seenInBrowser) {
@@ -396,7 +382,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** Everything this company has asked for and where each stands, oldest first. */
     async list(companyId: string): Promise<AccessRequest[]> {
       await requireCompany(companyId);
-      await answerHeld(companyId);
       return (await repo.listAccessRequests(db, companyId)).map(
         repo.toAccessRequest,
       );
@@ -404,7 +389,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
     async pending(companyId: string): Promise<AccessRequest[]> {
-      await answerHeld(companyId);
       return (await repo.listPendingAccessRequests(db, companyId)).map(
         repo.toAccessRequest,
       );
@@ -413,7 +397,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
     async view(companyId: string): Promise<AccessRequestView> {
       await requireCompany(companyId);
-      await answerHeld(companyId);
       const [items, browser, logins] = await Promise.all([
         repo.listAccessRequests(db, companyId),
         browserConnectionId(companyId),
@@ -546,21 +529,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       });
     },
 
-    /**
-     * A person finished a sign-in on a saved login. Each pending request that the login answers closes as connected
-     * by the connection of the login. Without this the person signs in, sees it work, and the team still waits.
-     * A request that says what the agent saw closes here when "Sign in" on that request opened this saved login.
-     */
-    noteSignedIn: (companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> => answerWith(companyId, [login], by, true),
-
-    /**
-     * A check, or a browser of the connection, showed that a saved login holds a session. Each pending request that
-     * the login answers closes. A request that says what the agent saw stays open.
-     */
-    noteLoginHolds: (companyId: string, login: SignedInLogin): Promise<AccessRequest[]> => answerWith(companyId, [login], SYSTEM_ACTOR, false),
-
-    /** What the Waiting on you page runs before it reads the requests that wait. */
-    answerHeld,
+    noteSignedIn,
   };
 
   async function decideRequest(

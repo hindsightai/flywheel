@@ -428,70 +428,51 @@ describe("a saved login that holds answers a request", () => {
   const rowOf = async (id: string) => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id)))[0]!;
   const waitingText = async (companyId: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).text();
 
-  it("closes the request of the live install when the person reads Waiting on you, one time", async () => {
+  it("leaves the request when the person reads Waiting on you, the inbox and the Connectors page, and when the agent reads its list", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const { identityId } = await aGoogleLogin(company.id);
+    const id = await aWaitingRequest(company.id, agent.id, { identityId });
+    const before = await rowOf(id);
+
+    expect(await waitingText(company.id)).toContain(ACCOUNT);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).text()).toContain(ACCOUNT);
+    expect(((await (await view(company.id)).json()) as AccessRequestView).items.find((item) => item.id === id)).toMatchObject({ status: "pending" });
+    expect(((await (await mine(token)).json()) as { items: AccessRequest[] }).items.find((item) => item.id === id)).toMatchObject({ status: "pending" });
+    expect(await rowOf(id)).toEqual(before);
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id))).toEqual([]);
+  });
+
+  it("a sign-in that the person finishes answers by each of three matches: the saved login of the request, a site of the request, the sign-in page of the tool", async () => {
     const { company, agent } = await anAgentWhoMayAsk();
     const { connectionId, identityId } = await aGoogleLogin(company.id);
-    const id = await aWaitingRequest(company.id, agent.id, { identityId });
-
-    expect(await waitingText(company.id)).not.toContain(ACCOUNT);
-    const closed = await rowOf(id);
-    expect(closed).toMatchObject({ status: "connected", connectionId, decidedByKind: "system" });
-    expect(await waitingText(company.id)).not.toContain(ACCOUNT);
-    expect((await rowOf(id)).decidedAt).toEqual(closed.decidedAt);
-  });
-
-  it("closes the request when the person reads the inbox, and when the person reads the Connectors page", async () => {
-    const { company, agent } = await anAgentWhoMayAsk();
-    const { connectionId } = await aGoogleLogin(company.id);
-    const first = await aWaitingRequest(company.id, agent.id);
-    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).text()).not.toContain(ACCOUNT);
-    expect(await rowOf(first)).toMatchObject({ status: "connected", connectionId });
-
-    const second = await aWaitingRequest(company.id, agent.id);
-    const items = ((await (await view(company.id)).json()) as AccessRequestView).items;
-    expect(items.find((item) => item.id === second)).toMatchObject({ status: "connected", connectionId });
-  });
-
-  it("tells the agent on its own read that the request is connected", async () => {
-    const { company, agent, token } = await anAgentWhoMayAsk();
-    const { connectionId } = await aGoogleLogin(company.id);
-    const id = await aWaitingRequest(company.id, agent.id);
-    const items = ((await (await mine(token)).json()) as { items: AccessRequest[] }).items;
-    expect(items.find((item) => item.id === id)).toMatchObject({ status: "connected", connectionId });
-  });
-
-  it("answers by each of three matches: the saved login of the request, a site of the request, the sign-in page of the tool", async () => {
-    const { company, agent } = await anAgentWhoMayAsk();
-    const { identityId } = await aGoogleLogin(company.id);
     const byLogin = await aWaitingRequest(company.id, agent.id, { account: "By login", identity: null, origins: ["https://studio.youtube.com"], identityId });
     const bySite = await aWaitingRequest(company.id, agent.id, { account: "By site", identity: null, origins: ["https://accounts.google.com/signin"] });
     const byTool = await aWaitingRequest(company.id, agent.id, { account: "By tool", identity: "youtube", origins: [] });
     const other = await aWaitingRequest(company.id, agent.id, { account: "Other site", identity: "slack", origins: ["https://app.slack.com"] });
     await waitingText(company.id);
-    for (const id of [byLogin, bySite, byTool]) expect(await rowOf(id)).toMatchObject({ status: "connected" });
+    for (const id of [byLogin, bySite, byTool, other]) expect(await rowOf(id)).toMatchObject({ status: "pending" });
+    await ctx.services.accessRequests.noteSignedIn(company.id, { id: identityId, connectionId, origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id });
+    for (const id of [byLogin, bySite, byTool]) expect(await rowOf(id)).toMatchObject({ status: "connected", connectionId });
     expect(await rowOf(other)).toMatchObject({ status: "pending" });
   });
 
   it("leaves a request for a kind of tool to the person, who picks the tool", async () => {
     const { company, agent } = await anAgentWhoMayAsk();
-    await aGoogleLogin(company.id);
+    const { connectionId, identityId } = await aGoogleLogin(company.id);
     const id = await aWaitingRequest(company.id, agent.id, { account: "A video host", identity: null, kind: "video-hosting", origins: [] });
+    await ctx.services.accessRequests.noteSignedIn(company.id, { id: identityId, connectionId, origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id });
     expect(await waitingText(company.id)).toContain("A video host");
     expect(await rowOf(id)).toMatchObject({ status: "pending" });
   });
 
-  it("leaves the request when the saved login needs a sign-in, and when it holds no session yet", async () => {
-    const { company, agent } = await anAgentWhoMayAsk();
+  it("takes request_access when the saved login needs a sign-in, and when it holds no session yet", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
     await aGoogleLogin(company.id, { status: "needs_sign_in" });
-    const id = await aWaitingRequest(company.id, agent.id);
-    expect(await waitingText(company.id)).toContain(ACCOUNT);
-    expect(await rowOf(id)).toMatchObject({ status: "pending" });
+    expect((await ask(token, YOUTUBE)).status).toBe(201);
 
     const next = await anAgentWhoMayAsk({ name: "Second", slug: "second" });
     await aGoogleLogin(next.company.id, { hasState: false, status: "unknown" });
-    const empty = await aWaitingRequest(next.company.id, next.agent.id);
-    expect(await waitingText(next.company.id)).toContain(ACCOUNT);
-    expect(await rowOf(empty)).toMatchObject({ status: "pending" });
+    expect((await ask(next.token, YOUTUBE)).status).toBe(201);
   });
 
   it("refuses request_access for a tool that a saved login already signs in, and says what the agent does next", async () => {
@@ -517,32 +498,30 @@ describe("a saved login that holds answers a request", () => {
     expect(((await slack.json()) as AccessRequest).seenInBrowser).toBeNull();
   });
 
-  it("closes a request that waits and refuses the next one, when the agent asks again for the same account", async () => {
+  it("leaves a request that waits, and refuses the next one, when the agent asks again for the same account", async () => {
     const { company, agent, token } = await anAgentWhoMayAsk();
     await aGoogleLogin(company.id);
     const id = await aWaitingRequest(company.id, agent.id);
     const refused = await ask(token, YOUTUBE);
-    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("is already connected.");
-    expect(await rowOf(id)).toMatchObject({ status: "connected" });
+    expect(refused.status).toBe(409);
+    expect(await rowOf(id)).toMatchObject({ status: "pending" });
   });
 
-  it("counts no saved login on a connection that is off: the request waits, request_access takes the ask, and the tool does not read connected", async () => {
+  it("counts no saved login on a connection that is off: a finished sign-in closes nothing, request_access takes the ask, and the tool does not read connected", async () => {
     const { company, agent, token } = await anAgentWhoMayAsk();
     const { connectionId, identityId } = await aGoogleLogin(company.id);
+    const signedIn = () => ctx.services.accessRequests.noteSignedIn(company.id, { id: identityId, connectionId, origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id });
     await ctx.db.update(toolConnections).set({ enabled: false }).where(eq(toolConnections.id, connectionId));
-    const id = await aWaitingRequest(company.id, agent.id, { account: "YouTube of last week", origins: [] });
+    const id = await aWaitingRequest(company.id, agent.id, { account: "YouTube of last week", origins: [], identity: null, identityId });
 
-    expect(await waitingText(company.id)).toContain("YouTube of last week");
-    await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`);
-    await view(company.id);
-    await ctx.services.accessRequests.noteSignedIn(company.id, { id: identityId, connectionId, origins: ["https://accounts.google.com"] }, { kind: "user", id: ctx.operator.id });
+    await signedIn();
     expect(await rowOf(id)).toMatchObject({ status: "pending", connectionId: null });
     expect((await ask(token, YOUTUBE)).status).toBe(201);
     expect((await ctx.services.waysToConnect.waysFor(company.id, "youtube")).ways.filter((way) => way.kind === "connected")).toEqual([]);
 
     await ctx.db.update(toolConnections).set({ enabled: true }).where(eq(toolConnections.id, connectionId));
     expect((await ctx.services.waysToConnect.waysFor(company.id, "youtube")).ways).toContainEqual({ kind: "connected", through: "browser", connectionId });
-    await waitingText(company.id);
+    await signedIn();
     expect(await rowOf(id)).toMatchObject({ status: "connected", connectionId });
   });
 });
@@ -616,22 +595,14 @@ describe("the agent that asked is told the answer", () => {
     expect(answered).toContain('You asked the boss for the account "Slack".\nThe boss said no. The account is not connected.');
   });
 
-  it("a saved login that answers the request on a read of a page wakes the agent once, and a second read wakes nobody", async () => {
-    const { company, agent, task, request } = await asked();
+  it("a read of a page closes no request that a saved login answers, and wakes nobody", async () => {
+    const { company, agent, request } = await asked();
     await aSlackLogin(company.id);
-    await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`);
-    const once = await wakesOf(agent.id);
-    expect(once).toEqual([["question_answered", "pending", task.id, { accessRequestId: request.id }]]);
     await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`);
     await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`);
     await view(company.id);
-    expect(await wakesOf(agent.id)).toEqual(once);
-    const { why, answered } = await nextPrompt(task.id);
-    expect(why).toContain("- Asked by the server at ");
-    expect(answered).toContain('### The account "Slack": connected by the server (');
-    expect(answered).toContain(
-      'You asked the boss for the account "Slack".\nThe account is connected through the browser. The saved login "Slack of the team" on the connection "Browser" signs in at https://app.slack.com.\nThat sign-in was saved before, so the server closed the request.',
-    );
+    expect((await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id)))[0]).toMatchObject({ status: "pending", connectionId: null });
+    expect(await wakesOf(agent.id)).toEqual([]);
   });
 
   it("a sign-in that the boss finishes wakes the agent, and the run reads the saved login", async () => {

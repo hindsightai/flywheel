@@ -532,9 +532,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  // A check that finds a saved login signed in answers the asks for its sites. The access requests come later.
-  const browserSignedIn: NonNullable<Parameters<typeof createBrowserService>[0]["signedIn"]> = {};
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, signedIn: browserSignedIn, limitWaitMs: deps.browserLimitWaitMs, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, limitWaitMs: deps.browserLimitWaitMs, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
@@ -681,7 +679,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect, wakes });
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
-  browserSignedIn.note = (companyId, login) => accessRequests.noteLoginHolds(companyId, login);
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
@@ -707,7 +704,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
-  const waiting = createWaitingService({ db: deps.db, accessRequests });
+  const waiting = createWaitingService({ db: deps.db });
   /**
    * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a
    * solution writes both, so they are built before the solution service that writes through them.

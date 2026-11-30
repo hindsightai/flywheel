@@ -984,7 +984,7 @@ describe("the Boss signs in to an account the team asked for", () => {
    * 2026-11-18: a person signed in to Google in the browser and saw no clear Save. The server then restarted, the
    * browser died, and the sign-in was lost. The ask waited on, and the team slept.
    */
-  it("saves the login as the boss works and answers the ask when the page is signed in, with no Save pressed", async () => {
+  it("saves the login as the boss works, with no Save pressed, and leaves the ask until the boss says that the boss signed in", async () => {
     const ask = await askFor(companyId, "Google", ["https://accounts.google.com"]);
     const where = await (await signIn(companyId, ask.id)).json();
     const statusOf = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id).status;
@@ -996,7 +996,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(await statusOf()).toBe("pending");
     expect(await login()).toMatchObject({ hasState: true, status: "needs_sign_in" });
 
-    // Signed in: the page moved on. The next sweep saves the session, a check confirms it, and the ask is answered.
+    // Signed in: the page moved on. The next sweep saves the session, and a check confirms it. The ask still waits.
     chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
     chromium.state.url = "https://myaccount.google.com/";
     chromium.state.account = true;
@@ -1004,6 +1004,11 @@ describe("the Boss signs in to an account the team asked for", () => {
     await ctx.db.update(browserIdentities).set({ lastSavedAt: new Date(Date.now() - 60_000) }).where(eq(browserIdentities.id, where.identityId));
     await ctx.services.browsers.sweep(new Date(Date.now() + 120_000));
     expect(await login()).toMatchObject({ hasState: true, status: "signed_in" });
+    expect(await statusOf()).toBe("pending");
+
+    // "I have signed in" answers the ask.
+    const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
+    expect(await done.json()).toMatchObject({ signedIn: true });
     expect(await statusOf()).toBe("connected");
   });
 
@@ -1279,8 +1284,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     const listed = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id);
     expect(listed).toMatchObject({ status: "pending", seenInBrowser: seen });
     expect(listed.ways.ways).toContainEqual({ kind: "browser", signInUrl: "https://accounts.google.com" });
-    // A check of the saved login leaves it, and so does a sign-in that the boss finishes before "Sign in" on this request.
-    await ctx.services.accessRequests.noteLoginHolds(companyId, google);
+    // A sign-in that the boss finishes before "Sign in" on this request leaves it.
     await ctx.services.accessRequests.noteSignedIn(companyId, google, { kind: "user", id: ctx.operator.id });
     expect(await rowOf(ask.id)).toMatchObject({ status: "pending", identityId: null, connectionId: null });
     expect(await wakes()).toEqual([]);
@@ -1288,7 +1292,6 @@ describe("the Boss signs in to an account the team asked for", () => {
     // The boss presses "Sign in" on the request. The browser opens with the saved login, and the request still waits.
     const where = await (await signIn(companyId, ask.id, { url: "https://accounts.google.com" })).json();
     expect(where.identityId).toBe(google.id);
-    await ctx.services.accessRequests.noteLoginHolds(companyId, google);
     await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`);
     expect(await rowOf(ask.id)).toMatchObject({ status: "pending", identityId: google.id });
 
