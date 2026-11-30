@@ -4,10 +4,11 @@ import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, def
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
+import { activeNorthStarOf } from "./north-stars";
 import { findFunction } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
-import { toTaskInteraction } from "../repos/interactions";
+import { findOpenApproveForEffect, toTaskInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
 import { sampleHolds, strictestOf } from "./rule-holds";
@@ -39,6 +40,11 @@ export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire u
 const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
 export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted.";
 
+/** The refusals of a plan while the function has no north star that the boss confirmed. Each one says what the lead does next. */
+export const NORTH_STAR_FIRST = "The function has no north star yet. Propose it with propose_north_star_change and wait for the boss to confirm it. Write the plan after that.";
+export const NORTH_STAR_WAITS = "The north star you proposed waits on the boss. Write the plan after the boss confirms it.";
+export const NORTH_STAR_SENT_BACK = "The boss sent the north star back with a note. Change what the note says and propose it again with propose_north_star_change. Write the plan after the boss confirms it.";
+
 export const PLAN_NEEDS_TEXT = "The plan has no text. Send the whole plan in body.";
 export const WRITE_THE_PLAN_FIRST = "Write the plan before you ask.";
 
@@ -68,6 +74,18 @@ export async function assertPlanWrite(db: Executor, companyId: string, agentId: 
   if (!reason?.trim()) throw new ValidationError(PLAN_NEEDS_REASON, { fields: [{ path: "reason", message: "required for the plan" }] });
   if (!planHasText(body)) throw new ValidationError(PLAN_NEEDS_TEXT, { fields: [{ path: "body", message: "no text" }] });
   if (body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_TOO_LONG, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
+}
+
+/**
+ * No plan before the boss confirms the north star. A north star is written only once it is confirmed, so the function
+ * has a confirmed one when it has an active one. With none, the refusal says whether a proposal waits on the boss,
+ * came back with a note, or was never made.
+ */
+export async function assertNorthStarConfirmed(db: Executor, companyId: string, businessFunctionId: string): Promise<void> {
+  if (await activeNorthStarOf(db, companyId, businessFunctionId)) return;
+  const proposal = await findOpenApproveForEffect(db, companyId, "change_north_star", "businessFunctionId", businessFunctionId);
+  const message = proposal?.status === "pending" ? NORTH_STAR_WAITS : proposal ? NORTH_STAR_SENT_BACK : NORTH_STAR_FIRST;
+  throw new ConflictError(message, { code: "north_star_not_confirmed", businessFunctionId, ...(proposal ? { requestId: proposal.id } : {}) });
 }
 
 /** The hiring agent, as `assertMayHire` reads it. */
@@ -283,6 +301,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
+      await assertNorthStarConfirmed(db, p.companyId, fn.id);
       // A catalog entry sets testing itself. Only a function from nothing takes the lead's choice.
       // A catalog function ignores a value equal to its setting and refuses a different one.
       const fromCatalog = fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key;
@@ -336,6 +355,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction | PlanAcceptedNow> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      await assertNorthStarConfirmed(db, p.companyId, fn.id);
       // Part C4: a plan the server accepted has no request. The lead learns that it is accepted.
       if (fn.planAcceptedAt && !(await newestRequest(db, p.companyId, fn.id))) {
         const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, p.companyId, fn.planAcceptedRevisionId) : null;

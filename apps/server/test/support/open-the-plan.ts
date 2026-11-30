@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, businessFunctions, newId, tasks } from "@hindsight-os/db";
-import { findSolution, suggestedTeamOf, type SolutionInstantiated } from "@hindsight-os/shared";
+import { findSolution, MeasureDefine, suggestedTeamOf, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { boundAgent, finishRun, startRun } from "./fixtures";
@@ -8,7 +8,19 @@ import type { TestContext } from "./harness";
 import { settleSetup } from "./setup-requests";
 
 /**
- * Part 9, Task 9.4: the lead of an installed function, with a key and a run on its plan task.
+ * The boss confirmed a north star for the function, which the server needs before it takes a plan. An entry that
+ * installs a north star has one already. Any other function gets one on its first measure, set by the boss.
+ */
+export async function confirmNorthStar(ctx: TestContext, companyId: string, businessFunctionId: string): Promise<void> {
+  if (await ctx.services.northStars.get(companyId, businessFunctionId)) return;
+  const declared = await ctx.services.facts.listMeasures(companyId, businessFunctionId);
+  const measureKey = declared[0]?.key ?? (await ctx.services.facts.define(companyId, businessFunctionId, MeasureDefine.parse({ key: "work-delivered", name: "Work delivered", source: "agent", from: "An agent of the team" }))).key;
+  await ctx.services.northStars.set(companyId, businessFunctionId, { statement: "The team delivers what the boss asked for.", body: null, measureKeys: [measureKey], doneValue: null }, { kind: "user", id: ctx.operator.id });
+}
+
+/**
+ * Part 9, Task 9.4: the lead of an installed function, with a key and a run on its plan task. The boss confirmed its
+ * north star.
  *
  * Functional teams, Task 9: the lead is the function's lead. In a team with two functions, it is not the team's lead.
  *
@@ -16,6 +28,7 @@ import { settleSetup } from "./setup-requests";
  */
 export async function leadOfInstall(ctx: TestContext, companyId: string, made: SolutionInstantiated, words = "Settled.") {
   await settleSetup(ctx, companyId, made.businessFunctionId, words);
+  await confirmNorthStar(ctx, companyId, made.businessFunctionId);
   const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
   const lead = fn!.leadAgentId!;
   const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE)));

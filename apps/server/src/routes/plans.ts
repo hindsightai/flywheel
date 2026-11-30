@@ -43,6 +43,7 @@ const r = {
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),
       404: errorResponse("Business function not found"),
+      409: errorResponse("The function has no north star that the boss confirmed, or the function has no pipeline, or testing is set"),
     },
   }),
   approval: createRoute({
@@ -58,7 +59,7 @@ const r = {
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),
       404: errorResponse("Business function not found"),
-      409: errorResponse("The boss accepted the plan already"),
+      409: errorResponse("The function has no north star that the boss confirmed, or the boss accepted the plan already"),
     },
   }),
 };

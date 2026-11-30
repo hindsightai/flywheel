@@ -1,14 +1,14 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, northStars, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { AGENT_ROLE_CHARTERS, MeasureDefine, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";
-import { leadOfInstall, openThePlan } from "../support/open-the-plan";
+import { confirmNorthStar, leadOfInstall, openThePlan } from "../support/open-the-plan";
 import { settleSetup } from "../support/setup-requests";
-import { ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "../../src/services/plans";
+import { NORTH_STAR_FIRST, NORTH_STAR_SENT_BACK, NORTH_STAR_WAITS, ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "../../src/services/plans";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { ONLY_THE_LEAD, requireLeadWhenAgent } from "../../src/services/team-lead";
 
@@ -40,10 +40,14 @@ function aPlan(extra = ""): string {
 /** Part F: a plan with none of the seven old headings. */
 const OTHER_PLAN = ["# Plan", "", "## Who the work is for", "", "Teams that compare memory tools.", "", "## Agents to hire", "", "- researcher: reads the public sources.", ""].join("\n");
 
-/** A team from nothing, set up with the brief. The lead has a key and a run on its first task. */
-async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, answer: string = BRIEF) {
+/**
+ * A team from nothing, set up with the brief. The lead has a key and a run on its first task. The boss confirmed a
+ * north star, unless `northStar` is false.
+ */
+async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, answer: string = BRIEF, northStar = true) {
   const made = await ctx.services.solutions.instantiate(companyId, solutionKey, { name: "Built From A Brief", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
   await settleSetup(ctx, companyId, made.businessFunctionId, answer);
+  if (northStar) await confirmNorthStar(ctx, companyId, made.businessFunctionId);
   const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
   const lead = team!.leadAgentId!;
   const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
@@ -61,6 +65,71 @@ async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, an
 }
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+describe("no plan before the boss confirms the north star", () => {
+  const propose = (team: Awaited<ReturnType<typeof aTeamFromNothing>>, statement = "Sellers win more deals against the three rivals.") =>
+    ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: team.made.businessFunctionId, statement, body: "For sellers on a call.", measureKeys: ["cards-read"], reason: "The boss asked for battlecards that sellers use." }, team.auth);
+  const refusal = async (res: Response) => {
+    expect(res.status, await res.clone().text()).toBe(409);
+    const { error } = (await res.json()) as { error: { message: string; details: { code: string } } };
+    expect(error.details.code).toBe("north_star_not_confirmed");
+    return error.message;
+  };
+  /** A team with no north star, a measure the lead can name, and the rule that asks the boss before the north star changes. */
+  const aTeamWithNoNorthStar = async () => {
+    const team = await aTeamFromNothing(START_FROM_NOTHING.key, BRIEF, false);
+    await ctx.services.facts.define(companyId, team.made.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
+    expect(await ctx.db.select().from(rules).where(and(eq(rules.businessFunctionId, team.made.businessFunctionId), eq(rules.act, "change_north_star"), eq(rules.status, "active")))).toHaveLength(1);
+    return team;
+  };
+  const proposals = async () => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "change_north_star");
+
+  it("refuses write_plan and request_plan_approval for a function with no north star, and says to propose one", async () => {
+    const team = await aTeamWithNoNorthStar();
+    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_FIRST);
+    expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_FIRST);
+    // The other door to the plan is refused too, and the plan keeps the revision of the install.
+    const viaDocument = await team.writeDocument("plan", "Plan", aPlan());
+    expect(await refusal(viaDocument)).toBe(NORTH_STAR_FIRST);
+    expect((await team.plan()).document.currentRevision.revisionNumber).toBe(1);
+  });
+
+  it("says the proposal waits on the boss while it is pending, and takes the plan after the boss approves", async () => {
+    const team = await aTeamWithNoNorthStar();
+    expect((await propose(team)).status).toBe(202);
+    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_WAITS);
+    expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_WAITS);
+    const [proposal] = await proposals();
+    await ctx.services.interactions.accept(companyId, proposal!.id, {}, by());
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
+    expect((await team.requestApproval()).status).toBe(201);
+  });
+
+  it("says the boss sent the proposal back, until the lead proposes again", async () => {
+    const team = await aTeamWithNoNorthStar();
+    expect((await propose(team)).status).toBe(202);
+    const [proposal] = await proposals();
+    await ctx.services.interactions.requestChange(companyId, proposal!.id, { note: "Name the three rivals." }, by());
+    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_SENT_BACK);
+    expect((await propose(team, "Sellers win more deals against Mem0, Zep and Letta.")).status).toBe(202);
+    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_WAITS);
+  });
+
+  it("takes the plan when the boss set the north star on the settings form", async () => {
+    const team = await aTeamWithNoNorthStar();
+    const set = await ctx.request("PUT", `/api/v1/companies/${companyId}/business-functions/${team.made.businessFunctionId}/north-star`, { statement: "Sellers win more deals.", measureKeys: ["cards-read"] });
+    expect(set.status, await set.clone().text()).toBe(200);
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
+  });
+
+  it("refuses a revision of an accepted plan while the function has no north star", async () => {
+    const team = await aTeamFromNothing();
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
+    await ctx.services.interactions.accept(companyId, (await (await team.requestApproval()).json()).id, {}, by());
+    await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, team.made.businessFunctionId));
+    expect(await refusal(await team.writePlan({ body: aPlan("Changed."), reason: "The boss asked." }))).toBe(NORTH_STAR_FIRST);
+  });
+});
 
 describe("the reason link of a plan revision (PRD 4.11)", () => {
   it("write_plan stores the hypothesis it names on the new revision, and refuses one of no organization with 400", async () => {
