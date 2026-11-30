@@ -116,14 +116,10 @@ const definition: SolutionInput = {
       {
         role: "watcher",
         reason: "Research is its own job. Each card starts from a check of the sources, not from memory.",
-        charter:
-          "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the boss said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
       },
       {
         role: "writer",
         reason: "Writes for a seller in a call, from the Watcher's check only.",
-        charter:
-          "You are the Writer of the {{team_name}} team. One card per competitor, kept current, for a seller in a call. Put a claim on a card only when the Watcher's check sources it, with the page and the date. Say where we lose as plainly as where we win. Rewrite only what a change made wrong. File one Battlecard task per competitor with the competitor field only. Write the card when it reaches Drafted. After the Analyst signs off, mark the card task done with update_task.",
       },
     ],
     unknowns: [
@@ -180,6 +176,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Checks each competitor against its documentation and source, and files one piece of work per change worth a rewrite.",
+      charter:
+        "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the boss said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -191,6 +189,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Rewrites the card against the change, sources every claim, and publishes it after sign-off.",
+      charter:
+        "You are the Writer of the {{team_name}} team. One card per competitor, kept current, for a seller in a call. Put a claim on a card only when the Watcher's check sources it, with the page and the date. Say where we lose as plainly as where we win. Rewrite only what a change made wrong. File one Battlecard task per competitor with the competitor field only. Write the card when it reaches Drafted. After the Analyst signs off, mark the card task done with update_task.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

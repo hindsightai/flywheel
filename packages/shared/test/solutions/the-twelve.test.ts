@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
+import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, ROLE_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
 import { slugify } from "../../src/domain/slug";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "../../src/solutions/index";
 import { connectionWorkTitle } from "../../src/solutions/connection-work";
@@ -36,11 +36,8 @@ const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = 
 
 const twelve = () => TWELVE.map(([key]) => findSolution(key)!);
 
-/** Task 9.4: the charter an agent of this role reads first. The lead's is in ROLES; every other role's is in the plan. */
-const charterOfRole = (solution: Solution, key: string): string => {
-  const role = solution.roles.find((candidate) => candidate.key === key)!;
-  return role.lead ? role.charter : (solution.plan?.team.find((member) => member.role === key)?.charter ?? "");
-};
+/** The charter an agent of this role reads first. */
+const charterOfRole = (solution: Solution, key: string): string => solution.roles.find((candidate) => candidate.key === key)!.charter;
 
 /** The measure keys the catalog declares that this server has no count for. See the comment on `COUNTS`. */
 const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
@@ -497,23 +494,16 @@ describe("the draft plan each entry declares", () => {
     for (const process of plan.processes) for (const part of [process.measure, process.delivers, process.how, process.often]) expect(part.length, `${key}: ${process.measure}`).toBeGreaterThan(0);
   });
 
-  /** The team section suggests every role once, the lead first, with a reason. Each other role gets a short charter. */
-  it.each(CATALOG)("%s suggests every role with a reason, and a charter for each role but the lead", (key) => {
+  /** The team section suggests every role once, the lead first, with a reason. Each role has a charter, and each role but the lead a short one. */
+  it.each(CATALOG)("%s suggests every role with a reason, and gives each role a charter", (key) => {
     const solution = SOLUTIONS[key]!;
     const team = suggestedTeamOf(solution);
     expect(team.map((member) => member.role.key).sort()).toEqual(solution.roles.map((role) => role.key).sort());
     expect(team[0]!.role.lead).toBe(true);
     for (const member of team) {
       expect(member.reason.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
-      if (member.role.lead) {
-        expect(member.charter, `${key}/${member.role.key}`).toBe("");
-        expect(member.role.charter.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
-      } else {
-        expect(member.charter.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
-        expect(member.charter.length, `${key}/${member.role.key}`).toBeLessThanOrEqual(SUGGESTED_CHARTER_MAX_CHARS);
-        // The lead writes this role's charter when it hires it. The entry keeps no fixed one.
-        expect(member.role.charter, `${key}/${member.role.key}`).toBe("");
-      }
+      expect(member.role.charter.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
+      if (!member.role.lead) expect(member.role.charter.length, `${key}/${member.role.key}`).toBeLessThanOrEqual(ROLE_CHARTER_MAX_CHARS);
     }
   });
 

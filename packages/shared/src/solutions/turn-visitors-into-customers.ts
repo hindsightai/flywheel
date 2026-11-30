@@ -141,14 +141,10 @@ const definition: SolutionInput = {
       {
         role: "builder",
         reason: "Puts the arms live. The agent that designs a test does not build it.",
-        charter:
-          "You are the Builder of the {{team_name}} team. You put the test live. Build both arms from the approved design and serve them at an even split. Both arms load at the same speed and record the same events. Otherwise the test measures the build and not the change. Change nothing else on the page while a test runs. Say what you shipped, on which page, and at what time.",
       },
       {
         role: "checker",
         reason: "Checks each test before it runs, because a broken test costs the whole window.",
-        charter:
-          "You are the Checker of the {{team_name}} team. You read every test before it runs. Check that both arms record the deciding event and that the split is even. Check that nothing else changed on the page. Check that the window carries enough visitors to tell the arms apart. Then send the test back with what is wrong, or pass it to the Builder. Say which.",
       },
     ],
     unknowns: [
@@ -205,6 +201,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Builds both arms, puts the test live at an even split, and takes it down when the window closes.",
+      charter:
+        "You are the Builder of the {{team_name}} team. You put the test live. Build both arms from the approved design and serve them at an even split. Both arms load at the same speed and record the same events. Otherwise the test measures the build and not the change. Change nothing else on the page while a test runs. Say what you shipped, on which page, and at what time.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -216,6 +214,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Checks a test measures what it says it measures, before it reaches live traffic.",
+      charter:
+        "You are the Checker of the {{team_name}} team. You read every test before it runs. Check that both arms record the deciding event and that the split is even. Check that nothing else changed on the page. Check that the window carries enough visitors to tell the arms apart. Then send the test back with what is wrong, or pass it to the Builder. Say which.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

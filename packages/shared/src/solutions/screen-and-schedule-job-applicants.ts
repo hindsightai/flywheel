@@ -127,14 +127,10 @@ const definition: SolutionInput = {
       {
         role: "screener",
         reason: "Screening hundreds of applications against one written bar is repeated work that needs one steady reader.",
-        charter:
-          "You are the Screener of the {{team_name}} team. You screen every application against the written bar. File one piece of work per application. Read what this function holds first, so one person and one role make one row. For each bar point, say met, not met or unclear. Quote the line in the application that says so. Never score a point from a feeling. Judge the work. Ignore schools, employer names and gaps between jobs. When you are unsure, mark it unclear for the Recruiter. You never message an applicant.",
       },
       {
         role: "coordinator",
         reason: "Scheduling waits on the applicant and the panel, and needs one owner who reads the calendar.",
-        charter:
-          "You are the Coordinator of the {{team_name}} team. You get each passed applicant on the panel's calendar. Read the panel's calendar and offer three times the panel can hold. A time the panel cannot keep costs the applicant more than a slower offer. When the applicant picks, book it. Tell them who they will meet, how long it takes and what to bring. Read the rules before you send the first message to each applicant. Name the applicant as the party the work waits on while they choose.",
       },
     ],
     unknowns: [
@@ -186,6 +182,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads each application into a row and screens it against the written bar, point by point.",
+      charter:
+        "You are the Screener of the {{team_name}} team. You screen every application against the written bar. File one piece of work per application. Read what this function holds first, so one person and one role make one row. For each bar point, say met, not met or unclear. Quote the line in the application that says so. Never score a point from a feeling. Judge the work. Ignore schools, employer names and gaps between jobs. When you are unsure, mark it unclear for the Recruiter. You never message an applicant.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -197,6 +195,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Offers the times, books the interview on the panel's calendar, and tells the applicant who they will meet.",
+      charter:
+        "You are the Coordinator of the {{team_name}} team. You get each passed applicant on the panel's calendar. Read the panel's calendar and offer three times the panel can hold. A time the panel cannot keep costs the applicant more than a slower offer. When the applicant picks, book it. Tell them who they will meet, how long it takes and what to bring. Read the rules before you send the first message to each applicant. Name the applicant as the party the work waits on while they choose.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

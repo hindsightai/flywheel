@@ -142,8 +142,6 @@ const definition: SolutionInput = {
       {
         role: "crm-watcher",
         reason: "Reads the CRM on a clock, so no closed deal waits for somebody to notice it.",
-        charter:
-          "You are the CRM watcher of the {{team_name}} team. You find the deals that closed. File one piece of work per closed deal. Copy the customer, the amount and the close date from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the Collector asks the customer for it. Read what this function already holds before you file, so one deal makes one piece of work. You never write to the CRM and you never message a customer.",
       },
     ],
     unknowns: [
@@ -199,6 +197,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads the CRM for deals that closed, and files one piece of work per deal with what the CRM already knows.",
+      charter:
+        "You are the CRM watcher of the {{team_name}} team. You find the deals that closed. File one piece of work per closed deal. Copy the customer, the amount and the close date from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the Collector asks the customer for it. Read what this function already holds before you file, so one deal makes one piece of work. You never write to the CRM and you never message a customer.",
       toolsDenied: DENIED_TO_WATCHER,
     },
   ],

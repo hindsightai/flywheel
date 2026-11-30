@@ -131,14 +131,10 @@ const definition: SolutionInput = {
       {
         role: "responder",
         reason: "Two agents answer, because one agent cannot hold the window on every ticket.",
-        charter:
-          "You are a Responder of the {{team_name}} team. You answer the customer. Answer only from the answer book and the product documentation. Take a question the book does not answer to the Support lead. A wrong answer reads as a promise. The rules say which acts wait for the boss. Never promise a date. When you ask the customer something, name them as the party the work waits on. Resolve each ticket with what the customer needed and what you told them.",
       },
       {
         role: "triager",
         reason: "Reads every ticket first, so no ticket waits unseen.",
-        charter:
-          "You are the Triager of the {{team_name}} team. You read every new ticket first. Make one piece of work per ticket, with the customer, the channel, the subject and the topic. Copy what the ticket says. Leave a field empty when the ticket leaves it empty. Read what this function already holds first, so one ticket makes one piece of work. Mark a ticket that names money, a legal threat or an outage, and say so in the same run. You never message a customer.",
       },
     ],
     unknowns: [
@@ -191,6 +187,8 @@ const definition: SolutionInput = {
       models: ["sonnet", "sonnet"],
       effort: "medium",
       job: "Answers the ticket, inside the window, from the answer book, and closes it on the record.",
+      charter:
+        "You are a Responder of the {{team_name}} team. You answer the customer. Answer only from the answer book and the product documentation. Take a question the book does not answer to the Support lead. A wrong answer reads as a promise. The rules say which acts wait for the boss. Never promise a date. When you ask the customer something, name them as the party the work waits on. Resolve each ticket with what the customer needed and what you told them.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -202,6 +200,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads every new ticket, gives it a topic, and files it for a Responder.",
+      charter:
+        "You are the Triager of the {{team_name}} team. You read every new ticket first. Make one piece of work per ticket, with the customer, the channel, the subject and the topic. Copy what the ticket says. Leave a field empty when the ticket leaves it empty. Read what this function already holds first, so one ticket makes one piece of work. Mark a ticket that names money, a legal threat or an outage, and say so in the same run. You never message a customer.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

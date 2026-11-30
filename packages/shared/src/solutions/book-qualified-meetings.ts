@@ -131,8 +131,6 @@ const definition: SolutionInput = {
       {
         role: "researcher",
         reason: "Finding a true reason to write is its own job. A message is only as good as its reason.",
-        charter:
-          "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in the \"Who we sell to\" document first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
       },
     ],
     unknowns: [
@@ -190,6 +188,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Finds organizations that match who we sell to, and files one lead each with the reason it matches.",
+      charter:
+        "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in the \"Who we sell to\" document first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
       toolsDenied: DENIED_TO_RESEARCHER,
     },
   ],

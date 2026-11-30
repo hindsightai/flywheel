@@ -164,14 +164,10 @@ const definition: SolutionInput = {
       {
         role: "scout",
         reason: "Finding businesses means reading many sources every day, a job of its own.",
-        charter:
-          "You are the Scout of the {{team_name}} team. You find the businesses that meet the boss's sectors and stage. Read primary sources: funding records, filings, registries and the businesses' own announcements, before press coverage. File one opportunity per business, with the sector, the stage and the source. Search what this function holds first, so one business makes one opportunity. Keep the source record current: what each source produced. Read only what anybody can read. Never write to a business.",
       },
       {
         role: "analyst",
         reason: "The screen and the memo need one careful reader who did not choose the business.",
-        charter:
-          "You are the Analyst of the {{team_name}} team. You screen each opportunity and write the memo. For each written rule, say met, not met or unknown, and name the source. Unknown is an answer. Read the business's own filings and documents before any article about it. Every number in a memo carries its source and its date. A number with no source does not go in the memo. Say what you could not find out. You recommend. Never write a decision date or say what the boss decided.",
       },
     ],
     unknowns: [
@@ -225,6 +221,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Finds businesses in our sectors and files one opportunity each with where it came from.",
+      charter:
+        "You are the Scout of the {{team_name}} team. You find the businesses that meet the boss's sectors and stage. Read primary sources: funding records, filings, registries and the businesses' own announcements, before press coverage. File one opportunity per business, with the sector, the stage and the source. Search what this function holds first, so one business makes one opportunity. Keep the source record current: what each source produced. Read only what anybody can read. Never write to a business.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -236,6 +234,8 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "medium",
       job: "Screens each opportunity against the rules and writes the memo, with a source for every claim.",
+      charter:
+        "You are the Analyst of the {{team_name}} team. You screen each opportunity and write the memo. For each written rule, say met, not met or unknown, and name the source. Unknown is an answer. Read the business's own filings and documents before any article about it. Every number in a memo carries its source and its date. A number with no source does not go in the memo. Say what you could not find out. You recommend. Never write a decision date or say what the boss decided.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

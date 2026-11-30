@@ -976,9 +976,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
       // The lead's code access never goes with the hire. Only the grant the install stored gives it.
       const { model: _leadModel, codeAccess: _leadCode, ...config } = base.config;
-      const member = solution.plan?.team.find((candidate) => candidate.role === roleKey);
       const title = fillVariables(role.title, values);
-      const suggestedCharter = fillVariables(member?.charter || role.charter, values);
+      const suggestedCharter = fillVariables(role.charter, values);
       return {
         businessFunctionId: fn.id,
         functionName: fn.name,

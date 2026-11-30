@@ -131,20 +131,14 @@ const definition: SolutionInput = {
       {
         role: "researcher",
         reason: "Picks the terms from evidence, so no page is written for a term nobody searches.",
-        charter:
-          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for keeps that page. Never suggest a second page for one term.",
       },
       {
         role: "writer",
         reason: "Writes the pages, so the cadence holds.",
-        charter:
-          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-search-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
-        charter:
-          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-search-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
       },
     ],
     unknowns: [
@@ -204,6 +198,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
+      charter:
+        "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for keeps that page. Never suggest a second page for one term.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -215,6 +211,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the page against the approved outline and the style guide.",
+      charter:
+        "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-search-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -226,6 +224,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every draft against the style guide and the outline before it goes out.",
+      charter:
+        "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-search-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

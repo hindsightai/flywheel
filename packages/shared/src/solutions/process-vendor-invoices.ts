@@ -148,8 +148,6 @@ const definition: SolutionInput = {
       {
         role: "clerk",
         reason: "Reading and matching hundreds of invoices is repeated work that needs care with each figure.",
-        charter:
-          "You are the Clerk of the {{team_name}} team. You turn each invoice into one correct row. Copy what the invoice says. A field the invoice leaves empty stays empty. Search the rows for the same vendor and invoice number before you file, so no invoice is paid twice. Match each invoice to its purchase order and its delivery. Name each difference in money and hand it to the Controller. Never change an amount to make it match. Never write a payment date yourself: it comes from the bank or the accounting system.",
       },
     ],
     unknowns: [
@@ -204,6 +202,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads each invoice into a row, matches it to the order and the delivery, and files what does not match.",
+      charter:
+        "You are the Clerk of the {{team_name}} team. You turn each invoice into one correct row. Copy what the invoice says. A field the invoice leaves empty stays empty. Search the rows for the same vendor and invoice number before you file, so no invoice is paid twice. Match each invoice to its purchase order and its delivery. Name each difference in money and hand it to the Controller. Never change an amount to make it match. Never write a payment date yourself: it comes from the bank or the accounting system.",
       toolsDenied: DENIED_TO_CLERK,
     },
   ],

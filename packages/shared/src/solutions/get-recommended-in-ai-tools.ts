@@ -117,14 +117,10 @@ const definition: SolutionInput = {
       {
         role: "researcher",
         reason: "Asks each question in each AI tool, so every page starts from the sources a tool cites now.",
-        charter:
-          "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. At Sources read, read each source cited for the question. Write what each says and leaves out, with the writing-a-page-that-ai-tools-quote skill. Report only what an answer showed. Do not guess why a tool cites a source.",
       },
       {
         role: "writer",
         reason: "Writes the source pages, so the cadence holds.",
-        charter:
-          "You are the Writer of the {{team_name}} team. You write one source page for one tracked question, with the writing-a-page-that-ai-tools-quote skill. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.",
       },
     ],
     unknowns: [
@@ -192,6 +188,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Asks each tracked question in each AI tool, and records every source each answer cites.",
+      charter:
+        "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. At Sources read, read each source cited for the question. Write what each says and leaves out, with the writing-a-page-that-ai-tools-quote skill. Report only what an answer showed. Do not guess why a tool cites a source.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -203,6 +201,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the source page for one tracked question, every fact with its source.",
+      charter:
+        "You are the Writer of the {{team_name}} team. You write one source page for one tracked question, with the writing-a-page-that-ai-tools-quote skill. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

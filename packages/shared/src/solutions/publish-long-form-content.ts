@@ -133,14 +133,10 @@ const definition: SolutionInput = {
       {
         role: "writer",
         reason: "Writes the articles, so the cadence holds.",
-        charter:
-          "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide, with the writing-an-article skill. Write in the voice of the style guide and of the pieces it names. Open with a hook. Answer the buyer question by the end of the opening. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
       },
       {
         role: "video-producer",
         reason: "Makes the explainer videos, so a topic a buyer must see gets a video.",
-        charter:
-          "You are the Video producer of the {{team_name}} team. You make one explainer video for a topic that has a published article. Write the script from the outline and the article. Say each step in the order the buyer does it. Record the narration. Build the screens, the captions and the title card. Render the video. Watch it end to end, and check each claim against the article. Attach the rendered video to the piece in its video field. Then hand it to the lead.",
       },
     ],
     unknowns: [
@@ -214,6 +210,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes each article against the approved outline and the style guide.",
+      charter:
+        "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide, with the writing-an-article skill. Write in the voice of the style guide and of the pieces it names. Open with a hook. Answer the buyer question by the end of the opening. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -225,6 +223,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Makes the explainer video for a topic that has a published article, and checks it end to end.",
+      charter:
+        "You are the Video producer of the {{team_name}} team. You make one explainer video for a topic that has a published article. Write the script from the outline and the article. Say each step in the order the buyer does it. Record the narration. Build the screens, the captions and the title card. Render the video. Watch it end to end, and check each claim against the article. Attach the rendered video to the piece in its video field. Then hand it to the lead.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

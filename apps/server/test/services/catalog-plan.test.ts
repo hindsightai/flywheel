@@ -157,7 +157,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
     // A role that never delegates may not file work for others.
     expect(watcherRow!.permissions.revokedClaims).toEqual(expect.arrayContaining(["delegation:tasks:create"]));
 
-    // The Writer, with no charter: the plan's suggestion is the fallback.
+    // The Writer, with no charter: it starts with the charter of its role.
     const writer = (await (await lead.hire({ roleKey: "writer", rationale: "Writes for a seller in a call." })).json()).agent;
     const [writerRow] = await ctx.db.select().from(agents).where(eq(agents.id, writer.id));
     expect(writerRow!.charter).toContain("# Writer");

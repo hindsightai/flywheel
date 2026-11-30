@@ -167,19 +167,18 @@ describe("run a YouTube channel", () => {
 
   /**
    * Task 9.4: the entry hands the Producer a draft plan. The four other roles are suggestions in it, each with a
-   * reason and a short charter. Nothing the agents read names a direction document.
+   * reason. Each of the four has a short charter in ROLES. Nothing the agents read names a direction document.
    */
   it("hands the Producer a draft plan that suggests the four other roles", () => {
     const plan = RUN_A_YOUTUBE_CHANNEL.plan!;
     expect(plan.team.map((member) => member.role)).toEqual(["producer", "researcher", "editor", "reviewer", "publisher"]);
     for (const member of plan.team) expect(member.reason.length, member.role).toBeGreaterThan(0);
-    for (const member of plan.team.slice(1)) {
-      expect(member.charter.length, member.role).toBeGreaterThan(0);
-      expect(member.charter.length, member.role).toBeLessThanOrEqual(700);
+    for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) {
+      expect(role.charter.length, role.key).toBeGreaterThan(0);
+      expect(role.charter.length, role.key).toBeLessThanOrEqual(700);
     }
-    for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) expect(role.charter, role.key).toBe("");
     expect(plan.measures[0]).toBe("Views a day = videos published a day × views per video.");
-    const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...plan.team.map((member) => member.charter), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
+    const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
     for (const text of agentText) expect(text).not.toMatch(/direction|mission/i);
     expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/write_plan/);
   });
@@ -193,9 +192,9 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("style-rules")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
   });
 
-  /** Each suggested charter points to its role's reference file, because only SKILL.md reaches the prompt. */
+  /** Each charter points to its role's reference file, because only SKILL.md reaches the prompt. */
   it("points each role to its reference file in the playbook", () => {
-    for (const member of RUN_A_YOUTUBE_CHANNEL.plan!.team.slice(1)) expect(member.charter, member.role).toContain(`references/role-${member.role}.md`);
+    for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) expect(role.charter, role.key).toContain(`references/role-${role.key}.md`);
     const producer = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter;
     expect(producer).toContain("references/role-producer.md");
     expect(producer).toContain("style-rules");

@@ -395,8 +395,8 @@ export const SolutionRole = z
     /** What the role owns, in one line. */
     job: z.string().min(1).max(500),
     /**
-     * The lead's instructions template. Part 9, Task 9.4: only the lead has one. The install hires only the lead.
-     * Every other role is a suggestion in the draft plan, and the lead writes its charter when it hires it.
+     * The role's job description, as a template. The install hires only the lead, with this text. A hire by role
+     * key starts with this text unless the lead gives another. `ROLE_CHARTER_MAX_CHARS` caps every role but the lead.
      */
     charter: z.string().max(20_000).default(""),
     /** The tools this role may not call. The CLI never offers them to this role. */
@@ -520,8 +520,8 @@ export function startingPlan(): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ""])].join("\n");
 }
 
-/** Task 9.4: the longest charter the draft plan suggests for one role. The lead rewrites it for the job. */
-export const SUGGESTED_CHARTER_MAX_CHARS = 700;
+/** The longest job description of a role that is not the lead. The lead rewrites it for the job. */
+export const ROLE_CHARTER_MAX_CHARS = 700;
 
 /**
  * Part 9, Task 9.4: one process of a draft plan. It moves one measure of the breakdown.
@@ -541,17 +541,11 @@ export const SolutionPlanProcess = z
   .meta({ id: "SolutionPlanProcess" });
 export type SolutionPlanProcess = z.infer<typeof SolutionPlanProcess>;
 
-/**
- * Task 9.4: one role the draft plan suggests, with the reason it exists and a short charter.
- *
- * The charter carries the rule that decides whether the role's work is good. The lead writes the real charter from
- * it when it hires the role. The lead's own suggestion has no charter: the install hires the lead with its own.
- */
+/** Task 9.4: one role the draft plan suggests, with the reason it exists. The role's job description is in ROLES. */
 export const SolutionTeamSuggestion = z
   .object({
     role: Slug,
     reason: z.string().trim().min(1).max(400),
-    charter: z.string().trim().max(SUGGESTED_CHARTER_MAX_CHARS).default(""),
   })
   .meta({ id: "SolutionTeamSuggestion" });
 export type SolutionTeamSuggestion = z.infer<typeof SolutionTeamSuggestion>;
@@ -889,18 +883,19 @@ export const Solution = z
       if (doc.key === PLAN_DOCUMENT.key) at(["documents", index, "key"], "The plan is its own part, not a document");
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);
     });
-    // Task 9.4: the install hires only the lead, with its own charter.
+    // Every role has a job description. The install hires the lead with its own, and a hire by role key starts with the role's.
     const lead = solution.roles.find((role) => role.lead);
-    if (lead && lead.charter.trim() === "") at(["roles"], "The lead needs a charter");
-    // Task 9.4: the draft plan suggests every role once, with a reason. Each role but the lead gets a short charter.
+    solution.roles.forEach((role, index) => {
+      if (role.charter.trim() === "") at(["roles", index, "charter"], `The ${role.key} needs a charter`);
+      if (!role.lead && role.charter.length > ROLE_CHARTER_MAX_CHARS) at(["roles", index, "charter"], `Keep the charter of the ${role.key} under ${ROLE_CHARTER_MAX_CHARS} characters`);
+    });
+    // Task 9.4: the draft plan suggests every role once, with a reason.
     if (solution.plan) {
       const suggested = new Set<string>();
       solution.plan.team.forEach((member, index) => {
         if (!roleKeys.has(member.role)) at(["plan", "team", index, "role"], `No role called ${member.role}`);
         if (suggested.has(member.role)) at(["plan", "team", index, "role"], "Suggest each role once");
         suggested.add(member.role);
-        const isLead = member.role === lead?.key;
-        if (!isLead && member.charter === "") at(["plan", "team", index, "charter"], "Suggest a charter for each role but the lead");
       });
       // An empty team is an empty draft, as "Build your own" has. A team that names anybody names everybody.
       if (suggested.size > 0) for (const key of roleKeys) if (!suggested.has(key)) at(["plan", "team"], `The plan suggests no ${key}`);
@@ -1039,11 +1034,10 @@ export interface Hire {
   model: string;
 }
 
-/** One role of the draft plan's team: the role, why it exists, and the charter the plan suggests for it. */
+/** One role of the draft plan's team: the role and why it exists. */
 export interface SuggestedMember {
   role: SolutionRole;
   reason: string;
-  charter: string;
 }
 
 /**
@@ -1054,13 +1048,13 @@ export interface SuggestedMember {
  */
 export function suggestedTeamOf(solution: Solution, chosen: readonly string[] | null = null): SuggestedMember[] {
   const wanted = rolesWanted(solution, chosen);
-  const order = solution.plan && solution.plan.team.length > 0 ? solution.plan.team : solution.roles.map((role) => ({ role: role.key, reason: "", charter: "" }));
+  const order = solution.plan && solution.plan.team.length > 0 ? solution.plan.team : solution.roles.map((role) => ({ role: role.key, reason: "" }));
   const members: SuggestedMember[] = [];
   for (const member of order) {
     const role = solution.roles.find((candidate) => candidate.key === member.role);
     if (!role) continue;
     if (!role.lead && wanted !== null && !wanted.has(role.key)) continue;
-    members.push({ role, reason: member.reason, charter: member.charter });
+    members.push({ role, reason: member.reason });
   }
   return members.sort((left, right) => Number(right.role.lead) - Number(left.role.lead));
 }
@@ -1116,7 +1110,7 @@ export function draftPlanOf(solution: Solution, values: Record<string, string> =
   const members = team.flatMap((member) => {
     const count = member.role.count > 1 ? `, ${member.role.count} agents` : "";
     const head = `- **${member.role.name}** (\`${member.role.key}\`${count}). ${member.reason}`.trimEnd();
-    return member.charter ? [head, `  - Suggested charter: ${member.charter}`] : [head];
+    return member.role.lead ? [head] : [head, `  - Suggested charter: ${member.role.charter}`];
   });
   const [achieve, measures, process, teamHeading, unknown, good, delivered] = PLAN_HEADINGS;
   const section = (heading: string, lines: string[]) => [`## ${heading}`, "", ...lines, ...(lines.length > 0 ? [""] : [])];

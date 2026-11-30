@@ -139,8 +139,6 @@ const definition: SolutionInput = {
       {
         role: "writer",
         reason: "Writes the channel versions, so each piece gets a version for each channel.",
-        charter:
-          "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
       },
     ],
     unknowns: [
@@ -208,6 +206,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the version of a published piece for the channel the lead named, with the link to the piece.",
+      charter:
+        "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],

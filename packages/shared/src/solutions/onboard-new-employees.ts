@@ -131,8 +131,6 @@ const definition: SolutionInput = {
       {
         role: "coordinator",
         reason: "Each hire needs many small items chased every day, and one owner who tracks who holds each one.",
-        charter:
-          "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. The rules say which acts wait for the boss. Name the vendor as the party the work waits on while equipment is in transit. Read the rules before you send the first message to the new person.",
       },
     ],
     unknowns: [
@@ -184,6 +182,8 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Works the checklist for each hire: asks for the accounts, orders the equipment, and plans the first week.",
+      charter:
+        "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. The rules say which acts wait for the boss. Name the vendor as the party the work waits on while equipment is in transit. Read the rules before you send the first message to the new person.",
       toolsDenied: DENIED_TO_COORDINATOR,
     },
   ],
